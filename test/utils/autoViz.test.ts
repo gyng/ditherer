@@ -171,6 +171,49 @@ describe("buildAutoVizConnections", () => {
     expect(huge.connections.length).toBeLessThanOrEqual(10);
   });
 
+  it("moves a setting at one end of its range toward the other", () => {
+    const targets = (["low", "high"] as const).map(
+      (key) => [key, { range: [0, 10], value: key === "low" ? 0 : 10 }] as const,
+    );
+    for (let run = 0; run < 50; run += 1) {
+      for (const { target, weight } of buildAutoVizConnections("chaotic", targets).connections) {
+        expect(Math.sign(weight)).toBe(target === "low" ? 1 : -1);
+      }
+    }
+  });
+
+  it("reaches the end of a range only at full volume", () => {
+    const targets = [["a", { range: [0, 10], value: 6 }]] as const;
+    for (let run = 0; run < 50; run += 1) {
+      const [{ weight }] = buildAutoVizConnections("punchy", [...targets]).connections;
+      expect(6 + weight * 10).toBeGreaterThanOrEqual(0);
+      expect(6 + weight * 10).toBeLessThanOrEqual(10);
+    }
+  });
+
+  it("connects only settings that sound can visibly move", () => {
+    const targets = [
+      ["x:amount", { optionName: "amount", range: [0, 1], step: 0.01, filterOff: true }],
+      ["y:animSpeed", { optionName: "animSpeed", range: [1, 60], step: 1 }],
+      ["y:levels", { optionName: "levels", range: [1, 3], step: 1 }],
+      ["y:blur", { optionName: "blur", range: [0, 1], step: 0.01 }],
+    ] as const;
+    const { connections } = buildAutoVizConnections("balanced", [...targets], null, 1);
+    expect(connections.map(({ target }) => target)).toEqual(["y:blur"]);
+  });
+
+  it("spreads a mix over the filters in a chain", () => {
+    const targets = ["a", "b", "c"].flatMap((id) =>
+      ["t0", "t1", "t2", "t3"].map(
+        (name) => [`${id}:${name}`, { optionName: name, range: [0, 1], step: 0.01 }] as const,
+      ),
+    );
+    for (let run = 0; run < 30; run += 1) {
+      const { connections } = buildAutoVizConnections("balanced", targets);
+      expect(new Set(connections.map(({ target }) => target[0])).size).toBe(3);
+    }
+  });
+
   it("never assigns the same target twice", () => {
     const targets = makeTargets(["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"]);
     const result = buildAutoVizConnections("punchy", targets, null, 0.5);
@@ -372,6 +415,18 @@ describe("applyAudioModulationToOptions", () => {
     );
     // 0 + (1*0.2 + 1*0.3) * 100 = 50
     expect(result.amount).toBe(50);
+  });
+
+  it("leaves out connections that are switched off", () => {
+    const snapshot = makeSnapshot();
+    snapshot.rawMetrics.beat = 1;
+    const result = applyAudioModulationToOptions(
+      { amount: 20 },
+      optionTypes,
+      { connections: [{ metric: "beat", target: "amount", weight: 0.5, muted: true }] },
+      snapshot,
+    );
+    expect(result.amount).toBe(20);
   });
 
   it("uses normalized metrics when listed in normalizedMetrics", () => {

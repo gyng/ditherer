@@ -1,5 +1,18 @@
+import {
+  SPECTRUM_MAX_DB,
+  SPECTRUM_MIN_DB,
+  computeAdaptiveRange,
+  createAudioAnalysis,
+} from "./audioAnalysis";
+import {
+  openAudioSource,
+  STEADY_BEAT_BPM,
+  type AudioVizSource,
+  type OpenAudioSource,
+} from "./audioSources";
+
 export type AudioVizChannel = "chain" | "screensaver";
-export type AudioVizSource = "microphone" | "display";
+export type { AudioVizSource };
 export type AudioVizMetric =
   | "level"
   | "bass"
@@ -33,6 +46,8 @@ export type AudioVizConnection = {
   metric: AudioVizMetric;
   target: string;
   weight: number;
+  /** Switched off, but kept with its weight. */
+  muted?: boolean;
 };
 
 export type EntryAudioModulation = {
@@ -53,6 +68,8 @@ export type AudioVizChannelConfig = {
   // adaptive ranges. Off by default so loud inputs stay loud.
   autoGainInput: boolean;
   deviceId: string | null;
+  /** What the "file" source plays. */
+  file?: File | null;
   bpmOverride: number | null;
 };
 
@@ -74,50 +91,18 @@ export type AudioVizSnapshot = AudioVizChannelConfig & {
 
 type ChannelRuntime = {
   snapshot: AudioVizSnapshot;
-  stream: MediaStream | null;
+  opened: OpenAudioSource | null;
   audioContext: AudioContext | null;
   analyser: AnalyserNode | null;
   leftAnalyser: AnalyserNode | null;
   rightAnalyser: AnalyserNode | null;
-  sourceNode: MediaStreamAudioSourceNode | null;
   splitter: ChannelSplitterNode | null;
   frameHandle: number | null;
-  prevFreq: Float32Array | null;
-  levelEma: number;
-  onsetEma: number;
-  beatPulse: number;
-  beatHold: number;
-  lastBeatAt: number | null;
-  beatIntervalEma: number | null;
-  beatConfidence: number;
-  peakDecay: number;
-  bassEnvelope: number;
-  midEnvelope: number;
-  trebleEnvelope: number;
+  analysis: ReturnType<typeof createAudioAnalysis>;
   normalizerLow: Partial<Record<AudioVizMetric, number>>;
   normalizerHigh: Partial<Record<AudioVizMetric, number>>;
-  noveltyBuffer: Float32Array;
-  noveltyIndex: number;
-  noveltyFilled: number;
-  noveltyLastSampleAt: number;
-  tempoBpm: number | null;
-  tempoConfidence: number;
-  tempoLastEvalAt: number;
-  tempoPhaseAnchor: number | null;
-  downbeatAnchor: number | null;
-  subKickEma: number;
-  subKickEmaAtBeat: number;
-  beatsSinceAnchor: number;
   requestToken: number;
 };
-
-const NOVELTY_HOP_MS = 23;
-const NOVELTY_BUFFER_SECONDS = 8;
-const NOVELTY_BUFFER_SIZE = Math.round((NOVELTY_BUFFER_SECONDS * 1000) / NOVELTY_HOP_MS);
-const TEMPO_EVAL_INTERVAL_MS = 400;
-const TEMPO_MIN_BPM = 60;
-const TEMPO_MAX_BPM = 180;
-const TEMPO_MIN_FRAMES = Math.round((NOVELTY_BUFFER_SECONDS * 0.6 * 1000) / NOVELTY_HOP_MS);
 
 const METRIC_KEYS: AudioVizMetric[] = [
   "level",
@@ -149,8 +134,6 @@ const METRIC_KEYS: AudioVizMetric[] = [
   "beatConfidence",
 ];
 
-const BEATS_PER_BAR = 4;
-
 const emptyMetrics = (): AudioVizMetricValues =>
   Object.fromEntries(METRIC_KEYS.map((metric) => [metric, 0])) as AudioVizMetricValues;
 
@@ -174,45 +157,22 @@ const defaultSnapshot = (): AudioVizSnapshot => ({
 
 const makeRuntime = (): ChannelRuntime => ({
   snapshot: defaultSnapshot(),
-  stream: null,
+  opened: null,
   audioContext: null,
   analyser: null,
   leftAnalyser: null,
   rightAnalyser: null,
-  sourceNode: null,
   splitter: null,
   frameHandle: null,
-  prevFreq: null,
-  levelEma: 0,
-  onsetEma: 0,
-  beatPulse: 0,
-  beatHold: 0,
-  lastBeatAt: null,
-  beatIntervalEma: null,
-  beatConfidence: 0,
-  peakDecay: 0,
-  bassEnvelope: 0,
-  midEnvelope: 0,
-  trebleEnvelope: 0,
+  analysis: createAudioAnalysis(),
   normalizerLow: {},
   normalizerHigh: {},
-  noveltyBuffer: new Float32Array(NOVELTY_BUFFER_SIZE),
-  noveltyIndex: 0,
-  noveltyFilled: 0,
-  noveltyLastSampleAt: 0,
-  tempoBpm: null,
-  tempoConfidence: 0,
-  tempoLastEvalAt: 0,
-  tempoPhaseAnchor: null,
-  downbeatAnchor: null,
-  subKickEma: 0,
-  subKickEmaAtBeat: 0,
-  beatsSinceAnchor: 0,
   requestToken: 0,
 });
 
 const eventTarget = new EventTarget();
 let activeChannel: AudioVizChannel = "chain";
+let openVideo: HTMLVideoElement | null = null;
 const runtimes: Record<AudioVizChannel, ChannelRuntime> = {
   chain: makeRuntime(),
   screensaver: makeRuntime(),
@@ -233,34 +193,17 @@ const updateSnapshot = (channel: AudioVizChannel, partial: Partial<AudioVizSnaps
 
 const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
 const BPM_NORMALIZATION_MAX = 240;
-const NORMALIZER_RELEASE = 0.004;
-const NORMALIZER_MIN_SPAN = 0.08;
-const MIN_BEAT_INTERVAL_MS = 260;
-const MAX_BEAT_INTERVAL_MS = 1600;
-const BPM_RESET_IDLE_MS = 9000;
-
-// Pure adaptive-range calculation used by normalizeMetric. Exported for
-// unit tests; fast-attack / slow-release toward the current sample, with a
-// minimum span so silent inputs don't divide by zero.
-export const computeAdaptiveRange = (
+const normalizeMetric = (
+  runtime: ChannelRuntime,
+  metric: AudioVizMetric,
   value: number,
-  prevLow: number | undefined,
-  prevHigh: number | undefined,
-): { normalized: number; low: number; high: number } => {
-  const lowAnchor = prevLow ?? value;
-  const highAnchor = prevHigh ?? value;
-  const low = value < lowAnchor ? value : lowAnchor + (value - lowAnchor) * NORMALIZER_RELEASE;
-  const high = value > highAnchor ? value : highAnchor + (value - highAnchor) * NORMALIZER_RELEASE;
-  const span = Math.max(NORMALIZER_MIN_SPAN, high - low);
-  const floor = high - span;
-  return { normalized: clamp01((value - floor) / span), low, high };
-};
-
-const normalizeMetric = (runtime: ChannelRuntime, metric: AudioVizMetric, value: number) => {
+  elapsed: number,
+) => {
   const { normalized, low, high } = computeAdaptiveRange(
     value,
     runtime.normalizerLow[metric],
     runtime.normalizerHigh[metric],
+    elapsed,
   );
   runtime.normalizerLow[metric] = low;
   runtime.normalizerHigh[metric] = high;
@@ -273,21 +216,18 @@ const stopRuntime = async (channel: AudioVizChannel) => {
     cancelAnimationFrame(runtime.frameHandle);
     runtime.frameHandle = null;
   }
-  runtime.sourceNode?.disconnect();
   runtime.analyser?.disconnect();
   runtime.leftAnalyser?.disconnect();
   runtime.rightAnalyser?.disconnect();
   runtime.splitter?.disconnect();
-  if (runtime.stream) {
-    runtime.stream.getTracks().forEach((track) => track.stop());
-  }
+  runtime.opened?.close();
   if (runtime.audioContext) {
     await runtime.audioContext.close().catch(() => {});
   }
   const source = runtime.snapshot.source;
   const normalize = runtime.snapshot.normalize;
   const autoGainInput = runtime.snapshot.autoGainInput;
-  const deviceId = runtime.snapshot.deviceId;
+  const { deviceId, file } = runtime.snapshot;
   const bpmOverride = runtime.snapshot.bpmOverride;
   const requestToken = runtime.requestToken;
   runtimes[channel] = {
@@ -299,6 +239,7 @@ const stopRuntime = async (channel: AudioVizChannel) => {
       normalize,
       autoGainInput,
       deviceId,
+      file: file ?? null,
       bpmOverride,
       enabled: false,
       status: "idle",
@@ -306,523 +247,89 @@ const stopRuntime = async (channel: AudioVizChannel) => {
   };
 };
 
-const resetTempoState = (runtime: ChannelRuntime) => {
-  runtime.beatPulse = 0;
-  runtime.beatHold = 0;
-  runtime.lastBeatAt = null;
-  runtime.beatIntervalEma = null;
-  runtime.beatConfidence = 0;
-  runtime.noveltyBuffer.fill(0);
-  runtime.noveltyIndex = 0;
-  runtime.noveltyFilled = 0;
-  runtime.tempoBpm = null;
-  runtime.tempoConfidence = 0;
-  runtime.tempoLastEvalAt = 0;
-  runtime.tempoPhaseAnchor = null;
-  runtime.downbeatAnchor = null;
-  runtime.subKickEma = 0;
-  runtime.subKickEmaAtBeat = 0;
-  runtime.beatsSinceAnchor = 0;
-};
-
 export const tapDownbeat = (channel: AudioVizChannel) => {
-  const runtime = runtimes[channel];
-  const now = performance.now();
-  runtime.downbeatAnchor = now;
-  runtime.beatsSinceAnchor = 0;
-  if (runtime.tempoPhaseAnchor == null) {
-    runtime.tempoPhaseAnchor = now;
-  }
+  runtimes[channel].analysis.tap(performance.now());
   emitChange(channel);
 };
 
-const resetIdleBeatState = (runtime: ChannelRuntime) => {
-  runtime.beatPulse = 0;
-  runtime.beatHold = 0;
-  runtime.lastBeatAt = null;
-  runtime.beatConfidence *= 0.5;
-};
+/** The steady beat always has a tempo; the others only when it is set by hand. */
+const tempoOverride = ({ source, bpmOverride }: AudioVizChannelConfig) =>
+  bpmOverride ?? (source === "beat" ? STEADY_BEAT_BPM : null);
 
-/**
- * Pure autocorrelation tempo tracker. Given an onset-novelty ring buffer,
- * scans lag values across the musical BPM range and returns the dominant
- * candidate BPM plus a z-score style confidence. Exported for unit tests.
- * Returns null when the signal is too short, flat, or has no positive peak.
- */
-export const findDominantTempo = (params: {
-  buffer: Float32Array;
-  filled: number;
-  bufferIndex: number;
-  hopMs: number;
-  minBpm: number;
-  maxBpm: number;
-  minFrames: number;
-}): { bpm: number; confidence: number } | null => {
-  const { buffer, filled, bufferIndex, hopMs, minBpm, maxBpm, minFrames } = params;
-  if (filled < minFrames) return null;
-  let mean = 0;
-  for (let i = 0; i < filled; i++) {
-    const idx = (bufferIndex - filled + i + buffer.length) % buffer.length;
-    mean += buffer[idx];
-  }
-  mean /= filled;
-  let variance = 0;
-  for (let i = 0; i < filled; i++) {
-    const idx = (bufferIndex - filled + i + buffer.length) % buffer.length;
-    const v = buffer[idx] - mean;
-    variance += v * v;
-  }
-  if (variance < 1e-6) return null;
-
-  const minLag = Math.max(1, Math.round(60000 / (maxBpm * hopMs)));
-  const maxLag = Math.round(60000 / (minBpm * hopMs));
-  let bestScore = -Infinity;
-  let bestLag = -1;
-  let scoreSum = 0;
-  let scoreSqSum = 0;
-  let scoreCount = 0;
-
-  for (let lag = minLag; lag <= maxLag; lag++) {
-    const count = filled - lag;
-    if (count <= 8) continue;
-    let score = 0;
-    for (let i = 0; i < count; i++) {
-      const idxA = (bufferIndex - filled + i + buffer.length) % buffer.length;
-      const idxB = (bufferIndex - filled + i + lag + buffer.length) % buffer.length;
-      score += (buffer[idxA] - mean) * (buffer[idxB] - mean);
-    }
-    score /= count;
-    const musicalWeight = 1 - Math.abs(120 - 60000 / (lag * hopMs)) / 600;
-    const weightedScore = score * Math.max(0.35, musicalWeight);
-    scoreSum += weightedScore;
-    scoreSqSum += weightedScore * weightedScore;
-    scoreCount += 1;
-    if (weightedScore > bestScore) {
-      bestScore = weightedScore;
-      bestLag = lag;
-    }
-  }
-
-  if (bestLag < 0 || bestScore <= 0 || scoreCount === 0) return null;
-
-  const bestPeriodMs = bestLag * hopMs;
-  const bpm = 60000 / bestPeriodMs;
-  const scoreMean = scoreSum / scoreCount;
-  const scoreStd = Math.sqrt(Math.max(0, scoreSqSum / scoreCount - scoreMean * scoreMean));
-  const confidence = clamp01(scoreStd > 1e-8 ? (bestScore - scoreMean) / (scoreStd * 4) : 0);
-  return { bpm, confidence };
-};
-
-const evaluateTempo = (runtime: ChannelRuntime) => {
-  const candidate = findDominantTempo({
-    buffer: runtime.noveltyBuffer,
-    filled: runtime.noveltyFilled,
-    bufferIndex: runtime.noveltyIndex,
-    hopMs: NOVELTY_HOP_MS,
-    minBpm: TEMPO_MIN_BPM,
-    maxBpm: TEMPO_MAX_BPM,
-    minFrames: TEMPO_MIN_FRAMES,
-  });
-  if (!candidate) return;
-  const { bpm: candidateBpm, confidence } = candidate;
-
-  if (runtime.tempoBpm == null) {
-    runtime.tempoBpm = candidateBpm;
-    runtime.tempoConfidence = Math.max(0.1, confidence);
-    return;
-  }
-  const smoothing = 0.2 + confidence * 0.45;
-  const currentBpm = runtime.tempoBpm;
-  const halfCandidate = candidateBpm / 2;
-  const doubleCandidate = candidateBpm * 2;
-  const bestAligned = [candidateBpm, halfCandidate, doubleCandidate]
-    .filter((bpm) => bpm >= TEMPO_MIN_BPM && bpm <= TEMPO_MAX_BPM)
-    .reduce(
-      (best, bpm) => (Math.abs(bpm - currentBpm) < Math.abs(best - currentBpm) ? bpm : best),
-      candidateBpm,
-    );
-  runtime.tempoBpm = currentBpm * (1 - smoothing) + bestAligned * smoothing;
-  runtime.tempoConfidence = runtime.tempoConfidence * 0.7 + confidence * 0.3;
-};
-
-const createStream = async (
-  source: AudioVizSource,
-  deviceId: string | null,
-  autoGainInput: boolean,
-) => {
-  if (source === "display") {
-    const stream = await navigator.mediaDevices.getDisplayMedia({
-      audio: true,
-      video: true,
-    });
-    if (stream.getAudioTracks().length === 0) {
-      stream.getTracks().forEach((track) => track.stop());
-      throw new Error("No audio track was shared. Choose a tab/window with audio enabled.");
-    }
-    return stream;
-  }
-
-  return navigator.mediaDevices.getUserMedia({
-    audio: {
-      ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
-      echoCancellation: false,
-      noiseSuppression: false,
-      // Browser-side AGC. `normalize` handles per-metric software range;
-      // this rides the raw input level before any metric is computed.
-      autoGainControl: autoGainInput,
-      channelCount: { ideal: 2 },
-    },
-    video: false,
-  });
-};
-
-export const bucketAverage = (arr: Uint8Array, start: number, end: number) => {
-  let total = 0;
-  let count = 0;
-  for (let i = start; i < end; i++) {
-    total += arr[i];
-    count += 1;
-  }
-  return count > 0 ? total / (count * 255) : 0;
-};
-
-export const zeroCrossRate = (arr: Uint8Array) => {
-  let crossings = 0;
-  let prev = arr[0] - 128;
-  for (let i = 1; i < arr.length; i++) {
-    const current = arr[i] - 128;
-    if ((prev >= 0 && current < 0) || (prev < 0 && current >= 0)) {
-      crossings += 1;
-    }
-    prev = current;
-  }
-  return crossings / arr.length;
-};
-
-export const spectralCentroid = (arr: Uint8Array) => {
-  let weighted = 0;
-  let total = 0;
-  for (let i = 0; i < arr.length; i++) {
-    const magnitude = arr[i] / 255;
-    weighted += i * magnitude;
-    total += magnitude;
-  }
-  return total > 0 ? weighted / (total * Math.max(1, arr.length - 1)) : 0;
-};
-
-export const stereoStats = (
-  leftFreq: Uint8Array | null,
-  rightFreq: Uint8Array | null,
-  leftTime: Uint8Array | null,
-  rightTime: Uint8Array | null,
-) => {
-  if (!leftFreq || !rightFreq) {
-    return { width: 0, balance: 0.5 };
-  }
-  const freqLength = Math.min(leftFreq.length, rightFreq.length);
-  let leftTotal = 0;
-  let rightTotal = 0;
-  for (let i = 0; i < freqLength; i++) {
-    leftTotal += leftFreq[i] / 255;
-    rightTotal += rightFreq[i] / 255;
-  }
-  const total = leftTotal + rightTotal;
-  const balance = total > 0 ? clamp01(((leftTotal - rightTotal) / total) * 0.5 + 0.5) : 0.5;
-
-  let width = 0;
-  if (leftTime && rightTime) {
-    const timeLength = Math.min(leftTime.length, rightTime.length);
-    let midSquared = 0;
-    let sideSquared = 0;
-    for (let i = 0; i < timeLength; i++) {
-      const l = (leftTime[i] - 128) / 128;
-      const r = (rightTime[i] - 128) / 128;
-      const mid = (l + r) * 0.5;
-      const side = (l - r) * 0.5;
-      midSquared += mid * mid;
-      sideSquared += side * side;
-    }
-    const midRms = Math.sqrt(midSquared / Math.max(1, timeLength));
-    const sideRms = Math.sqrt(sideSquared / Math.max(1, timeLength));
-    const denom = midRms + sideRms;
-    width = denom > 1e-5 ? sideRms / denom : 0;
-  }
-
-  return { width, balance };
+const createContext = () => {
+  const AudioContextCtor =
+    window.AudioContext ||
+    (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioContextCtor) throw new Error("AudioContext is not available in this browser.");
+  return new AudioContextCtor();
 };
 
 const startMeterLoop = (channel: AudioVizChannel) => {
-  const runtime = runtimes[channel];
-  if (!runtime.analyser) return;
+  const { analyser, leftAnalyser, rightAnalyser, audioContext } = runtimes[channel];
+  if (!analyser || !leftAnalyser || !rightAnalyser || !audioContext) return;
 
-  const freq = new Uint8Array(runtime.analyser.frequencyBinCount);
-  const time = new Uint8Array(runtime.analyser.fftSize);
-  const leftFreq = runtime.leftAnalyser
-    ? new Uint8Array(runtime.leftAnalyser.frequencyBinCount)
-    : null;
-  const rightFreq = runtime.rightAnalyser
-    ? new Uint8Array(runtime.rightAnalyser.frequencyBinCount)
-    : null;
-  const leftTime = runtime.leftAnalyser ? new Uint8Array(runtime.leftAnalyser.fftSize) : null;
-  const rightTime = runtime.rightAnalyser ? new Uint8Array(runtime.rightAnalyser.fftSize) : null;
+  const spectrum = new Uint8Array(analyser.frequencyBinCount);
+  const time = new Uint8Array(analyser.fftSize);
+  const left = new Uint8Array(leftAnalyser.fftSize);
+  const right = new Uint8Array(rightAnalyser.fftSize);
+  let lastAt = performance.now();
 
   const frame = () => {
     const current = runtimes[channel];
     if (!current.analyser) return;
-
-    current.analyser.getByteFrequencyData(freq);
-    current.analyser.getByteTimeDomainData(time);
-    current.leftAnalyser?.getByteFrequencyData(leftFreq!);
-    current.rightAnalyser?.getByteFrequencyData(rightFreq!);
-    current.leftAnalyser?.getByteTimeDomainData(leftTime!);
-    current.rightAnalyser?.getByteTimeDomainData(rightTime!);
-
-    let rms = 0;
-    for (let i = 0; i < time.length; i++) {
-      const centered = (time[i] - 128) / 128;
-      rms += centered * centered;
-    }
-    const level = clamp01(Math.sqrt(rms / time.length) * 1.8);
-    const subKick = bucketAverage(freq, 0, Math.max(1, Math.floor(freq.length * 0.025)));
-    const bass = bucketAverage(freq, 0, Math.max(2, Math.floor(freq.length * 0.08)));
-    const mid = bucketAverage(
-      freq,
-      Math.floor(freq.length * 0.08),
-      Math.max(3, Math.floor(freq.length * 0.35)),
-    );
-    const treble = bucketAverage(freq, Math.floor(freq.length * 0.35), freq.length);
-    current.bassEnvelope = current.bassEnvelope * 0.8 + bass * 0.2;
-    current.midEnvelope = current.midEnvelope * 0.84 + mid * 0.16;
-    current.trebleEnvelope = current.trebleEnvelope * 0.88 + treble * 0.12;
-
-    let flux = 0;
-    if (current.prevFreq) {
-      for (let i = 0; i < freq.length; i++) {
-        flux += Math.max(0, freq[i] / 255 - current.prevFreq[i]);
-      }
-      flux /= freq.length;
-    }
-    current.prevFreq = Float32Array.from(freq, (value) => value / 255);
-    const spectralFlux = clamp01(flux * 4);
-    current.onsetEma = current.onsetEma * 0.9 + spectralFlux * 0.1;
-    const onset = clamp01((spectralFlux - current.onsetEma) * 6);
-
-    const nowForNovelty = performance.now();
-    if (nowForNovelty - current.noveltyLastSampleAt >= NOVELTY_HOP_MS) {
-      current.noveltyLastSampleAt = nowForNovelty;
-      const novelty = Math.max(0, spectralFlux - current.onsetEma);
-      current.noveltyBuffer[current.noveltyIndex] = novelty;
-      current.noveltyIndex = (current.noveltyIndex + 1) % current.noveltyBuffer.length;
-      if (current.noveltyFilled < current.noveltyBuffer.length) current.noveltyFilled += 1;
-      if (nowForNovelty - current.tempoLastEvalAt >= TEMPO_EVAL_INTERVAL_MS) {
-        current.tempoLastEvalAt = nowForNovelty;
-        evaluateTempo(current);
-      }
-    }
-
-    current.levelEma = current.levelEma * 0.82 + level * 0.18;
-    const pulse = clamp01((level - current.levelEma) * 5);
-    current.peakDecay = Math.max(level, current.peakDecay * 0.93);
-    const centroid = spectralCentroid(freq);
-    const bandRatio = clamp01(bass / Math.max(0.05, treble + 0.05));
-    const { width: stereoWidth, balance: stereoBalance } = stereoStats(
-      leftFreq,
-      rightFreq,
-      leftTime,
-      rightTime,
-    );
-    const roughness = clamp01((zeroCrossRate(time) * 1.5 + treble * 0.7) / 2.2);
-    const harmonic = clamp01((1 - spectralFlux) * (0.35 + mid * 0.65));
-    const percussive = clamp01(onset * 0.7 + pulse * 0.3);
     const now = performance.now();
-    const overrideBpm =
-      current.snapshot.bpmOverride != null && current.snapshot.bpmOverride > 0
-        ? current.snapshot.bpmOverride
-        : null;
-    const msSinceLastBeat =
-      current.lastBeatAt == null ? Number.POSITIVE_INFINITY : now - current.lastBeatAt;
-    const beatEnergy = Math.max(
-      subKick * 1.35 + pulse * 0.85,
-      bass * 0.95 + onset * 1.15,
-      percussive * 1.2 + level * 0.45,
-    );
-    const bassFloor = current.bassEnvelope * 1.3 + 0.04;
-    const energyFloor = Math.max(0.3, current.levelEma * 1.7 + current.onsetEma * 4.5);
-    const beatTriggered =
-      msSinceLastBeat >= MIN_BEAT_INTERVAL_MS &&
-      ((subKick > 0.07 && pulse > 0.06) ||
-        (onset > 0.12 && bass > bassFloor) ||
-        beatEnergy > energyFloor);
+    analyser.getByteFrequencyData(spectrum);
+    analyser.getByteTimeDomainData(time);
+    leftAnalyser.getByteTimeDomainData(left);
+    rightAnalyser.getByteTimeDomainData(right);
 
-    if (overrideBpm != null) {
-      const overrideBeatIntervalMs = 60000 / overrideBpm;
-      if (current.lastBeatAt == null) {
-        current.lastBeatAt = now;
-        current.beatPulse = 1;
-        current.beatHold = 1;
-      } else if (now - current.lastBeatAt >= overrideBeatIntervalMs) {
-        const beatsElapsed = Math.max(
-          1,
-          Math.floor((now - current.lastBeatAt) / overrideBeatIntervalMs),
-        );
-        current.lastBeatAt += beatsElapsed * overrideBeatIntervalMs;
-        current.beatPulse = 1;
-        current.beatHold = 1;
-      } else {
-        current.beatPulse *= 0.72;
-        current.beatHold *= 0.9;
-      }
-      current.beatConfidence = 1;
-      current.beatIntervalEma = overrideBeatIntervalMs;
-    } else if (beatTriggered) {
-      if (current.lastBeatAt != null) {
-        const interval = now - current.lastBeatAt;
-        if (interval >= MIN_BEAT_INTERVAL_MS && interval < MAX_BEAT_INTERVAL_MS) {
-          current.beatIntervalEma =
-            current.beatIntervalEma == null
-              ? interval
-              : current.beatIntervalEma * 0.8 + interval * 0.2;
-          const error =
-            current.beatIntervalEma == null ? 0 : Math.abs(interval - current.beatIntervalEma);
-          current.beatConfidence = clamp01(1 - error / Math.max(180, current.beatIntervalEma || 1));
-        }
-      }
-      current.lastBeatAt = now;
-      current.beatPulse = 1;
-      current.beatHold = 1;
-    } else {
-      current.beatPulse *= 0.72;
-      current.beatHold *= 0.9;
-      current.beatConfidence *= 0.992;
-      if (current.lastBeatAt != null && now - current.lastBeatAt > BPM_RESET_IDLE_MS) {
-        resetIdleBeatState(current);
-      }
-    }
-    const detectedBeatBpm = current.tempoBpm;
-    const detectedBpm = overrideBpm ?? detectedBeatBpm;
-    const effectiveBpm = detectedBpm;
-    const effectiveBeatIntervalMs =
-      effectiveBpm != null && effectiveBpm > 0 ? 60000 / effectiveBpm : null;
-    current.subKickEma = current.subKickEma * 0.85 + subKick * 0.15;
-
-    let tempoPhase = 0;
-    let barPhase = 0;
-    let barBeat = 0;
-    if (effectiveBeatIntervalMs != null && effectiveBeatIntervalMs > 0) {
-      const barIntervalMs = effectiveBeatIntervalMs * BEATS_PER_BAR;
-      if (beatTriggered) {
-        let advancedCycles = 0;
-        if (current.tempoPhaseAnchor == null) {
-          current.tempoPhaseAnchor = now;
-          current.downbeatAnchor = now;
-          current.beatsSinceAnchor = 0;
-          current.subKickEmaAtBeat = subKick;
-        } else {
-          const elapsed = now - current.tempoPhaseAnchor;
-          const cycles = elapsed / effectiveBeatIntervalMs;
-          const nearestWhole = Math.round(cycles);
-          const drift = Math.abs(cycles - nearestWhole);
-          if (nearestWhole >= 1 && drift < 0.22) {
-            current.tempoPhaseAnchor += nearestWhole * effectiveBeatIntervalMs;
-            advancedCycles = nearestWhole;
-          }
-        }
-
-        current.subKickEmaAtBeat = current.subKickEmaAtBeat * 0.75 + subKick * 0.25;
-        current.beatsSinceAnchor += advancedCycles;
-
-        const kickPeak = subKick > Math.max(0.08, current.subKickEmaAtBeat * 1.35);
-        const clearOfRecentAnchor = current.beatsSinceAnchor >= 2;
-        if (current.downbeatAnchor == null || (kickPeak && clearOfRecentAnchor)) {
-          current.downbeatAnchor = current.tempoPhaseAnchor ?? now;
-          current.beatsSinceAnchor = 0;
-        }
-      }
-      const phaseAnchor = current.tempoPhaseAnchor ?? current.lastBeatAt ?? now;
-      tempoPhase = ((now - phaseAnchor) % effectiveBeatIntervalMs) / effectiveBeatIntervalMs;
-      if (tempoPhase < 0) tempoPhase += 1;
-
-      const barAnchor = current.downbeatAnchor ?? phaseAnchor;
-      barPhase = ((now - barAnchor) % barIntervalMs) / barIntervalMs;
-      if (barPhase < 0) barPhase += 1;
-      barBeat = Math.floor(barPhase * BEATS_PER_BAR) / (BEATS_PER_BAR - 1);
-    } else {
-      current.tempoPhaseAnchor = null;
-      current.downbeatAnchor = null;
-      current.beatsSinceAnchor = 0;
-    }
-
-    const rawMetrics: AudioVizMetricValues = {
-      level,
-      bass,
-      mid,
-      treble,
-      pulse,
-      beat: current.beatPulse,
-      bpm: clamp01((effectiveBpm ?? 0) / BPM_NORMALIZATION_MAX),
-      beatHold: current.beatHold,
-      onset,
-      spectralCentroid: centroid,
-      spectralFlux,
-      bandRatio,
-      stereoWidth: clamp01(stereoWidth * 1.6),
-      stereoBalance,
-      zeroCrossing: clamp01(zeroCrossRate(time) * 4),
-      subKick,
-      bassEnvelope: current.bassEnvelope,
-      midEnvelope: current.midEnvelope,
-      trebleEnvelope: current.trebleEnvelope,
-      peakDecay: current.peakDecay,
-      roughness,
-      harmonic,
-      percussive,
-      tempoPhase,
-      barPhase,
-      barBeat,
-      beatConfidence: overrideBpm != null ? 1 : current.tempoConfidence,
-    };
-
+    const bpmOverride = tempoOverride(current.snapshot);
+    const result = current.analysis.process({
+      now,
+      spectrum,
+      time,
+      left,
+      right,
+      sampleRate: audioContext.sampleRate,
+      bpmOverride,
+    });
+    const rawMetrics: AudioVizMetricValues = result.metrics;
     const normalizedMetrics = Object.fromEntries(
-      METRIC_KEYS.map((metric) => [metric, normalizeMetric(current, metric, rawMetrics[metric])]),
+      METRIC_KEYS.map((metric) => [
+        metric,
+        normalizeMetric(current, metric, rawMetrics[metric], now - lastAt),
+      ]),
     ) as AudioVizMetricValues;
-    const metrics = current.snapshot.normalize ? normalizedMetrics : rawMetrics;
+    lastAt = now;
 
-    const warmupProgress = clamp01(current.noveltyFilled / TEMPO_MIN_FRAMES);
     let tempoStatus: TempoStatus;
-    if (overrideBpm != null) {
-      tempoStatus = "locked";
-    } else if (warmupProgress < 1) {
-      tempoStatus = "warmup";
-    } else if (current.levelEma < 0.015) {
-      tempoStatus = "silent";
-    } else if (current.tempoBpm == null) {
-      tempoStatus = "searching";
-    } else {
-      tempoStatus = "locked";
-    }
+    if (bpmOverride != null && bpmOverride > 0) tempoStatus = "locked";
+    else if (!result.isAudible) tempoStatus = "silent";
+    else if (result.detectedBpm !== null) tempoStatus = "locked";
+    else tempoStatus = result.warmupProgress < 1 ? "warmup" : "searching";
 
     updateSnapshot(channel, {
       status: "live",
       error: null,
-      detectedBpm: effectiveBpm,
+      detectedBpm: result.detectedBpm,
       tempoStatus,
-      tempoWarmupProgress: warmupProgress,
+      tempoWarmupProgress: result.warmupProgress,
       rawMetrics,
       normalizedMetrics,
-      metrics,
+      metrics: current.snapshot.normalize ? normalizedMetrics : rawMetrics,
     });
 
     current.frameHandle = requestAnimationFrame(frame);
   };
 
-  runtime.frameHandle = requestAnimationFrame(frame);
+  runtimes[channel].frameHandle = requestAnimationFrame(frame);
 };
 
 const startRuntime = async (channel: AudioVizChannel) => {
   const requestToken = runtimes[channel].requestToken + 1;
   runtimes[channel].requestToken = requestToken;
   const initialSnapshot = runtimes[channel].snapshot;
-  const { enabled, source, normalize, autoGainInput, deviceId } = initialSnapshot;
+  const { enabled, source, normalize, autoGainInput, deviceId, file } = initialSnapshot;
   await stopRuntime(channel);
 
   if (runtimes[channel].requestToken !== requestToken) return;
@@ -846,71 +353,73 @@ const startRuntime = async (channel: AudioVizChannel) => {
   updateSnapshot(channel, { enabled: true, status: "connecting", error: null, normalize });
 
   try {
-    const stream = await createStream(source, deviceId, autoGainInput);
-    if (runtimes[channel].requestToken !== requestToken) {
-      stream.getTracks().forEach((track) => track.stop());
-      return;
+    if (source === "file") {
+      // One file heard twice, out of step, would be noise.
+      const other = channel === "chain" ? "screensaver" : "chain";
+      if (runtimes[other].snapshot.enabled && runtimes[other].snapshot.source === "file") {
+        await updateAudioVizChannel(other, { enabled: false });
+      }
     }
-    const AudioContextCtor =
-      window.AudioContext ||
-      (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioContextCtor) {
-      stream.getTracks().forEach((track) => track.stop());
-      throw new Error("AudioContext is not available in this browser.");
-    }
-
-    const audioContext = new AudioContextCtor();
+    const { context: audioContext, opened } = await openAudioSource(
+      {
+        source,
+        deviceId,
+        autoGainInput,
+        file: file ?? null,
+        video: openVideo,
+        bpm: tempoOverride(initialSnapshot) ?? STEADY_BEAT_BPM,
+      },
+      createContext,
+    );
     if (runtimes[channel].requestToken !== requestToken) {
-      stream.getTracks().forEach((track) => track.stop());
+      opened.close();
       void audioContext.close().catch(() => {});
       return;
     }
     const analyser = audioContext.createAnalyser();
-    analyser.fftSize = 1024;
-    analyser.smoothingTimeConstant = 0.82;
+    analyser.fftSize = 2048;
+    analyser.minDecibels = SPECTRUM_MIN_DB;
+    analyser.maxDecibels = SPECTRUM_MAX_DB;
+    // The browser smooths per read, which depends on the frame rate. The analysis does its own.
+    analyser.smoothingTimeConstant = 0;
 
     const leftAnalyser = audioContext.createAnalyser();
-    leftAnalyser.fftSize = 512;
-    leftAnalyser.smoothingTimeConstant = 0.82;
+    leftAnalyser.fftSize = 1024;
     const rightAnalyser = audioContext.createAnalyser();
-    rightAnalyser.fftSize = 512;
-    rightAnalyser.smoothingTimeConstant = 0.82;
+    rightAnalyser.fftSize = 1024;
 
-    const sourceNode = audioContext.createMediaStreamSource(stream);
+    const sourceNode = opened.node;
     const splitter = audioContext.createChannelSplitter(2);
     sourceNode.connect(analyser);
-    sourceNode.connect(splitter);
+    // Copies a mono input to both sides. The splitter alone would leave the right one silent.
+    const stereo = audioContext.createGain();
+    stereo.channelCount = 2;
+    stereo.channelCountMode = "explicit";
+    sourceNode.connect(stereo);
+    stereo.connect(splitter);
     splitter.connect(leftAnalyser, 0);
     splitter.connect(rightAnalyser, 1);
 
     const runtime = runtimes[channel];
-    if (runtime.requestToken !== requestToken) {
-      stream.getTracks().forEach((track) => track.stop());
-      void audioContext.close().catch(() => {});
-      return;
-    }
-    runtime.stream = stream;
+    runtime.opened = opened;
     runtime.audioContext = audioContext;
     runtime.analyser = analyser;
     runtime.leftAnalyser = leftAnalyser;
     runtime.rightAnalyser = rightAnalyser;
-    runtime.sourceNode = sourceNode;
     runtime.splitter = splitter;
 
-    const audioTrack = stream.getAudioTracks()[0] ?? null;
-    const settings = audioTrack?.getSettings?.();
     updateSnapshot(channel, {
       enabled: true,
       source,
       normalize,
-      deviceId:
-        typeof settings?.deviceId === "string" ? settings.deviceId : runtime.snapshot.deviceId,
-      deviceLabel: audioTrack?.label || (source === "microphone" ? "Microphone" : "Shared audio"),
+      deviceId: (source === "microphone" && opened.deviceId) || runtime.snapshot.deviceId,
+      deviceLabel: opened.label,
       status: "live",
       error: null,
     });
 
-    for (const track of stream.getTracks()) {
+    // A video that is replaced ends its tracks, and the next one is picked up.
+    for (const track of source === "video" ? [] : opened.tracks) {
       track.addEventListener(
         "ended",
         () => {
@@ -921,6 +430,8 @@ const startRuntime = async (channel: AudioVizChannel) => {
       );
     }
 
+    // Contexts made without a click, as when a slideshow starts by itself, begin suspended.
+    if (audioContext.state === "suspended") void audioContext.resume().catch(() => {});
     startMeterLoop(channel);
   } catch (error) {
     if (runtimes[channel].requestToken !== requestToken) return;
@@ -971,7 +482,7 @@ if (typeof window !== "undefined") {
       return { min, max, meanAbs: sumAbs / buf.length, sample: Array.from(buf.slice(0, 16)) };
     },
     trackSettings: (channel: AudioVizChannel = "chain") => {
-      const tracks = runtimes[channel].stream?.getAudioTracks() ?? [];
+      const tracks = runtimes[channel].opened?.tracks ?? [];
       return tracks.map((track) => ({
         label: track.label,
         enabled: track.enabled,
@@ -1033,7 +544,7 @@ if (typeof window !== "undefined") {
           sideRms: +Math.sqrt(sideSq / lt.length).toFixed(4),
         };
       }
-      const tracks = runtime.stream?.getAudioTracks() ?? [];
+      const tracks = runtime.opened?.tracks ?? [];
       const snapshot = runtime.snapshot;
       return {
         channel,
@@ -1060,12 +571,7 @@ if (typeof window !== "undefined") {
         })),
         analyser: timeStats,
         stereo: stereoStats,
-        tempo: {
-          bpm: runtime.tempoBpm,
-          confidence: +runtime.tempoConfidence.toFixed(3),
-          noveltyFilled: runtime.noveltyFilled,
-          noveltyBufferSize: runtime.noveltyBuffer.length,
-        },
+        tempo: runtime.analysis.inspect(),
       };
     },
   };
@@ -1103,28 +609,42 @@ export const updateAudioVizChannel = async (
     "enabled" in partial ||
     "source" in partial ||
     "deviceId" in partial ||
+    "file" in partial ||
     "autoGainInput" in partial;
   updateSnapshot(channel, partial);
   if (shouldRestart) {
     await startRuntime(channel);
+  } else if ("bpmOverride" in partial) {
+    const { opened, snapshot } = runtimes[channel];
+    opened?.setTempo?.(tempoOverride(snapshot) ?? STEADY_BEAT_BPM);
   }
 };
+
+/** Tells the "video" source what is open, now and whenever that changes. */
+export const setAudioVizVideo = (video: HTMLVideoElement | null) => {
+  if (video === openVideo) return;
+  openVideo = video;
+  for (const channel of ["chain", "screensaver"] as const) {
+    const { source, enabled, status } = runtimes[channel].snapshot;
+    // Tries again after a silent video too.
+    if (source === "video" && (enabled || status === "error")) {
+      void updateAudioVizChannel(channel, { enabled: true });
+    }
+  }
+};
+
+export const getAudioVizVideo = () => openVideo;
 
 export const resetAudioVizTempo = async (
   channel: AudioVizChannel,
   options?: { clearOverride?: boolean },
 ) => {
   const runtime = runtimes[channel];
-  resetTempoState(runtime);
+  runtime.analysis.resetTempo();
   runtime.normalizerLow = {};
   runtime.normalizerHigh = {};
-  runtime.peakDecay = 0;
-  runtime.noveltyBuffer.fill(0);
-  runtime.noveltyFilled = 0;
-  runtime.noveltyIndex = 0;
-  runtime.tempoBpm = null;
-  runtime.tempoConfidence = 0;
   const clearOverride = options?.clearOverride ?? false;
+  if (clearOverride) runtime.opened?.setTempo?.(STEADY_BEAT_BPM);
   const bpmOverride = clearOverride ? null : runtime.snapshot.bpmOverride;
   const bpmValue =
     bpmOverride != null && bpmOverride > 0 ? clamp01(bpmOverride / BPM_NORMALIZATION_MAX) : 0;
@@ -1187,6 +707,10 @@ export const subscribeGlobalAudioVizModulation = (listener: (channel: AudioVizCh
   return () => globalModulationTarget.removeEventListener("change", handleChange);
 };
 
+/** False once the filter of an "entryId:option" target has left the chain. */
+export const hasTarget = (chain: { id: string }[], target: string) =>
+  !target.includes(":") || chain.some((entry) => target.startsWith(`${entry.id}:`));
+
 export const setGlobalAudioVizModulation = (
   channel: AudioVizChannel,
   modulation: GlobalAudioVizModulation | null,
@@ -1197,3 +721,22 @@ export const setGlobalAudioVizModulation = (
     new CustomEvent<AudioVizChannel>("change", { detail: channel }),
   );
 };
+
+/** Resolves on the next beat a channel hears, or at once when there is none to wait for. */
+export const nextBeat = (channel: AudioVizChannel) =>
+  new Promise<void>((resolve) => {
+    const { detectedBpm, status } = runtimes[channel].snapshot;
+    if (status !== "live" || !detectedBpm) {
+      resolve();
+      return;
+    }
+    const finish = () => {
+      clearTimeout(timer);
+      unsubscribe();
+      resolve();
+    };
+    const timer = setTimeout(finish, 1500);
+    const unsubscribe = subscribeAudioViz((changed) => {
+      if (changed === channel && runtimes[channel].snapshot.rawMetrics.beat === 1) finish();
+    });
+  });

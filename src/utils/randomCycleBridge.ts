@@ -1,10 +1,18 @@
+import type { AudioVizChannel } from "./audioVizBridge";
+
+/** While set, swaps wait for the next beat heard on this channel. */
+let cycleBeatChannel: AudioVizChannel | null = null;
+export const setCycleBeatChannel = (channel: AudioVizChannel | null) => {
+  cycleBeatChannel = channel;
+};
+export const getCycleBeatChannel = () => cycleBeatChannel;
+
 const randomCycleEventTarget = new EventTarget();
 const screensaverCycleEventTarget = new EventTarget();
 
 let currentRandomCycleSeconds: number | null = null;
 let lastRandomCycleSeconds: number | null = null;
 let currentScreensaverCycleSeconds: number | null = null;
-let lastScreensaverCycleSeconds: number | null = null;
 let lastScreensaverChainSwapAt: number | null = null;
 let lastScreensaverVideoSwapAt: number | null = null;
 
@@ -31,17 +39,9 @@ export const getLastRandomCycleSeconds = () => lastRandomCycleSeconds;
 
 export const getCurrentScreensaverCycleSeconds = () => currentScreensaverCycleSeconds;
 
-export const getLastScreensaverCycleSeconds = () => lastScreensaverCycleSeconds;
-
 export const setRememberedRandomCycleSeconds = (seconds: number | null) => {
   if (seconds != null && seconds > 0) {
     lastRandomCycleSeconds = seconds;
-  }
-};
-
-export const setRememberedScreensaverCycleSeconds = (seconds: number | null) => {
-  if (seconds != null && seconds > 0) {
-    lastScreensaverCycleSeconds = seconds;
   }
 };
 
@@ -52,7 +52,6 @@ export const syncRandomCycleSeconds = (seconds: number | null) => {
 
 export const syncScreensaverCycleSeconds = (seconds: number | null) => {
   currentScreensaverCycleSeconds = seconds != null && seconds > 0 ? seconds : null;
-  setRememberedScreensaverCycleSeconds(currentScreensaverCycleSeconds);
 };
 
 export const dispatchRandomCycleSeconds = (seconds: number | null) => {

@@ -7,17 +7,14 @@ import {
   getCurrentScreensaverCycleSeconds,
   getLastRandomCycleSeconds,
   getLastScreensaverChainSwapAt,
-  getLastScreensaverCycleSeconds,
   getLastScreensaverVideoSwapAt,
   notifyScreensaverChainSwap,
   notifyScreensaverVideoSwap,
   resetScreensaverSwapMarkers,
   setRememberedRandomCycleSeconds,
-  setRememberedScreensaverCycleSeconds,
   subscribeRandomCycleSeconds,
   subscribeScreensaverCycleSeconds,
   syncRandomCycleSeconds,
-  syncScreensaverCycleSeconds,
 } from "utils/randomCycleBridge";
 
 beforeEach(() => {
@@ -88,7 +85,6 @@ describe("screensaver cycle seconds", () => {
     dispatchScreensaverCycleSeconds(2);
     expect(getCurrentRandomCycleSeconds()).toBe(5);
     expect(getCurrentScreensaverCycleSeconds()).toBe(2);
-    expect(getLastScreensaverCycleSeconds()).toBe(2);
   });
 
   it("subscribers receive screensaver changes only", () => {
@@ -102,16 +98,6 @@ describe("screensaver cycle seconds", () => {
     unsubS();
     expect(saver).toEqual([7]);
     expect(random).toEqual([8]);
-  });
-
-  it("syncScreensaverCycleSeconds and setRememberedScreensaverCycleSeconds behave symmetrically with random", () => {
-    syncScreensaverCycleSeconds(4);
-    expect(getCurrentScreensaverCycleSeconds()).toBe(4);
-    expect(getLastScreensaverCycleSeconds()).toBe(4);
-    setRememberedScreensaverCycleSeconds(null);
-    expect(getLastScreensaverCycleSeconds()).toBe(4);
-    setRememberedScreensaverCycleSeconds(12);
-    expect(getLastScreensaverCycleSeconds()).toBe(12);
   });
 });
 

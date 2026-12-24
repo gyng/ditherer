@@ -1,11 +1,5 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
 import {
-  bucketAverage,
-  zeroCrossRate,
-  spectralCentroid,
-  stereoStats,
-  computeAdaptiveRange,
-  findDominantTempo,
   getAudioVizMetricValue,
   getAudioVizMetricValueForMode,
   getAudioVizSnapshot,
@@ -161,216 +155,6 @@ const makeSnapshot = (overrides: Partial<AudioVizSnapshot> = {}): AudioVizSnapsh
     beatConfidence: 0,
   },
   ...overrides,
-});
-
-describe("bucketAverage", () => {
-  it("returns the average over the slice divided by 255", () => {
-    const arr = new Uint8Array([0, 0, 255, 255, 128, 128]);
-    // range [2, 4) → values 255, 255 → avg 255 / 255 = 1
-    expect(bucketAverage(arr, 2, 4)).toBe(1);
-    // range [0, 2) → 0 / 255 = 0
-    expect(bucketAverage(arr, 0, 2)).toBe(0);
-    // range [4, 6) → 128 / 255
-    expect(bucketAverage(arr, 4, 6)).toBeCloseTo(128 / 255, 5);
-  });
-
-  it("returns 0 for an empty slice", () => {
-    const arr = new Uint8Array([100, 200, 50]);
-    expect(bucketAverage(arr, 1, 1)).toBe(0);
-  });
-});
-
-describe("zeroCrossRate", () => {
-  it("counts sign changes around the 128 midpoint", () => {
-    // alternating 0, 255 → 4 crossings (between every pair) / 5 samples
-    const arr = new Uint8Array([0, 255, 0, 255, 0]);
-    expect(zeroCrossRate(arr)).toBeCloseTo(4 / 5, 5);
-  });
-
-  it("is zero for a DC signal at 128", () => {
-    const arr = new Uint8Array(64).fill(128);
-    expect(zeroCrossRate(arr)).toBe(0);
-  });
-
-  it("handles constant non-center signal without false crossings", () => {
-    const arr = new Uint8Array(32).fill(50);
-    expect(zeroCrossRate(arr)).toBe(0);
-  });
-});
-
-describe("spectralCentroid", () => {
-  it("returns 0 for a zero spectrum", () => {
-    expect(spectralCentroid(new Uint8Array(32))).toBe(0);
-  });
-
-  it("lands near the low end when only low bins have energy", () => {
-    const arr = new Uint8Array(32);
-    arr[0] = 255;
-    arr[1] = 255;
-    // Weighted mean of indices [0,1] normalized by length-1 (31) → ~0.5/31
-    expect(spectralCentroid(arr)).toBeLessThan(0.05);
-  });
-
-  it("lands near the high end when only high bins have energy", () => {
-    const arr = new Uint8Array(32);
-    arr[30] = 255;
-    arr[31] = 255;
-    expect(spectralCentroid(arr)).toBeGreaterThan(0.9);
-  });
-
-  it("lands near the middle for a flat spectrum", () => {
-    const arr = new Uint8Array(32).fill(128);
-    const value = spectralCentroid(arr);
-    expect(value).toBeGreaterThan(0.45);
-    expect(value).toBeLessThan(0.55);
-  });
-});
-
-describe("stereoStats", () => {
-  it("returns zero width and centred balance when no frequency data is supplied", () => {
-    const stats = stereoStats(null, null, null, null);
-    expect(stats.width).toBe(0);
-    expect(stats.balance).toBe(0.5);
-  });
-
-  it("returns zero width and centred balance for mono identical channels", () => {
-    const freq = new Uint8Array([100, 100, 100, 100]);
-    const time = new Uint8Array(32).fill(200);
-    const stats = stereoStats(freq, freq.slice(), time, time.slice());
-    expect(stats.width).toBe(0);
-    expect(stats.balance).toBeCloseTo(0.5, 5);
-  });
-
-  it("returns non-zero width when left and right time domains differ", () => {
-    const freqL = new Uint8Array([200, 200, 200, 200]);
-    const freqR = new Uint8Array([100, 100, 100, 100]);
-    // Left time swings +0.5 around 128, right swings -0.5 → big side component
-    const timeL = new Uint8Array([64, 192, 64, 192, 64, 192, 64, 192]);
-    const timeR = new Uint8Array([192, 64, 192, 64, 192, 64, 192, 64]);
-    const stats = stereoStats(freqL, freqR, timeL, timeR);
-    expect(stats.width).toBeGreaterThan(0.5);
-    // Left has more total frequency energy → balance > 0.5
-    expect(stats.balance).toBeGreaterThan(0.55);
-  });
-
-  it("balances toward right when right has more energy", () => {
-    const freqL = new Uint8Array([50, 50, 50]);
-    const freqR = new Uint8Array([200, 200, 200]);
-    const stats = stereoStats(freqL, freqR, null, null);
-    expect(stats.balance).toBeLessThan(0.45);
-  });
-});
-
-describe("computeAdaptiveRange", () => {
-  it("initializes both bounds to the first sample", () => {
-    const result = computeAdaptiveRange(0.5, undefined, undefined);
-    expect(result.low).toBeCloseTo(0.5, 5);
-    expect(result.high).toBeCloseTo(0.5, 5);
-    // Span falls back to minimum, so normalized is 1 when value == high
-    expect(result.normalized).toBeCloseTo(1, 5);
-  });
-
-  it("snaps the high bound up immediately on a new peak", () => {
-    const result = computeAdaptiveRange(0.9, 0.1, 0.2);
-    expect(result.high).toBe(0.9);
-  });
-
-  it("snaps the low bound down immediately on a new valley", () => {
-    const result = computeAdaptiveRange(0.0, 0.3, 0.9);
-    expect(result.low).toBe(0.0);
-  });
-
-  it("decays the unused bound slowly toward the current value", () => {
-    // prevHigh = 1.0, value = 0.0. High should creep down by <= release factor.
-    const result = computeAdaptiveRange(0.0, 0.0, 1.0);
-    expect(result.high).toBeGreaterThan(0.99);
-    expect(result.high).toBeLessThan(1.0);
-  });
-
-  it("clamps the normalized output to [0, 1]", () => {
-    const below = computeAdaptiveRange(-10, 0, 1);
-    expect(below.normalized).toBe(0);
-    const above = computeAdaptiveRange(10, 0, 1);
-    expect(above.normalized).toBe(1);
-  });
-});
-
-describe("findDominantTempo", () => {
-  const makeNoveltyBuffer = (bufferLen: number, periodSamples: number, pulseWidth = 1) => {
-    const buf = new Float32Array(bufferLen);
-    for (let i = 0; i < bufferLen; i++) {
-      const phase = i % periodSamples;
-      buf[i] = phase < pulseWidth ? 1 : 0;
-    }
-    return buf;
-  };
-
-  it("returns null when the buffer is not filled enough", () => {
-    const buffer = new Float32Array(200);
-    const result = findDominantTempo({
-      buffer,
-      filled: 10,
-      bufferIndex: 10,
-      hopMs: 23,
-      minBpm: 60,
-      maxBpm: 180,
-      minFrames: 100,
-    });
-    expect(result).toBeNull();
-  });
-
-  it("returns null when the signal has no variance", () => {
-    const buffer = new Float32Array(300).fill(0.3);
-    const result = findDominantTempo({
-      buffer,
-      filled: 300,
-      bufferIndex: 0,
-      hopMs: 23,
-      minBpm: 60,
-      maxBpm: 180,
-      minFrames: 100,
-    });
-    expect(result).toBeNull();
-  });
-
-  it("recovers a 120 BPM periodic signal", () => {
-    // At hopMs=23ms, 120 BPM = 500ms period = ~21.74 samples
-    const periodSamples = Math.round(500 / 23); // 22 samples
-    const buffer = makeNoveltyBuffer(350, periodSamples);
-    const result = findDominantTempo({
-      buffer,
-      filled: 350,
-      bufferIndex: 0,
-      hopMs: 23,
-      minBpm: 60,
-      maxBpm: 180,
-      minFrames: 200,
-    });
-    expect(result).not.toBeNull();
-    // 22 samples * 23ms = 506ms → 60000/506 ≈ 118.58 BPM
-    expect(result!.bpm).toBeGreaterThan(110);
-    expect(result!.bpm).toBeLessThan(130);
-    expect(result!.confidence).toBeGreaterThan(0);
-  });
-
-  it("recovers a 90 BPM periodic signal", () => {
-    // 90 BPM = 666.66ms → 29 samples at 23ms hop
-    const periodSamples = 29;
-    const buffer = makeNoveltyBuffer(350, periodSamples);
-    const result = findDominantTempo({
-      buffer,
-      filled: 350,
-      bufferIndex: 0,
-      hopMs: 23,
-      minBpm: 60,
-      maxBpm: 180,
-      minFrames: 200,
-    });
-    expect(result).not.toBeNull();
-    // 29 * 23 = 667ms → ~89.9 BPM
-    expect(result!.bpm).toBeGreaterThan(82);
-    expect(result!.bpm).toBeLessThan(98);
-  });
 });
 
 describe("getAudioVizMetricValue", () => {
@@ -561,6 +345,8 @@ describe("audio channel configuration", () => {
     const close = vi.fn().mockResolvedValue(undefined);
     class FakeAudioContext {
       state = "running";
+      sampleRate = 48_000;
+      createGain = () => ({ connect, disconnect });
       createAnalyser = makeAnalyser;
       createMediaStreamSource = () => ({ connect, disconnect });
       createChannelSplitter = () => ({ connect, disconnect });
@@ -678,43 +464,17 @@ describe("audio channel configuration", () => {
     expect(runtime.disconnect).toHaveBeenCalled();
   });
 
-  it("tracks periodic onsets through warmup into a stable tempo and phase grid", async () => {
-    let now = 0;
-    vi.spyOn(performance, "now").mockImplementation(() => now);
-    const runtime = installRuntime({
-      frequencyPattern: (buffer, frame, analyserIndex) => {
-        const pulse = analyserIndex === 0 && frame % 22 === 0;
-        buffer.fill(pulse ? 245 : 18);
-      },
-    });
-    await updateAudioVizChannel("chain", {
-      enabled: true,
-      source: "microphone",
-      normalize: true,
-      bpmOverride: null,
-    });
-
-    for (let frame = 0; frame < 360; frame += 1) {
-      now += 23;
-      const callback = runtime.callbacks.shift();
-      expect(callback).toBeTypeOf("function");
-      callback?.(now);
+  it("wakes a context that starts suspended", async () => {
+    const { AudioContextCtor } = installRuntime();
+    const resume = vi.fn().mockResolvedValue(undefined);
+    class Suspended extends AudioContextCtor {
+      state = "suspended";
+      resume = resume;
     }
-
-    const snapshot = getAudioVizSnapshot("chain");
-    expect(snapshot.tempoWarmupProgress).toBe(1);
-    expect(snapshot.detectedBpm).toBeGreaterThan(105);
-    expect(snapshot.detectedBpm).toBeLessThan(130);
-    expect(snapshot.tempoStatus).toBe("locked");
-    expect(snapshot.rawMetrics.tempoPhase).toBeGreaterThanOrEqual(0);
-    expect(snapshot.rawMetrics.tempoPhase).toBeLessThan(1);
-    expect(snapshot.rawMetrics.barPhase).toBeGreaterThanOrEqual(0);
-    expect(snapshot.metrics).toBe(snapshot.normalizedMetrics);
-
-    runtime.endedListeners[0]?.();
-    await vi.waitFor(() => expect(getAudioVizSnapshot("chain").enabled).toBe(false));
-    runtime.endedListeners[0]?.();
-    expect(getAudioVizSnapshot("chain").enabled).toBe(false);
+    Object.defineProperty(window, "AudioContext", { configurable: true, value: Suspended });
+    await updateAudioVizChannel("chain", { enabled: true, source: "microphone" });
+    expect(resume).toHaveBeenCalledOnce();
+    await updateAudioVizChannel("chain", { enabled: false });
   });
 
   it("reports display capture without audio as an actionable error", async () => {

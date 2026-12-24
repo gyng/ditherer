@@ -8,11 +8,19 @@ export type AutoVizTargetOption = {
   optionName?: string;
   targetLabel?: string;
   range?: number[];
+  /** What the setting is now, so a mix does not push it past an end. */
+  value?: unknown;
+  /** The filter is switched off, so nothing would show. */
+  filterOff?: boolean;
   step?: number;
   type?: string;
   visibleWhen?: ((options: Record<string, unknown>) => boolean) | undefined;
 };
 
+/**
+ * Leaves out sounds that hold still: the BPM and its confidence, and the stereo
+ * ones, which never move with a mono microphone.
+ */
 export const AUTO_VIZ_METRIC_GROUPS: Record<AutoVizMode, AudioVizMetric[]> = {
   balanced: [
     "beatHold",
@@ -51,9 +59,6 @@ export const AUTO_VIZ_METRIC_GROUPS: Record<AutoVizMode, AudioVizMetric[]> = {
     "bassEnvelope",
     "trebleEnvelope",
     "bandRatio",
-    "stereoWidth",
-    "stereoBalance",
-    "beatConfidence",
   ],
   chaotic: [
     "beat",
@@ -63,8 +68,6 @@ export const AUTO_VIZ_METRIC_GROUPS: Record<AutoVizMode, AudioVizMetric[]> = {
     "roughness",
     "zeroCrossing",
     "pulse",
-    "stereoWidth",
-    "stereoBalance",
     "spectralCentroid",
     "beatHold",
     "subKick",
@@ -315,6 +318,39 @@ export const pickMetricsForMode = (
   return slice;
 };
 
+/** Settings that restart, slow down or coarsen an effect instead of moving it. */
+const UNSUITABLE_PARAM =
+  /seed|quality|samples|iterations|octaves|passes|maxsteps|anim.?speed|fps|frame.?rate/i;
+/** Fewer than this many positions reads as a switch, not a movement. */
+const MIN_POSITIONS = 4;
+
+/** Whether sound could visibly move a setting. */
+const isSuitableTarget = ([key, { optionName, range, step, filterOff }]: readonly [
+  string,
+  AutoVizTargetOption,
+]) => {
+  if (filterOff || UNSUITABLE_PARAM.test(optionName || key)) return false;
+  return !range || !step || (range[1] - range[0]) / step + 1 >= MIN_POSITIONS;
+};
+
+/** The filter a target belongs to, or "" when there is only one. */
+const filterOf = (target: string) => target.slice(0, Math.max(0, target.lastIndexOf(":")));
+
+/** How many settings a mix connects. Without a density, the style decides. */
+export const autoVizConnectionCount = (
+  mode: AutoVizMode,
+  settings: number,
+  density: number | null = null,
+) => {
+  const isAuto = density === null || density <= 0;
+  const desired = Math.round(settings * (isAuto ? AUTO_VIZ_DENSITY[mode] : density));
+  return Math.min(
+    settings,
+    AUTO_VIZ_MAX_CONNECTIONS,
+    Math.max(isAuto ? AUTO_VIZ_MIN_CONNECTIONS : 1, desired),
+  );
+};
+
 export const buildAutoVizConnections = (
   mode: AutoVizMode,
   rangeOptions: Array<readonly [string, AutoVizTargetOption]>,
@@ -325,33 +361,32 @@ export const buildAutoVizConnections = (
     return { connections: [], normalizedMetrics: [] };
   }
 
-  const density =
-    densityOverride != null && densityOverride > 0 ? densityOverride : AUTO_VIZ_DENSITY[mode];
-  const desired = Math.round(rangeOptions.length * density);
-  const clamped = Math.max(
-    AUTO_VIZ_MIN_CONNECTIONS,
-    Math.min(AUTO_VIZ_MAX_CONNECTIONS, Math.min(desired, rangeOptions.length)),
-  );
-  const chosenMetrics = pickMetricsForMode(mode, clamped, previous);
+  const count = autoVizConnectionCount(mode, rangeOptions.length, densityOverride);
+  const chosenMetrics = pickMetricsForMode(mode, count, previous);
 
   const previousTargets = new Set((previous ?? []).map((c) => c.target));
-  const availableTargets = new Set(rangeOptions.map(([optionName]) => optionName));
+  const suitable = rangeOptions.filter(isSuitableTarget);
+  const candidates = suitable.length > 0 ? suitable : rangeOptions;
+  const availableTargets = new Set(candidates.map(([optionName]) => optionName));
+  const usesByFilter = new Map<string, number>();
   const connections: AudioVizConnection[] = [];
 
   for (const metric of chosenMetrics) {
-    const ranked = shuffleArray(rangeOptions)
+    const ranked = shuffleArray(candidates)
       .filter(([key]) => availableTargets.has(key))
       .map((entry) => {
         const score = scoreParamForMetric(metric, entry[1].optionName || entry[0], entry[1].label);
         const novelty = previousTargets.has(entry[0]) ? 0 : 1.5;
         const jitter = Math.random() * 1.2;
-        return { entry, combined: score + novelty + jitter };
+        const crowding = 2 * (usesByFilter.get(filterOf(entry[0])) ?? 0);
+        return { entry, combined: score + novelty + jitter - crowding };
       })
       .sort((a, b) => b.combined - a.combined);
     const winner = ranked[0]?.entry;
     if (!winner) continue;
     const [target] = winner;
     availableTargets.delete(target);
+    usesByFilter.set(filterOf(target), (usesByFilter.get(filterOf(target)) ?? 0) + 1);
     const [lo, hi] = weightRangeFor(metric);
     const baseWeight = randomBetween(lo, hi);
     const sign =
@@ -374,9 +409,24 @@ export const buildAutoVizConnections = (
   if (connections.length === 0 && rangeOptions.length > 0) {
     connections.push({
       metric: "beatHold",
-      target: rangeOptions[0][0],
+      target: candidates[0][0],
       weight: 0.6,
     });
+  }
+
+  // Full volume takes a setting to the end of its range and no further, so it
+  // keeps moving at every level. Without much room that way, it goes the other.
+  const optionOf = new Map(rangeOptions);
+  for (const connection of connections) {
+    const { range, value } = optionOf.get(connection.target) ?? {};
+    const position = range ? (Number(value) - range[0]) / (range[1] - range[0]) : Number.NaN;
+    if (value === undefined || !Number.isFinite(position)) continue;
+    const below = Math.min(1, Math.max(0, position));
+    const above = 1 - below;
+    let up = connection.weight > 0;
+    if ((up ? above : below) < 0.25) up = above >= below;
+    const size = Math.min(Math.abs(connection.weight), up ? above : below);
+    connection.weight = up ? size : -size;
   }
 
   const normalizedMetrics = connections
@@ -385,6 +435,15 @@ export const buildAutoVizConnections = (
       (metric, index, all) => !AUTO_VIZ_NORMALIZE_SKIP.has(metric) && all.indexOf(metric) === index,
     );
   return { connections, normalizedMetrics };
+};
+
+/** Limits a value to a range and puts it on the nearest step, counted from the minimum. */
+export const snapToRange = (value: number, [min, max]: readonly number[], step = 0) => {
+  const limited = Math.min(max, Math.max(min, value));
+  if (step <= 0) return limited;
+  const steps = Math.min(Math.round((limited - min) / step), Math.floor((max - min) / step + 1e-6));
+  // Steps rarely add up exactly in binary: 0.1 + 0.2 would give 0.30000000000000004.
+  return Number((min + steps * step).toFixed(8));
 };
 
 export type RangeOptionType = {
@@ -412,6 +471,7 @@ export const applyAudioModulationToOptions = (
   const modulationByTarget = new Map<string, number>();
   const normalizedMetrics = new Set(modulation.normalizedMetrics ?? []);
   for (const connection of modulation.connections) {
+    if (connection.muted) continue;
     const value =
       getAudioVizMetricValueForMode(
         snapshot,
@@ -438,8 +498,7 @@ export const applyAudioModulationToOptions = (
     const step = typeof optionType.step === "number" ? optionType.step : 0;
     const span = max - min;
     const modulated = currentValue + modulationValue * span;
-    const clamped = Math.min(max, Math.max(min, modulated));
-    nextOptions[resolvedOptionName] = step > 0 ? Math.round(clamped / step) * step : clamped;
+    nextOptions[resolvedOptionName] = snapToRange(modulated, [min, max], step);
   }
   return nextOptions;
 };
