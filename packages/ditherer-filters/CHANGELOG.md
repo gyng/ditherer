@@ -25,7 +25,8 @@ package follows semantic versioning.
 ### Fixed
 
 - **Brightness/Contrast** and **Posterize** no longer reduce the picture to two levels per channel
-  through their default palette, which also hid Posterize's own levels.
+  through their default palette, which also hid Posterize's own levels. Saved chains that use either
+  with its default palette look different; a palette of 2 levels gives the old look.
 - **Camera Shake** and a **CRT Degauss** pulse moved the whole picture by one pixel, even with
   nothing to shake.
 

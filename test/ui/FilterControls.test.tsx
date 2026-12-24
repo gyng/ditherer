@@ -316,16 +316,15 @@ describe("FilterControls", () => {
         });
     };
 
-    it("removes several colors picked with Ctrl", () => {
+    it("removes a color clicked with Ctrl", () => {
       const { onSetPaletteOption } = renderPalette();
-      selectColors([0, { ctrlKey: true }], [1, { ctrlKey: true }], [0, { ctrlKey: true }]);
-      act(() => button("Remove").click());
+      selectColors([1, { ctrlKey: true }]);
       expect(onSetPaletteOption).toHaveBeenCalledExactlyOnceWith("colors", [colors[0]]);
     });
 
     it("removes a range picked with Shift, but never the last color", () => {
       const { onSetPaletteOption } = renderPalette();
-      selectColors([1, { metaKey: true }], [0, { shiftKey: true }]);
+      selectColors([1, {}], [0, { shiftKey: true }]);
       press(labelled("Color 1, 1 2 3 255"), "Delete");
       expect(onSetPaletteOption).toHaveBeenCalledExactlyOnceWith("colors", [colors[0]]);
     });

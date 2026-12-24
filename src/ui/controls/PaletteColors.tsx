@@ -27,7 +27,7 @@ import { Select } from "../Select";
 import { randomPalette } from "./randomColors";
 import { ThemePicker } from "./ThemePicker";
 import { useSwatchMotion } from "./useSwatchMotion";
-import { useSwatchSelection } from "./useSwatchSelection";
+import { COMMAND_KEY, useSwatchSelection } from "./useSwatchSelection";
 import shared from "./FilterControls.module.css";
 import s from "./PaletteColors.module.css";
 
@@ -39,8 +39,6 @@ export type PaletteColorsProps = {
   onSave: (name: string, colors: PaletteColor[]) => void;
   onDelete: (name: string) => void;
 };
-
-const TOGGLE_KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
 
 const cssColor = ([r, g, b, a = 255]: PaletteColor) => `rgb(${r} ${g} ${b} / ${a / 255})`;
 
@@ -334,13 +332,11 @@ export const PaletteColors = ({
             type="button"
             className={s.swatch}
             style={{ background: cssColor(color) }}
-            data-tip={`${color.join(", ")}\nClick to edit. ${TOGGLE_KEY}-click or Shift-click to select, then Delete to remove.`}
+            data-tip={`${color.join(", ")}\nClick to edit, ${COMMAND_KEY}-click to remove, Shift-click to select several.`}
             aria-label={`Color ${index + 1}, ${color.join(" ")}`}
             {...selection.swatchProps(index)}
             onContextMenu={(event) => {
-              // Control and a click select, which a Mac also reports here.
-              if (event.ctrlKey) selection.swatchProps(index).onContextMenu(event);
-              else contextMenu.open(event, index);
+              contextMenu.open(event, index);
               event.stopPropagation();
             }}
           />

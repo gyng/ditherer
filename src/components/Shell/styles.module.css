@@ -128,6 +128,13 @@
   padding: 0 24px;
 }
 
+/* Belongs to the title before it. */
+.history {
+  display: flex;
+  flex: none;
+  margin-inline: -14px -8px;
+}
+
 .file {
   display: flex;
   flex: 0 1 auto;
@@ -335,7 +342,8 @@
 
 /* These are in the Menu too. */
 @media (max-width: 480px) {
-  .share {
+  .share,
+  .history {
     display: none;
   }
 

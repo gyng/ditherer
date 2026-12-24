@@ -265,6 +265,22 @@ const Shell = ({ app }: { app: ShellApp }) => {
 
       <footer className={s.line} data-part="bar" data-crowded={crowded}>
         <Wordmark />
+        <div className={s.history}>
+          <IconButton
+            icon="undo"
+            label="Undo"
+            className={s.quiet}
+            disabled={!app.history.canUndo}
+            onClick={app.history.undo}
+          />
+          <IconButton
+            icon="redo"
+            label="Redo"
+            className={s.quiet}
+            disabled={!app.history.canRedo}
+            onClick={app.history.redo}
+          />
+        </div>
         <button
           ref={fileButtonRef}
           type="button"
