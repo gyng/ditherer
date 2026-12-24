@@ -151,6 +151,8 @@ export const useSourceMedia = ({
       pendingLoadedMediaFilterRef.current = true;
       currentInputIsRandomTestVideoRef.current = false;
       void withInputLoading(label, async () => {
+        // What was drawn on the last one stays in the list as it was.
+        startAnother();
         await actions.loadMediaAsync(file, state.videoVolume, state.videoPlaybackRate, {
           preserveScale: preserveInputWidthOnNewMedia,
           hold: true,
@@ -194,13 +196,17 @@ export const useSourceMedia = ({
 
   /** The file under a drawing that comes back. */
   const reopenFile = useCallback(
-    (file: File) => {
+    (file: File, href: string) => {
       pendingLoadedMediaFilterRef.current = true;
       currentInputIsRandomTestVideoRef.current = false;
       const { videoVolume, videoPlaybackRate } = latestRef.current.state;
       return withInputLoading("LOADING DRAWING", async () => {
         await actions.loadMediaAsync(file, videoVolume, videoPlaybackRate, { hold: true });
         setInputFilename(file.name);
+        // A link names the picture that is open, and not the one from before.
+        const shared = parseSharedTestMedia(new URL(href).search);
+        if (shared) syncSharedTestMediaUrl(shared.kind, testAssetUrl(shared.kind, shared.file));
+        else syncSharedTestMediaUrl(null);
       });
     },
     [actions, latestRef, withInputLoading],
@@ -252,6 +258,7 @@ export const useSourceMedia = ({
       pendingLoadedMediaFilterRef.current = true;
       currentInputIsRandomTestVideoRef.current = false;
       void withInputLoading("LOADING IMAGE", async () => {
+        startAnother();
         const perfStart = performance.now();
         const hadCache = imageAssetPromiseCacheRef.current.has(src);
         const logPerf = (stage: string, extra: Record<string, unknown> = {}) => {
@@ -294,6 +301,7 @@ export const useSourceMedia = ({
       pendingLoadedMediaFilterRef.current = true;
       currentInputIsRandomTestVideoRef.current = Boolean(options?.isRandomPick);
       return withInputLoading("LOADING VIDEO", async () => {
+        startAnother();
         const perfStart = performance.now();
         const logPerf = (stage: string, extra: Record<string, unknown> = {}) => {
           const elapsedMs = Math.round(performance.now() - perfStart);

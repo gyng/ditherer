@@ -84,7 +84,9 @@ into controls, including palettes, colours, curves and threshold previews.
   `src/utils/layers.ts`), so moving it paints nothing anew
 - `src/utils/selection.ts` — a selected part of a layer: a `cut` stroke, a held image layer, then a `stamp` stroke
 - `Shell/NewCanvasDialog` — an empty picture. While drawing, a pasted picture becomes a layer (`src/utils/layerImages.ts`)
-- `src/webmcp/` — the tools browser agents use (`npm run test:e2e:webmcp`, Chrome 159+). Return a failure as
+- `src/utils/ditherPattern.ts` — dither patterns of the pencil
+- `src/webmcp/` — the tools browser agents use (`npm run test:e2e:webmcp`, Chrome 159+). Drawing is in
+  `drawing.ts`. A new feature that agents could use needs a tool or a field there. Return a failure as
   `{ error }`: Chrome does not pass on what a thrown error says
 - `ContextMenu` (`src/ui`) — right-click menus; `Shell/StageMenu` is the picture's
 - `Shell/useSlowStep` — names the filter that makes the video slow

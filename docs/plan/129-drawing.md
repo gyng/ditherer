@@ -31,4 +31,24 @@
   turned, flipped and duplicated like any image layer.
 - **Putting it down** (`settle`: Done, Enter, Escape, another tool) turns it into a `stamp` stroke on that layer, so
   undo, projects and exports need nothing new. Without a paint layer, a copy comes off the picture itself.
+- **Handles**: a corner keeps the proportions unless Shift is held, a side stretches one way, and Alt scales from
+  the middle. Shift turns in steps of 15°. Text has corners only.
 - Up to 512 pixels wide or high, pixels are taken whole, so that hole and piece fit without a seam.
+
+## Dither patterns
+
+`utils/ditherPattern.ts`. The pencil can color only some of the pixels: Bayer, dots, lines or diagonal, at any shade.
+The pattern starts at the corner of the layer, so strokes fit together. The color button shows the palette of the
+chosen filter, or of the last filter that has one.
+
+## Autosave rules
+
+- A tab that finds its drawing changed by another tab since it last saved keeps its own as a new one.
+- Another file begins another drawing. A slideshow is not saved.
+- What was not saved as the page goes away is noted in sessionStorage, and laid over the kept drawing on a reload.
+
+## Agents
+
+`webmcp/drawing.ts` has `newCanvas`, `draw` (many strokes in one call, one undo step) and `setLayer` (text, pictures,
+moving, order, removing). All sizes are in pixels of the picture. `getCurrentChain` lists the layers too. Each tool
+returns once its result is on screen.

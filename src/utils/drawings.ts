@@ -78,10 +78,61 @@ export const deleteDrawing = async (id: string) => {
   await settle((await store("readwrite")).delete(id));
 };
 
-/** Keeps it in place of its last state, and lets go of the oldest of too many. */
-export const keepDrawing = async (drawing: Drawing) => {
-  await settle((await store("readwrite")).put(drawing));
-  for (const { id } of (await listDrawings()).slice(MOST)) await deleteDrawing(id);
+/** Whether this browser keeps anything at all. */
+export const canKeep = () =>
+  open().then(
+    () => true,
+    () => false,
+  );
+
+/**
+ * Keeps it in place of its last state, and lets go of the oldest of too many. `known` is when
+ * the last state was saved, as far as this tab knows. If another tab has gone on with it since,
+ * both are kept. Gives the id it is kept under.
+ */
+export const keepDrawing = async (drawing: Drawing, known: number | null): Promise<string> => {
+  const { transaction } = await store("readwrite");
+  const drawings = transaction.objectStore(STORE);
+  let { id } = drawing;
+  // Only what the transaction says counts: a full disk shows when it ends.
+  await new Promise<void>((resolve, reject) => {
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = () => reject(transaction.error ?? new Error("not kept"));
+    const request = drawings.get(id);
+    request.onsuccess = () => {
+      const there = request.result as Drawing | undefined;
+      if (there && there.saved !== known) id = crypto.randomUUID();
+      drawings.put({ ...drawing, id });
+    };
+  });
+  for (const { id: old } of (await listDrawings()).slice(MOST)) await deleteDrawing(old);
+  return id;
+};
+
+/** What was not saved yet as the page went away. There is no time for more than this then. */
+type Unsaved = Pick<Drawing, "id" | "project" | "scale" | "outputScale">;
+const UNSAVED_KEY = "ditherer-unsaved";
+export const noteUnsaved = (unsaved: Unsaved | null) => {
+  try {
+    if (unsaved) sessionStorage.setItem(UNSAVED_KEY, JSON.stringify(unsaved));
+    else sessionStorage.removeItem(UNSAVED_KEY);
+  } catch {
+    // Too large, so the last moment is lost.
+  }
+};
+/** The drawing with what was noted of it, if all it needs is there. */
+export const withUnsaved = (drawing: Drawing): Drawing => {
+  try {
+    const { id, project, scale, outputScale } = JSON.parse(
+      sessionStorage.getItem(UNSAVED_KEY) ?? "{}",
+    ) as Partial<Unsaved>;
+    if (id !== drawing.id || !project || !scale || !outputScale) return drawing;
+    const images = [...project.matchAll(/"image"\s*:\s*"([^"]+)"/g)];
+    if (images.some(([, image]) => !drawing.images[image])) return drawing;
+    return { ...drawing, project, scale, outputScale };
+  } catch {
+    return drawing;
+  }
 };
 
 export const drawingOfTab = () => {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Button, Dialog, IconButton } from "@src/ui";
-import { deleteDrawing, listDrawings, type DrawingEntry } from "utils/drawings";
+import { canKeep, deleteDrawing, listDrawings, type DrawingEntry } from "utils/drawings";
 import type { ShellApp } from "./types";
 import s from "./Drawings.module.css";
 
@@ -28,6 +28,16 @@ const Picture = ({ blob }: { blob: Blob | null }) => {
 /** On a later visit, what was drawn last. It does not stand in the way of anything. */
 export const DrawingOffer = ({ drawings }: { drawings: Drawings }) => {
   const { offer } = drawings;
+  const [hidden, setHidden] = useState(false);
+  if (drawings.failed && !hidden)
+    return (
+      <aside className={s.offer} data-part="surface" role="status">
+        <span className={s.failure}>
+          This browser has no room to keep the drawing. Export the project so as not to lose it.
+        </span>
+        <IconButton icon="close" label="Dismiss" tip="" onClick={() => setHidden(true)} />
+      </aside>
+    );
   if (!offer) return null;
   return (
     <aside className={s.offer} data-part="surface" aria-label="Last drawing">
@@ -53,8 +63,12 @@ export const DrawingsDialog = ({
 }) => {
   const [list, setList] = useState<DrawingEntry[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const [keeps, setKeeps] = useState(true);
   useEffect(() => {
     let isOpen = true;
+    void canKeep().then((can) => {
+      if (isOpen) setKeeps(can);
+    });
     void listDrawings().then((found) => {
       if (isOpen) setList(found);
     });
@@ -65,11 +79,12 @@ export const DrawingsDialog = ({
   return (
     <Dialog title="Recent drawings" size="medium" onClose={onClose}>
       <p className={s.note}>
-        Drawings are kept in this browser as you work, up to twelve. To keep one for good, export
-        its project.
+        {keeps
+          ? "Drawings are kept in this browser as you work, up to twelve. To keep one for good, export its project."
+          : "This browser does not let the app keep drawings, as in some private windows. Export the project to keep one."}
       </p>
       {failed ? <p role="alert">That drawing could not be opened.</p> : null}
-      {list?.length === 0 ? (
+      {keeps && list?.length === 0 ? (
         <p>There are none yet. Paint on a picture, and it shows up here.</p>
       ) : null}
       <ul className={s.list}>

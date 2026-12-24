@@ -10,6 +10,7 @@ import {
   type Tip,
 } from "./brushes";
 import { layerImage } from "./layerImages";
+import { ditherFill, ditherOf, type Dither } from "./ditherPattern";
 import { maskOf } from "./mask";
 import type { Bounds } from "./oilPaint";
 import { drawFrame, drawSticker, paintOf, SHAPES, type Finish, type Shape } from "./bling";
@@ -57,6 +58,8 @@ export type Stroke = {
   density?: number;
   /** Of a pencil: how many pixels the picture was wide and high. Its size is in those. */
   grid?: [number, number];
+  /** Of a pencil: colors only some of the pixels. */
+  dither?: Dither;
   /** Of a fill: where the layer lay, as it fills no more than the picture. */
   at?: [number, number];
   /** Of a stamp, as of an image layer. */
@@ -176,6 +179,9 @@ const validStroke = (value: unknown): Stroke[] => {
       ...share("mix", value.mix),
       ...share("density", value.density),
       ...(Number.isInteger(value.seed) ? { seed: value.seed as number } : {}),
+      ...(value.kind === "pencil" && ditherOf(value.dither)
+        ? { dither: ditherOf(value.dither) as Dither }
+        : {}),
       ...(value.kind === "stamp"
         ? {
             image: value.image as string,
@@ -256,8 +262,6 @@ export const validLayers = (value: unknown): Layer[] => {
   });
 };
 
-let tipCanvas: HTMLCanvasElement | null = null;
-/** A brush with a shape of its own, painted apart so that it can be laid on as one. */
 /** Draws kept pixels around a middle, turned and swapped. */
 const placeImage = (
   ctx: Context,
@@ -297,7 +301,8 @@ export const imagesOf = (layers: Layer[]) => [
 /** How a layer is painted: the scale, and the part of the plane its canvas holds. */
 type Place = { width: number; height: number; region: Bounds; glint: number; drawing: boolean };
 
-/** Lays the stroke of a tip on the layer, and gives the canvas it was painted on. */
+let tipCanvas: HTMLCanvasElement | null = null;
+/** A brush with a shape of its own is painted apart, so that it can be laid on as one. Gives the canvas it was painted on. */
 const paintBrush = (ctx: CanvasRenderingContext2D, stroke: Stroke, place: Place) => {
   const { color, finish, tip } = stroke;
   const { width, height, region, glint, drawing } = place;
@@ -323,23 +328,103 @@ const layOn = (
   ctx: CanvasRenderingContext2D,
   { opacity = 1, tip, kind }: Stroke,
   canvas: HTMLCanvasElement,
+  x = 0,
+  y = 0,
 ) => {
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalAlpha = opacity;
   // One wash over another gives a darker one.
   if (kind === "brush") ctx.globalCompositeOperation = isClear(tip) ? "multiply" : "source-over";
-  ctx.drawImage(canvas, 0, 0);
+  ctx.drawImage(canvas, x, y);
   ctx.restore();
+};
+
+/** A painted stroke, cut to its size, and where that lies on the canvas of the layer. */
+type Stamp = { canvas: HTMLCanvasElement; x: number; y: number; place: string };
+/**
+ * Brush strokes on a layer that glitters, as painting them afresh for each glint takes too long.
+ * The ones used last are at the end.
+ */
+const stamps = new Map<Stroke, Stamp>();
+/** In pixels, of four bytes each. */
+const MOST_STAMPED = 40e6;
+
+const stampOf = (stroke: Stroke, place: string) => {
+  const stamp = stamps.get(stroke);
+  if (stamp?.place !== place) return null;
+  stamps.delete(stroke);
+  stamps.set(stroke, stamp);
+  return stamp;
+};
+const keepStamp = (
+  stroke: Stroke,
+  painted: HTMLCanvasElement,
+  place: string,
+  { width, height, region }: Place,
+) => {
+  const { points, size } = stroke;
+  // Washes run and sprays scatter a little beyond the size.
+  const around = size * width * 2 + 4;
+  let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (let index = 0; index < points.length; index += 2) {
+    left = Math.min(left, points[index] * width);
+    right = Math.max(right, points[index] * width);
+    top = Math.min(top, points[index + 1] * height);
+    bottom = Math.max(bottom, points[index + 1] * height);
+  }
+  const x = Math.max(0, Math.floor(left - around) - region.left);
+  const y = Math.max(0, Math.floor(top - around) - region.top);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.min(region.columns, Math.ceil(right + around) - region.left) - x);
+  canvas.height = Math.max(1, Math.min(region.rows, Math.ceil(bottom + around) - region.top) - y);
+  canvas.getContext("2d")?.drawImage(painted, -x, -y);
+  stamps.delete(stroke);
+  stamps.set(stroke, { canvas, x, y, place });
+  let total = 0;
+  for (const { canvas: one } of stamps.values()) total += one.width * one.height;
+  for (const [old, { canvas: one }] of stamps) {
+    if (total <= MOST_STAMPED || old === stroke) break;
+    total -= one.width * one.height;
+    stamps.delete(old);
+  }
+};
+const layStamp = (
+  ctx: CanvasRenderingContext2D,
+  stroke: Stroke,
+  { canvas, x, y }: Stamp,
+  { width, region, glint }: Place,
+) => {
+  if (!stroke.finish) {
+    layOn(ctx, stroke, canvas, x, y);
+    return;
+  }
+  // The shape stays, and what glitters in it does not.
+  tipCanvas ??= document.createElement("canvas");
+  tipCanvas.width = canvas.width;
+  tipCanvas.height = canvas.height;
+  const apart = tipCanvas.getContext("2d");
+  if (!apart) return;
+  apart.drawImage(canvas, 0, 0);
+  const [left, top] = [region.left + x, region.top + y];
+  apart.translate(-left, -top);
+  apart.globalCompositeOperation = "source-in";
+  apart.fillStyle = paintOf(apart, stroke.color, stroke.finish, glint, width);
+  apart.fillRect(left, top, canvas.width, canvas.height);
+  layOn(ctx, stroke, tipCanvas, x, y);
 };
 
 const paintPixels = (
   ctx: CanvasRenderingContext2D,
-  { points, size, grid = [1, 1] }: Stroke,
+  { points, size, grid = [1, 1], color, dither }: Stroke,
   { width, height }: Place,
 ) => {
   const [columns, rows] = grid;
   const across = Math.max(1, Math.round(size * columns));
+  if (dither) {
+    ctx.imageSmoothingEnabled = false;
+    ctx.fillStyle = ditherFill(ctx, color, dither, width / columns, height / rows);
+  }
   const left = (column: number) => Math.round((column / columns) * width);
   const top = (row: number) => Math.round((row / rows) * height);
   for (const [column, row] of pixelsOf(points, columns, rows)) {
@@ -389,7 +474,9 @@ const paintStroke = (ctx: CanvasRenderingContext2D, stroke: Stroke, place: Place
   if (kind === "stamp") {
     const { image = "", ratio = 1 } = stroke;
     const [x, y] = at(0);
+    ctx.globalAlpha = stroke.opacity ?? 1;
     placeImage(ctx, { ...stroke, image }, x, y, size * width, size * width * ratio);
+    ctx.globalAlpha = 1;
     return;
   }
   if (kind === "fill") {
@@ -450,8 +537,6 @@ const paintStroke = (ctx: CanvasRenderingContext2D, stroke: Stroke, place: Place
 type Painted = {
   canvas: HTMLCanvasElement;
   place: string;
-  /** Strokes over glitter, as painting them afresh for each glint takes too long. */
-  stamps?: Map<Stroke, HTMLCanvasElement>;
 };
 const moves = ({ kind, finish }: Stroke) =>
   kind === "sticker" || kind === "frame" || (Boolean(finish) && kind !== "eraser");
@@ -494,6 +579,8 @@ const regionOf = (
   height: number,
 ): Bounds => {
   let [left, top, right, bottom] = [0, 0, 1, 1];
+  /** What fills need, as one begins where it was clicked. */
+  const filled = [0, 0, 1, 1];
   const shape = width / height;
   for (const { kind, points, size: across, ratio = 1, at } of strokes) {
     const size = kind === "stamp" ? (across * Math.hypot(1, ratio)) / 2 : across;
@@ -503,6 +590,10 @@ const regionOf = (
       right = Math.max(right, 1 - atX);
       top = Math.min(top, -atY);
       bottom = Math.max(bottom, 1 - atY);
+      filled[0] = Math.min(filled[0], -atX);
+      filled[1] = Math.min(filled[1], -atY);
+      filled[2] = Math.max(filled[2], 1 - atX);
+      filled[3] = Math.max(filled[3], 1 - atY);
       continue;
     }
     if (kind === "frame") continue;
@@ -524,6 +615,12 @@ const regionOf = (
     // Then only around what shows, and it is painted again as the layer moves.
     [left, right] = [Math.max(left, -x), Math.min(right, 1 - x)];
     [top, bottom] = [Math.max(top, -y), Math.min(bottom, 1 - y)];
+    const wide = Math.max(right, filled[2]) - Math.min(left, filled[0]);
+    const high = Math.max(bottom, filled[3]) - Math.min(top, filled[1]);
+    if (wide * high <= MOST_PICTURES) {
+      [left, right] = [Math.min(left, filled[0]), Math.max(right, filled[2])];
+      [top, bottom] = [Math.min(top, filled[1]), Math.max(bottom, filled[3])];
+    }
     out();
   }
   const [startX, startY] = [Math.floor(left * width), Math.floor(top * height)];
@@ -564,25 +661,25 @@ const paintLayer = (
   canvas.height = rows;
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
-  const stamps = again?.stamps ?? new Map<Stroke, HTMLCanvasElement>();
   const how: Place = { width, height, region, glint, drawing: !keep };
   const paint = (from: number, to: number) => {
     ctx.save();
     ctx.translate(-left, -top);
     for (let index = from; index < to; index += 1) {
       const stroke = strokes[index];
-      const over = keep && firstMoving >= 0 && index > firstMoving;
-      if (!over || isPlain(stroke) || stroke.finish || stroke.kind === "eraser") {
+      const stamps = firstMoving >= 0 && index >= firstMoving;
+      if (!stamps || isPlain(stroke) || stroke.kind === "eraser") {
         paintStroke(ctx, stroke, how);
         continue;
       }
-      const stamp = stamps.get(stroke);
+      const stamp = stampOf(stroke, still);
       if (stamp) {
-        layOn(ctx, stroke, stamp);
+        layStamp(ctx, stroke, stamp, how);
         continue;
       }
       const fresh = paintBrush(ctx, stroke, how);
-      if (fresh) stamps.set(stroke, cloneOf(fresh));
+      // One in hand is another with each move.
+      if (fresh && keep) keepStamp(stroke, fresh, still, how);
     }
     ctx.restore();
   };
@@ -605,7 +702,7 @@ const paintLayer = (
   }
   paint(Math.max(from, until), strokes.length);
   if (keep) {
-    painted.set(strokes, { canvas, place, stamps });
+    painted.set(strokes, { canvas, place });
     if (firstMoving < 0) remember(strokes, canvas);
   }
   return put(canvas);

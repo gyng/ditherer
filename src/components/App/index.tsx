@@ -214,13 +214,17 @@ const App = () => {
         let asked = false;
         const check = () => {
           const { state: current } = latestRef.current;
-          const changed = current.chain !== previous.chain;
-          if (changed && current.outputChain === current.chain) {
+          const drawn = current.layers !== previous.layers;
+          const changed = drawn || current.chain !== previous.chain;
+          const isShown =
+            current.outputChain === current.chain &&
+            (!drawn || current.outputLayers === current.layers);
+          if (changed && isShown) {
             requestAnimationFrame(() => resolve(true));
             return;
           }
           const waited = performance.now() - started;
-          // Undo can leave the filters as they were.
+          // Undo can leave everything as it was.
           if (waited > (changed ? 15_000 : 1000)) return resolve(!changed);
           if (changed && !asked) {
             asked = true;
@@ -247,6 +251,8 @@ const App = () => {
             ? inputCanvasRef.current
             : (latestRef.current.state.inputImage as CanvasImageSource | null),
         waitForResult,
+        newCanvas: (size) => mediaRef.current?.newCanvas(size),
+        beforeOpen: () => autosaveRef.current.startAnother(),
         undo: () => restoreHistory(-1),
         holdQuality,
         waitForMediaReady: waitForWebMCPMediaReady,
@@ -309,7 +315,10 @@ const App = () => {
       drawToCanvas(inputCanvasRef.current, state.inputImage, state.scale, layers);
     }
 
-    if (outputCanvasRef.current && state.outputImage && state.outputImage !== prev.outputImage) {
+    // With every filter off, the result is the input canvas itself, which was just drawn anew.
+    const newOutput =
+      state.outputImage !== prev.outputImage || state.outputImage === inputCanvasRef.current;
+    if (outputCanvasRef.current && state.outputImage && newOutput) {
       drawToCanvas(outputCanvasRef.current, state.outputImage, state.outputScale);
     }
 
@@ -384,14 +393,21 @@ const App = () => {
   // Each needs the other: one opens the files, and one knows which was open.
   const mediaRef = useRef<SourceMedia | null>(null);
   const [filename, setFilename] = useState<string | null>(null);
+  const slideshowRunsRef = useRef(false);
   const autosave = useAutosave({
     state,
     actionsRef,
     outputCanvasRef,
     filename,
-    openFile: useCallback(async (file: File) => mediaRef.current?.reopenFile(file), []),
+    openFile: useCallback(
+      async (file: File, href: string) => mediaRef.current?.reopenFile(file, href),
+      [],
+    ),
     forgetHistory,
+    pausedRef: slideshowRunsRef,
   });
+  const autosaveRef = useRef(autosave);
+  autosaveRef.current = autosave;
   const media = useSourceMedia({
     state,
     actions,
@@ -410,6 +426,7 @@ const App = () => {
 
   const { chainAudioBpmSwapEnabled } = audio;
   const { screensaverActive, screensaverBpmSwapEnabled } = slideshow;
+  slideshowRunsRef.current = screensaverActive;
   useEffect(() => {
     // The slideshow keeps its own time, so it goes first while its switch is on.
     if (screensaverBpmSwapEnabled && getCurrentScreensaverCycleSeconds()) {

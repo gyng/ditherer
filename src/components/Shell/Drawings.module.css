@@ -8,6 +8,11 @@
   gap: 12px;
   max-width: calc(100% - 24px);
   padding: 8px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-surface);
+  background: var(--ui-raised);
+  box-shadow: var(--ui-shadow);
+  color: var(--ui-fg);
   animation: offer-in calc(var(--ui-quick) * 3) var(--ui-spring);
 }
 
@@ -16,6 +21,11 @@
     opacity: 0;
     translate: 0 12px;
   }
+}
+
+.failure {
+  max-width: 280px;
+  padding-left: 8px;
 }
 
 .what {

@@ -40,6 +40,30 @@ const colors = (page: Page) =>
     return found;
   });
 const RED = "255,59,48,255";
+/** The drawings that are stored, by name, with how many pencil strokes they have. */
+const kept = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<[string, number][]>((resolve) => {
+        const request = indexedDB.open("ditherer");
+        request.onsuccess = () => {
+          const all = request.result.transaction("drawings").objectStore("drawings").getAll();
+          all.onsuccess = () => {
+            request.result.close();
+            resolve(
+              (all.result as { name: string; project: string }[])
+                .map(({ name, project }): [string, number] => [
+                  name,
+                  project.split('"kind": "pencil"').length - 1,
+                ])
+                .sort(([, one], [, other]) => one - other),
+            );
+          };
+        };
+      }),
+  );
+const dot = (page: Page, column: number, row: number) =>
+  draw(page, [(column + 0.5) / 32, (row + 0.5) / 32]);
 const WHITE = "255,255,255,255";
 
 test("pixel art: a new canvas, whole pixels, mirroring, and filling inside the lines", async ({
@@ -199,22 +223,7 @@ test("a drawing comes back after a reload, and is offered on a later visit", asy
   await page.keyboard.press("p");
   await draw(page, [0.05, 0.05], [0.95, 0.05]);
   await expect.poll(async () => (await colors(page))[RED]).toBe(256 + 30);
-  const saved = () =>
-    page.evaluate(
-      () =>
-        new Promise<number>((resolve) => {
-          const request = indexedDB.open("ditherer");
-          request.onsuccess = () => {
-            const all = request.result.transaction("drawings").objectStore("drawings").getAll();
-            all.onsuccess = () => {
-              request.result.close();
-              const project = all.result[0]?.project ?? "";
-              resolve(project.split('"kind": "pencil"').length - 1);
-            };
-          };
-        }),
-    );
-  await expect.poll(saved).toBe(1);
+  await expect.poll(() => kept(page)).toEqual([["Canvas", 1]]);
 
   await page.reload();
   await expect.poll(async () => (await colors(page))[RED]).toBe(256 + 30);
@@ -325,7 +334,7 @@ test("a corner scales a piece, and its layer takes it back in place", async ({ p
   await page.keyboard.press("a");
   await draw(page, [4.2 / 32, 14.2 / 32], [7.8 / 32, 14.8 / 32]);
   await draw(page, [6 / 32, 14.5 / 32], [6 / 32, 20.5 / 32]);
-  await expect(surface.locator("[data-handle]")).toHaveCount(5);
+  await expect(surface.locator("[data-handle]")).toHaveCount(9);
   const corner = (await surface.locator("[data-handle='2']").boundingBox())!;
   const box = (await surface.boundingBox())!;
   await page.mouse.move(corner.x + corner.width / 2, corner.y + corner.height / 2);
@@ -359,4 +368,151 @@ test("a part of the picture itself comes off as a copy", async ({ page }) => {
     .getByRole("button", { name: "Layers", exact: true })
     .click();
   await expect(layers(page)).toHaveCount(2);
+});
+
+test("the pencil paints dither patterns that fit together", async ({ page }) => {
+  await openApp(page);
+  await newCanvas(page, /^Tiny pixels/);
+  await page.keyboard.press("p");
+  const tools = page.getByRole("toolbar", { name: "Paint and text" });
+  await tools.getByRole("button", { name: "Brush settings" }).click();
+  await page.getByRole("group", { name: "Pattern" }).getByRole("button", { name: "Bayer" }).click();
+  await expectAccessible(page, "the dither patterns");
+  await page.keyboard.press("Escape");
+  // Two strokes beside and over each other: a checkerboard without a seam.
+  await draw(page, [4.5 / 32, 20.5 / 32], [19.5 / 32, 20.5 / 32]);
+  await draw(page, [10.5 / 32, 21.5 / 32], [25.5 / 32, 21.5 / 32]);
+  await draw(page, [4.5 / 32, 20.5 / 32], [25.5 / 32, 20.5 / 32]);
+  await expect.poll(async () => (await colors(page))[RED]).toBe(11 + 8);
+});
+
+test("two tabs with the same drawing keep both", async ({ page, context }) => {
+  await openApp(page);
+  await newCanvas(page, /^Tiny pixels/);
+  await page.keyboard.press("p");
+  await dot(page, 5, 20);
+  await expect.poll(() => kept(page)).toEqual([["Canvas", 1]]);
+  const other = await context.newPage();
+  await openApp(other);
+  await other.getByRole("button", { name: "Continue" }).click();
+  await expect.poll(async () => (await colors(other))[RED]).toBe(1);
+  for (const column of [7, 9, 11]) await dot(page, column, 20);
+  await expect.poll(async () => (await kept(page)).at(-1)).toEqual(["Canvas", 4]);
+  await other.keyboard.press("p");
+  await dot(other, 20, 20);
+  await expect
+    .poll(() => kept(page))
+    .toEqual([
+      ["Canvas", 2],
+      ["Canvas", 4],
+    ]);
+});
+
+test("a stroke right before a reload comes back, and another file leaves the drawing as it was", async ({
+  page,
+}) => {
+  await openApp(page);
+  await newCanvas(page, /^Tiny pixels/);
+  await page.keyboard.press("p");
+  await dot(page, 5, 20);
+  await expect.poll(() => kept(page)).toEqual([["Canvas", 1]]);
+  await dot(page, 9, 20);
+  await expect.poll(async () => (await colors(page))[RED]).toBe(2);
+  await page.reload();
+  await expect.poll(async () => (await colors(page))[RED]).toBe(2);
+
+  await page
+    .locator('input[type="file"][accept*="image"]')
+    .first()
+    .setInputFiles("public/test-assets/image/pepper.png");
+  await expect
+    .poll(async () => (await kept(page)).map(([name]) => name).sort())
+    .toEqual(["Canvas", "pepper.png"]);
+});
+
+test("says so when the browser has no room for the drawing", async ({ page }) => {
+  await page.addInitScript(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      const request = put.apply(this, args);
+      this.transaction.abort();
+      return request;
+    };
+  });
+  await openApp(page);
+  await page.keyboard.press("p");
+  await draw(page, [0.5, 0.6]);
+  await expect(page.getByRole("status").getByText("has no room to keep the drawing")).toBeVisible();
+});
+
+test("brush settings fit on a small phone", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await openApp(page);
+  await page.getByRole("button", { name: "Paint and text", exact: true }).click();
+  await page.getByRole("button", { name: "Brush settings" }).click();
+  const box = (await page.getByRole("dialog", { name: "Brush settings" }).boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(320);
+});
+
+test("a side stretches a piece, Alt scales it from the middle, and text has corners", async ({
+  page,
+}) => {
+  await openApp(page);
+  await newCanvas(page, /^Tiny pixels/);
+  await page.keyboard.press("p");
+  for (const row of [14, 15])
+    await draw(page, [8.5 / 32, (row + 0.5) / 32], [9.5 / 32, (row + 0.5) / 32]);
+  await page.keyboard.press("a");
+  await draw(page, [8.2 / 32, 14.2 / 32], [9.8 / 32, 15.8 / 32]);
+  await draw(page, [9 / 32, 15 / 32], [15 / 32, 19 / 32]);
+  const surfaceBox = (await page.locator("[data-draws]").boundingBox())!;
+  const pull = async (handle: number, columns: number, rows: number) => {
+    const box = (await page.locator(`[data-handle="${handle}"]`).boundingBox())!;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(
+      x + (columns * surfaceBox.width) / 32,
+      y + (rows * surfaceBox.height) / 32,
+      { steps: 5 },
+    );
+    await page.mouse.up();
+  };
+  const red = async () => (await colors(page))[RED] ?? 0;
+  await expect.poll(red).toBe(4);
+  // The right side, two pixels out: four wide and two high.
+  await pull(5, 2, 0);
+  await expect.poll(red).toBe(8);
+  // Both ways at once: four by four.
+  await page.keyboard.down("Alt");
+  await pull(6, 0, 1);
+  await page.keyboard.up("Alt");
+  await expect.poll(red).toBe(16);
+
+  await page.keyboard.press("t");
+  await draw(page, [0.2, 0.75]);
+  await expect(page.locator("[data-handle]")).toHaveCount(4);
+  const size = page
+    .getByRole("group", { name: "Text settings" })
+    .getByRole("slider", { name: "Text size" });
+  const before = Number(await size.getAttribute("aria-valuenow"));
+  await pull(2, 6, 6);
+  await expect
+    .poll(async () => Number(await size.getAttribute("aria-valuenow")))
+    .toBeGreaterThan(before);
+});
+
+test("what is drawn shows while every filter is off", async ({ page }) => {
+  await openApp(page);
+  await expect(page.getByRole("list", { name: "Filters" }).getByRole("listitem")).toHaveCount(1);
+  await page
+    .getByRole("button", { name: /^Turn off / })
+    .first()
+    .click();
+  await page.keyboard.press("p");
+  const red = async () => (await colors(page))[RED] ?? 0;
+  const before = await red();
+  await draw(page, [0.4, 0.6], [0.6, 0.6]);
+  await expect.poll(red).toBeGreaterThan(before + 20);
 });

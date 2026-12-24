@@ -4,8 +4,10 @@ import {
   drawingOfTab,
   keepDrawing,
   listDrawings,
+  noteUnsaved,
   readDrawing,
   setDrawingOfTab,
+  withUnsaved,
   type Drawing,
   type DrawingEntry,
 } from "utils/drawings";
@@ -14,6 +16,10 @@ import { keepLayerImage, layerImageBlob } from "utils/layerImages";
 
 /** As the page was opened. The app rewrites the address as soon as it runs. */
 const START_HREF = window.location.href;
+const isReload = () => {
+  const [entry] = performance.getEntriesByType?.("navigation") ?? [];
+  return (entry as PerformanceNavigationTiming | undefined)?.type === "reload";
+};
 const WAIT_MS = 900;
 const THUMB = 240;
 /** Larger videos would fill the storage of the browser. */
@@ -52,9 +58,11 @@ type AutosaveInputs = {
   actionsRef: RefObject<FilterActions>;
   outputCanvasRef: RefObject<HTMLCanvasElement | null>;
   filename: string | null;
-  /** Opens the file that lay under a drawing. */
-  openFile: (file: File) => Promise<void>;
+  /** Opens the file that lay under a drawing, which was made at an address. */
+  openFile: (file: File, href: string) => Promise<void>;
   forgetHistory: () => void;
+  /** A slideshow changes the filters and the picture, and puts them back. */
+  pausedRef: RefObject<boolean>;
 };
 
 /**
@@ -68,23 +76,29 @@ export const useAutosave = ({
   filename,
   openFile,
   forgetHistory,
+  pausedRef,
 }: AutosaveInputs) => {
   const [offer, setOffer] = useState<DrawingEntry | null>(null);
   const [failed, setFailed] = useState(false);
   const idRef = useRef<string | null>(null);
+  /** When what this tab knows of the drawing was saved. */
+  const knownRef = useRef<number | null>(null);
   const restoringRef = useRef(false);
   const latestRef = useRef({ state, filename });
   latestRef.current = { state, filename };
   /** What the last file was made from, as making one again takes long. */
   const sourceRef = useRef<{ from: unknown; blob: Promise<Blob | null> } | null>(null);
-  const pendingRef = useRef(false);
+  /** Counts the changes, and how many of them are saved. */
+  const changesRef = useRef(0);
+  const savedRef = useRef(0);
+  const isPending = useCallback(() => changesRef.current !== savedRef.current, []);
   const savingRef = useRef<Promise<void>>(Promise.resolve());
 
   const save = useCallback(() => {
-    pendingRef.current = false;
     const run = async () => {
       const { state: now, filename: name } = latestRef.current;
-      if (restoringRef.current || !now.inputImage) return;
+      if (restoringRef.current || pausedRef.current || !now.inputImage) return;
+      const changes = changesRef.current;
       const id = (idRef.current ??= crypto.randomUUID());
       const project = actionsRef.current.exportState(now, { forUndo: true });
       const output = outputCanvasRef.current;
@@ -98,7 +112,7 @@ export const useAutosave = ({
         const blob = await layerImageBlob(image);
         if (blob) images[image] = blob;
       }
-      await keepDrawing({
+      const drawing = {
         id,
         saved: Date.now(),
         name: name ?? "Drawing",
@@ -109,8 +123,14 @@ export const useAutosave = ({
         source,
         images,
         thumbnail: thumb ? await toBlob(thumb, "image/webp", 0.8) : null,
-      });
-      setDrawingOfTab(id);
+      };
+      const keptId = await keepDrawing(drawing, knownRef.current);
+      if (idRef.current !== id) return;
+      idRef.current = keptId;
+      knownRef.current = drawing.saved;
+      setDrawingOfTab(keptId);
+      savedRef.current = changes;
+      if (!isPending()) noteUnsaved(null);
     };
     savingRef.current = savingRef.current.then(run).then(
       () => setFailed(false),
@@ -120,7 +140,7 @@ export const useAutosave = ({
       },
     );
     return savingRef.current;
-  }, [actionsRef, outputCanvasRef]);
+  }, [actionsRef, outputCanvasRef, pausedRef, isPending]);
 
   const { layers, layersDraft, chain, scale, outputScale, inputImage, video } = state;
   // A playing video has a new picture with each frame.
@@ -131,19 +151,30 @@ export const useAutosave = ({
   // Also once the last layer is removed, or it would come back with a reload.
   const isWorth = isDrawing || (hadLayersRef.current && idRef.current !== null);
   useEffect(() => {
-    if (!isWorth || layersDraft || restoringRef.current) return;
-    pendingRef.current = true;
+    if (!isWorth || layersDraft || restoringRef.current || pausedRef.current) return;
+    changesRef.current += 1;
     const timer = setTimeout(() => void save(), WAIT_MS);
     return () => clearTimeout(timer);
-  }, [isWorth, layers, layersDraft, chain, scale, outputScale, picture, filename, save]);
+  }, [isWorth, layers, layersDraft, chain, scale, outputScale, picture, filename, save, pausedRef]);
   useEffect(() => {
     // The last chance on a phone, where a page is not told that it closes.
     const flush = () => {
-      if (document.visibilityState === "hidden" && pendingRef.current) void save();
+      if (document.visibilityState !== "hidden" || !isPending() || pausedRef.current) return;
+      const { state: now } = latestRef.current;
+      const id = idRef.current;
+      // Saving takes longer than a page has that goes away.
+      if (id)
+        noteUnsaved({
+          id,
+          project: actionsRef.current.exportState(now, { forUndo: true }),
+          scale: now.scale,
+          outputScale: now.outputScale,
+        });
+      void save();
     };
     document.addEventListener("visibilitychange", flush);
     return () => document.removeEventListener("visibilitychange", flush);
-  }, [save]);
+  }, [save, actionsRef, pausedRef, isPending]);
 
   const restore = useCallback(
     async (drawing: Drawing) => {
@@ -154,8 +185,12 @@ export const useAutosave = ({
         await Promise.all(
           Object.entries(drawing.images).map(([id, blob]) => keepLayerImage(id, blob)),
         );
-        await openFile(new File([drawing.source], drawing.name, { type: drawing.source.type }));
+        await openFile(
+          new File([drawing.source], drawing.name, { type: drawing.source.type }),
+          drawing.href,
+        );
         idRef.current = drawing.id;
+        knownRef.current = drawing.saved;
         setDrawingOfTab(drawing.id);
         const actions = actionsRef.current;
         actions.setScale(drawing.scale);
@@ -173,10 +208,13 @@ export const useAutosave = ({
   const restoreAtStart = useCallback(async () => {
     const id = drawingOfTab();
     const drawing = id ? await readDrawing(id) : null;
-    if (drawing && drawing.href === START_HREF) {
-      await restore(drawing);
+    // Settings that are in the address may have changed since.
+    if (drawing && (drawing.href === START_HREF || isReload())) {
+      await restore(withUnsaved(drawing));
       return true;
     }
+    // This is another page now, and reloading it must not bring the drawing over it.
+    setDrawingOfTab(null);
     const [last] = await listDrawings();
     if (last && Date.now() - last.saved < OFFER_MS) setOffer(last);
     return false;
@@ -184,24 +222,30 @@ export const useAutosave = ({
 
   /** Leaves the last one in the list, and keeps what comes as another. */
   const startAnother = useCallback(() => {
-    if (pendingRef.current) void save();
+    // The first picture, or one after another without a drawing.
+    if (pausedRef.current || (idRef.current === null && !isPending())) return;
+    if (isPending()) void save();
     void savingRef.current.then(() => {
       idRef.current = null;
+      knownRef.current = null;
+      savedRef.current = changesRef.current;
     });
     hadLayersRef.current = false;
     setOffer(null);
     setDrawingOfTab(null);
-  }, [save]);
+  }, [save, pausedRef, isPending]);
 
   const open = useCallback(
     async (id: string) => {
+      // It may be the one that is open.
+      if (isPending()) await save();
+      else await savingRef.current;
       const drawing = await readDrawing(id);
       if (!drawing) return false;
-      if (pendingRef.current) await save();
       await restore(drawing);
       return true;
     },
-    [restore, save],
+    [restore, save, isPending],
   );
 
   return {
