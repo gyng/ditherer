@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { useHistory } from "components/App/useHistory";
 import type { FilterActions, FilterState } from "context/filterContextValue";
+import type { Animation } from "utils/frames";
 import type { Layer } from "utils/layers";
 import { getGlobalAudioVizModulation, setGlobalAudioVizModulation } from "utils/audioVizBridge";
 
@@ -35,8 +36,8 @@ const actions = {
       null,
       2,
     ),
-  setLayers: (layers: Layer[]) => {
-    look = { ...look, layers };
+  setAnimation: (animation: Animation | null, layers: Layer[]) => {
+    look = { ...look, layers, animation };
   },
   importState: (snapshot: string) => {
     const { mix, y, ...rest } = JSON.parse(snapshot);

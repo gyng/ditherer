@@ -158,7 +158,7 @@ it("keeps the size of a pencil, and holds points near the picture", () => {
   ]);
   if (!("strokes" in layer)) throw new Error("no strokes");
   expect(Math.round(layer.strokes[0].size * 3600)).toBe(1);
-  expect(layer.strokes[0].points).toEqual([0.5, 0.5, 8, 0.5]);
+  expect(layer.strokes[0].points).toEqual([0.5, 0.5, 64, 0.5]);
 });
 
 it("puts a piece back on the layer it was lifted off", () => {

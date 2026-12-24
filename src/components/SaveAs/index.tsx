@@ -36,7 +36,7 @@ const SaveAs = ({ outputCanvasRef, onClose, marks, setMarks, renderSeekBar }: Sa
   /** Its own frames set how many there are to export, so that it loops. */
   const drawn = state.video ? null : state.animation;
   const isAnimated =
-    !!state.video || actions.isAnimating() || layersMove(state.layers) || drawn !== null;
+    !!state.video || actions.isAnimating() || layersMove(state.layers) || Boolean(drawn);
   // A shared screen has no start to render from, so it is recorded as it plays.
   const sourceVideo = isLiveVideo(state.video) ? null : state.video;
   const showVideoTab = isAnimated || hasTemporalFilter || state.realtimeFiltering;
