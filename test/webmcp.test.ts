@@ -88,6 +88,7 @@ const makeHarness = async () => {
   const state = {
     activeIndex: 0,
     chain: [chainEntry],
+    layers: [],
     inputImage: null,
     outputImage: null,
     videoVolume: 0.4,
@@ -584,7 +585,13 @@ describe("WebMCP tool contracts", () => {
     const cleanup = setupWebMCP(
       {
         getState: () =>
-          ({ activeIndex: 0, chain: [chainEntry], videoVolume: 1, videoPlaybackRate: 1 }) as never,
+          ({
+            activeIndex: 0,
+            chain: [chainEntry],
+            layers: [],
+            videoVolume: 1,
+            videoPlaybackRate: 1,
+          }) as never,
         getActions: () => actions as never,
         getFilterList: () =>
           [
@@ -626,7 +633,13 @@ describe("WebMCP tool contracts", () => {
     const cleanup = setupWebMCP(
       {
         getState: () =>
-          ({ activeIndex: 0, chain: [chainEntry], videoVolume: 1, videoPlaybackRate: 1 }) as never,
+          ({
+            activeIndex: 0,
+            chain: [chainEntry],
+            layers: [],
+            videoVolume: 1,
+            videoPlaybackRate: 1,
+          }) as never,
         getActions: () => ({}) as never,
         getFilterList: () => [] as never,
         getOutputCanvas: () => null,

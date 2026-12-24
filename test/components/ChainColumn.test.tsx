@@ -161,8 +161,8 @@ it("times the filters that are on, skipping those that are off", () => {
   act(() => editor.add(choice("Invert")));
   const [first, off, last] = editor.chain;
   timings = [
-    { name: first.displayName, ms: 12.4, backend: "WASM (rgb)" },
-    { name: last.displayName, ms: 3, backend: "WebGL2 (one pass)" },
+    { id: first.id, name: first.displayName, ms: 12.4, backend: "WASM (rgb)" },
+    { id: last.id, name: last.displayName, ms: 3, backend: "WebGL2 (one pass)" },
   ];
   act(() => editor.toggle(off.id));
   const rows = Array.from(container.querySelectorAll('[data-part="step"]'), (r) => r.textContent);
