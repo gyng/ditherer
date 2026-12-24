@@ -406,9 +406,12 @@ const withSelected = (
     const areas = state.layers.flatMap(({ id, kind }) => (kind === "area" ? [id] : []));
     const placeOf = ({ area }: ChainEntry) => (area ? areas.indexOf(area) : -1);
     const active = chain[activeIndex];
-    chain = chain
+    const sorted = chain
       .filter(({ area }) => !area || areas.includes(area))
       .sort((one, other) => placeOf(one) - placeOf(other));
+    // A new list means that the filters changed, and the picture with them.
+    if (sorted.length !== chain.length || sorted.some((entry, index) => entry !== chain[index]))
+      chain = sorted;
     activeIndex = Math.max(0, chain.indexOf(active));
   }
   return { ...state, chain, activeIndex, selected: deriveSelected(chain, activeIndex) };
@@ -681,10 +684,15 @@ const filterReducer = (
           ...state,
           chain,
           activeIndex,
-          convertGrayscale: typeof data.g === "boolean" ? data.g : state.convertGrayscale,
-          linearize: typeof data.l === "boolean" ? data.l : state.linearize,
-          wasmAcceleration: typeof data.w === "boolean" ? data.w : state.wasmAcceleration,
-          randomCycleSeconds: deserializeRandomCycleSeconds(data.r),
+          // Those are for the whole picture, which an area's look leaves alone.
+          ...(data.y || !active?.area
+            ? {
+                convertGrayscale: typeof data.g === "boolean" ? data.g : state.convertGrayscale,
+                linearize: typeof data.l === "boolean" ? data.l : state.linearize,
+                wasmAcceleration: typeof data.w === "boolean" ? data.w : state.wasmAcceleration,
+                randomCycleSeconds: deserializeRandomCycleSeconds(data.r),
+              }
+            : {}),
           // Links and looks have none, and leave what is on the picture alone.
           ...(data.y ? { layers, layersDraft: null, areaDraft: null } : {}),
         });
@@ -709,16 +717,20 @@ const filterReducer = (
           ...state,
           chain: [entry, ...others],
           activeIndex: 0,
-          convertGrayscale:
-            typeof data.convertGrayscale === "boolean"
-              ? data.convertGrayscale
-              : state.convertGrayscale,
-          linearize: typeof data.linearize === "boolean" ? data.linearize : state.linearize,
-          wasmAcceleration:
-            typeof data.wasmAcceleration === "boolean"
-              ? data.wasmAcceleration
-              : state.wasmAcceleration,
-          randomCycleSeconds: deserializeRandomCycleSeconds(data.r),
+          ...(active?.area
+            ? {}
+            : {
+                convertGrayscale:
+                  typeof data.convertGrayscale === "boolean"
+                    ? data.convertGrayscale
+                    : state.convertGrayscale,
+                linearize: typeof data.linearize === "boolean" ? data.linearize : state.linearize,
+                wasmAcceleration:
+                  typeof data.wasmAcceleration === "boolean"
+                    ? data.wasmAcceleration
+                    : state.wasmAcceleration,
+                randomCycleSeconds: deserializeRandomCycleSeconds(data.r),
+              }),
         });
       }
       return state;

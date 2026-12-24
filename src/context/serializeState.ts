@@ -152,7 +152,7 @@ const serializeState = (
   return v2State;
 };
 
-const deserializeAudioModulation = (data: unknown): EntryAudioModulation | null => {
+export const deserializeAudioModulation = (data: unknown): EntryAudioModulation | null => {
   if (typeof data !== "object" || data === null) return null;
   const serialized = data as Record<string, unknown>;
   if (!Array.isArray(serialized.c)) return null;

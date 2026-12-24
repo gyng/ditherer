@@ -37,6 +37,7 @@ import {
   getActiveAudioVizChannel,
   getActiveAudioVizSnapshot,
   getGlobalAudioVizModulation,
+  setGlobalAudioVizModulation,
   subscribeGlobalAudioVizModulation,
   type EntryAudioModulation,
 } from "utils/audioVizBridge";
@@ -63,6 +64,7 @@ import {
   restoreAudioVizFromShareState,
   serializeStateJson,
 } from "./serializeState";
+import { filtersThatStay, mixBeside, withFreeIds } from "./loadIntoGroup";
 import { useOutputCache } from "./useOutputCache";
 import { getShareHash, getShareUrl } from "./shareUrl";
 import { getShareableTestMediaSearch } from "utils/testMediaShare";
@@ -1656,7 +1658,9 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       });
     },
     importState: (json: string) => {
-      const deserialized = JSON.parse(json) as SerializedFilterState;
+      const given = JSON.parse(json) as SerializedFilterState;
+      const staying = filtersThatStay(stateRef.current, given);
+      const deserialized = withFreeIds(given, staying);
       invalidateProcessingGeneration();
       prevOutputMapRef.current.clear();
       prevInputMapRef.current.clear();
@@ -1664,7 +1668,12 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       clearMotionVectorsState();
       clearCachedOutputs();
       dispatch({ type: "LOAD_STATE", data: deserialized });
-      restoreAudioVizFromShareState(deserialized);
+      if (staying.length === 0) restoreAudioVizFromShareState(deserialized);
+      else
+        setGlobalAudioVizModulation(
+          "chain",
+          mixBeside(deserialized, staying, getGlobalAudioVizModulation("chain")),
+        );
     },
     saveCurrentColorPalette: (name: string, colors: number[][]) => {
       window.localStorage.setItem(
@@ -1811,7 +1820,8 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     pasteChainFromClipboard: async () => {
       try {
         const text = await navigator.clipboard.readText();
-        const data = JSON.parse(text) as SerializedFilterState;
+        const given = JSON.parse(text) as SerializedFilterState;
+        const data = withFreeIds(given, filtersThatStay(stateRef.current, given));
         invalidateProcessingGeneration();
         prevOutputMapRef.current.clear();
         prevInputMapRef.current.clear();

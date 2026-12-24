@@ -464,7 +464,7 @@ export const useCommands = (shell: Shell): Command[] => {
       label: "Audio mixer",
       keywords: "map mapping chain visualizer microphone bpm beat modulation midi controller knob",
       value: onOff(app.audio.chainMapped),
-      disabled: editor.isEmpty,
+      disabled: !editor.canMix,
       run: app.audio.openChain,
     },
     {

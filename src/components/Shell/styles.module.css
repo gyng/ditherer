@@ -355,7 +355,7 @@
     height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   }
 
-  .shell[data-panel="none"] {
+  .shell:is([data-panel="none"], [data-panel="docked"]) {
     grid-template:
       "stage" minmax(0, 1fr)
       "transport" auto

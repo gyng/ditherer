@@ -22,7 +22,8 @@ import { useSourceMedia } from "./useSourceMedia";
 import { useVideoTransport } from "./useVideoTransport";
 
 import { GLINTS, glintAt } from "utils/bling";
-import { drawLayers, layersMove, type Layer } from "utils/layers";
+import { useSteady } from "@src/hooks/useSteady";
+import { areasOf, drawLayers, layersMove, type Layer } from "utils/layers";
 import { useGlint } from "./useGlint";
 
 type PreviousCanvasProps = {
@@ -446,10 +447,12 @@ const App = () => {
     [actions, state.inputImage],
   );
 
+  const areas = useSteady(Object.fromEntries(areasOf(state.layers)));
   // A new object whenever something that changes the result does.
   const renderInputs = useMemo(
     () => ({}),
     [
+      areas,
       state.chain,
       state.convertGrayscale,
       state.linearize,

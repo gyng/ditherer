@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DragEvent } from "react";
+import { flushSync } from "react-dom";
 import { useChainEditor } from "components/ChainList/useChainEditor";
 import { ChainColumn } from "components/ChainColumn";
 import LooksBrowser from "components/LooksBrowser";
@@ -235,7 +236,8 @@ const Shell = ({ app }: { app: ShellApp }) => {
   return (
     <div
       className={s.shell}
-      data-panel={panel ?? "none"}
+      // One that docks beside the picture needs the space of the column.
+      data-panel={panel ?? (dialog === "settings" || audio.editing ? "docked" : "none")}
       onDragStart={(event) => {
         // One that is stopped, as on the picture, never ends either.
         if (!event.defaultPrevented) ownDragRef.current = true;
@@ -292,7 +294,13 @@ const Shell = ({ app }: { app: ShellApp }) => {
               tools={tools}
               chain={state.chain}
               picture={editor.inputCanvas}
-              onOpenFilters={() => setPanel("filters")}
+              onOpenFilters={() => {
+                // The button that was pressed goes away with the list.
+                flushSync(() => setPanel("filters"));
+                panelsRef.current
+                  ?.querySelector<HTMLElement>('[aria-expanded="true"]')
+                  ?.focus({ preventScroll: true });
+              }}
             />
           ) : (
             <>
@@ -319,12 +327,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
           )}
         </aside>
       ) : null}
-      <PanelMenu
-        rootRef={panelsRef}
-        open={shownPanel}
-        onOpen={openPanel}
-        canMix={!editor.isEmpty}
-      />
+      <PanelMenu rootRef={panelsRef} open={shownPanel} onOpen={openPanel} canMix={editor.canMix} />
 
       {state.video ? <Transport video={app.video} stopLive={app.media.stopLive} /> : null}
 

@@ -128,6 +128,15 @@ describe("useHistory", () => {
     expect(look).toEqual({ steps: ["A"], scale: 1 });
   });
 
+  it.each(["paint", "area"] as const)("undoes quick strokes of %s one by one", (kind) => {
+    const stroke = { kind: "brush" as const, color: "#808080", size: 0.1, points: [0.5, 0.5] };
+    const strokes = (count: number) =>
+      edit({ layers: [{ id: "a", kind, x: 0, y: 0, strokes: Array(count).fill(stroke) }] });
+    for (const count of [1, 2, 3]) strokes(count);
+    undo();
+    expect(look.layers?.map((layer) => "strokes" in layer && layer.strokes.length)).toEqual([2]);
+  });
+
   it("forgets layers in every step, and keeps the rest to undo and redo", () => {
     edit({ layers: [{ id: "a", kind: "paint", x: 0, y: 0, strokes: [] }] });
     edit({ scale: 2 });

@@ -67,7 +67,8 @@ test("an area has filters of its own, and the rest of the picture stays", async 
   // The filters of the picture are still there, and leave the area alone.
   await panels(page).getByRole("button", { name: "Layers", exact: true }).click();
   await page.getByRole("button", { name: "Picture", exact: true }).click();
-  await page.getByRole("button", { name: "Filters of the picture" }).click();
+  await page.getByRole("button", { name: "Filters of the picture" }).press("Enter");
+  await expect(panels(page).getByRole("button", { name: "Filters", exact: true })).toBeFocused();
   await expect(step(page, "Floyd-Steinberg")).toBeVisible();
 
   await panels(page).getByRole("button", { name: "Layers", exact: true }).click();
@@ -103,7 +104,12 @@ test("the menu of panels opens one at a time and closes it again", async ({ page
   const narrow = (await page.getByRole("main").boundingBox())!.width;
   await button("Layers").click();
   await expect(page.getByRole("complementary")).toHaveCount(0);
-  expect((await page.getByRole("main").boundingBox())!.width).toBeGreaterThan(narrow);
+  const main = page.getByRole("main");
+  expect((await main.boundingBox())!.width).toBeGreaterThan(narrow);
+  // The mixer lies beside the picture, not on it.
+  await button("Mixer").click();
+  await expect(mixer).toBeVisible();
+  await expect.poll(async () => (await main.boundingBox())!.width).toBe(narrow);
 });
 
 test("an area can be painted on a phone", async ({ page }) => {

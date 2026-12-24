@@ -109,4 +109,18 @@ describe("filters of areas", () => {
     expect(names(loaded)).toEqual(["None", "a:Invert"]);
     expect(loaded.layers).toEqual([a]);
   });
+
+  it("keeps the list of filters when another is only chosen", () => {
+    const state = twoAreas();
+    expect(run(state, { type: "CHAIN_SET_ACTIVE", index: 0 }).chain).toBe(state.chain);
+  });
+
+  it("leaves what is for the whole picture alone when an area gets a look", () => {
+    const gray = run(twoAreas(), { type: "SET_GRAYSCALE", value: true });
+    expect(gray.convertGrayscale).toBe(true);
+    const data = JSON.parse(serializeStateJson(initialState));
+    expect(run(gray, { type: "LOAD_STATE", data }).convertGrayscale).toBe(true);
+    const picture = run(gray, { type: "CHAIN_SET_ACTIVE", index: 0 });
+    expect(run(picture, { type: "LOAD_STATE", data }).convertGrayscale).toBe(false);
+  });
 });

@@ -49,6 +49,8 @@ export interface ChainEditor {
   activeEntry: ChainEntry | null;
   /** Only the "None" placeholder is left. */
   isEmpty: boolean;
+  /** Whether any group has a filter that the mixer could move. */
+  canMix: boolean;
   isFull: boolean;
   maxLength: number;
   inputCanvas: HTMLCanvasElement | null;
@@ -459,6 +461,7 @@ export const useChainEditor = (): ChainEditor => {
     activeIndex,
     activeEntry,
     isEmpty,
+    canMix: allFilters.some(({ displayName }) => displayName !== "None"),
     isFull,
     maxLength: MAX_CHAIN_LENGTH,
     inputCanvas: state.inputCanvas instanceof HTMLCanvasElement ? state.inputCanvas : null,

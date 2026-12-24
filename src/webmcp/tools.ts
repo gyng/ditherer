@@ -424,7 +424,7 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
     name: `${TOOL_PREFIX}setChain`,
     title: "Set the filter chain",
     description:
-      "Replace all filters in the editor with a preset or a list of filters, and wait for the result. One undo step.",
+      "Replace the filters of the picture, or of the painted area that is being edited, with a preset or a list of filters, and wait for the result. All areas share a limit of 16 filters. One undo step.",
     inputSchema: {
       type: "object",
       properties: { preset: PRESET_SCHEMA, filters: STEPS_SCHEMA },
@@ -433,6 +433,10 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
       // Read in full first, so that a mistake leaves the editor alone.
       const steps = readSteps(bindings.getFilterList(), (rawArgs || {}) as ChainArgs);
       const previous = bindings.getState();
+      const area = previous.chain[previous.activeIndex]?.area;
+      const room = MAX_CHAIN_LENGTH - previous.chain.filter((one) => one.area !== area).length;
+      if (steps.length > room)
+        throw new Error(`There is room for ${room} filters here, as the others are used elsewhere`);
       const actions = bindings.getActions();
       steps.forEach(({ name, filter, enabled, mix }, index) => {
         const add = index === 0 ? actions.selectFilter : actions.chainAdd;
