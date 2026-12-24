@@ -67,21 +67,17 @@ a library alone does not prove accessibility.
 
 ## Capture command
 
-Run `UI_SCREENSHOT_PREFIX=03 node scripts/ui-evaluate.mjs` with the local Vite
-server running at port 4173. Set `UI_BASE_URL` for another server. Inspect each
-image as part of the rubric; the emitted JSON covers overflow and runtime errors
-only. Record additional task and keyboard evidence in each pass report.
+Run `UI_SCREENSHOT_PREFIX=12 node scripts/ui-evaluate.mjs` with the local Vite
+server running at port 4173. Set `UI_BASE_URL` for another server, `UI_THEMES`
+for a comma-separated list of themes, and `UI_SCREENSHOT_DIR` for another folder.
+It captures the main screen, menu, looks and export dialog. Inspect each image as
+part of the rubric, and record task and keyboard evidence in each pass report.
 
 ## Accessibility gate and manual follow-up
 
-Run `UI_AUDIT_PREFIX=03 node scripts/ui-accessibility-audit.mjs` with Vite running.
-It records violations and incomplete/manual-review targets for five surfaces on
-desktop and phone. `test/e2e/ui-accessibility.spec.ts` gates automated WCAG A/AA
-checks and protects collapsed-content access, native button activation, export
-tabs and zoom-equivalent reflow. Review incomplete targets explicitly, including
-contrast on gradients/images and modal focus guards. Zero automated violations
-alone does not prove conformance or usability.
-
-The capture runner includes a 720×500 CSS viewport at device scale 2 to represent
-1440×1000 at 200% zoom. This tests equivalent reflow; it does not simulate every
-browser/OS zoom behavior.
+`test/e2e/modern-ui.spec.ts` gates automated WCAG A/AA checks in several themes on
+desktop and phone. `test/e2e/ui-accessibility.spec.ts` protects focus, keyboard
+use, touch targets and reflow at a 720×500 viewport, which represents 1440×1000 at
+200% zoom but does not simulate every browser or OS zoom behavior. Review contrast
+on gradients and images by hand, since axe cannot resolve it. Zero automated
+violations alone does not prove conformance or usability.

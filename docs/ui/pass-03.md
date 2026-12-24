@@ -34,8 +34,7 @@ state round-trip behaviors remain covered.
   (720×500 CSS pixels rendered at device scale 2). All four workflow steps had
   no runtime errors and no page-level horizontal overflow.
 - `03-accessibility.json` contains the automated scan and manual-review targets.
-  `scripts/ui-accessibility-audit.mjs` repeats the scan. The browser test is
-  included in the repository's browser-coverage command.
+  The browser test is included in the repository's browser-coverage command.
 
 ## Manual-review limits
 

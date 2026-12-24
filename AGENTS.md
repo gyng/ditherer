@@ -4,50 +4,76 @@
 
 Ditherer is a browser-based image/video processing tool. Users load an image, select a dithering algorithm (or other effect), adjust parameters via a control panel, and apply the filter. The app also supports video frame processing, palette extraction, and state export/import via URL.
 
-**Stack:** React 19, Vite, TypeScript, Rust/WASM (color space conversions), cmdk + Radix UI for the filter picker.
+**Stack:** React 19, Vite, TypeScript, Rust/WASM (color space conversions), Radix UI + cmdk behind an in-repo component library (`src/ui`).
 
-**Quick reference:** `npm run dev` (dev server) · `npm run build` (production build to `build/`) · `npm run test` (Vitest) · `npm run lint` (oxlint, plus Biome CSS checks via `npm run lint:css`).
+**Quick reference:** `npm run dev` (dev server) · `npm run build` (production build to `build/`) · `npm run test` (Vitest) · `npm run test:e2e` (Playwright) · `npm run check:quick` (before you commit) · `npm run lint` (oxlint, plus Biome CSS checks via `npm run lint:css`).
 
 ---
 
 ## Architecture
 
-### Component Hierarchy (Atomic Design)
+### Component Hierarchy
 
-The UI follows an implicit atomic design pattern:
+One layout, many skins. The image fills the stage, the filter chain is a list on
+the right with settings opened in place, and a bottom line holds the file name,
+Menu and Export. Everything else is in the searchable Menu.
 
-**Tokens** — Design primitives defined in CSS custom properties:
+**Tokens** — `--ui-*` custom properties in `src/styles/ui.css` (modern light and
+dark). Components read colour, type and shape only from these.
 
-- Colors: `--light-gray`, `--gray`, `--beautiful-blue`, `--bg-color`
-- Layout values are inline (no token system yet)
+**Palettes** — `src/styles/themes.css`: colors only, on the modern look. The name
+starts with `light-` or `dark-`. Text must meet WCAG AA.
 
-**Atoms** — Leaf control components in `src/components/controls/`. Each renders a single HTML control:
+**Skins** — `src/styles/skins.css`: Windows 98, XP, Aero and Mac OS X Aqua. `<html data-skin data-theme>` selects one. A skin replaces token values
+and restyles elements by `data-part`; it must not change layout or markup, and
+components must not branch on the skin. Themes are listed in `src/ui/skin.ts`.
+`index.html` applies the stored theme before first paint, so a new skin prefix
+goes in its pattern too (`test/ui/skin.test.ts` checks this).
 
-- `Range.tsx` — `<input type="range">` with editable value display
-- `Bool.tsx` — `<input type="checkbox">`
-- `Enum.tsx` — `<select>` dropdown
-- `Stringly.tsx` — `<input type="text">`
-- `Textly.tsx` — `<textarea>`
+**Component library** — `src/ui/`, imported as `@src/ui`: `Button`, `IconButton`, `Dialog`,
+`Heading`, `Menu`, `Popover`, `Select`, `Slider`, `Switch`, `Tabs`, `Disclosure`,
+`Field`, `TextField`, `RadioGroup`, `ProgressBar`. The loading screen in `index.html` uses the
+styles of `ProgressBar` too.
+Radix supplies focus, keyboard and dismissal behaviour.
 
-**Molecules** — Composed controls:
+**Showcase** — `/ui.html` on the dev server shows every component in any theme.
 
-- `Palette.tsx` — palette selector + nested atom controls for palette options
-- `ColorArray.tsx` — color swatch grid + palette extraction UI (stateful)
+**Filter controls** — `src/ui/controls/`: `FilterControls` turns `optionTypes`
+into controls, including palettes, colours, curves and threshold previews.
 
-**Organisms** — Sections of the app:
+**App sections** — `src/components/`:
 
-- `Controls` (`src/components/controls/index.tsx`) — dispatches to the right atom/molecule based on `optionTypes.type`
-- `ChainList` (`src/components/ChainList/index.tsx`) — filter chain editor, presets, drag/drop reordering
-- `Exporter` (`src/components/App/Exporter.tsx`) — URL/JSON state export panel
-- `SaveAs` (`src/components/SaveAs/index.tsx`) — image/video file export dialog (uses MediaRecorder for video)
-
-**Page** — Single page app:
-
-- `App` (`src/components/App/index.tsx`) — top-level layout: sidebar controls + draggable canvas area
+- `App` — joins the state to `Shell`. Its logic is in hooks beside it:
+  `useSourceMedia`, `useVideoTransport`, `useOutputFullscreen`, `useHistory`
+  (undo), `useAudioMapping` and `useSlideshow`. `useSourceMedia` also starts and
+  stops live screen capture (`src/utils/liveVideo.ts`)
+- `Shell` — stage, transport, bottom line, dialogs, and `commands.ts`, the one
+  list of actions behind the Menu
+- `ChainColumn` — the chain list; `ChainList/useChainEditor.ts` has its logic
+- `useSortable` (`src/ui`) — drag to reorder, used by both chain lists
+- `ChainPopover` — the chain without settings, used from the audio mixer
+- `FilterPicker` — searchable filter list for adding and replacing
+- `LooksBrowser` — presets, saved chains and filters with live previews
+- `SaveAs` — image and video export. Video files are decoded frame by frame
+  (`export/sourceFrames.ts`), never by seeking a player, so that no frame is lost
+- `App/AudioMixer`, `App/AudioGraph`, `App/useMidiLinks`, `AudioVizControls` — audio and MIDI input
+  and mapping; the sound analysis is `src/utils/audioAnalysis.ts`, and the inputs
+  are opened in `src/utils/audioSources.ts`
+- `Shell/useZoom`, `Shell/useZoomGestures` — zoom and pan of the picture on the stage
+- `Shell/QualityButton` — scale, frame rates and the resolution each filter works at,
+  which `App/useAdaptiveQuality.ts` chooses while it is on Auto. Anything that saves the picture must first await
+  `holdQuality`, or it may save a reduced one
+- `ContextMenu` (`src/ui`) — right-click menus; `Shell/StageMenu` is the picture's
+- `Shell/useSlowStep` — names the filter that makes the video slow
+- `Shell/Dissolve` — covers the result with the previous picture and dithers it
+  away when the look changes
+- `Shell/SlideshowPreview` — a slideshow in miniature, apart from the chain and its
+  undo history. Both pick looks with `ChainList/randomLook.ts`
 
 ### State Management
 
 App state is managed via React Context + `useReducer` in `src/reducers/filters.ts`. Components consume state via `useFilter()` (`src/context/useFilter.ts`). No external state library.
+A playing video changes that state with every frame. Use `useCalmFilter()` for what need not be drawn again for each one.
 
 Key state shape:
 
@@ -87,23 +113,13 @@ export default {
 };
 ```
 
-The `optionTypes` declaration drives the UI — the Controls component reads it and renders the appropriate atom/molecule for each option. This is a **data-driven UI** pattern: filters declare what controls they need, the framework renders them. Every option should have a `desc` so users get tooltips.
+The `optionTypes` declaration drives the UI — the `FilterControls` component reads it and renders the matching control for each option. This is a **data-driven UI** pattern: filters declare what controls they need, the framework renders them. Every option should have a `desc`, shown behind an info icon. A choice in an `ENUM` can have its own `desc`, shown under its name; add one when the name does not explain it.
 
-**Control type → component mapping:**
+**Control types:** `RANGE`, `BOOL`, `ENUM`, `STRING`, `TEXT`, `COLOR`,
+`COLOR_ARRAY`, `CURVE`, `PALETTE`, `ACTION` and `THRESHOLD_MAP_PREVIEW`. Each maps
+to a control in `src/ui/controls/FilterControls.tsx`.
 
-| `optionTypes.type` | Component                              |
-| ------------------ | -------------------------------------- |
-| `RANGE`            | `Range`                                |
-| `BOOL`             | `Bool`                                 |
-| `ENUM`             | `Enum`                                 |
-| `STRING`           | `Stringly`                             |
-| `TEXT`             | `Textly`                               |
-| `COLOR`            | color picker                           |
-| `COLOR_ARRAY`      | `ColorArray`                           |
-| `PALETTE`          | `Palette`                              |
-| `ACTION`           | button (e.g., `animate` for play/stop) |
-
-**Adding a new filter:** Create a new file in `packages/ditherer-filters/src/filters/`, define `optionTypes`, `defaults`, and the filter function, then register it in `packages/ditherer-filters/src/filters/index.ts` (both the import and a `filterList` entry with `displayName`/`category`/`description`). If the filter is worker-capable (`mainThread` is not `true`), it must also be present in the `filterIndex` registry in that same file or the browser worker path will silently skip it. The UI controls are generated automatically from `optionTypes`.
+**Adding a new filter:** Create a new file in `packages/ditherer-filters/src/filters/`, define `optionTypes`, `defaults`, and the filter function, then register it in `packages/ditherer-filters/src/filters/index.ts` (both the import and a `filterList` entry with `displayName`/`category`/`description`). If the filter is worker-capable (`mainThread` is not `true`), it must also be present in the `filterIndex` registry in that same file or the browser worker path will silently skip it. The UI controls are generated automatically from `optionTypes`. Then run `npm run looks`, which draws its picture for the filter list (`npm run looks -- --all` after changing how filters look).
 
 ### Temporal Pipeline
 
@@ -190,7 +206,9 @@ exit in shader; keep that connectivity invariant if its wall logic changes.
 
 Filters compose into chains (max 16 entries). The chain is the unit of work — the package runtime runs each enabled entry sequentially, feeding one output into the next, while `FilterContext` supplies app-level caching and scheduling. State is serialized to URL hash and localStorage so users can share or save chains.
 
-Curated chain presets live in `src/components/ChainList/presets.ts` (`CHAIN_PRESETS`). To add a preset, append an entry referencing existing filter `displayName`s — no code change needed.
+Curated chain presets live in `src/components/ChainList/presets.ts` (`CHAIN_PRESETS`). To add a preset, append an entry referencing existing filter `displayName`s — no code change needed. Then run `npm run looks`, which draws its picture for the looks browser.
+Previews and thumbnails go through `src/utils/renderPreview.ts`, which runs them in a worker of
+their own. Do not run filters for them on the main thread.
 
 When auditing or pruning presets, run `npm run report:presets` first. The report flags exact duplicate preset signatures and surfaces high-similarity preset pairs so cleanup decisions are based on the current preset data rather than eyeballing the list.
 
@@ -208,15 +226,19 @@ packages/ditherer-filters/
     workers/          # Worker executor, RPC client, and wire types
     index.ts          # Public catalog/runtime entry
 src/
+  ui/                 # Component library, theme list, and filter controls
   components/
-    App/              # App organism, Exporter, SaveAs export dialog
-    ChainList/        # Filter chain editor + presets
-    controls/         # Atom and molecule UI controls
-    FilterCombobox.tsx # Searchable filter picker (cmdk + Radix popover)
+    App/              # App state and logic, audio mixer
+    Shell/            # Layout, menu commands, transport, dialogs
+    ChainColumn/      # Chain list with in-place settings
+    ChainList/        # Chain editing logic, presets, thumbnails
+    FilterPicker/     # Add or replace a filter (cmdk)
+    LooksBrowser/     # Presets, saved chains, and filter browser
+    SaveAs/           # Export dialog
   context/            # FilterContext — app bridge, scheduling, and dispatch
   reducers/           # App state reducer
   utils/              # App-only media, sharing, audio-viz, and policy helpers
-  styles/             # Global styles
+  styles/             # Tokens (ui.css), skins (skins.css), global rules
 docs/plan/            # Numbered implementation plans (010 = filter audit, etc.)
 ```
 
@@ -273,6 +295,23 @@ would have caught the regression.
 Use Vitest for unit/integration tests and Playwright for real-browser behavior.
 Tests live in `test/` mirroring `src/` structure.
 
+**Fast loop.** `npm run check:quick` checks formatting, lint and types, and runs
+the unit tests that your uncommitted changes can affect. `npm run test:e2e` runs
+the browser specs except the GL sweep. `npm run check` is the full gate.
+
+Keeping tests fast:
+
+- Start a file with `// @vitest-environment node` unless it needs a DOM. Setting
+  up jsdom costs more than most test files.
+- Browser specs run against a production build made once per run, so editing
+  source during a run is safe. `PLAYWRIGHT_DEV=1` runs them on the dev server
+  instead, and is needed to use a server that is already running. Coverage runs always do, because they need one URL per source file.
+- Never sleep. Wait for a condition, or call `installClock(page)` before
+  `openApp` and skip ahead with `page.clock`; `settleEdit` gets past the undo
+  delay. In Vitest use fake timers.
+- Every browser test gets a fresh context. Specs run in parallel, so a test must
+  not depend on another.
+
 Coverage follows the same pyramid. `npm run test:coverage` measures the Vitest
 layer; browser suites emit source-mapped V8 coverage for WebGL, WASM, workers,
 media, and React integration; `npm run coverage:merge` combines both. CI uses
@@ -292,12 +331,20 @@ tests.
 
 ### Component Guidelines
 
-- Atoms are **stateless function components**. They receive a value and an `onChange`-style callback.
-- Molecules compose atoms and may hold local UI state (e.g., ColorArray's extract mode toggle).
-- The Controls dispatcher (`controls/index.jsx`) is a **switch on type** — keep it flat, don't nest logic.
+- Build from `@src/ui`. Add a primitive there before styling a one-off control.
+- For a tooltip use `data-tip`, never `title`. Do not put one where it would cover the
+  next thing to click.
+- Every control needs an accessible name. Use `Field` for a visible label.
+- Colours, fonts, radii and shadows come from `--ui-*` tokens, so every skin works.
+  Put a `data-part` on anything a skin needs to restyle.
+- New actions go in `Shell/commands.ts`, which makes them searchable.
+- Touch targets are at least 44px on phones. Text meets WCAG AA in every skin.
+- Motion uses `--ui-quick`, `--ui-ease`, `--ui-spring` and `--ui-bounce`. For motion that
+  follows the pointer use `src/ui/spring.ts`, and check `hasMotion` first. Skins may set the time to
+  zero, and reduced motion must skip it.
+- `solid` is the button for the one main action on a surface.
 - CSS Modules for component styles. Global styles only in `src/styles/`.
-- For draggable floating windows that use `position: fixed` + `transform`, compute drag offsets from the element's live `getBoundingClientRect()` at mouse-down time. Using cached position refs can cause a visible snap on the first drag after mount/remount.
-- **Reuse the shared chrome tokens for option/section headers.** `controls/styles.module.css` exports `.optionGroup`, `.optionGroupLegend`, and `.subsectionHeader`. Compose them at every section header instead of redefining `font-size` / `font-weight` / `text-transform` locally — that's how header styles drift across panels. If you need different spacing or color, create a local class that _composes_ the canonical token.
+- Keep the `FilterControls` switch on option type flat.
 
 ### Performance
 
@@ -326,5 +373,7 @@ Implementation plans live in [docs/plan/](docs/plan/). Numbered chronologically:
 - 009 — temporal filters (pipeline shipped, several filters built)
 - 010 — filter audit (descriptions, blue noise, 11 new temporal filters, presets)
 - 011 — export dialog (SaveAs)
+- 125 — modern UI: component library, single layout, and skins
+- 126 — iteration speed: prebuilt browser suite, cheaper checks, App split into hooks
 
 When making non-trivial changes, write a plan first under `docs/plan/NNN-name.md` and reference it from the commit.

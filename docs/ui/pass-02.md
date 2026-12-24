@@ -50,9 +50,9 @@ With `npm run dev -- --host 127.0.0.1 --port 4173` running:
 UI_SCREENSHOT_PREFIX=03 node scripts/ui-evaluate.mjs
 ```
 
-The script uses clean contexts, loads a known sample image, waits for rendered
-output, captures four workflow steps and the library at three viewports, and
-writes overflow/runtime measurements. Screenshots require human/agent visual
+For this pass the script used clean contexts, loaded a known sample image, waited
+for rendered output, captured four workflow steps and the library at three
+viewports, and wrote overflow/runtime measurements. Screenshots require human/agent visual
 inspection; measurements alone do not prove task usability or accessibility.
 
 ## Remaining evaluation work
