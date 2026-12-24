@@ -1,0 +1,149 @@
+import { memo, useEffect, useMemo, useRef } from "react";
+import type { KeyboardEvent } from "react";
+import Thumbnail, { type ThumbSize } from "components/ChainList/Thumbnail";
+import { AtlasThumbnail } from "components/ChainList/AtlasThumbnail";
+import { ATLAS, atlasTile } from "components/ChainList/lookAtlas";
+import { FILTER_ATLAS, filterTile } from "components/FilterPicker/filterAtlas";
+import { filterByName } from "components/filterCatalog";
+import type { Item } from "./items";
+import s from "./LooksBrowser.module.css";
+
+const THUMB_SIZE: ThumbSize = { width: 160, height: 100 };
+
+type Source = HTMLImageElement | HTMLCanvasElement | null;
+
+type CellProps = {
+  item: Item;
+  selected: boolean;
+  source: Source;
+  onSelect: (item: Item) => void;
+  onApply: (item: Item) => void;
+};
+
+const Cell = memo(({ item, selected, source, onSelect, onApply }: CellProps) => {
+  // A chain that works on motion shows little on the one frame there is of the source.
+  const tile = useMemo(
+    () => (item.kind === "filter" ? filterTile(item.name) : atlasTile(item.preset.filters)),
+    [item],
+  );
+  const atlas = item.kind === "filter" ? FILTER_ATLAS : ATLAS;
+  return (
+    <button
+      type="button"
+      role="option"
+      className={s.cell}
+      data-look={item.id}
+      aria-selected={selected}
+      aria-disabled={item.blocked ? true : undefined}
+      data-tip={item.blocked ?? undefined}
+      tabIndex={selected ? 0 : -1}
+      onClick={() => onSelect(item)}
+      onDoubleClick={() => onApply(item)}
+    >
+      {tile && (tile.frames > 1 || !source) ? (
+        <AtlasThumbnail tile={tile} atlas={atlas} className={s.thumbnail} />
+      ) : (
+        <Thumbnail
+          className={s.thumbnail}
+          cacheKey={item.id}
+          chain={item.thumbnail}
+          filterByName={filterByName}
+          source={source}
+          size={THUMB_SIZE}
+          pending={
+            tile ? <AtlasThumbnail tile={tile} atlas={atlas} className={s.thumbnail} /> : undefined
+          }
+        />
+      )}
+      <span className={s.name}>{item.name}</span>
+    </button>
+  );
+});
+Cell.displayName = "Cell";
+
+const columnCount = (cells: HTMLCollection) => {
+  const top = (cells[0] as HTMLElement).offsetTop;
+  let count = 1;
+  while (count < cells.length && (cells[count] as HTMLElement).offsetTop === top) count += 1;
+  return count;
+};
+
+type GridProps = {
+  label: string;
+  items: Item[];
+  selectedId: string | null;
+  source: Source;
+  /** Changing this scrolls back to the top. */
+  listKey: string;
+  onSelect: (item: Item) => void;
+  /** Arrow keys moved to this item. */
+  onMove: (item: Item) => void;
+  onApply: (item: Item) => void;
+};
+
+const LookGrid = ({
+  label,
+  items,
+  selectedId,
+  source,
+  listKey,
+  onSelect,
+  onMove,
+  onApply,
+}: GridProps) => {
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    ref.current?.scrollTo({ top: 0 });
+  }, [listKey]);
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const cells = event.currentTarget.children;
+    const index = Array.prototype.indexOf.call(cells, event.target);
+    if (index < 0) return;
+    if (event.key === "Enter") {
+      event.preventDefault();
+      if (!event.repeat) onApply(items[index]);
+      return;
+    }
+    const moves: Record<string, () => number> = {
+      ArrowLeft: () => index - 1,
+      ArrowRight: () => index + 1,
+      ArrowUp: () => index - columnCount(cells),
+      ArrowDown: () => index + columnCount(cells),
+      Home: () => 0,
+      End: () => items.length - 1,
+    };
+    const next = moves[event.key]?.();
+    if (next === undefined) return;
+    event.preventDefault();
+    if (!items[next]) return;
+    (cells[next] as HTMLElement).focus();
+    onMove(items[next]);
+  };
+
+  return (
+    <div
+      ref={ref}
+      role="listbox"
+      aria-label={label}
+      aria-orientation="horizontal"
+      className={s.grid}
+      onKeyDown={handleKeyDown}
+    >
+      {items.map((item) => (
+        <Cell
+          key={item.id}
+          item={item}
+          selected={item.id === selectedId}
+          source={source}
+          onSelect={onSelect}
+          onApply={onApply}
+        />
+      ))}
+    </div>
+  );
+};
+
+export default memo(LookGrid);

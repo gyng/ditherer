@@ -1,0 +1,99 @@
+.group {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 8px;
+  min-width: 0;
+  margin: 0 0 20px;
+  padding: 0;
+  border: 0;
+}
+
+.legend {
+  margin-bottom: 8px;
+  padding: 0;
+  color: var(--ui-mute);
+}
+
+/* The theme's own tokens apply here. Skins keep theirs in --skin-*. */
+.theme {
+  --card: var(--ui-bg);
+  --text: var(--ui-fg);
+  --edge: var(--ui-line);
+  --first: var(--ui-heading-color);
+  --second: var(--ui-accent);
+  --third: var(--ui-mute);
+
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 6px;
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--edge);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.theme:not([data-skin="modern"]) {
+  --card: var(--skin-face);
+  --text: var(--skin-text);
+  --edge: var(--skin-shade);
+  --first: var(--skin-desktop);
+  --second: var(--skin-accent);
+  --third: var(--skin-accent-end);
+}
+
+/* Covers the card, so the whole of it is the control. */
+.radio {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.theme:has(:checked) {
+  box-shadow: inset 0 0 0 2px var(--text);
+}
+
+.theme:has(:focus-visible) {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.name {
+  min-width: 0;
+}
+
+.colors {
+  display: flex;
+  flex: none;
+}
+
+.colors i {
+  width: 10px;
+  height: 20px;
+  background: var(--first);
+}
+
+.colors i:nth-child(2) {
+  background: var(--second);
+}
+
+.colors i:nth-child(3) {
+  background: var(--third);
+}
+
+.preferences {
+  padding-top: 12px;
+  border-top: 1px solid var(--ui-line);
+}
+
+.version {
+  color: inherit;
+  text-decoration: underline 1px;
+  text-underline-offset: 4px;
+}

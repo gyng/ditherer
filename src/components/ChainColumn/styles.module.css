@@ -1,0 +1,315 @@
+.column {
+  --row: max(38px, var(--ui-row));
+
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  min-width: 0;
+}
+
+.list {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Rows of one height are easier to sort, so settings and previews step aside. */
+.list[data-sorting] > li > :not([data-sortable], .rail) {
+  display: none;
+}
+
+.list > li {
+  /* Beyond the line, where the pointer finds it. */
+  --grip: -46px;
+
+  padding-left: 28px;
+}
+
+/* The picture's route through the chain, as on a transit map: a stop for each filter,
+   filled where the filter is on and larger where it is open. */
+.rail {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 14px;
+  pointer-events: none;
+}
+
+.rail::before,
+.list[data-sorting]::after {
+  content: "";
+  position: absolute;
+  left: 6px;
+  width: 2px;
+  background: var(--ui-accent);
+}
+
+.rail::before {
+  top: 0;
+  bottom: 0;
+}
+
+.list[data-sorting] .rail::before {
+  display: none;
+}
+
+.list > li:first-child > .rail::before {
+  top: calc(var(--row) / 2);
+}
+
+.list > li:last-child > .rail::before {
+  bottom: calc(100% - var(--row) / 2);
+}
+
+.rail::after {
+  content: "";
+  position: absolute;
+  top: calc(var(--row) / 2 - 5px);
+  left: 2px;
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--ui-accent);
+  border-radius: 50%;
+  background: var(--ui-accent);
+  transition:
+    scale var(--ui-bounce),
+    background 400ms,
+    border-color 400ms;
+}
+
+.rail[data-slow="true"]::after {
+  border-color: color-mix(in srgb, var(--ui-danger) 75%, var(--ui-bg));
+  background: color-mix(in srgb, var(--ui-danger) 75%, var(--ui-bg));
+}
+
+/* Larger than the dot it lies over. */
+.stop {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: -7px;
+  width: 28px;
+  height: var(--row);
+  pointer-events: auto;
+}
+
+.rail:has(.stop:hover)::after {
+  scale: 1.4;
+}
+
+.rail[data-off="true"]::after {
+  background: var(--ui-bg);
+}
+
+.rail[data-open="true"]::after {
+  scale: 1.4;
+}
+
+/* The track stays put while the stops are moved along it. */
+.list[data-sorting] {
+  position: relative;
+  isolation: isolate;
+}
+
+.list[data-sorting]::after {
+  z-index: -1;
+  top: calc(var(--row) / 2);
+  height: calc((var(--stops) - 1) * var(--row));
+}
+
+.row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  height: var(--row);
+  font-family: var(--ui-heading);
+  font-weight: var(--ui-heading-weight);
+}
+
+.label {
+  min-width: 0;
+  /* Drawn across the name when the filter is turned off. */
+  background: linear-gradient(currentcolor, currentcolor) 0 54% / 0 1px no-repeat;
+  transition:
+    background-size calc(var(--ui-quick) * 1.5) var(--ui-ease),
+    color var(--ui-quick);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.name[data-off="true"] .label {
+  color: var(--ui-mute);
+  background-size: 100% 1px;
+}
+
+.dice:hover svg {
+  rotate: 90deg;
+}
+
+/* It opens on a click, and can be dragged from anywhere. */
+.row[data-sortable] .name[data-open="false"] {
+  cursor: inherit;
+}
+
+.row .name[data-open="true"] > svg {
+  stroke: currentcolor;
+}
+
+/* The open name is a select: its list swaps the filter. */
+.name[data-open="true"] {
+  flex: 0 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-right: auto;
+  border-radius: 0;
+  background: linear-gradient(currentcolor, currentcolor) 0 calc(100% - 4px) / 100% 1px no-repeat;
+  font: var(--ui-heading-weight) var(--ui-title) / var(--ui-title-leading) var(--ui-heading);
+  color: var(--ui-heading-color);
+}
+
+.timing {
+  flex: none;
+  color: var(--ui-mute);
+  font-variant-numeric: tabular-nums;
+}
+
+.adding {
+  display: flex;
+  align-self: stretch;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+/* Two buttons that read as one. */
+.split {
+  display: flex;
+  gap: 1px;
+}
+
+.split > .add {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.split > .addRandom {
+  min-width: var(--ui-row);
+  padding: 0 8px;
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+
+.clear {
+  justify-items: end;
+  margin-left: auto;
+}
+
+.dice {
+  color: var(--ui-mute);
+}
+
+.dice:hover:not(:disabled) {
+  color: var(--ui-fg);
+}
+
+.more {
+  flex: none;
+  min-height: var(--row);
+  color: var(--ui-mute);
+}
+
+/* The icon lines up with the ends of the settings below. */
+.trash {
+  justify-items: end;
+}
+
+/* Out of the way until a mouse or the keyboard gets to the row. */
+@media (hover: hover) {
+  .row:not(:hover, :focus-within, [data-open="true"]) > .onHover {
+    opacity: 0;
+  }
+}
+
+.more:is(:hover, [data-state="open"]) {
+  color: var(--ui-fg);
+}
+
+/* Marked by `enter`, as a plain animation would replay when a drag moves the row. */
+.list > li[data-entering] {
+  animation: row-in calc(var(--ui-quick) * 1.5) var(--ui-ease);
+}
+
+@keyframes row-in {
+  from {
+    opacity: 0;
+    translate: -8px 0;
+  }
+}
+
+.settings {
+  padding-bottom: 8px;
+}
+
+/* Takes its full height at once: a shorter list would lose its scroll position. */
+.settings[data-entering] {
+  animation: unfold min(80ms, var(--ui-quick)) var(--ui-ease);
+}
+
+@keyframes unfold {
+  from {
+    opacity: 0;
+    translate: 0 -6px;
+  }
+}
+
+.description {
+  margin-bottom: 8px;
+  color: var(--ui-mute);
+}
+
+.preview {
+  display: block;
+  max-width: 100%;
+  margin: 4px 0 12px;
+}
+
+.brief {
+  margin: 4px 0;
+}
+
+.hint {
+  padding: 9px 0;
+  color: var(--ui-mute);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.starters {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  margin-bottom: 16px;
+}
+
+.starters button {
+  min-height: var(--row);
+}

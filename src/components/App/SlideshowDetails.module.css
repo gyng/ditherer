@@ -1,0 +1,93 @@
+.overlay {
+  position: absolute;
+  inset: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.toggle {
+  display: grid;
+  place-items: center;
+  min-width: 40px;
+  min-height: 40px;
+  pointer-events: auto;
+  transition: opacity var(--ui-quick);
+}
+
+.toggle[data-idle="true"]:not(:has(:focus-visible)) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.panel {
+  width: min(280px, 100%);
+  min-height: 0;
+  padding: 16px;
+  overflow: hidden;
+}
+
+.details {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.line {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.line > :last-child {
+  flex: none;
+}
+
+.track {
+  height: 2px;
+  margin-top: 4px;
+  background: var(--ui-line);
+}
+
+.bar {
+  height: 100%;
+  background: var(--ui-accent);
+}
+
+.chain {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chain li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chain [data-off="true"] {
+  color: var(--ui-mute);
+  text-decoration: line-through;
+}
+
+.audio {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.setting {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sound {
+  overflow: hidden;
+  color: var(--ui-mute);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

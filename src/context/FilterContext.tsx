@@ -5,6 +5,8 @@ import filterReducer, {
   type FilterReducerAction,
   type FilterReducerState,
 } from "reducers/filters";
+import type { Resolutions } from "utils/adaptiveResolution";
+import { serializeOptions } from "utils/serializeOptions";
 import {
   clearMotionVectorsState,
   createReadbackCanvas,
@@ -18,7 +20,6 @@ import {
   releasePooledCanvas,
   runFilterChain,
   getFilterHistory,
-  serializePalette,
   takePooledCanvas,
   THEMES,
   type FilterChainEntry,
@@ -31,20 +32,26 @@ import {
   getActiveAudioVizChannel,
   getActiveAudioVizSnapshot,
   getGlobalAudioVizModulation,
+  hasTarget,
   setGlobalAudioVizModulation,
   subscribeGlobalAudioVizModulation,
   type AudioVizMetric,
   type EntryAudioModulation,
 } from "utils/audioVizBridge";
 import { applyAudioModulationToOptions as applyAudioModulationToOptionsPure } from "utils/autoViz";
+import { holdPlayback } from "utils/holdPlayback";
+import { stopLiveVideo } from "utils/liveVideo";
 import { recordFilterStepMs } from "utils/slowFilterRegistry";
 import { disposeFilterWorker, workerRPC, USE_WORKER } from "@gyng/ditherer-filters/client";
-import { FilterContext } from "./filterContextValue";
+import { useSteady } from "@src/hooks/useSteady";
+import { CalmFilterContext, FilterContext, FRAME_KEYS } from "./filterContextValue";
 import type {
   AnimatedVideoElement,
+  CalmFilterValue,
   ExportFrameOptions,
   FilterActions,
   FilterOptionValue,
+  VideoLoadOptions,
 } from "./filterContextValue";
 import { getAutoScale, roundScale } from "./autoScale";
 import { getShareHash, getShareUrl } from "./shareUrl";
@@ -63,9 +70,6 @@ import {
 type SerializableOptions = Record<string, unknown>;
 const grayscale = filterIndex.Grayscale;
 type SerializedPaletteOption = { name?: string; options?: SerializableOptions };
-type SerializablePalette = SerializedPaletteOption & {
-  getColor?: (...args: unknown[]) => unknown;
-};
 const serializeAudioModulation = (
   audioMod: EntryAudioModulation | null | undefined,
 ): SerializedAudioVizModulation | undefined => {
@@ -81,6 +85,7 @@ const serializeAudioModulation = (
       k: connection.metric,
       o: connection.target,
       w: connection.weight,
+      ...(connection.muted ? { x: 1 as const } : {}),
     })),
     ...(audioMod.normalizedMetrics?.length ? { z: [...audioMod.normalizedMetrics] } : {}),
   };
@@ -101,6 +106,8 @@ const applyAudioModulationToOptions = (
     getActiveAudioVizSnapshot(),
     entryId,
   );
+
+const STEPS_ASKED_MS = 1000;
 
 const withAudioModulatedOptions = (entry: ChainEntry) => {
   if (!entry.filter.optionTypes || !entry.filter.options) return entry.filter.options;
@@ -130,17 +137,29 @@ type FilterRunner = (input: HTMLCanvasElement | OffscreenCanvas | null) => void;
 type AnimationParams = { inputCanvas: HTMLCanvasElement | null; fps: number };
 
 // Serialize state to v2 format with delta encoding
-const serializeState = (state: typeof initialState): SerializedFilterState => {
+const serializeState = (state: typeof initialState, forUndo = false): SerializedFilterState => {
   const chain = state.chain;
-  const chainGlobal = serializeAudioModulation(getGlobalAudioVizModulation("chain"));
-  const screensaverGlobal = serializeAudioModulation(getGlobalAudioVizModulation("screensaver"));
+  // Without the connections of filters that have since left the chain.
+  const serializeGlobal = (channel: "chain" | "screensaver") => {
+    const mix = getGlobalAudioVizModulation(channel);
+    return serializeAudioModulation(
+      mix && {
+        ...mix,
+        connections: mix.connections.filter((connection) => hasTarget(chain, connection.target)),
+      },
+    );
+  };
+  const chainGlobal = serializeGlobal("chain");
+  const screensaverGlobal = forUndo ? null : serializeGlobal("screensaver");
   const singleEntryAudioMod =
     chain.length === 1 ? serializeAudioModulation(chain[0].audioMod) : null;
-  // v1 has nowhere to store entry state or audio modulation. Keep its compact
-  // shape only when the sole entry is fully representable by that format.
+  // v1 has nowhere to store an entry's id, state or audio modulation. Keep its
+  // compact shape only when the sole entry is fully representable by that format.
   if (
+    !forUndo &&
     chain.length === 1 &&
     chain[0].enabled === true &&
+    chain[0].resolution === undefined &&
     !singleEntryAudioMod &&
     !chainGlobal &&
     !screensaverGlobal
@@ -160,9 +179,10 @@ const serializeState = (state: typeof initialState): SerializedFilterState => {
     if (entry.displayName !== entry.filter.name) {
       result.d = entry.displayName;
     }
-    // Delta-encode options vs defaults
+    // Only what differs from the options that loading starts from. Those belong to
+    // the filter's name, which several entries can share with other defaults.
     const opts = entry.filter.options;
-    const defaults = entry.filter.defaults;
+    const defaults = resolveRegisteredFilter(entry.filter.name)?.options ?? entry.filter.defaults;
     if (opts && defaults) {
       const delta: SerializableOptions = {};
       for (const [k, v] of Object.entries(opts)) {
@@ -173,7 +193,11 @@ const serializeState = (state: typeof initialState): SerializedFilterState => {
           const pOpts = paletteOption?.options;
           const defaultPalette = defaults.palette as SerializedPaletteOption | undefined;
           const pDefaults = defaultPalette?.options;
-          if (pOpts && JSON.stringify(pOpts) !== JSON.stringify(pDefaults)) {
+          if (
+            pOpts &&
+            (paletteOption?.name !== defaultPalette?.name ||
+              JSON.stringify(pOpts) !== JSON.stringify(pDefaults))
+          ) {
             delta.palette = { name: paletteOption?.name, options: pOpts };
           }
         } else if (JSON.stringify(v) !== JSON.stringify(defaults[k])) {
@@ -190,6 +214,7 @@ const serializeState = (state: typeof initialState): SerializedFilterState => {
       result.o = cleaned;
     }
     if (!entry.enabled) result.e = false;
+    if (entry.resolution !== undefined) result.s = entry.resolution;
     const audioMod = serializeAudioModulation(entry.audioMod);
     if (audioMod) result.m = audioMod;
     return result;
@@ -229,6 +254,7 @@ const deserializeAudioModulation = (data: unknown): EntryAudioModulation | null 
         metric: candidate.k as AudioVizMetric,
         target: candidate.o,
         weight: candidate.w,
+        ...(candidate.x ? { muted: true } : {}),
       },
     ];
   });
@@ -264,8 +290,8 @@ const restoreAudioVizFromShareState = (data: unknown) => {
 };
 
 // Produce JSON string for export
-const serializeStateJson = (state: typeof initialState, pretty = false) => {
-  const data = serializeState(state);
+const serializeStateJson = (state: typeof initialState, pretty = false, forUndo = false) => {
+  const data = serializeState(state, forUndo);
   const replacer = (k: string, v: unknown) => {
     if (k === "defaults" || k === "optionTypes" || typeof v === "function") return undefined;
     return v;
@@ -294,6 +320,8 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
   const degaussFrameRef = useRef(-Infinity);
   const degaussAnimRef = useRef<number | null>(null);
   const animLoopRef = useRef<number | null>(null);
+  /** Whether that loop runs, for controls that show it. */
+  const [animating, setAnimating] = useState(false);
   const animLastTimeRef = useRef(0);
   const animParamsRef = useRef<AnimationParams | null>(null);
   // True when the current animation loop was started automatically by an
@@ -302,9 +330,11 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
   // stop the loop; user-started loops are never auto-stopped.
   const animLoopAutoStartedRef = useRef(false);
   const filteringRef = useRef(false);
+  const passStartedRef = useRef(0);
   const pendingFilterRef = useRef(false);
   const workerRequestInFlightRef = useRef(false);
   const processingGenerationRef = useRef(0);
+  /** Counts on from one file to the next, so that a late result of the last one stays older. */
   const videoFrameTokenRef = useRef(0);
   const mediaLoadGenerationRef = useRef(0);
   const pendingMediaLoadRejectRef = useRef<((error: Error) => void) | null>(null);
@@ -454,7 +484,6 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
   const resetProcessingState = useCallback(() => {
     filteringRef.current = false;
     pendingFilterRef.current = false;
-    videoFrameTokenRef.current = 0;
     prevOutputMapRef.current.clear();
     prevInputMapRef.current.clear();
     emaMapRef.current.clear();
@@ -620,12 +649,12 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
 
   const loadVideoSourceAsync = useCallback(
     (
-      src: string,
+      src: string | MediaStream,
       volume = 1,
       playbackRate = 1,
       perfMeta: Record<string, string> = {},
       objectUrlForCleanup?: string,
-      options?: { preserveScale?: boolean },
+      options?: VideoLoadOptions,
     ) =>
       new Promise<void>((resolve, reject) => {
         pendingMediaLoadRejectRef.current?.(
@@ -653,6 +682,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
             /* ignore */
           }
           try {
+            stopLiveVideo(previousVideo);
             previousVideo.removeAttribute("src");
             previousVideo.load();
           } catch {
@@ -689,6 +719,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
             if (objectUrlForCleanup) {
               URL.revokeObjectURL(objectUrlForCleanup);
             }
+            stopLiveVideo(video);
             reject(error);
           }
         };
@@ -701,12 +732,29 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
           return;
         }
 
+        const hasSource = () => video.src !== "" || video.srcObject !== null;
         let rafId: number | null = null;
+        // A capture that something else replaced before its first frame.
+        const superseded = () => {
+          if (generation === mediaLoadGenerationRef.current) return false;
+          stopLiveVideo(video);
+          return true;
+        };
+        // Set with the first frame: until then the old picture is still showing,
+        // and would be filtered at a scale chosen for this one.
+        let autoScale: number | null = null;
         const dispatchCurrentFrame = () => {
-          if (generation !== mediaLoadGenerationRef.current) return;
+          if (superseded()) return;
           try {
             if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
               ctx.drawImage(video, 0, 0);
+              if (
+                autoScale !== null &&
+                Math.abs(stateRef.current.scale - loadStartedScale) < 0.0001
+              ) {
+                dispatch({ type: "SET_SCALE", scale: autoScale });
+              }
+              autoScale = null;
               const frameToken = ++videoFrameTokenRef.current;
               dispatch({
                 type: "LOAD_IMAGE",
@@ -726,11 +774,17 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
         };
 
         const loadFrame = () => {
-          if (generation !== mediaLoadGenerationRef.current) {
+          if (superseded()) {
             rafId = null;
             return;
           }
-          if (!video.paused && video.src !== "") {
+          if (!video.paused && hasSource()) {
+            // A frame that comes while one is worked on would be replaced before its turn,
+            // and drawing it takes time from the one before.
+            if (filteringRef.current) {
+              rafId = requestAnimationFrame(loadFrame);
+              return;
+            }
             if (!hasLoggedFirstFrame) {
               hasLoggedFirstFrame = true;
               logPerf("first-frame-dispatched");
@@ -750,13 +804,8 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
           if (generation !== mediaLoadGenerationRef.current) return;
           canvas.width = video.videoWidth;
           canvas.height = video.videoHeight;
-          if (
-            !options?.preserveScale &&
-            Math.abs(stateRef.current.scale - loadStartedScale) < 0.0001
-          ) {
-            const scale = roundScale(getAutoScale(video.videoWidth, video.videoHeight));
-            dispatch({ type: "SET_SCALE", scale });
-          }
+          if (!options?.preserveScale)
+            autoScale = roundScale(getAutoScale(video.videoWidth, video.videoHeight));
           logPerf("loadedmetadata");
           settleResolve();
         };
@@ -778,9 +827,11 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
         video.onpause = () => {
           rafId = null;
           if (generation !== mediaLoadGenerationRef.current) return;
+          // The last frames may have been passed over while one was filtered.
+          if (hasSource()) dispatchCurrentFrame();
           // Recover from unexpected pauses caused by decode/buffering edge cases.
           // Respect explicit user pauses and teardown state (empty src).
-          if (!video.__manualPause && video.src !== "" && !video.ended) {
+          if (!video.__manualPause && hasSource() && !video.ended) {
             video.play().catch(() => {});
           }
         };
@@ -789,29 +840,64 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
         video.muted = volume === 0;
         video.playbackRate = playbackRate;
         video.loop = true;
-        video.autoplay = true;
+        video.autoplay = !options?.hold;
+        video.preload = "auto";
         video.playsInline = true;
         if (objectUrlForCleanup) {
           video.__objectUrl = objectUrlForCleanup;
         }
         video.__manualPause = false;
         video.__drawErrorLogged = false;
-        video.src = src;
-        video.play().catch(() => {
-          if (video.src === "") return;
-          if (video.muted || volume === 0) return;
+        if (typeof src === "string") {
+          video.src = src;
+        } else {
+          // Its sound already plays where it came from.
           video.muted = true;
-          video.volume = 0;
-          dispatch({ type: "SET_INPUT_VOLUME", volume: 0 });
-          video.play().catch(() => {});
-        });
+          video.srcObject = src;
+          // A shared window can be resized.
+          video.onresize = () => {
+            if (generation !== mediaLoadGenerationRef.current || !video.videoWidth) return;
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+          };
+        }
+        const start = () => {
+          if (generation !== mediaLoadGenerationRef.current || !hasSource()) return;
+          video.play().catch(() => {
+            if (!hasSource()) return;
+            if (video.muted || volume === 0) return;
+            video.muted = true;
+            video.volume = 0;
+            dispatch({ type: "SET_INPUT_VOLUME", volume: 0 });
+            video.play().catch(() => {});
+          });
+        };
+        if (options?.hold && typeof src === "string") {
+          const release = holdPlayback({
+            video,
+            isShown: () =>
+              stateRef.current.video === video &&
+              (!stateRef.current.realtimeFiltering ||
+                (stateRef.current.outputFrameToken ?? 0) >= videoFrameTokenRef.current),
+            start,
+          });
+          // Whoever starts, stops or replaces it in the meantime decides.
+          for (const event of ["playing", "emptied", "error"])
+            video.addEventListener(event, release, { once: true });
+        } else {
+          start();
+        }
       }),
     [resetProcessingState],
   );
 
+  const setAutoResolutions = useCallback((resolutions: Resolutions) => {
+    autoResolutionsRef.current = resolutions;
+  }, []);
+
   // Async action: load video from file
   const loadVideoAsync = useCallback(
-    (file: File, volume = 1, playbackRate = 1, options?: { preserveScale?: boolean }) => {
+    (file: File, volume = 1, playbackRate = 1, options?: VideoLoadOptions) => {
       const objectUrl = URL.createObjectURL(file);
       return loadVideoSourceAsync(
         objectUrl,
@@ -831,14 +917,21 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
 
   // Async action: load video directly from URL (used for local test assets)
   const loadVideoFromUrlAsync = useCallback(
-    (src: string, volume = 1, playbackRate = 1, options?: { preserveScale?: boolean }) =>
+    (src: string, volume = 1, playbackRate = 1, options?: VideoLoadOptions) =>
       loadVideoSourceAsync(src, volume, playbackRate, { src, type: "url" }, undefined, options),
+    [loadVideoSourceAsync],
+  );
+
+  /** Shows a shared screen or window until its tracks end or something else is opened. */
+  const loadLiveAsync = useCallback(
+    (stream: MediaStream, options?: { preserveScale?: boolean }) =>
+      loadVideoSourceAsync(stream, 0, 1, { type: "live" }, undefined, options),
     [loadVideoSourceAsync],
   );
 
   // Async action: load media (routes to image or video)
   const loadMediaAsync = useCallback(
-    (file: File, volume = 1, playbackRate = 1, options?: { preserveScale?: boolean }) => {
+    (file: File, volume = 1, playbackRate = 1, options?: VideoLoadOptions) => {
       if (file.type.startsWith("video/")) {
         return loadVideoAsync(file, volume, playbackRate, options);
       } else {
@@ -850,18 +943,12 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
 
   // Execute the full filter chain on the input canvas
   // Serialize filter options for worker (replace palette objects with serializable form)
-  const serializeOptions = (options?: Record<string, unknown>) => {
-    const opts = { ...options } as SerializableOptions & { palette?: SerializablePalette };
-    if (
-      opts.palette &&
-      typeof opts.palette === "object" &&
-      typeof (opts.palette as { name?: unknown }).name === "string" &&
-      typeof (opts.palette as { getColor?: unknown }).getColor === "function"
-    ) {
-      opts.palette = serializePalette(opts.palette as never);
-    }
-    return opts;
-  };
+  /** When a preview last wanted the picture after a step. They ask on every frame. */
+  const stepsAskedAtRef = useRef(-Infinity);
+  const stepsOnceRef = useRef(false);
+  const autoResolutionsRef = useRef<Resolutions>({});
+  const resolutionOf = (entry: ChainEntry) =>
+    entry.resolution ?? autoResolutionsRef.current[entry.id] ?? 1;
 
   const cloneLiveTemporalState = () => ({
     prevOutputMap: new Map(
@@ -907,6 +994,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       id: entry.id,
       filter: entry.filter,
       displayName: entry.displayName,
+      resolution: resolutionOf(entry),
       ...(entry.filter.options ? { options: entry.filter.options } : {}),
     }));
     const libraryTemporalState: TemporalFilterState = {
@@ -965,8 +1053,8 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       );
       const stepTimes = result.steps.map((step) =>
         step.backend
-          ? { name: step.name, ms: step.ms, backend: step.backend }
-          : { name: step.name, ms: step.ms },
+          ? { id: step.id, name: step.name, ms: step.ms, backend: step.backend }
+          : { id: step.id, name: step.name, ms: step.ms },
       );
       return {
         canvas: result.canvas,
@@ -993,6 +1081,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     stepTimes: { name: string; ms: number; backend?: string }[],
     frameToken: number,
     sourceTime: number,
+    reduced: boolean,
   ) => {
     frameCountRef.current += 1;
     filteringRef.current = false;
@@ -1002,7 +1091,9 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       frameToken,
       time: sourceTime,
       frameTime: totalTime,
+      passTime: performance.now() - passStartedRef.current,
       stepTimes,
+      reduced,
     });
     if (pendingFilterRef.current) {
       pendingFilterRef.current = false;
@@ -1023,6 +1114,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       return;
     }
     filteringRef.current = true;
+    passStartedRef.current = performance.now();
     const processingGeneration = processingGenerationRef.current;
     const curState = stateRef.current;
     const sourceFrameToken = curState.inputFrameToken ?? 0;
@@ -1043,7 +1135,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     const chainKey = [
       sourceFrameToken,
       sourceCanvasId,
-      chain.map((e) => e.id + (e.enabled ? "1" : "0")).join(","),
+      chain.map((e) => e.id + (e.enabled ? "1" : "0") + resolutionOf(e)).join(","),
     ].join("|");
     if (chainKey !== cachedChainOrderRef.current) {
       clearCachedOutputs();
@@ -1054,6 +1146,8 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     const stepTimes: { name: string; ms: number; backend?: string }[] = [];
 
     const enabledEntries = chain.filter((e) => e.enabled && typeof e.filter?.func === "function");
+
+    const reduced = enabledEntries.some((entry) => resolutionOf(entry) < (entry.resolution ?? 1));
 
     let startIdx = 0;
     let pinnedPrefixCanvas: HTMLCanvasElement | null = null;
@@ -1066,7 +1160,10 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
           pinCachedCanvas(cached);
           startIdx = i + 1;
           for (let j = 0; j <= i; j++) {
-            stepTimes.push({ name: enabledEntries[j].displayName, ms: 0 });
+            // It did not run again, so show what it last took.
+            const name = enabledEntries[j].displayName;
+            const last = curState.stepTimes?.[j];
+            stepTimes.push(last?.name === name ? last : { name, ms: 0 });
           }
           break;
         }
@@ -1100,6 +1197,12 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     if (useWorker && entriesToRun.length > 0) {
       // Worker path — async, dispatches output when done
       workerRequestInFlightRef.current = true;
+      // Each one is a full picture to copy, and while things move only previews use them.
+      const stepOutputs =
+        !isAnimating ||
+        stepsOnceRef.current ||
+        performance.now() - stepsAskedAtRef.current < STEPS_ASKED_MS;
+      stepsOnceRef.current = false;
       let workerRequest: ReturnType<typeof workerRPC>;
       try {
         const ctx = canvas.getContext("2d", { willReadFrequently: true }) as
@@ -1114,6 +1217,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
           filterName: e.filter.name,
           displayName: e.displayName,
           options: serializeOptions(withAudioModulatedOptions(e)),
+          resolution: resolutionOf(e),
         }));
 
         const serializedPrevOutputs: Record<string, ArrayBuffer> = {};
@@ -1154,6 +1258,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
             chain: chainConfig,
             frameIndex: frameCountRef.current,
             isAnimating,
+            stepOutputs,
             linearize: curState.linearize,
             wasmAcceleration: curState.wasmAcceleration,
             webglAcceleration: curState.webglAcceleration,
@@ -1219,7 +1324,10 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
                 result.height,
               );
               if (historyById.get(entryId)?.prevOutput)
-                stagedWorkerTemporalState.prevOutputMap.set(entryId, pixels);
+                stagedWorkerTemporalState.prevOutputMap.set(
+                  entryId,
+                  payload.worked ? new Uint8ClampedArray(payload.worked) : pixels,
+                );
 
               // A preview remains invisible until the complete worker response
               // validates. Never mutate a live cached canvas in place: fallback
@@ -1253,6 +1361,8 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
               recordFilterStepMs(step.filterName ?? step.name, step.ms);
             }
 
+            // Without new ones, the pictures after each step are of an earlier frame.
+            if (!stepOutputs) clearCachedOutputs();
             commitCachedOutputs(stagedWorkerOutputs);
             commitLiveTemporalState(stagedWorkerTemporalState);
             transactionCommitted = true;
@@ -1261,7 +1371,14 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
             // final canvas transfers to reducer state through emitOutput below.
             ownedWorkerCanvases.clear();
             releasePreprocessingCanvas();
-            emitOutput(outCanvas, workerTotalTime, workerStepTimes, sourceFrameToken, sourceTime);
+            emitOutput(
+              outCanvas,
+              workerTotalTime,
+              workerStepTimes,
+              sourceFrameToken,
+              sourceTime,
+              reduced,
+            );
           } finally {
             if (!transactionCommitted) {
               stagedWorkerOutputs.clear();
@@ -1303,6 +1420,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
             [...stepTimes, ...fallback.stepTimes],
             sourceFrameToken,
             sourceTime,
+            reduced,
           );
         })
         .catch((fallbackError) => {
@@ -1340,7 +1458,14 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
           commitLiveTemporalState(mainTemporalState);
           if (result.canvas !== preprocessingCanvas) releasePreprocessingCanvas();
           stepTimes.push(...result.stepTimes);
-          emitOutput(result.canvas, result.totalTime, stepTimes, sourceFrameToken, sourceTime);
+          emitOutput(
+            result.canvas,
+            result.totalTime,
+            stepTimes,
+            sourceFrameToken,
+            sourceTime,
+            reduced,
+          );
         } catch (error) {
           releasePreprocessingCanvas();
           if (processingGeneration === processingGenerationRef.current) {
@@ -1507,12 +1632,14 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
 
   const startAnimLoop = (inputCanvas: HTMLCanvasElement | null, fps = 15) => {
     if (animLoopRef.current != null) return; // already running
+    setAnimating(true);
     animParamsRef.current = { inputCanvas, fps };
     animLastTimeRef.current = 0;
     const animate = (timestamp: number) => {
       const params = animParamsRef.current;
       if (!params || !params.inputCanvas) {
         animLoopRef.current = null;
+        setAnimating(false);
         return;
       }
       const curState = stateRef.current;
@@ -1535,7 +1662,11 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     if (animLoopRef.current != null) {
       cancelAnimationFrame(animLoopRef.current);
       animLoopRef.current = null;
+      // A last pass that keeps the picture after each step, for the next edit to start from.
+      const { inputCanvas, realtimeFiltering } = stateRef.current;
+      if (realtimeFiltering && inputCanvas) filterImageAsyncRef.current?.(inputCanvas);
     }
+    setAnimating(false);
     animLoopAutoStartedRef.current = false;
   };
 
@@ -1642,6 +1773,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
   const actions: FilterActions = {
     loadMediaAsync,
     loadVideoFromUrlAsync,
+    loadLiveAsync,
     filterImageAsync,
     triggerDegauss,
     triggerBurst,
@@ -1848,6 +1980,14 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       dispatch({ type: "CHAIN_TOGGLE", id });
       maybeStopAutoAnimLoop(nextChain);
     },
+    chainSetResolution: (id: string, resolution: number | null) => {
+      invalidateProcessingGeneration();
+      evictCachedOutputsFromChainIndex(
+        stateRef.current.chain.findIndex((entry) => entry.id === id),
+      );
+      dispatch({ type: "CHAIN_SET_RESOLUTION", id, resolution });
+    },
+    setAutoResolutions,
     chainReplace: (id: string, displayName: string, filter) => {
       invalidateProcessingGeneration();
       const chainIndex = stateRef.current.chain.findIndex((entry) => entry.id === id);
@@ -1916,16 +2056,30 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       const search = getShareableTestMediaSearch(window.location.search);
       return `${window.location.origin}${getShareUrl(window.location.pathname, search, hash)}`;
     },
-    exportState: (filterState: FilterReducerState) => {
-      return serializeStateJson(filterState, true);
+    exportState: (filterState: FilterReducerState, options?: { forUndo?: boolean }) => {
+      return serializeStateJson(filterState, true, options?.forUndo);
     },
-    getIntermediatePreview: (entryId: string): HTMLCanvasElement | null =>
-      cachedOutputsRef.current.get(entryId) || null,
+    getIntermediatePreview: (entryId: string, once = false): HTMLCanvasElement | null => {
+      if (once) stepsOnceRef.current = true;
+      else stepsAskedAtRef.current = performance.now();
+      return cachedOutputsRef.current.get(entryId) || null;
+    },
   };
 
+  const calmState = Object.fromEntries(
+    Object.entries(state).filter(([key]) => !(FRAME_KEYS as readonly string[]).includes(key)),
+  ) as CalmFilterValue["state"];
+  const calm = useSteady({
+    state: useSteady(calmState),
+    actions: useSteady(actions),
+    filterList,
+    grayscale,
+    animating,
+  });
+
   return (
-    <FilterContext.Provider value={{ state, actions, filterList, grayscale }}>
-      {children}
+    <FilterContext.Provider value={{ state, actions, filterList, grayscale, animating }}>
+      <CalmFilterContext.Provider value={calm}>{children}</CalmFilterContext.Provider>
     </FilterContext.Provider>
   );
 };

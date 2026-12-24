@@ -1,0 +1,455 @@
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { getScaleForMaxWidth } from "context/autoScale";
+import type { FilterActions, FilterState } from "context/filterContextValue";
+import { captureScreen } from "utils/liveVideo";
+import { parseSharedTestMedia } from "utils/testMediaShare";
+import {
+  basename,
+  cloneImageToCanvas,
+  DEFAULT_TEST_IMAGE_ASSET,
+  DEFAULT_TEST_VIDEO_ASSET,
+  pickRandomDifferent,
+  syncSharedTestMediaUrl,
+  TEST_IMAGE_ASSETS,
+  TEST_VIDEO_ASSETS,
+  testAssetUrl,
+} from "./bundledMedia";
+
+type SourceMediaInputs = {
+  state: FilterState;
+  actions: FilterActions;
+  /** The state as of the last render, for code that runs after a load. */
+  latestRef: RefObject<{ state: FilterState }>;
+  inputCanvasRef: RefObject<HTMLCanvasElement | null>;
+  outputCanvasRef: RefObject<HTMLCanvasElement | null>;
+  /** Waits for results at full quality, until the returned call. */
+  holdQuality: () => Promise<() => void>;
+};
+
+/** Opens files, pasted images, bundled examples and the current result. */
+export const useSourceMedia = ({
+  state,
+  actions,
+  latestRef,
+  inputCanvasRef,
+  outputCanvasRef,
+  holdQuality,
+}: SourceMediaInputs) => {
+  const [preserveInputWidthOnNewMedia, setPreserveInputWidthOnNewMedia] = useState(false);
+
+  const [inputLoadingLabel, setInputLoadingLabel] = useState<string | null>(null);
+
+  const [inputLoadError, setInputLoadError] = useState<{
+    message: string;
+    detail: string;
+  } | null>(null);
+
+  const [inputFilename, setInputFilename] = useState<string | null>(null);
+
+  const currentInputIsRandomTestVideoRef = useRef(false);
+
+  const hasLoadedTestImageRef = useRef(false);
+
+  const hasLoadedTestVideoRef = useRef(false);
+
+  const hasAutoLoadedDefaultMediaRef = useRef(false);
+
+  const initialSharedTestMediaRef = useRef(parseSharedTestMedia(window.location.search));
+
+  const lastTestImageAssetRef = useRef<string | null>(null);
+
+  const lastTestVideoAssetRef = useRef<string | null>(null);
+
+  const imageAssetPromiseCacheRef = useRef<Map<string, Promise<HTMLImageElement>>>(new Map());
+
+  const pendingLoadedMediaFilterRef = useRef(false);
+
+  const withInputLoading = useCallback(
+    async (
+      label: string,
+      loader: () => Promise<void> | void,
+      message: string | null = "Could not open that file",
+    ) => {
+      setInputLoadError(null);
+      setInputLoadingLabel(label);
+      try {
+        await loader();
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        console.error("Failed to load input asset:", error);
+        const detail =
+          error instanceof Error ? error.message : "Failed to load the selected media.";
+        setInputLoadError({ message: message ?? detail, detail });
+      } finally {
+        setInputLoadingLabel(null);
+      }
+    },
+    [],
+  );
+
+  const queueLoadedMediaFilter = useCallback(() => {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        if (inputCanvasRef.current) {
+          actions.filterImageAsync(inputCanvasRef.current);
+        }
+      });
+    });
+  }, [actions]);
+
+  // After a new media source is loaded, run one filter pass once the first
+  // input frame has reached the canvas, even if auto-apply is off.
+  useEffect(() => {
+    if (!pendingLoadedMediaFilterRef.current || !inputCanvasRef.current || !state.inputImage)
+      return;
+    pendingLoadedMediaFilterRef.current = false;
+    queueLoadedMediaFilter();
+  }, [queueLoadedMediaFilter, state.inputImage, state.time]);
+
+  const loadImageAsset = useCallback((src: string) => {
+    const cached = imageAssetPromiseCacheRef.current.get(src);
+    if (cached) return cached;
+
+    const promise = new Promise<HTMLImageElement>((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => {
+        imageAssetPromiseCacheRef.current.delete(src);
+        reject(new Error(`Failed to load image asset: ${src}`));
+      };
+      img.src = src;
+    });
+
+    imageAssetPromiseCacheRef.current.set(src, promise);
+    return promise;
+  }, []);
+
+  const prefetchRandomImage = useCallback(
+    (excludeSrc?: string | null) => {
+      const src = pickRandomDifferent(TEST_IMAGE_ASSETS, excludeSrc ?? null);
+      void loadImageAsset(src).catch(() => {});
+    },
+    [loadImageAsset],
+  );
+
+  const loadUserFile = useCallback(
+    (file?: File | null) => {
+      if (!file) return;
+      const label = file.type.startsWith("video/") ? "LOADING VIDEO" : "LOADING IMAGE";
+      pendingLoadedMediaFilterRef.current = true;
+      currentInputIsRandomTestVideoRef.current = false;
+      void withInputLoading(label, async () => {
+        await actions.loadMediaAsync(file, state.videoVolume, state.videoPlaybackRate, {
+          preserveScale: preserveInputWidthOnNewMedia,
+          hold: true,
+        });
+        setInputFilename(file.name);
+        syncSharedTestMediaUrl(null);
+      });
+    },
+    [
+      actions,
+      preserveInputWidthOnNewMedia,
+      state.videoPlaybackRate,
+      state.videoVolume,
+      withInputLoading,
+    ],
+  );
+
+  useEffect(() => {
+    const onPaste = (event: ClipboardEvent) => {
+      const clipboardData = event.clipboardData;
+      if (!clipboardData) return;
+
+      const items = Array.from(clipboardData.items || []);
+      const imageItem = items.find((item) => item.type.startsWith("image/"));
+      if (!imageItem) return;
+
+      const target = event.target as HTMLElement | null;
+      const isEditableTarget =
+        !!target &&
+        (target instanceof HTMLInputElement ||
+          target instanceof HTMLTextAreaElement ||
+          target instanceof HTMLSelectElement ||
+          target.isContentEditable);
+
+      const pastedFile = imageItem.getAsFile();
+      if (!pastedFile) return;
+
+      event.preventDefault();
+      if (!isEditableTarget || pastedFile.size > 0) {
+        loadUserFile(
+          pastedFile.name
+            ? pastedFile
+            : new File([pastedFile], `pasted-image.${pastedFile.type.split("/")[1] || "png"}`, {
+                type: pastedFile.type || "image/png",
+              }),
+        );
+      }
+    };
+
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [loadUserFile]);
+
+  const loadTestImageFromSrc = useCallback(
+    (src: string) => {
+      hasLoadedTestImageRef.current = true;
+      lastTestImageAssetRef.current = src;
+      pendingLoadedMediaFilterRef.current = true;
+      currentInputIsRandomTestVideoRef.current = false;
+      void withInputLoading("LOADING IMAGE", async () => {
+        const perfStart = performance.now();
+        const hadCache = imageAssetPromiseCacheRef.current.has(src);
+        const logPerf = (stage: string, extra: Record<string, unknown> = {}) => {
+          const elapsedMs = Math.round(performance.now() - perfStart);
+          console.info(`[perf][random-image-load] ${stage} +${elapsedMs}ms`, { src, ...extra });
+        };
+        logPerf("click", { cache: hadCache ? "hit" : "miss" });
+        const img = await loadImageAsset(src);
+        logPerf("image-ready", { width: img.naturalWidth, height: img.naturalHeight });
+        actions.loadImage(cloneImageToCanvas(img));
+        setInputFilename(basename(src));
+        syncSharedTestMediaUrl("image", src);
+        logPerf("loadImage-dispatched");
+        queueLoadedMediaFilter();
+        prefetchRandomImage(src);
+      });
+    },
+    [actions, loadImageAsset, prefetchRandomImage, queueLoadedMediaFilter, withInputLoading],
+  );
+
+  const loadRandomTestImage = useCallback(() => {
+    const src = hasLoadedTestImageRef.current
+      ? pickRandomDifferent(TEST_IMAGE_ASSETS, lastTestImageAssetRef.current)
+      : DEFAULT_TEST_IMAGE_ASSET;
+    loadTestImageFromSrc(src);
+  }, [loadTestImageFromSrc]);
+
+  useEffect(() => {
+    void loadImageAsset(DEFAULT_TEST_IMAGE_ASSET)
+      .then(() => {
+        prefetchRandomImage(DEFAULT_TEST_IMAGE_ASSET);
+      })
+      .catch(() => {});
+  }, [loadImageAsset, prefetchRandomImage]);
+
+  const loadTestVideoFromSrc = useCallback(
+    (src: string, options?: { isRandomPick?: boolean; getMaxWidth?: () => number }) => {
+      hasLoadedTestVideoRef.current = true;
+      lastTestVideoAssetRef.current = src;
+      pendingLoadedMediaFilterRef.current = true;
+      currentInputIsRandomTestVideoRef.current = Boolean(options?.isRandomPick);
+      return withInputLoading("LOADING VIDEO", async () => {
+        const perfStart = performance.now();
+        const logPerf = (stage: string, extra: Record<string, unknown> = {}) => {
+          const elapsedMs = Math.round(performance.now() - perfStart);
+          console.info(`[perf][random-video-load] ${stage} +${elapsedMs}ms`, { src, ...extra });
+        };
+        logPerf("click");
+        await actions.loadVideoFromUrlAsync(src, state.videoVolume, state.videoPlaybackRate, {
+          preserveScale: Boolean(options?.getMaxWidth) || preserveInputWidthOnNewMedia,
+          // A slideshow gives a width, and must not stand still at each change.
+          hold: !options?.getMaxWidth,
+        });
+        setInputFilename(basename(src));
+        syncSharedTestMediaUrl("video", src);
+        if (options?.getMaxWidth) {
+          const loadedVideo = latestRef.current.state.video;
+          if (loadedVideo?.videoWidth) {
+            actions.setScale(getScaleForMaxWidth(loadedVideo.videoWidth, options.getMaxWidth()));
+          }
+        }
+        logPerf("loadVideoFromUrlAsync-resolved");
+        queueLoadedMediaFilter();
+      });
+    },
+    [
+      actions,
+      preserveInputWidthOnNewMedia,
+      queueLoadedMediaFilter,
+      state.videoPlaybackRate,
+      state.videoVolume,
+      withInputLoading,
+    ],
+  );
+
+  useEffect(() => {
+    if (hasAutoLoadedDefaultMediaRef.current) return;
+    if (state.inputImage || state.video) return;
+    hasAutoLoadedDefaultMediaRef.current = true;
+    const sharedMedia = initialSharedTestMediaRef.current;
+    if (sharedMedia?.kind === "image") {
+      const src = testAssetUrl("image", sharedMedia.file);
+      loadTestImageFromSrc(src);
+      return;
+    }
+    const src =
+      sharedMedia?.kind === "video"
+        ? testAssetUrl("video", sharedMedia.file)
+        : DEFAULT_TEST_VIDEO_ASSET;
+    void loadTestVideoFromSrc(src);
+  }, [loadTestImageFromSrc, loadTestVideoFromSrc, state.inputImage, state.video]);
+
+  const loadRandomTestVideo = useCallback(() => {
+    const src = hasLoadedTestVideoRef.current
+      ? pickRandomDifferent(TEST_VIDEO_ASSETS, lastTestVideoAssetRef.current)
+      : DEFAULT_TEST_VIDEO_ASSET;
+    return loadTestVideoFromSrc(src, { isRandomPick: true });
+  }, [loadTestVideoFromSrc]);
+
+  const getNextRandomTestVideoSrc = useCallback((excludeSrc?: string | null) => {
+    const previous = excludeSrc ?? lastTestVideoAssetRef.current;
+    return hasLoadedTestVideoRef.current
+      ? pickRandomDifferent(TEST_VIDEO_ASSETS, previous)
+      : DEFAULT_TEST_VIDEO_ASSET;
+  }, []);
+
+  /** Shows a shared screen, and keeps its last picture when sharing ends. */
+  const showLive = useCallback(
+    async (stream: MediaStream, name: string, options?: { preserveScale?: boolean }) => {
+      pendingLoadedMediaFilterRef.current = true;
+      currentInputIsRandomTestVideoRef.current = false;
+      const [track] = stream.getVideoTracks();
+      track?.addEventListener(
+        "ended",
+        () => {
+          const { video, inputImage } = latestRef.current.state;
+          if (video?.srcObject !== stream || !inputImage) return;
+          actions.loadImage(cloneImageToCanvas(inputImage));
+          setInputFilename(`${name}, stopped`);
+        },
+        { once: true },
+      );
+      await actions.loadLiveAsync(stream, options);
+      setInputFilename(name);
+      syncSharedTestMediaUrl(null);
+    },
+    [actions, latestRef],
+  );
+
+  const captureLive = () =>
+    withInputLoading(
+      "WAITING FOR A SCREEN",
+      async () => {
+        const shared = await captureScreen();
+        if (!shared) return;
+        await showLive(shared.stream, shared.name, { preserveScale: preserveInputWidthOnNewMedia });
+      },
+      null,
+    );
+
+  const stopLive = () => {
+    const { video, inputImage } = latestRef.current.state;
+    if (!video?.srcObject || !inputImage) return;
+    actions.loadImage(cloneImageToCanvas(inputImage));
+    setInputFilename((name) => `${name}, stopped`);
+  };
+
+  const copyOutputToInput = async () => {
+    // For video sources: record the filtered output canvas for one full
+    // loop of the source video, then load it back as a new video input.
+    // This bakes the current filter chain into the video.
+    if (state.video && outputCanvasRef.current) {
+      const release = await holdQuality();
+      let stream: MediaStream | null = null;
+      try {
+        const canvas = outputCanvasRef.current;
+        stream = canvas.captureStream(30);
+        // Pick a supported mime type
+        const mimeCandidates = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"];
+        const mimeType =
+          mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) || "video/webm";
+        const chunks: BlobPart[] = [];
+        const recorder = new MediaRecorder(stream, { mimeType });
+        recorder.ondataavailable = (e) => {
+          if (e.data.size > 0) chunks.push(e.data);
+        };
+        recorder.onstop = () => {
+          release();
+          const blob = new Blob(chunks, { type: mimeType });
+          const file = new File([blob], "filtered.webm", { type: mimeType });
+          void withInputLoading("LOADING VIDEO", async () => {
+            await actions.loadMediaAsync(file, state.videoVolume, state.videoPlaybackRate);
+            setInputFilename(file.name);
+            syncSharedTestMediaUrl(null);
+          });
+        };
+
+        // Restart video from beginning so we capture a full loop
+        const v = state.video;
+        const wasPaused = v.paused;
+        try {
+          v.currentTime = 0;
+        } catch {
+          /* ignore */
+        }
+        if (wasPaused) await v.play().catch(() => {});
+
+        const duration = isFinite(v.duration) && v.duration > 0 ? v.duration : 5;
+        recorder.start();
+        window.setTimeout(
+          () => {
+            if (recorder.state !== "inactive") recorder.stop();
+            stream?.getTracks().forEach((t: MediaStreamTrack) => t.stop());
+          },
+          duration * 1000 + 100,
+        );
+      } catch (error) {
+        release();
+        stream?.getTracks().forEach((track) => track.stop());
+        console.error("Failed to record the result:", error);
+        setInputLoadError({
+          message: "Could not record the result",
+          detail: error instanceof Error ? error.message : String(error),
+        });
+      }
+      return;
+    }
+
+    // For static images: copy the current filtered frame
+    if (outputCanvasRef.current) {
+      void withInputLoading(
+        "LOADING IMAGE",
+        () =>
+          new Promise<void>((resolve, reject) => {
+            const image = new Image();
+            image.onload = () => {
+              syncSharedTestMediaUrl(null);
+              actions.loadImage(image);
+              actions.setScale(1);
+              setInputFilename("filtered-output.png");
+              resolve();
+            };
+            image.onerror = () => reject(new Error("Failed to copy output image to input"));
+            image.src = outputCanvasRef.current?.toDataURL("image/png") ?? "";
+          }),
+      );
+    }
+  };
+
+  return {
+    preserveInputWidthOnNewMedia,
+    setPreserveInputWidthOnNewMedia,
+    inputLoadingLabel,
+    inputLoadError,
+    setInputLoadError,
+    inputFilename,
+    setInputFilename,
+    currentInputIsRandomTestVideoRef,
+    lastTestImageAssetRef,
+    lastTestVideoAssetRef,
+    loadUserFile,
+    loadTestImageFromSrc,
+    loadRandomTestImage,
+    loadTestVideoFromSrc,
+    loadRandomTestVideo,
+    getNextRandomTestVideoSrc,
+    copyOutputToInput,
+    showLive,
+    captureLive,
+    stopLive,
+  };
+};
+
+export type SourceMedia = ReturnType<typeof useSourceMedia>;

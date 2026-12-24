@@ -1,0 +1,123 @@
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { filterList, hasTemporalBehavior } from "@gyng/ditherer-filters";
+import { CHAIN_PRESETS } from "components/ChainList/presets";
+import LooksBrowser from "components/LooksBrowser";
+import { installDomStubs } from "../ui/domStubs";
+
+vi.mock("context/useFilter", () => ({ useCalmFilter: () => ({ state: {}, actions: {} }) }));
+vi.mock("components/ChainList/Thumbnail", () => ({ default: () => null }));
+
+let container: HTMLDivElement;
+let root: Root;
+const callbacks = {
+  onClose: vi.fn(),
+  onLoadPreset: vi.fn(),
+  onAddFilter: vi.fn(),
+  onLoadSaved: vi.fn(),
+  onDeleteSaved: vi.fn(),
+};
+
+const render = (props: Record<string, unknown> = {}) =>
+  act(() => root.render(<LooksBrowser {...callbacks} savedChains={[]} {...props} />));
+
+const options = () => [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+const names = () => options().map((option) => option.textContent);
+const button = (label: string) =>
+  [...document.querySelectorAll("button")].find((element) => element.textContent === label)!;
+const click = (element: HTMLElement) => act(() => element.click());
+const press = (element: HTMLElement, key: string) =>
+  act(() => element.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })));
+
+beforeAll(installDomStubs);
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  localStorage.clear();
+  Object.defineProperty(HTMLElement.prototype, "scrollTo", { configurable: true, value: vi.fn() });
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+});
+
+describe("LooksBrowser", () => {
+  it("lists the looks that contain a searched filter", () => {
+    const filter = CHAIN_PRESETS[0].filters[0].name;
+    render({ initialQuery: filter });
+
+    const using = CHAIN_PRESETS.filter((preset) =>
+      preset.filters.some((step) => step.name === filter),
+    );
+    expect(names()).toEqual(expect.arrayContaining(using.map((preset) => preset.name)));
+    expect(names().length).toBeLessThan(CHAIN_PRESETS.length);
+  });
+
+  it("applies the look reached with the arrow keys and closes", () => {
+    render();
+    options()[0].focus();
+    press(options()[0], "ArrowRight");
+    expect(document.activeElement).toBe(options()[1]);
+    expect(options()[1].getAttribute("aria-selected")).toBe("true");
+
+    press(options()[1], "Enter");
+    expect(callbacks.onLoadPreset).toHaveBeenCalledWith(CHAIN_PRESETS[1]);
+    expect(callbacks.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("adds a filter with the options tried in the preview", () => {
+    render({ initialView: "filters", initialQuery: "False Floyd-Steinberg" });
+    click(document.querySelector<HTMLElement>('[role="switch"][aria-label="Serpentine"]')!);
+    click(button("Add to chain"));
+
+    const [entry, chosen] = callbacks.onAddFilter.mock.calls[0];
+    expect(entry.displayName).toBe("False Floyd-Steinberg");
+    expect(chosen.serpentine).toBe(!entry.filter.defaults.serpentine);
+    expect(entry.filter.options).toEqual(chosen);
+  });
+
+  it("searches filters by description and tag, and offers the other view when empty", () => {
+    render({ initialView: "filters", initialQuery: "temporal" });
+    expect(names()).toEqual(
+      expect.arrayContaining(
+        filterList.filter(hasTemporalBehavior).map((entry) => entry.displayName),
+      ),
+    );
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    const look = CHAIN_PRESETS[0].name;
+    render({ initialView: "filters", initialQuery: look });
+    expect(document.querySelector('[role="status"]')!.textContent).toBe(
+      `No filters match “${look}”.`,
+    );
+    click(button("Show 1 matching look"));
+    expect(names()).toEqual([look]);
+  });
+
+  it("remembers favourite filters under their own category", () => {
+    render({ initialView: "filters", initialQuery: "False Floyd-Steinberg" });
+    click(button("Favourite"));
+    click(button("Favourites"));
+    expect(names()).toEqual(["False Floyd-Steinberg"]);
+  });
+
+  it("loads a saved chain and confirms before deleting it", () => {
+    render({ savedChains: [{ name: "Mine", stateJson: "not json" }] });
+    click(button("Saved"));
+    expect(names()).toEqual(["Mine"]);
+
+    click(button("Delete"));
+    expect(callbacks.onDeleteSaved).not.toHaveBeenCalled();
+    click(button("Delete for good"));
+    expect(callbacks.onDeleteSaved).toHaveBeenCalledWith("Mine");
+
+    click(button("Use look"));
+    expect(callbacks.onLoadSaved).toHaveBeenCalledWith("Mine");
+  });
+});

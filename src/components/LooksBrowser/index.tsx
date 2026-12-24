@@ -1,0 +1,345 @@
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import type { KeyboardEvent } from "react";
+import type { FilterOptionValues } from "@gyng/ditherer-filters";
+import { Button, Dialog, IconButton, Select, TextField } from "@src/ui";
+import type { ChainPreset } from "components/ChainList/presets";
+import { readRecentNames, rememberRecentName, type FilterEntry } from "components/filterCatalog";
+import useMediaQuery from "@src/hooks/useMediaQuery";
+import {
+  ALL,
+  filterCategories,
+  findFilters,
+  findLooks,
+  lookCategories,
+  previewSteps,
+  resolveFilterOptions,
+  savedLookItems,
+  type CapabilityChoice,
+  type Item,
+  type SavedLook,
+  type View,
+} from "./items";
+import LookDetails from "./LookDetails";
+import LookGrid from "./LookGrid";
+import { useFavourites } from "./useFavourites";
+import { usePreview } from "./usePreview";
+import s from "./LooksBrowser.module.css";
+
+export type { SavedLook };
+
+export interface LooksBrowserProps {
+  onClose: () => void;
+  onLoadPreset: (preset: ChainPreset) => void;
+  /** `entry.filter.options` already holds the same `options`. */
+  onAddFilter: (entry: FilterEntry, options: FilterOptionValues) => void;
+  savedChains: readonly SavedLook[];
+  onLoadSaved: (name: string) => void;
+  onDeleteSaved: (name: string) => void;
+  initialView?: View | undefined;
+  initialQuery?: string | undefined;
+  previewSource?: HTMLImageElement | HTMLCanvasElement | null | undefined;
+  previewVideo?: HTMLVideoElement | null | undefined;
+}
+
+const VIEWS: { value: View; label: string }[] = [
+  { value: "looks", label: "Looks" },
+  { value: "filters", label: "Filters" },
+];
+
+const CAPABILITIES: { value: CapabilityChoice; label: string }[] = [
+  { value: ALL, label: "Any capability" },
+  { value: "Animated", label: "Animated" },
+  { value: "Temporal", label: "Uses past frames" },
+  { value: "GPU", label: "Runs on GPU" },
+];
+
+const SAMPLE_IMAGE = `${import.meta.env.BASE_URL}test-assets/image/pepper.png`;
+
+// Matches the details pane, so previews show pixel for pixel.
+const DESKTOP_PREVIEW = 304;
+const phonePreview = () => Math.min(480, window.innerWidth - 32);
+
+/** Presets, saved chains and filters. Mounted means open; applying closes it. */
+const LooksBrowser = (props: LooksBrowserProps) => {
+  const { savedChains, previewSource = null, previewVideo = null } = props;
+  const [view, setView] = useState<View>(props.initialView ?? "looks");
+  const [query, setQuery] = useState(props.initialQuery ?? "");
+  const [categories, setCategories] = useState<Record<View, string>>({ looks: ALL, filters: ALL });
+  const [capability, setCapability] = useState<CapabilityChoice>(ALL);
+  const [selectedIds, setSelectedIds] = useState<Record<View, string | null>>({
+    looks: null,
+    filters: null,
+  });
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [favourites, toggleFavourite] = useFavourites();
+  const [recents] = useState(readRecentNames);
+  /** Options tried on each filter before adding it. */
+  const [tried, setTried] = useState<Record<string, FilterOptionValues>>({});
+  const [sampleImage, setSampleImage] = useState<HTMLImageElement | null>(null);
+  const isPhone = useMediaQuery("(max-width: 960px)");
+  const rootRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const backRef = useRef<HTMLButtonElement>(null);
+
+  const search = useDeferredValue(query);
+  const savedItems = useMemo(() => savedLookItems(savedChains), [savedChains]);
+  const categoryOptions =
+    view === "looks" ? lookCategories(savedItems.length > 0) : filterCategories(recents.length > 0);
+  const searching = query.trim() !== "";
+  // Deleting the last saved chain removes its category.
+  const category =
+    !searching && categoryOptions.includes(categories[view]) ? categories[view] : ALL;
+
+  const looks = useMemo(
+    () => findLooks(savedItems, category, search),
+    [savedItems, category, search],
+  );
+  const filters = useMemo(
+    () => findFilters(category, search, capability, favourites, recents),
+    [category, search, capability, favourites, recents],
+  );
+  const items = view === "looks" ? looks : filters;
+  const otherView = VIEWS.find(({ value }) => value !== view)!;
+  const otherCount = view === "looks" ? filters.length : looks.length;
+
+  const selected = items.find((item) => item.id === selectedIds[view]) ?? items[0] ?? null;
+  const overrides = selected?.kind === "filter" ? tried[selected.name] : undefined;
+  const showDetails = selected !== null && (!isPhone || detailsOpen);
+
+  const steps = useMemo(
+    () => (selected && !selected.blocked ? previewSteps(selected, overrides) : null),
+    [selected, overrides],
+  );
+  const source = previewSource ?? sampleImage;
+  const canvasRef = usePreview({
+    steps,
+    source,
+    video: previewVideo,
+    maxSize: isPhone ? phonePreview() : DESKTOP_PREVIEW,
+  });
+
+  // Something to show before the user has opened an image.
+  useEffect(() => {
+    if (previewSource) return;
+    const image = new Image();
+    image.onload = () => setSampleImage(image);
+    image.src = SAMPLE_IMAGE;
+    return () => {
+      image.onload = null;
+    };
+  }, [previewSource]);
+
+  const select = (item: Item) => setSelectedIds((current) => ({ ...current, [view]: item.id }));
+
+  const openDetails = (item: Item) => {
+    select(item);
+    setDetailsOpen(true);
+  };
+
+  const apply = (item: Item) => {
+    if (item.blocked) return;
+    if (item.kind === "filter") {
+      const options: FilterOptionValues = resolveFilterOptions(item.entry.filter, tried[item.name]);
+      rememberRecentName(item.name, recents);
+      props.onAddFilter({ ...item.entry, filter: { ...item.entry.filter, options } }, options);
+    } else if (item.kind === "saved") props.onLoadSaved(item.name);
+    else props.onLoadPreset(item.preset);
+    props.onClose();
+  };
+
+  // The app re-renders on every video frame. Handlers that never change let the
+  // memoized grid, with its hundreds of cells, sit those out.
+  const handlers = useRef({ apply, select, openDetails });
+  useEffect(() => {
+    handlers.current = { apply, select, openDetails };
+  });
+  const [stable] = useState(() => ({
+    apply: (item: Item) => handlers.current.apply(item),
+    select: (item: Item) => handlers.current.select(item),
+    openDetails: (item: Item) => handlers.current.openDetails(item),
+  }));
+
+  const applyRandom = () => {
+    const choices = items.filter((item) => !item.blocked);
+    if (choices.length > 0) apply(choices[Math.floor(Math.random() * choices.length)]);
+  };
+
+  const changeView = (next: View) => {
+    setView(next);
+    setDetailsOpen(false);
+  };
+
+  const changeCategory = (next: string) => {
+    setQuery("");
+    setCategories((current) => ({ ...current, [view]: next }));
+  };
+
+  const findLooksUsing = (filterName: string) => {
+    changeView("looks");
+    setQuery(filterName);
+    searchRef.current?.focus();
+  };
+
+  const findFilter = (filterName: string) => {
+    changeView("filters");
+    setQuery(filterName);
+    setSelectedIds((current) => ({ ...current, filters: `filter:${filterName}` }));
+    searchRef.current?.focus();
+  };
+
+  const focusSelectedCell = () =>
+    rootRef.current?.querySelector<HTMLElement>('[role="option"][aria-selected="true"]')?.focus();
+
+  const phoneDetails = isPhone && showDetails;
+  const wasPhoneDetails = useRef(false);
+  useEffect(() => {
+    if (phoneDetails) backRef.current?.focus();
+    // Skip when something else, such as the search field, already took focus.
+    else if (wasPhoneDetails.current && !rootRef.current?.contains(document.activeElement)) {
+      focusSelectedCell();
+    }
+    wasPhoneDetails.current = phoneDetails;
+  }, [phoneDetails]);
+
+  const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      focusSelectedCell();
+    } else if (event.key === "Enter" && !isPhone && selected && search === query) {
+      event.preventDefault();
+      apply(selected);
+    }
+  };
+
+  return (
+    <Dialog title="Looks" size="large" onClose={props.onClose} initialFocusRef={searchRef}>
+      <div ref={rootRef} className={s.root}>
+        <div className={s.toolbar} inert={phoneDetails}>
+          <TextField
+            ref={searchRef}
+            type="search"
+            className={s.search}
+            label="Search looks and filters"
+            placeholder="Search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={handleSearchKeyDown}
+          />
+          <IconButton
+            icon="dice"
+            label={view === "looks" ? "Random look" : "Random filter"}
+            disabled={items.length === 0}
+            onClick={applyRandom}
+          />
+          <div role="group" aria-label="Show" className={s.views}>
+            {VIEWS.map(({ value, label }) => (
+              <Button
+                key={value}
+                className={s.choice}
+                aria-pressed={view === value}
+                onClick={() => changeView(value)}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
+          <div className={s.selects}>
+            {isPhone ? (
+              <Select
+                label="Category"
+                value={category}
+                onChange={changeCategory}
+                options={categoryOptions.map((value) => ({ value, label: value }))}
+              />
+            ) : null}
+            {view === "filters" ? (
+              <Select
+                label="Capability"
+                value={capability}
+                onChange={(value) => setCapability(value as CapabilityChoice)}
+                options={CAPABILITIES}
+              />
+            ) : null}
+          </div>
+        </div>
+
+        <div className={s.panes}>
+          {isPhone ? null : (
+            <div role="group" aria-label="Category" className={s.categories}>
+              {categoryOptions.map((value) => (
+                <Button
+                  key={value}
+                  className={s.choice}
+                  data-part="item"
+                  data-selected={category === value}
+                  aria-pressed={category === value}
+                  onClick={() => changeCategory(value)}
+                >
+                  {value}
+                </Button>
+              ))}
+            </div>
+          )}
+
+          <div className={s.results} inert={phoneDetails}>
+            <p role="status" className={items.length > 0 ? s.srOnly : s.empty}>
+              {items.length > 0
+                ? `${items.length} ${view}`
+                : searching
+                  ? `No ${view} match “${search.trim()}”.`
+                  : `No ${view} here yet.`}
+            </p>
+            {items.length > 0 ? (
+              <LookGrid
+                label={view === "looks" ? "Looks" : "Filters"}
+                items={items}
+                selectedId={selected?.id ?? null}
+                source={source}
+                listKey={`${view}:${category}:${capability}:${search}`}
+                onSelect={isPhone ? stable.openDetails : stable.select}
+                onMove={stable.select}
+                onApply={stable.apply}
+              />
+            ) : searching && otherCount > 0 ? (
+              <Button onClick={() => changeView(otherView.value)}>
+                Show {otherCount} matching{" "}
+                {otherCount === 1 ? otherView.value.slice(0, -1) : otherView.value}
+              </Button>
+            ) : null}
+          </div>
+
+          {showDetails ? (
+            <section className={s.details} aria-label="Details">
+              {isPhone ? (
+                <Button ref={backRef} className={s.back} onClick={() => setDetailsOpen(false)}>
+                  Back
+                </Button>
+              ) : null}
+              <LookDetails
+                key={selected.id}
+                item={selected}
+                canvasRef={canvasRef}
+                overrides={overrides}
+                favourite={favourites.has(selected.name)}
+                onOption={(name, value) =>
+                  setTried((current) => ({
+                    ...current,
+                    [selected.name]: { ...current[selected.name], [name]: value },
+                  }))
+                }
+                onApply={apply}
+                onToggleFavourite={toggleFavourite}
+                onFindLooks={findLooksUsing}
+                onFindFilter={findFilter}
+                onDeleteSaved={props.onDeleteSaved}
+              />
+            </section>
+          ) : null}
+        </div>
+      </div>
+    </Dialog>
+  );
+};
+
+export default LooksBrowser;

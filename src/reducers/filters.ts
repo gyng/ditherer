@@ -23,6 +23,7 @@ const CHAIN_REMOVE = "CHAIN_REMOVE";
 const CHAIN_REORDER = "CHAIN_REORDER";
 const CHAIN_SET_ACTIVE = "CHAIN_SET_ACTIVE";
 const CHAIN_TOGGLE = "CHAIN_TOGGLE";
+const CHAIN_SET_RESOLUTION = "CHAIN_SET_RESOLUTION";
 const CHAIN_REPLACE = "CHAIN_REPLACE";
 const CHAIN_DUPLICATE = "CHAIN_DUPLICATE";
 
@@ -44,11 +45,13 @@ import {
   type SerializedPaletteState,
 } from "context/shareStateTypes";
 import type { EntryAudioModulation } from "utils/audioVizBridge";
+import { isLiveVideo, stopLiveVideo } from "utils/liveVideo";
+import { RESOLUTIONS } from "utils/adaptiveResolution";
 import { resolveRegisteredFilter } from "utils/registeredFilters";
 
 type FilterOptionMap = FilterOptionValues;
 type PaletteColor = number[];
-type StepTime = { name: string; ms: number; backend?: string };
+export type StepTime = { id?: string; name: string; ms: number; backend?: string };
 type ScalingAlgorithm = (typeof SCALING_ALGORITHM)[keyof typeof SCALING_ALGORITHM];
 type PaletteOptionState = SerializedPaletteState & { options?: FilterOptionMap };
 type DrawableImage = CanvasImageSource & { width: number; height: number };
@@ -59,6 +62,8 @@ export type ChainEntry = {
   filter: FilterDefinition;
   enabled: boolean;
   audioMod: EntryAudioModulation | null;
+  /** The share of the full size it works at. Left out, it is chosen for it. */
+  resolution?: number;
 };
 
 export type SelectedFilterState = {
@@ -70,6 +75,10 @@ export type SelectedFilterState = {
 export const MAX_CHAIN_LENGTH = 16;
 const MAX_SERIALIZED_CHAIN_ID_LENGTH = 256;
 const MAX_SERIALIZED_DISPLAY_NAME_LENGTH = 256;
+
+/** 1 is a choice too: always at full size. */
+const isResolution = (value: unknown): value is number =>
+  typeof value === "number" && RESOLUTIONS.includes(value);
 
 const makeChainEntry = (displayName: string, filter: FilterDefinition): ChainEntry => ({
   id: crypto.randomUUID(),
@@ -124,6 +133,7 @@ const deserializeAudioMod = (
           metric: connection.k as EntryAudioModulation["connections"][number]["metric"],
           target: connection.o,
           weight: connection.w,
+          ...(connection.x ? { muted: true } : {}),
         }))
     : [];
   if (connections.length > 0) {
@@ -215,6 +225,8 @@ export const initialState = {
   time: null as number | null,
   inputFrameToken: 0,
   outputFrameToken: 0,
+  /** Whether a filter worked at less than was chosen for it, to keep up. */
+  outputReduced: false,
   outputTime: null as number | null,
   video: null as HTMLVideoElement | null,
   videoVolume: localStorage.getItem("ditherer-mute") === "1" ? 0 : 1,
@@ -224,7 +236,10 @@ export const initialState = {
   wasmAcceleration: localStorage.getItem("ditherer-wasm-accel") !== "0",
   webglAcceleration: localStorage.getItem("ditherer-webgl-accel") !== "0",
   randomCycleSeconds: null as number | null,
+  /** What the filters took. */
   frameTime: null as number | null,
+  /** What the whole pass took, with the copies to the worker and back. */
+  passTime: null as number | null,
   stepTimes: null as StepTime[] | null,
 };
 
@@ -310,6 +325,10 @@ const deserializeFilter = (
     );
   }
   const palette = getPaletteState(result.options?.palette);
+  if (palette == null && result.options && "palette" in result.options) {
+    // It cannot be read, so the filter keeps its own.
+    result.options = { ...result.options, palette: localFilter.options?.palette };
+  }
   if (palette != null) {
     const localPalette = paletteList.find((p) => p.palette.name === palette.name);
     if (localPalette) {
@@ -420,7 +439,9 @@ type ImageAction =
       frameToken?: number;
       time?: number | null;
       frameTime?: number | null;
+      passTime?: number | null;
       stepTimes?: StepTime[] | null;
+      reduced?: boolean;
     };
 
 type ScalarStateAction =
@@ -431,6 +452,12 @@ type ScalarStateAction =
         | typeof SET_WASM_ACCELERATION
         | typeof SET_WEBGL_ACCELERATION;
       value: boolean;
+    }
+  | {
+      type: typeof CHAIN_SET_RESOLUTION;
+      id: string;
+      /** Null leaves it to be chosen. */
+      resolution: number | null;
     }
   | {
       type: typeof SET_REAL_TIME_FILTERING;
@@ -505,14 +532,20 @@ const filterReducer = (
               const palette = getPaletteState(v);
               if (k === "palette" && mergedOpts.palette && palette) {
                 const currentPalette = getPaletteState(mergedOpts.palette);
+                const name = paletteList.some((p) => p.palette.name === palette.name)
+                  ? palette.name
+                  : currentPalette?.name;
                 mergedOpts.palette = {
                   ...(currentPalette ?? {}),
+                  ...(name ? { name } : {}),
                   options: {
-                    ...(currentPalette?.options ?? {}),
+                    // Another palette's defaults do not apply to this one.
+                    ...(name === currentPalette?.name ? currentPalette?.options : {}),
                     ...(palette.options ?? {}),
                   },
                 };
-              } else {
+              } else if (k !== "palette" || palette) {
+                // A palette that cannot be read would leave its controls with nothing to show.
                 mergedOpts[k] = v;
               }
             }
@@ -532,6 +565,7 @@ const filterReducer = (
             filter: { ...localFilter, options: migratedOpts },
             enabled: entry.e !== false,
             audioMod: deserializeAudioMod(entry.m),
+            ...(isResolution(entry.s) ? { resolution: entry.s } : {}),
           });
         }
         if (chain.length === 0) return state;
@@ -628,6 +662,16 @@ const filterReducer = (
       );
       return withSelected({ ...state, chain });
     }
+    case CHAIN_SET_RESOLUTION: {
+      const chain = state.chain.map((entry: ChainEntry) => {
+        if (entry.id !== action.id) return entry;
+        const next = { ...entry };
+        if (isResolution(action.resolution)) next.resolution = action.resolution;
+        else delete next.resolution;
+        return next;
+      });
+      return withSelected({ ...state, chain });
+    }
     case CHAIN_REPLACE: {
       const idx = state.chain.findIndex((e: ChainEntry) => e.id === action.id);
       if (idx === -1) return state;
@@ -646,6 +690,7 @@ const filterReducer = (
         displayName: source.displayName,
         filter: { ...source.filter, options: { ...source.filter.options } },
         enabled: source.enabled,
+        ...(source.resolution === undefined ? {} : { resolution: source.resolution }),
         audioMod: source.audioMod
           ? {
               connections: source.audioMod.connections.map((connection) => ({ ...connection })),
@@ -756,7 +801,8 @@ const filterReducer = (
     case SET_INPUT_CANVAS:
       return { ...state, inputCanvas: action.canvas };
     case SET_INPUT_VOLUME:
-      if (state.video) {
+      // The sound of a shared screen already plays where it came from.
+      if (state.video && !isLiveVideo(state.video)) {
         state.video.volume = action.volume;
         state.video.muted = action.volume === 0;
       }
@@ -781,9 +827,7 @@ const filterReducer = (
         // Avoid assigning empty src, which can resolve to the document URL ("/")
         // and trigger "text/html is not supported" media decode warnings.
         state.video.removeAttribute("src");
-        if ("srcObject" in state.video) {
-          (state.video as HTMLVideoElement & { srcObject?: MediaProvider | null }).srcObject = null;
-        }
+        if (isLiveVideo(state.video)) stopLiveVideo(state.video);
         state.video.load();
         if (oldVideo.__objectUrl) {
           URL.revokeObjectURL(oldVideo.__objectUrl);
@@ -818,7 +862,9 @@ const filterReducer = (
         outputImage: action.image,
         outputFrameToken: action.frameToken ?? state.outputFrameToken,
         outputTime: action.time ?? state.outputTime,
+        outputReduced: action.reduced ?? false,
         frameTime: action.frameTime ?? state.frameTime,
+        passTime: action.passTime ?? state.passTime,
         stepTimes: action.stepTimes ?? state.stepTimes,
       };
     case SET_LINEARIZE:

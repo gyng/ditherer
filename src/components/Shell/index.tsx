@@ -1,0 +1,388 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { DragEvent } from "react";
+import { useChainEditor } from "components/ChainList/useChainEditor";
+import { ChainColumn } from "components/ChainColumn";
+import LooksBrowser from "components/LooksBrowser";
+import SaveAs from "components/SaveAs";
+import { useFilter } from "context/useFilter";
+import { Button, IconButton } from "@src/ui";
+import { Icon } from "@src/ui/Icon";
+import { BarActions } from "./BarActions";
+import { useCommands, type ShellDialog, type ShellView } from "./commands";
+import {
+  AgentsDialog,
+  AudioDialog,
+  CopyDialog,
+  CycleDialog,
+  ImportDialog,
+  SaveChainDialog,
+  SlideshowDialog,
+} from "./dialogs";
+import { QualityButton } from "./QualityButton";
+import { actualSize, Readout, type Shown } from "./Readout";
+import { SettingsDialog } from "./SettingsDialog";
+import { SeekBar } from "./SeekBar";
+import { Stage } from "./Stage";
+import { Transport } from "./Transport";
+import { Wordmark } from "./Wordmark";
+import type { ShellApp } from "./types";
+import { useDockBottom } from "./useDockBottom";
+import { withViewTransition } from "@src/ui/viewTransition";
+import { useContextMenu } from "@src/ui";
+import { canDrop, openDropped, readDrop } from "./droppedMedia";
+import { useSlowed, useSteady, useSteadyTree } from "@src/hooks/useSteady";
+import { StageMenu } from "./StageMenu";
+import { useZoom } from "./useZoom";
+import { useSlowStep } from "./useSlowStep";
+import s from "./styles.module.css";
+
+const VIEW_KEY = "ditherer-view";
+const TIMINGS_KEY = "ditherer-timings";
+const canShare = typeof navigator.share === "function";
+const canShareImages =
+  canShare &&
+  Boolean(navigator.canShare?.({ files: [new File([""], "ditherer.png", { type: "image/png" })] }));
+const NOTICE_MS = 3000;
+
+const Shell = ({ app }: { app: ShellApp }) => {
+  const { state, actions } = useFilter();
+  const editor = useChainEditor();
+  const { media, exporting, menu, canvas } = app;
+  const [view, setView] = useState<ShellView>(() =>
+    localStorage.getItem(VIEW_KEY) === "side" ? "side" : "output",
+  );
+  const [timings, setTimings] = useState(() => localStorage.getItem(TIMINGS_KEY) === "on");
+  const [dialog, setDialog] = useState<ShellDialog | null>(null);
+  const [looksQuery, setLooksQuery] = useState("");
+  const [dropping, setDropping] = useState(false);
+  const [noticed, setNoticed] = useState<{ notice: string | null }>({ notice: null });
+  const { notice } = noticed;
+  /** Afresh each time, so that a message that comes again stays as long. */
+  const setNotice = useCallback((notice: string | null) => setNoticed({ notice }), []);
+  const [blockedLink, setBlockedLink] = useState<string | null>(null);
+  const [menuStart, setMenuStart] = useState<string | null>(null);
+  const [shown, setShown] = useState<Shown | null>(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const fileButtonRef = useRef<HTMLButtonElement>(null);
+  const spaceRef = useRef({ width: 0, height: 0 });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(VIEW_KEY, view);
+      localStorage.setItem(TIMINGS_KEY, timings ? "on" : "off");
+    } catch {
+      // Without storage the choice lasts until the page closes.
+    }
+  }, [view, timings]);
+
+  useEffect(() => {
+    if (!noticed.notice) return;
+    const timer = setTimeout(() => setNotice(null), NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [noticed]);
+
+  useEffect(() => {
+    if (canvas.fullscreenRefusals > 0) setNotice("This browser does not allow fullscreen");
+  }, [canvas.fullscreenRefusals]);
+
+  // Leaving fullscreen drops focus, since what had it was outside.
+  const wasFullscreenRef = useRef(false);
+  useEffect(() => {
+    if (wasFullscreenRef.current && !canvas.fullscreen && document.activeElement === document.body)
+      menuButtonRef.current?.focus();
+    wasFullscreenRef.current = canvas.fullscreen;
+  }, [canvas.fullscreen]);
+
+  const closeDialog = () => {
+    setDialog(null);
+    setLooksQuery("");
+  };
+
+  const copyLink = () => {
+    const url = app.shareUrl();
+    const copied = navigator.clipboard?.writeText(url) ?? Promise.reject(new Error("unavailable"));
+    copied.then(
+      () => setNotice("Link copied"),
+      () => setBlockedLink(url),
+    );
+  };
+
+  const copyImage = () =>
+    app.exporting.copyImage().then(
+      () => setNotice("Image copied"),
+      () => setNotice("This browser could not copy the image"),
+    );
+
+  const share = (what: ShareData | Promise<ShareData>) =>
+    Promise.resolve(what)
+      .then((data) => navigator.share(data))
+      .catch((error: unknown) => {
+        // Closing the sheet is not a problem.
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        setNotice("This browser could not share it");
+      });
+  const shareImage = async () => ({
+    files: [new File([await app.exporting.image()], "ditherer.png", { type: "image/png" })],
+  });
+
+  // A link of the app itself is not something to open.
+  const ownDragRef = useRef(false);
+  const takesDrop = (event: DragEvent) => !ownDragRef.current && canDrop(event.dataTransfer);
+
+  const stageMenu = useContextMenu<null>();
+  const zoom = useZoom();
+  const commands = useSteadyTree(
+    useCommands({
+      zoom,
+      actualSize: () => {
+        if (state.inputImage && shown?.width) zoom.to(actualSize(state.inputImage, shown, zoom));
+      },
+      app,
+      editor,
+      view,
+      setView: (next) => {
+        if (next === view) return;
+        withViewTransition(() => setView(next), {
+          parts: [canvas.frame.current],
+        });
+      },
+      timings,
+      setTimings,
+      openDialog: setDialog,
+      copyLink,
+      copyImage,
+      shareTo: {
+        ...(canShare ? { link: () => share({ title: "Ditherer", url: app.shareUrl() }) } : {}),
+        ...(canShareImages ? { image: () => share(shareImage()) } : {}),
+      },
+      fitInput: () => media.fitInput(spaceRef.current),
+    }),
+  );
+
+  const openMenu = (open: boolean, start: string | null = null) => {
+    setMenuStart(start);
+    menu.setOpen(open);
+  };
+
+  const handleSpace = useCallback((space: { width: number; height: number }) => {
+    spaceRef.current = space;
+  }, []);
+
+  const slow = app.slowFrames && Boolean(state.video);
+  const slowStep = useSlowStep(slow, state.stepTimes);
+  const canApply = app.needsApply || app.applying;
+  // On phones, a message or an extra button takes the place of the tools.
+  const crowded = Boolean(media.loading || notice || media.error || canApply);
+
+  // Frames of a video come through here, and the column need not be drawn again for each.
+  const slowedTimes = useSlowed(state.stepTimes, 250);
+  const namesOf = (steps: typeof slowedTimes) => steps?.map((step) => step.name).join();
+  const column = useSteady({
+    editor: useSteady({ ...editor, preview: useSteady(editor.preview) }),
+    // Those of another chain would sit beside the wrong names.
+    stepTimes: namesOf(slowedTimes) === namesOf(state.stepTimes) ? slowedTimes : state.stepTimes,
+    showTimings: timings,
+    slowStep: useSteady({ place: slowStep.place, ms: slowStep.ms }),
+    autoResolutions: app.adaptive.resolutions,
+    onOpenAudio: app.audio.openFilter,
+    onFindLooks: (filterName: string) => {
+      setLooksQuery(filterName);
+      setDialog("looks");
+    },
+  });
+
+  const bar = useSteady({
+    commands,
+    onSlideshow: app.slideshow.show,
+    onMixer: app.audio.editing === "chain" ? app.audio.close : app.audio.openChain,
+    mixerOpen: app.audio.editing === "chain",
+    hasFilters: !editor.isEmpty,
+    onExport: exporting.show,
+    canExport: Boolean(state.outputImage),
+    apply: app.applying ? "busy" : canApply ? "ready" : "none",
+    onApply: app.apply,
+    menuOpen: menu.open,
+    onMenu: (open: boolean) => openMenu(open),
+    menuStart,
+  } as const);
+  const columnRef = useDockBottom<HTMLElement>();
+  const steadyZoom = useSteady(zoom);
+  const scales = useSteadyTree(
+    commands.filter((command) => /^(input|output)-scale$/.test(command.id)),
+  );
+  const adaptive = useSteadyTree(app.adaptive);
+
+  return (
+    <div
+      className={s.shell}
+      onDragStart={(event) => {
+        // One that is stopped, as on the picture, never ends either.
+        if (!event.defaultPrevented) ownDragRef.current = true;
+      }}
+      onDragEnd={() => {
+        ownDragRef.current = false;
+      }}
+      onDragEnter={(event) => takesDrop(event) && setDropping(true)}
+      onDragOver={(event) => {
+        if (!takesDrop(event)) return;
+        event.preventDefault();
+        setDropping(true);
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false);
+      }}
+      onDrop={(event) => {
+        if (!takesDrop(event)) return;
+        event.preventDefault();
+        setDropping(false);
+        const dropped = readDrop(event.dataTransfer);
+        if (!dropped) return;
+        void openDropped(dropped, {
+          loadFile: media.loadFile,
+          importState: actions.importState,
+          say: setNotice,
+        });
+      }}
+    >
+      <main className={s.stage} data-part="stage" aria-label="Image">
+        <Stage
+          app={app}
+          zoom={zoom}
+          sideBySide={view === "side"}
+          dropping={dropping}
+          onSpace={handleSpace}
+          onShown={setShown}
+          onContextMenu={(event) => stageMenu.open(event, null)}
+        />
+        <StageMenu menu={stageMenu} commands={commands} />
+      </main>
+
+      <aside ref={columnRef} className={s.column} data-part="panel" aria-label="Filters">
+        <ChainColumn {...column} />
+      </aside>
+
+      {state.video ? <Transport video={app.video} stopLive={app.media.stopLive} /> : null}
+
+      <footer className={s.line} data-part="bar" data-crowded={crowded}>
+        <Wordmark />
+        <button
+          ref={fileButtonRef}
+          type="button"
+          className={s.file}
+          data-part="button"
+          data-variant="text"
+          data-tip="Open a file"
+          aria-label={media.filename ? `Open a file, ${media.filename} is open` : "Open a file"}
+          onClick={() => media.fileInputRef.current?.click()}
+        >
+          <Icon name="open" />
+          <span className={s.fileName}>{media.filename ?? "Open"}</span>
+        </button>
+        {state.inputImage ? (
+          <IconButton
+            icon="picture"
+            label="Show original"
+            className={s.showOriginal}
+            aria-pressed={app.compare.original}
+            onClick={() => app.compare.setOriginal(!app.compare.original)}
+          />
+        ) : null}
+        {state.inputImage && shown?.width ? (
+          <Readout source={state.inputImage} shown={shown} control={steadyZoom} />
+        ) : null}
+        {state.inputImage ? (
+          <QualityButton
+            scales={scales}
+            video={state.video}
+            adaptive={adaptive}
+            editor={column.editor}
+            slow={slow}
+            slowTip={slowStep.tip}
+            className={s.quality}
+          />
+        ) : null}
+        <input
+          id="imageLoader"
+          ref={media.fileInputRef}
+          className={s.fileInput}
+          type="file"
+          accept="image/*,video/*"
+          aria-label="Image or video file"
+          onChange={(event) => {
+            media.loadFile(event.target.files?.[0]);
+            event.target.value = "";
+          }}
+        />
+        <span className={s.notice} role="status">
+          {media.loading ? "Loading…" : notice}
+        </span>
+        {media.error ? (
+          <>
+            <span className={s.notice} data-tone="error" role="alert" data-tip={media.error.detail}>
+              {media.error.message}
+            </span>
+            <Button
+              className={s.quiet}
+              onClick={() => {
+                media.dismissError();
+                fileButtonRef.current?.focus();
+              }}
+            >
+              Dismiss
+            </Button>
+          </>
+        ) : null}
+        <BarActions {...bar} menuButtonRef={menuButtonRef} />
+      </footer>
+
+      {dialog === "looks" ? (
+        <LooksBrowser
+          onClose={closeDialog}
+          onLoadPreset={editor.loadPreset}
+          onAddFilter={(entry) => editor.add(entry)}
+          savedChains={editor.savedChains}
+          onLoadSaved={editor.loadSavedChain}
+          onDeleteSaved={editor.deleteSavedChain}
+          initialQuery={looksQuery}
+          previewSource={state.inputImage as HTMLCanvasElement | HTMLImageElement | null}
+          previewVideo={state.video}
+        />
+      ) : null}
+      {dialog === "save" ? <SaveChainDialog editor={editor} onClose={closeDialog} /> : null}
+      {dialog === "cycle" ? <CycleDialog editor={editor} onClose={closeDialog} /> : null}
+      {dialog === "import" ? <ImportDialog onClose={closeDialog} /> : null}
+      {dialog === "json" ? (
+        <CopyDialog title="Project JSON" text={actions.exportState(state)} onClose={closeDialog} />
+      ) : null}
+      {dialog === "settings" ? (
+        <SettingsDialog app={app} onAbout={() => setDialog("about-agents")} onClose={closeDialog} />
+      ) : null}
+      {dialog === "about-agents" ? (
+        <AgentsDialog status={app.webMCPStatus} onClose={closeDialog} />
+      ) : null}
+      {blockedLink ? (
+        <CopyDialog title="Link" text={blockedLink} onClose={() => setBlockedLink(null)} />
+      ) : null}
+      {app.audio.editing ? <AudioDialog audio={app.audio} editor={editor} /> : null}
+      {app.slideshow.open ? (
+        <SlideshowDialog
+          slideshow={app.slideshow}
+          adaptive={app.adaptive}
+          source={state.inputImage as HTMLCanvasElement | HTMLImageElement | null}
+          video={state.video}
+        />
+      ) : null}
+      {exporting.open ? (
+        <SaveAs
+          outputCanvasRef={app.canvas.outputRef}
+          onClose={exporting.close}
+          marks={app.video.marks}
+          setMarks={app.video.setMarks}
+          renderSeekBar={(disabled) => <SeekBar video={app.video} disabled={disabled} />}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+export default Shell;

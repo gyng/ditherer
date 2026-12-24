@@ -81,7 +81,7 @@ describe("AudioBpmReadout", () => {
     expect(container!.textContent).toMatch(/override/i);
   });
 
-  it("renders a pending state with spinner text for warmup", () => {
+  it("reports progress while the tempo warms up", () => {
     const snapshot = {
       enabled: true,
       source: "microphone" as const,
@@ -99,7 +99,7 @@ describe("AudioBpmReadout", () => {
       metrics: {} as never,
     };
     mount(<AudioBpmReadout channel="chain" snapshot={snapshot} />);
-    expect(container!.textContent).toMatch(/%/);
+    expect(container!.textContent).toContain("40%");
   });
 });
 
@@ -121,6 +121,6 @@ describe("AudioBeatStrip", () => {
   it("attaches a tooltip when no BPM has been detected yet", () => {
     mount(<AudioBeatStrip channel="chain" />);
     const wrapper = container!.firstElementChild!;
-    expect(wrapper.getAttribute("title")).toMatch(/no detected bpm/i);
+    expect(wrapper.getAttribute("data-tip")).toMatch(/no detected bpm/i);
   });
 });

@@ -1,0 +1,139 @@
+.trigger {
+  color: var(--ui-mute);
+}
+
+.trigger:hover,
+.trigger[data-state="open"] {
+  color: var(--ui-fg);
+}
+
+.item > svg {
+  margin: 0 -2px 0 auto;
+  color: var(--ui-mute);
+}
+
+.menuButton {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* The icon keeps the name out of the way of the other tools. */
+@media (max-width: 600px) {
+  .menuLabel {
+    display: none;
+  }
+}
+
+.menu,
+.range {
+  display: flex;
+  flex-direction: column;
+  width: min(320px, calc(100vw - 34px));
+}
+
+.head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  padding: 0 8px;
+}
+
+.back {
+  flex: none;
+  color: var(--ui-mute);
+}
+
+.back:hover {
+  color: var(--ui-fg);
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+  height: var(--ui-row);
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.input:focus-visible {
+  outline: none;
+}
+
+.list {
+  max-height: min(420px, var(--radix-popover-content-available-height) - 64px);
+  margin-top: 4px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.item,
+.reading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  min-height: var(--ui-row);
+  padding: 4px 8px;
+  border-radius: var(--ui-radius);
+}
+
+.item {
+  cursor: pointer;
+}
+
+.item[data-selected="true"] {
+  background: var(--ui-fill);
+}
+
+.item[data-disabled="true"],
+.reading {
+  color: var(--ui-mute);
+  cursor: default;
+}
+
+.label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.quiet {
+  flex: none;
+  max-width: 50%;
+  overflow: hidden;
+  color: var(--ui-mute);
+  font: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hint {
+  display: block;
+  color: var(--ui-mute);
+  font-size: var(--ui-small);
+  line-height: 16px;
+}
+
+.empty {
+  padding: 6px 8px;
+  color: var(--ui-mute);
+}
+
+.range {
+  gap: 8px;
+  padding: 0 8px 8px;
+}
+
+.range > .back {
+  align-self: flex-start;
+}
+
+.item > .quiet {
+  margin-left: auto;
+}
+
+.item > .quiet + svg {
+  margin-left: -16px;
+}

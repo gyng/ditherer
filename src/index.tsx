@@ -1,16 +1,14 @@
-import React from "react";
+import { useEffect } from "react";
 import { createRoot } from "react-dom/client";
 
-import "98.css/dist/98.css";
 import "styles/global.css";
-// Shared window chrome must precede the component modules that override it.
-import "components/controls/styles.module.css";
 
 // Eagerly load the library and pre-warm its worker during the boot screen.
 import "@gyng/ditherer-filters";
 import "@gyng/ditherer-filters/client";
 
 import App from "components/App";
+import { CrashBoundary } from "components/CrashScreen";
 import { FilterProvider } from "context/FilterContext";
 import { PALETTE, THEMES } from "@gyng/ditherer-filters";
 
@@ -28,11 +26,50 @@ Object.values(localStorage).forEach((json) => {
   }
 });
 
+declare global {
+  interface Window {
+    /** Moves the bar of the loading screen in index.html. */
+    bootProgress?: (share: number) => void;
+    /** Glitches the icon of the tab a number of times, and 0 stops it. Also in index.html. */
+    glitchIcon?: (times: number) => void;
+  }
+}
+
+window.bootProgress?.(0.9);
+
+/** Takes the loading screen away once the app is on the page. */
+const Started = () => {
+  useEffect(() => {
+    const boot = document.getElementById("boot");
+    if (!boot) return;
+    window.bootProgress?.(1);
+    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // The title in the app waits for this one to break up. See Wordmark.module.css.
+    const root = document.documentElement;
+    root.dataset.starting = "";
+    boot.dataset.leaving = "";
+    const done = () => {
+      boot.dataset.done = "";
+      delete root.dataset.starting;
+    };
+    const timers = calm
+      ? [setTimeout(() => (done(), boot.remove()))]
+      : [setTimeout(done, 380), setTimeout(() => boot.remove(), 540)];
+    return () => timers.forEach(clearTimeout);
+  }, []);
+  return null;
+};
+
 const root = document.getElementById("root");
 if (root) {
   createRoot(root).render(
-    <FilterProvider>
-      <App />
-    </FilterProvider>,
+    <>
+      <CrashBoundary>
+        <FilterProvider>
+          <App />
+        </FilterProvider>
+      </CrashBoundary>
+      <Started />
+    </>,
   );
 }

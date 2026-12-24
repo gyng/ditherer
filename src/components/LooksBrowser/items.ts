@@ -1,0 +1,214 @@
+import { ACTION, glAvailable, hasTemporalBehavior } from "@gyng/ditherer-filters";
+import type { FilterDefinition, FilterOptionValues } from "@gyng/ditherer-filters";
+import {
+  CHAIN_PRESETS,
+  FEATURED_PRESETS,
+  PRESET_CATEGORIES,
+  type ChainPreset,
+} from "components/ChainList/presets";
+import type { ThumbChainStep } from "components/ChainList/Thumbnail";
+import { allFilters, filterByName, type FilterEntry } from "components/filterCatalog";
+import type { SerializedFilterState } from "context/shareStateTypes";
+import filterReducer, { initialState } from "reducers/filters";
+
+export type View = "looks" | "filters";
+
+/** A saved chain. With `stateJson` it gets a thumbnail and a preview. */
+export interface SavedLook {
+  name: string;
+  desc?: string | undefined;
+  stateJson?: string | undefined;
+}
+
+type BaseItem = {
+  id: string;
+  name: string;
+  description: string;
+  thumbnail: ThumbChainStep[];
+  /** Why this cannot be used here, or null when it can. */
+  blocked: string | null;
+};
+export type LookItem = BaseItem & { kind: "preset" | "saved"; preset: ChainPreset };
+export type FilterItem = BaseItem & { kind: "filter"; entry: FilterEntry };
+export type Item = LookItem | FilterItem;
+
+export const ALL = "All";
+export const SAVED = "Saved";
+const FEATURED = "Featured";
+export const FAVOURITES = "Favourites";
+export const RECENT = "Recent";
+export type CapabilityChoice = Capability | typeof ALL;
+
+const includesNeedle = (haystack: string, needle: string) =>
+  haystack.toLowerCase().includes(needle.toLowerCase());
+
+export const hasAnimatedOption = (entry: FilterEntry) =>
+  entry.filter.optionTypes?.animate?.type === ACTION;
+
+export type Capability = "Animated" | "Temporal" | "GPU";
+
+const hasCapability = (entry: FilterEntry, capability: Capability) => {
+  if (capability === "Animated") return hasAnimatedOption(entry);
+  if (capability === "Temporal") return hasTemporalBehavior(entry);
+  return !entry.filter.noGL;
+};
+
+const getPresetFlags = (preset: ChainPreset) => {
+  const entries = preset.filters.flatMap((step) => filterByName.get(step.name) ?? []);
+  return {
+    anim: entries.some((entry) => hasAnimatedOption(entry)),
+    temp: entries.some((entry) => hasTemporalBehavior(entry)),
+  };
+};
+
+const tagSearchText = ({ anim, temp }: { anim: boolean; temp: boolean }) =>
+  `${anim ? "animated anim" : ""} ${temp ? "temporal temp" : ""}`;
+
+/** An empty query matches everything. */
+const matchesFilterQuery = (entry: FilterEntry, query: string) => {
+  const needle = query.trim();
+  return (
+    !needle ||
+    includesNeedle(entry.displayName, needle) ||
+    includesNeedle(entry.category, needle) ||
+    includesNeedle(entry.description || "", needle) ||
+    includesNeedle(
+      tagSearchText({ anim: hasAnimatedOption(entry), temp: hasTemporalBehavior(entry) }),
+      needle,
+    )
+  );
+};
+
+/** Matches a preset's own text and the filters it contains. */
+const matchesPresetQuery = (preset: ChainPreset, query: string) => {
+  const needle = query.trim();
+  return (
+    !needle ||
+    includesNeedle(preset.name, needle) ||
+    includesNeedle(preset.category, needle) ||
+    includesNeedle(preset.desc, needle) ||
+    preset.filters.some((step) => includesNeedle(step.name, needle)) ||
+    includesNeedle(tagSearchText(getPresetFlags(preset)), needle)
+  );
+};
+
+export const resolveFilterOptions = (
+  filter: Pick<FilterDefinition, "defaults" | "options">,
+  overrideOptions?: FilterOptionValues,
+) => ({
+  ...(filter.defaults || {}),
+  ...(filter.options || {}),
+  ...(overrideOptions || {}),
+});
+
+const lookItem = (kind: LookItem["kind"], preset: ChainPreset, id: string): LookItem => ({
+  kind,
+  id,
+  name: preset.name,
+  description: preset.desc,
+  thumbnail: preset.filters,
+  blocked: null,
+  preset,
+});
+
+const PRESET_ITEMS = CHAIN_PRESETS.map((preset) =>
+  lookItem("preset", preset, `preset:${preset.name}`),
+);
+
+const HAS_GL = glAvailable();
+const FILTER_CATEGORIES = [...new Set(allFilters.map((entry) => entry.category))];
+
+const FILTER_ITEMS = allFilters.map((entry): FilterItem => ({
+  kind: "filter",
+  id: `filter:${entry.displayName}`,
+  name: entry.displayName,
+  description: entry.description || "",
+  thumbnail: [{ name: entry.displayName }],
+  blocked:
+    entry.filter.requiresGL && !HAS_GL
+      ? "Needs WebGL2, which is not available on this device."
+      : null,
+  entry,
+}));
+
+// Loading through the reducer restores palettes and migrates old options, so
+// the preview shows exactly what loading the chain would.
+const savedFilters = (stateJson: string | undefined): ChainPreset["filters"] => {
+  if (!stateJson) return [];
+  try {
+    const { chain } = filterReducer(
+      { ...initialState, chain: [] },
+      { type: "LOAD_STATE", data: JSON.parse(stateJson) as SerializedFilterState },
+    );
+    return chain
+      .filter((step) => step.enabled)
+      .map((step) => ({ name: step.displayName, options: step.filter.options ?? {} }));
+  } catch {
+    return [];
+  }
+};
+
+export const savedLookItems = (saved: readonly SavedLook[]) =>
+  saved.map((look) =>
+    lookItem(
+      "saved",
+      {
+        name: look.name,
+        desc: look.desc ?? "",
+        category: SAVED,
+        filters: savedFilters(look.stateJson),
+      },
+      // The content is part of the identity: saving over a name must not keep
+      // the old thumbnail.
+      `saved:${look.name}:${look.stateJson ?? ""}`,
+    ),
+  );
+
+export const lookCategories = (hasSaved: boolean) => [
+  ALL,
+  FEATURED,
+  ...(hasSaved ? [SAVED] : []),
+  ...PRESET_CATEGORIES,
+];
+
+export const filterCategories = (hasRecents: boolean) => [
+  ALL,
+  FAVOURITES,
+  ...(hasRecents ? [RECENT] : []),
+  ...FILTER_CATEGORIES,
+];
+
+// A search always covers every category.
+
+export const findLooks = (saved: LookItem[], category: string, query: string): Item[] =>
+  [...saved, ...PRESET_ITEMS].filter(({ preset }) =>
+    query.trim()
+      ? matchesPresetQuery(preset, query)
+      : category === ALL ||
+        (category === FEATURED ? FEATURED_PRESETS.includes(preset) : preset.category === category),
+  );
+
+export const findFilters = (
+  category: string,
+  query: string,
+  capability: CapabilityChoice,
+  favourites: ReadonlySet<string>,
+  recents: readonly string[],
+): Item[] =>
+  FILTER_ITEMS.filter(({ entry }) => {
+    if (capability !== ALL && !hasCapability(entry, capability)) return false;
+    if (query.trim()) return matchesFilterQuery(entry, query);
+    if (category === FAVOURITES) return favourites.has(entry.displayName);
+    if (category === RECENT) return recents.includes(entry.displayName);
+    return category === ALL || entry.category === category;
+  });
+
+export type PreviewStep = { entry: FilterEntry; options: FilterOptionValues };
+
+export const previewSteps = (item: Item, overrides?: FilterOptionValues): PreviewStep[] =>
+  item.kind === "filter"
+    ? [{ entry: item.entry, options: resolveFilterOptions(item.entry.filter, overrides) }]
+    : item.preset.filters.flatMap((step) => {
+        const entry = filterByName.get(step.name);
+        return entry ? [{ entry, options: resolveFilterOptions(entry.filter, step.options) }] : [];
+      });

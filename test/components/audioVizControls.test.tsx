@@ -47,30 +47,21 @@ const mount = (element: React.ReactElement) => {
 };
 
 describe("AudioVizControls", () => {
-  it("renders a title when provided", () => {
-    mount(<AudioVizControls channel="chain" title="Input" />);
-    expect(container!.textContent).toContain("Input");
-  });
-
-  it("renders the enable checkbox and source select", () => {
+  it("offers a listen switch, a source and normalization, off by default", () => {
     mount(<AudioVizControls channel="chain" />);
-    const checkboxes = container!.querySelectorAll<HTMLInputElement>("input[type='checkbox']");
-    const selects = container!.querySelectorAll<HTMLSelectElement>("select");
-    expect(checkboxes.length).toBeGreaterThan(0);
-    expect(selects.length).toBeGreaterThan(0);
-    // Source select has two options: microphone + display
-    const sourceOptions = Array.from(selects[0].options).map((option) => option.value);
-    expect(sourceOptions).toContain("microphone");
-    expect(sourceOptions).toContain("display");
-  });
-
-  it("renders the normalize checkbox with label text", () => {
-    mount(<AudioVizControls channel="chain" />);
-    expect(container!.textContent.toLowerCase()).toContain("normalize");
-  });
-
-  it("renders independently per channel without crashing", () => {
-    mount(<AudioVizControls channel="screensaver" title="Screensaver" />);
-    expect(container!.textContent).toContain("Screensaver");
+    const listen = container!.querySelector('[role="switch"][aria-label="Listen"]')!;
+    expect(listen.getAttribute("aria-checked")).toBe("false");
+    expect(container!.querySelector('[role="combobox"][aria-label="Source"]')?.textContent).toBe(
+      "Microphone",
+    );
+    act(() =>
+      [...container!.querySelectorAll("button")]
+        .find((button) => button.getAttribute("aria-label") === "Options")!
+        .click(),
+    );
+    const normalize = container!.querySelector<HTMLButtonElement>(
+      '[role="switch"][aria-label="Normalize sounds"]',
+    )!;
+    expect(normalize.disabled).toBe(true);
   });
 });

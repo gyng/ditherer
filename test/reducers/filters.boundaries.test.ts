@@ -257,7 +257,7 @@ describe("filters reducer boundary decisions", () => {
       pause,
       removeAttribute,
       load,
-      srcObject: {} as MediaStream,
+      srcObject: null,
       __objectUrl: "blob:test",
       onplaying: vi.fn(),
       onpause: vi.fn(),
@@ -283,10 +283,33 @@ describe("filters reducer boundary decisions", () => {
     });
     expect(pause).toHaveBeenCalledOnce();
     expect(removeAttribute).toHaveBeenCalledWith("src");
-    expect(video.srcObject).toBeNull();
     expect(load).toHaveBeenCalledOnce();
     expect(revoke).toHaveBeenCalledWith("blob:test");
     expect(next).toMatchObject({ time: 0, inputFrameToken: 0, video: null });
+  });
+
+  it("keeps a shared screen silent, and ends the sharing once it is replaced", () => {
+    const stop = vi.fn();
+    const video = {
+      volume: 1,
+      muted: true,
+      pause: vi.fn(),
+      removeAttribute: vi.fn(),
+      load: vi.fn(),
+      srcObject: { getTracks: () => [{ stop }] },
+    } as unknown as HTMLVideoElement;
+    const state = reducer({ ...initialState, video }, { type: "SET_INPUT_VOLUME", volume: 1 });
+    expect(video.muted).toBe(true);
+
+    reducer(state, {
+      type: "LOAD_IMAGE",
+      image: { width: 2, height: 2 } as never,
+      time: null,
+      video: null,
+      frameToken: 0,
+    });
+    expect(stop).toHaveBeenCalledOnce();
+    expect(video.srcObject).toBeNull();
   });
 
   it("preserves optional render telemetry and persists both acceleration states", () => {

@@ -1,0 +1,111 @@
+import { createRandomFilterEntry } from "components/ChainList/randomize";
+import { filterList } from "@gyng/ditherer-filters";
+import { buildFilterSearchIndex } from "./filterSearch";
+
+/** Filter catalogue, search index and recents shared by both filter pickers. */
+
+export type FilterEntry = (typeof filterList)[number];
+export type SearchableFilter = FilterEntry & { keywords: string };
+
+const RECENTS_KEY = "ditherer-filter-recents";
+const MAX_RECENTS = 6;
+
+const CATEGORY_INTENTS: Record<string, string> = {
+  Advanced: "procedural generative technical three dimensional 3d",
+  "Blur & Edges": "soft focus sharpen detail outline smooth",
+  Color: "palette grade tone hue saturation recolor",
+  Distort: "warp bend stretch geometry transform",
+  Dithering: "pixel art retro palette quantize limited color",
+  Glitch: "broken corrupt noise digital error damage",
+  Simulate: "emulate emulation device hardware medium",
+  Stylize: "art artistic illustration drawing look",
+};
+
+const getIntentKeywords = (entry: FilterEntry) => {
+  const text = `${entry.displayName} ${entry.description || ""}`.toLocaleLowerCase();
+  return [
+    CATEGORY_INTENTS[entry.category] || "",
+    /vhs|ntsc|pal\b|secam|television|\btv\b|crt|pxl-2000|slow-scan|video signal/.test(text)
+      ? "analog video television tape broadcast signal retro"
+      : "",
+    /film|camera|photo|daguerreotype|polaroid|mavica/.test(text)
+      ? "photography photographic cinematic camera lens"
+      : "",
+    /grain|noise|static|speckle/.test(text) ? "grainy gritty noisy texture" : "",
+    /print|paper|ink|newspaper|fax|risograph|halftone/.test(text)
+      ? "print printing paper ink physical press"
+      : "",
+  ].join(" ");
+};
+
+const getSearchKeywords = (entry: FilterEntry) => {
+  const optionKeywords = Object.entries(entry.filter.optionTypes || {}).flatMap(
+    ([name, option]) => [name, option.label || ""],
+  );
+  return [
+    ...optionKeywords,
+    entry.filter.temporal ? "temporal motion history time" : "",
+    entry.filter.autoAnimate || entry.filter.optionTypes?.animate
+      ? "animated animation moving"
+      : "",
+    entry.filter.requiresGL ? "gpu gl webgl shader" : "",
+    entry.filter.noGL ? "cpu sequential" : "",
+    entry.filter.noWASM ? "canvas" : "wasm",
+    getIntentKeywords(entry),
+  ].join(" ");
+};
+
+export const allFilters = filterList
+  .filter((entry): entry is FilterEntry => Boolean(entry))
+  .map((entry): SearchableFilter => ({ ...entry, keywords: getSearchKeywords(entry) }));
+
+export const filterByName = new Map(allFilters.map((entry) => [entry.displayName, entry] as const));
+export const searchIndex = buildFilterSearchIndex(allFilters);
+export const categoryEntries = Array.from(
+  allFilters
+    .filter((entry) => entry.displayName !== "None")
+    .reduce((categories, entry) => {
+      const entries = categories.get(entry.category) ?? [];
+      entries.push(entry);
+      categories.set(entry.category, entries);
+      return categories;
+    }, new Map<string, SearchableFilter[]>()),
+  ([name, entries]) => ({
+    name,
+    entries: [...entries].sort((left, right) => left.displayName.localeCompare(right.displayName)),
+  }),
+).sort((left, right) => left.name.localeCompare(right.name));
+export const allBrowseEntries = allFilters
+  .filter((entry) => entry.displayName !== "None")
+  .sort((left, right) => left.displayName.localeCompare(right.displayName));
+
+/** One that works on this device, with settings of its own. */
+export const randomFilter = (hasGL: boolean) => {
+  const pool = allBrowseEntries.filter((entry) => hasGL || !entry.filter.requiresGL);
+  return createRandomFilterEntry(pool[Math.floor(Math.random() * pool.length)]);
+};
+
+export const readRecentNames = () => {
+  try {
+    const stored = JSON.parse(localStorage.getItem(RECENTS_KEY) || "[]") as unknown;
+    if (!Array.isArray(stored)) return [];
+    return [...new Set(stored.filter((name): name is string => typeof name === "string"))]
+      .filter((name) => filterByName.has(name))
+      .slice(0, MAX_RECENTS);
+  } catch {
+    return [];
+  }
+};
+
+export const rememberRecentName = (displayName: string, current: string[]) => {
+  const next = [displayName, ...current.filter((name) => name !== displayName)].slice(
+    0,
+    MAX_RECENTS,
+  );
+  try {
+    localStorage.setItem(RECENTS_KEY, JSON.stringify(next));
+  } catch {
+    // Storage can be unavailable in private or embedded browsing contexts.
+  }
+  return next;
+};

@@ -12,8 +12,11 @@ const audio = vi.hoisted(() => ({
 
 vi.mock("utils/audioVizBridge", () => ({
   getAudioVizSnapshot: () => audio.snapshot,
+  getAudioVizVideo: () => null,
   listAudioInputDevices: audio.listDevices,
   requestMicPermissionAndList: audio.requestDevices,
+  resetAudioVizTempo: vi.fn(),
+  tapDownbeat: vi.fn(),
   subscribeAudioViz: (subscriber: (channel: string) => void) => {
     audio.subscriber = subscriber;
     return () => {
@@ -34,6 +37,8 @@ vi.mock("components/AudioBpmReadout", () => ({
 }));
 
 import AudioVizControls from "components/AudioVizControls";
+import { installDomStubs } from "../ui/domStubs";
+import { choose, control, optionLabels, toggle } from "./uiDrivers";
 
 const metrics = (level = 0, peakDecay = 0) => ({ level, peakDecay });
 
@@ -64,23 +69,6 @@ const device = (deviceId: string, label: string): MediaDeviceInfo => ({
   toJSON: () => ({}),
 });
 
-const setValue = (element: HTMLInputElement | HTMLSelectElement, value: string | boolean) => {
-  act(() => {
-    if (typeof value === "boolean") {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "checked")?.set?.call(
-        element,
-        value,
-      );
-    } else {
-      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set?.call(
-        element,
-        value,
-      );
-    }
-    element.dispatchEvent(new Event("change", { bubbles: true }));
-  });
-};
-
 describe("AudioVizControls state boundaries", () => {
   let container: HTMLDivElement;
   let root: Root;
@@ -90,7 +78,7 @@ describe("AudioVizControls state boundaries", () => {
   };
 
   beforeEach(() => {
-    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    installDomStubs();
     audio.snapshot = snapshot();
     audio.subscriber = null;
     audio.listDevices.mockReset().mockResolvedValue([]);
@@ -111,27 +99,33 @@ describe("AudioVizControls state boundaries", () => {
 
   const mount = async () => {
     await act(async () => {
-      root.render(<AudioVizControls channel="chain" title="Audio input" />);
+      root.render(<AudioVizControls channel="chain" />);
       await Promise.resolve();
       await Promise.resolve();
     });
   };
+
+  const openOptions = () =>
+    act(() =>
+      Array.from(container.querySelectorAll("button"))
+        .find((button) => button.getAttribute("aria-label") === "Options")!
+        .click(),
+    );
 
   it("lists labelled microphones, selects a device, and cleans up device listeners", async () => {
     const microphones = [device("mic-1", "Studio mic"), device("mic-2", "")];
     audio.listDevices.mockResolvedValue(microphones);
     audio.requestDevices.mockResolvedValue(microphones);
     await mount();
+    openOptions();
 
-    expect(container.textContent).toContain("Studio mic");
-    expect(container.textContent).toContain("Microphone 2");
+    expect(await optionLabels("Microphone")).toEqual(["Default", "Studio mic", "Microphone 2"]);
     expect(mediaDevices.addEventListener).toHaveBeenCalledWith(
       "devicechange",
       expect.any(Function),
     );
 
-    const selects = container.querySelectorAll<HTMLSelectElement>("select");
-    setValue(selects[1], "mic-1");
+    await choose("Microphone", "Studio mic");
     expect(audio.update).toHaveBeenCalledWith("chain", {
       source: "microphone",
       deviceId: "mic-1",
@@ -150,34 +144,29 @@ describe("AudioVizControls state boundaries", () => {
     audio.snapshot = snapshot({
       enabled: true,
       source: "display",
+      deviceLabel: "Shared audio",
       normalize: true,
       status: "live",
       detectedBpm: 128.4,
       rawMetrics: metrics(1.4, -0.2),
     });
     await mount();
+    openOptions();
 
-    expect(container.textContent).toContain("Listening to shared audio");
+    expect(container.textContent).toContain("Listening to Shared audio");
     expect(container.querySelector('[data-testid="beat-strip"]')?.textContent).toBe("chain");
     expect(container.querySelector('[data-testid="bpm-readout"]')?.textContent).toBe("128.4");
-    expect(container.querySelector<HTMLElement>('[title^="Beat grid"]')?.title).toContain(
-      "128 BPM",
-    );
     expect(
-      container.querySelector<HTMLElement>('[title^="Live input"] [style*="width"]')?.style.width,
+      container.querySelector<HTMLElement>('[data-part="meter"] [style*="width"]')?.style.width,
     ).toBe("100%");
+    expect((control("switch", "Automatic gain") as HTMLButtonElement).disabled).toBe(true);
 
-    const [enabled, normalize] =
-      container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
-    act(() => {
-      enabled.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-      normalize.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    });
+    toggle("Listen");
+    toggle("Normalize sounds");
     expect(audio.update).toHaveBeenCalledWith("chain", { enabled: false });
     expect(audio.update).toHaveBeenCalledWith("chain", { normalize: false });
 
-    const source = container.querySelector<HTMLSelectElement>("select")!;
-    setValue(source, "microphone");
+    await choose("Source", "Microphone");
     expect(audio.update).toHaveBeenCalledWith("chain", { source: "microphone", enabled: true });
 
     audio.snapshot = snapshot({ enabled: true, source: "microphone", status: "live" });
@@ -185,19 +174,18 @@ describe("AudioVizControls state boundaries", () => {
       audio.subscriber?.("chain");
       await Promise.resolve();
     });
-    const gainAfterMic = container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[2];
-    act(() => gainAfterMic.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    toggle("Automatic gain");
     expect(audio.update).toHaveBeenCalledWith("chain", { autoGainInput: true });
   });
 
   it("shows connecting, error, permission, and stale-device states after subscriptions", async () => {
-    audio.snapshot = snapshot({ status: "connecting" });
+    audio.snapshot = snapshot({ enabled: true, status: "connecting" });
     await mount();
-    expect(container.textContent).toContain("Requesting permission...");
-    expect(container.textContent).toContain("Connecting...");
+    expect(container.textContent).toContain("Connecting");
 
     audio.snapshot = snapshot({
-      enabled: true,
+      // As the bridge reports it: a failed start also turns listening off.
+      enabled: false,
       status: "error",
       error: "Microphone denied",
       deviceId: "gone",
@@ -210,10 +198,9 @@ describe("AudioVizControls state boundaries", () => {
       await Promise.resolve();
     });
     expect(container.textContent).toContain("Microphone denied");
-    expect(container.textContent).toContain("no longer in the available device list");
 
-    const permission = Array.from(container.querySelectorAll("button")).find((button) =>
-      button.textContent?.includes("Grant mic permission"),
+    const permission = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent === "Allow access",
     );
     expect(permission).toBeTruthy();
     audio.requestDevices.mockResolvedValue([device("new", "Granted mic")]);
@@ -222,15 +209,42 @@ describe("AudioVizControls state boundaries", () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    expect(container.textContent).toContain("Granted mic");
+    openOptions();
+    expect(control("combobox", "Microphone").textContent).toContain("Missing mic (not listed)");
+    expect(await optionLabels("Microphone")).toContain("Granted mic");
+  });
+
+  it("explains a missing tempo, and sets one by hand", async () => {
+    const live = (overrides: Record<string, unknown>) =>
+      snapshot({ enabled: true, status: "live", ...overrides });
+    const publish = async (next: Record<string, unknown>) => {
+      audio.snapshot = next;
+      await act(async () => audio.subscriber?.("chain"));
+    };
+    await mount();
+    openOptions();
+    expect(container.textContent).toContain("Audio is off");
+    await publish(live({ tempoStatus: "warmup", tempoWarmupProgress: 0.42 }));
+    expect(container.textContent).toContain("Listening, 42%");
+    await publish(live({ tempoStatus: "silent" }));
+    expect(container.textContent).toContain("too quiet to detect");
+    await publish(live({ tempoStatus: "searching" }));
+    expect(container.textContent).toContain("No steady beat");
+
+    await publish(live({ tempoStatus: "locked", detectedBpm: 300 }));
+    toggle("Set tempo by hand");
+    expect(audio.update).toHaveBeenCalledWith("chain", { bpmOverride: 240 });
+    await publish(live({ tempoStatus: "locked", detectedBpm: 240, bpmOverride: 240 }));
+    toggle("Set tempo by hand");
+    expect(audio.update).toHaveBeenCalledWith("chain", { bpmOverride: null });
   });
 
   it("survives enumeration and permission failures without exposing rejected state", async () => {
     audio.listDevices.mockRejectedValue(new Error("enumeration failed"));
     audio.requestDevices.mockRejectedValue(new Error("permission failed"));
     await mount();
-    expect(container.textContent).toContain("Request permission to list microphones");
-    expect(container.textContent).toContain("Idle");
+    expect(container.textContent).toContain("Allow access");
+    expect(container.textContent).not.toContain("failed");
   });
 
   it("ignores async device results after unmount", async () => {

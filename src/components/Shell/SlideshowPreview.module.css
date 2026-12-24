@@ -1,0 +1,28 @@
+.preview {
+  min-width: 0;
+}
+
+/* The shape of most screens, filled as the slideshow fills them. */
+.screen {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  background: var(--ui-fill);
+}
+
+.controls {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  margin-top: 8px;
+}
+
+.names {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ui-mute);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

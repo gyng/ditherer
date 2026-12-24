@@ -1,0 +1,41 @@
+.note {
+  margin-top: 8px;
+  color: var(--ui-mute);
+}
+
+.error {
+  margin-top: 8px;
+  color: var(--ui-danger);
+}
+
+.json {
+  display: block;
+  width: 100%;
+  min-height: 200px;
+  resize: vertical;
+}
+
+.footerStart {
+  margin-right: auto;
+}
+
+.number {
+  width: 88px;
+  text-align: right;
+}
+
+/* Tall enough to keep the window still when a tab or setting changes what it holds. */
+.slideshow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 400px;
+  align-items: start;
+  gap: 32px;
+  min-height: min(400px, 60dvh);
+}
+
+@media (max-width: 960px) {
+  .slideshow {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+}

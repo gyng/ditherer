@@ -1,0 +1,45 @@
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 264px;
+  padding: 0 4px 4px;
+}
+
+.reading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--ui-row);
+  color: var(--ui-mute);
+  font-variant-numeric: tabular-nums;
+}
+
+.note {
+  padding: 4px 0 8px;
+}
+
+/* Always there, so the line keeps its layout; it only fades. */
+.dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--ui-danger);
+  opacity: 0;
+  translate: 0 -1px;
+  transition: opacity 400ms;
+}
+
+[data-slow="true"] > .dot {
+  opacity: 1;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}

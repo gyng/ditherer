@@ -1,0 +1,68 @@
+import { useEffect, useLayoutEffect, useRef } from "react";
+import { cx } from "@src/ui/cx";
+import s from "./styles.module.css";
+
+const MAX_SIZE = 200;
+
+type StepPreviewProps = {
+  name: string;
+  /** Read every frame, so the preview follows video and animation. */
+  getCanvas: () => HTMLCanvasElement | null;
+  /** For a glance: drawn ten times a second instead of with every frame. */
+  brief?: boolean;
+  /** Keeps a place of this shape until the picture is there. */
+  like?: { width: number; height: number } | null;
+};
+
+const BRIEF_MS = 100;
+
+/** The image as it looks right after one filter. */
+export const StepPreview = ({ name, getCanvas, brief = false, like }: StepPreviewProps) => {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const getCanvasRef = useRef(getCanvas);
+  useEffect(() => {
+    getCanvasRef.current = getCanvas;
+  });
+
+  // Before the first paint, as what is around it is placed by its size.
+  useLayoutEffect(() => {
+    let frame = 0;
+    let drawnAt = -Infinity;
+    const draw = () => {
+      frame = requestAnimationFrame(draw);
+      const now = performance.now();
+      if (brief && now - drawnAt < BRIEF_MS) return;
+      drawnAt = now;
+      const target = canvasRef.current;
+      const source = getCanvasRef.current();
+      const shape = source?.width ? source : like;
+      if (!target || !shape?.width || !shape.height) return;
+      const scale = Math.min(1, MAX_SIZE / Math.max(shape.width, shape.height));
+      const width = Math.max(1, Math.round(shape.width * scale));
+      const height = Math.max(1, Math.round(shape.height * scale));
+      if (target.width !== width) target.width = width;
+      if (target.height !== height) target.height = height;
+      if (!source?.width) {
+        // Soon there, so it looks again on the next frame.
+        drawnAt = -Infinity;
+        return;
+      }
+      const context = target.getContext("2d");
+      context?.clearRect(0, 0, width, height);
+      context?.drawImage(source, 0, 0, width, height);
+    };
+    draw();
+    return () => cancelAnimationFrame(frame);
+  }, [brief]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      className={cx(s.preview, brief && s.brief)}
+      width={MAX_SIZE}
+      height={0}
+      role="img"
+      aria-label={`The image after ${name}`}
+    />
+  );
+};

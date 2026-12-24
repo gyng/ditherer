@@ -63,8 +63,10 @@ export type WebMCPBindings = {
   getActions: () => FilterActions;
   getFilterList: () => FilterListEntry[];
   getOutputCanvas: () => HTMLCanvasElement | null;
+  /** Keeps a playing video at full quality until the returned call. */
+  holdQuality?: () => Promise<() => void>;
   waitForMediaReady?: (
-    previousState: Pick<FilterState, "inputImage" | "outputImage">,
+    previousState: Pick<FilterState, "inputImage" | "outputImage" | "video">,
   ) => Promise<void>;
 };
 
@@ -533,6 +535,7 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
       await bindings.waitForMediaReady?.({
         inputImage: previousState.inputImage,
         outputImage: previousState.outputImage,
+        video: previousState.video,
       });
       return {
         ok: true,
@@ -575,13 +578,14 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
       const quality = typeof args.quality === "number" ? args.quality : 0.92;
       if (!Number.isFinite(quality) || quality < 0 || quality > 1)
         throw new Error("quality must be between 0 and 1");
+      const release = await bindings.holdQuality?.();
       const blob = await new Promise<Blob>((resolve, reject) => {
         canvas.toBlob(
           (b) => (b ? resolve(b) : reject(new Error("Failed to export image"))),
           mimeType,
           format === "png" ? undefined : quality,
         );
-      });
+      }).finally(() => release?.());
 
       if (args.download) {
         triggerDownload(blob, args.filename || `ditherer-export.${format}`);
@@ -637,12 +641,15 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
       }
       if (!Number.isFinite(fps) || fps < 1 || fps > 60)
         throw new Error("fps must be between 1 and 60");
+      const release = await bindings.holdQuality?.();
       let blob: Blob;
       try {
         blob = await recordCanvas(canvas, durationSeconds, fps, args.mimeType);
       } catch (error) {
         console.error("[webmcp] Video export failed", error);
         throw error;
+      } finally {
+        release?.();
       }
 
       const ext = blob.type.includes("mp4") ? "mp4" : "webm";

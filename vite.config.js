@@ -1,6 +1,7 @@
 import { defineConfig } from "vite";
 import { configDefaults } from "vitest/config";
 import react from "@vitejs/plugin-react";
+import { readFileSync } from "node:fs";
 import path from "path";
 
 const repositoryRoot = import.meta.dirname;
@@ -70,23 +71,21 @@ const legacyEngineTestAliases = [
   { find: "wasm", replacement: path.join(filterPackageSource, "wasm") },
 ];
 
-// 98.css ships `@media (not(hover))`, which is invalid (`not(` is a function
-// token), so browsers never match it and Lightning CSS refuses to parse it.
-// Drop that dead block and place the stylesheet in the `win98` layer so app
-// styles always win over it.
-const win98StylesheetId = /[\\/]98\.css[\\/]dist[\\/]98\.css$/;
-const invalidHoverMediaRule = /@media \(not\(hover\)\)\{(?:[^{}]*\{[^{}]*\})*\}/g;
-const win98Stylesheet = () => ({
-  name: "ditherer:win98-stylesheet",
-  enforce: "pre",
-  transform(code, id) {
-    if (!win98StylesheetId.test(id)) return null;
-    return { code: `@layer win98{${code.replace(invalidHoverMediaRule, "")}}`, map: null };
+/** Puts a stylesheet that the app also uses into the page, for what shows before the app loads. */
+const inlineStyles = () => ({
+  name: "inline-styles",
+  transformIndexHtml: {
+    order: "pre",
+    handler: (html) =>
+      html.replace(
+        /<style data-inline="([^"]+)"><\/style>/g,
+        (_, file) => `<style>${readFileSync(path.resolve(repositoryRoot, file), "utf8")}</style>`,
+      ),
   },
 });
 
 export default defineConfig({
-  plugins: [win98Stylesheet(), react({ include: /\.(jsx|tsx)$/ })],
+  plugins: [react({ include: /\.(jsx|tsx)$/ }), inlineStyles()],
   css: {
     // Lightning CSS compiles CSS modules natively. postcss-modules re-inlined
     // every `composes ... from` target into each importing module.

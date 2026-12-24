@@ -1,0 +1,96 @@
+.seek {
+  position: relative;
+  display: grid;
+  flex: 1;
+  container-type: inline-size;
+  min-width: 96px;
+}
+
+/* From one mark to the other. It lines up with the middle of the thumb, and springs to a new
+   place unless it is held. */
+.marked {
+  --thumb: 11px;
+
+  position: absolute;
+  top: calc(50% - 1.5px);
+  left: calc(var(--thumb) / 2 + var(--start) * (100% - var(--thumb)));
+  width: calc((var(--end) - var(--start)) * (100% - var(--thumb)));
+  height: 3px;
+  pointer-events: none;
+  transition:
+    left var(--ui-bounce),
+    width var(--ui-bounce);
+}
+
+.seek[data-held] .marked {
+  transition: none;
+}
+
+.band {
+  background: var(--ui-fg);
+}
+
+/* Most of what can be held is outside the part, so that a short one keeps its ends apart. At
+   the edges of the bar it is inside, to stay off what is beside it. */
+.mark {
+  --wide: 14px;
+  --tall: 24px;
+  --reach: min(var(--wide) - 2px, 6px + var(--start) * 100cqw);
+
+  position: absolute;
+  top: calc(50% - var(--tall) / 2);
+  left: calc(-1 * var(--reach));
+  width: var(--wide);
+  height: var(--tall);
+  cursor: ew-resize;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.mark[data-mark="end"] {
+  --reach: min(var(--wide) - 2px, 6px + (1 - var(--end)) * 100cqw);
+
+  left: calc(100% + var(--reach) - var(--wide));
+}
+
+.mark::before {
+  content: "";
+  position: absolute;
+  top: calc(50% - 6px);
+  left: calc(var(--reach) - 1px);
+  width: 2px;
+  height: 12px;
+  background: var(--ui-fg);
+  rotate: var(--lean, 0deg);
+  transition: scale var(--ui-bounce);
+  animation: mark-in var(--ui-bounce) backwards;
+}
+
+.mark[data-mark="end"]::before {
+  left: calc(var(--wide) - var(--reach) - 1px);
+}
+
+.mark:where(:not([aria-disabled])):is(:hover, :focus-visible)::before {
+  scale: 2 1.5;
+}
+
+.mark[data-held]::before {
+  scale: 2 1.8;
+}
+
+.mark[aria-disabled] {
+  pointer-events: none;
+}
+
+@keyframes mark-in {
+  from {
+    scale: 1 0;
+  }
+}
+
+@media (pointer: coarse) {
+  .mark {
+    --wide: 28px;
+    --tall: 44px;
+  }
+}

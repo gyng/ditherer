@@ -1,0 +1,612 @@
+import { ZOOM_STEP } from "./Readout";
+import type { ZoomControl } from "./useZoom";
+import { useMemo, useRef, useState } from "react";
+import { webMCPLabel } from "./SettingsDialog";
+import { useFilter } from "context/useFilter";
+import { filterList, glAvailable, SCALING_ALGORITHM_OPTIONS } from "@gyng/ditherer-filters";
+import { adaptiveChoice } from "components/App/useAdaptiveQuality";
+import type { ChainEditor } from "components/ChainList/useChainEditor";
+import { THEMES } from "@src/ui/skin";
+import { formatFrameRate } from "utils/frameTiming";
+import { canCaptureScreen, isLiveVideo } from "utils/liveVideo";
+import { markEnd, markStart } from "utils/marks";
+import type { ShellApp } from "./types";
+
+export type CommandGroup =
+  | "Looks"
+  | "Source"
+  | "Processing"
+  | "View"
+  | "Audio"
+  | "Slideshow"
+  | "Share"
+  | "Settings"
+  | "Edit"
+  | "Filter";
+
+/** Groups listed when the menu opens. Edit and Filter appear only in search. */
+export const MENU_GROUPS: CommandGroup[] = [
+  "Looks",
+  "Source",
+  "Processing",
+  "View",
+  "Audio",
+  "Slideshow",
+  "Share",
+  "Settings",
+];
+
+export type Choice = { value: string; label: string };
+
+export interface Command {
+  id: string;
+  group: CommandGroup;
+  label: string;
+  /** Current state, shown on the right. */
+  value?: string | undefined;
+  hint?: string;
+  /** Extra words that should find this command. */
+  keywords?: string;
+  shortcut?: string;
+  disabled?: boolean;
+  /** Found by search only, as it has a button or a place in another list. */
+  searchOnly?: boolean;
+  /** Runs and closes the menu, unless `stay` is set. */
+  run?: () => void;
+  stay?: boolean;
+  /** Opens a list of choices instead of running. */
+  choices?: { options: Choice[]; selected?: string; pick: (value: string) => void };
+  /** Opens a slider instead of running. */
+  range?: { value: number; min: number; max: number; step: number; set: (value: number) => void };
+}
+
+export type ShellView = "output" | "side";
+export type ShellDialog =
+  | "looks"
+  | "save"
+  | "cycle"
+  | "import"
+  | "json"
+  | "settings"
+  | "about-agents";
+
+type Shell = {
+  app: ShellApp;
+  editor: ChainEditor;
+  view: ShellView;
+  setView: (view: ShellView) => void;
+  zoom: ZoomControl;
+  /** Shows the file at its own size. */
+  actualSize: () => void;
+  timings: boolean;
+  setTimings: (on: boolean) => void;
+  openDialog: (dialog: ShellDialog) => void;
+  copyLink: () => void;
+  copyImage: () => void;
+  /** Through the apps of the device, where the browser can. */
+  shareTo: { link?: () => void; image?: () => void };
+  fitInput: () => void;
+};
+
+const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+const onOff = (on: boolean) => (on ? "On" : "Off");
+const times = (value: number) => `${Number(value.toFixed(2))}×`;
+
+const RANDOM = "random";
+const withRandom = (options: Choice[], pick: (value: string) => void, random: () => void) => ({
+  options: [{ value: RANDOM, label: "Random" }, ...options],
+  pick: (value: string) => (value === RANDOM ? random() : pick(value)),
+});
+
+export const useCommands = (shell: Shell): Command[] => {
+  const { state, actions } = useFilter();
+  const { app, editor } = shell;
+  const { media, compare, canvas, history } = app;
+  const [hasGL] = useState(glAvailable);
+  const length = state.video?.duration ?? 0;
+  const duration = Number.isFinite(length) ? length : 0;
+  const now = () => state.video?.currentTime ?? 0;
+
+  // There are hundreds, and a playing video comes through here with each frame.
+  const addRef = useRef(editor.add);
+  addRef.current = editor.add;
+  const filters = useMemo<Command[]>(
+    () =>
+      filterList.map((filter) => ({
+        id: `filter:${filter.displayName}`,
+        group: "Filter",
+        label: filter.displayName,
+        disabled: editor.isFull || Boolean(filter.filter.requiresGL && !hasGL),
+        run: () => addRef.current(filter),
+      })),
+    [editor.isFull, hasGL],
+  );
+
+  const toggle = (
+    group: CommandGroup,
+    id: string,
+    label: string,
+    on: boolean,
+    set: (on: boolean) => void,
+    hint?: string,
+  ): Command => ({
+    id,
+    group,
+    label,
+    value: onOff(on),
+    stay: true,
+    run: () => set(!on),
+    ...(hint ? { hint } : {}),
+  });
+
+  const size = (image: { width: number; height: number } | null | undefined) =>
+    image ? `${image.width} × ${image.height}` : "None";
+
+  return [
+    {
+      id: "looks",
+      group: "Looks",
+      label: "Browse looks",
+      value: (editor.loadedSavedChain ?? editor.matchedPreset)?.name,
+      keywords: "library presets filters gallery",
+      run: () => shell.openDialog("looks"),
+    },
+    {
+      id: "random-look",
+      group: "Looks",
+      label: "Random look",
+      keywords: "preset shuffle",
+      stay: true,
+      run: editor.randomLook,
+    },
+    {
+      id: "random-chain",
+      group: "Looks",
+      label: "Random chain",
+      keywords: "filters shuffle",
+      stay: true,
+      run: editor.randomChain,
+    },
+    {
+      id: "cycle",
+      group: "Looks",
+      label: "Cycle random chains",
+      value: editor.cycleSeconds
+        ? `Every ${Number(editor.cycleSeconds.toFixed(2))} s`
+        : onOff(false),
+      keywords: "auto interval",
+      run: () => shell.openDialog("cycle"),
+    },
+    {
+      id: "save-chain",
+      group: "Looks",
+      label: "Save chain",
+      disabled: editor.isEmpty,
+      run: () => shell.openDialog("save"),
+    },
+    {
+      id: "saved",
+      group: "Looks",
+      label: "Saved chains",
+      value: String(editor.savedChains.length),
+      disabled: editor.savedChains.length === 0,
+      choices: {
+        options: editor.savedChains.map(({ name }) => ({ value: name, label: name })),
+        ...(editor.loadedSavedChain ? { selected: editor.loadedSavedChain.name } : {}),
+        pick: editor.loadSavedChain,
+      },
+    },
+    {
+      id: "clear",
+      group: "Looks",
+      searchOnly: true,
+      label: "Clear chain",
+      keywords: "remove all reset",
+      disabled: editor.isEmpty,
+      run: editor.clear,
+    },
+
+    {
+      id: "open",
+      group: "Source",
+      label: state.inputImage ? "Replace file" : "Open file",
+      value: media.filename ?? undefined,
+      keywords: "load upload image video",
+      run: () => media.fileInputRef.current?.click(),
+    },
+    ...(isLiveVideo(state.video)
+      ? [
+          {
+            id: "live-stop",
+            group: "Source" as const,
+            label: "Stop screen capture",
+            keywords: "live share end",
+            run: media.stopLive,
+          },
+        ]
+      : []),
+    {
+      id: "live",
+      group: "Source",
+      label: "Capture screen or window",
+      keywords: "live share desktop tab display record stream",
+      disabled: !canCaptureScreen(),
+      run: media.captureLive,
+    },
+    {
+      id: "example-image",
+      group: "Source",
+      label: "Example image",
+      choices: withRandom(media.images, media.loadImage, media.randomImage),
+    },
+    {
+      id: "example-video",
+      group: "Source",
+      label: "Example video",
+      choices: withRandom(media.videos, media.loadVideo, media.randomVideo),
+    },
+    {
+      id: "random-image",
+      group: "Source",
+      searchOnly: true,
+      label: "Random example image",
+      stay: true,
+      run: media.randomImage,
+    },
+    {
+      id: "random-video",
+      group: "Source",
+      searchOnly: true,
+      label: "Random example video",
+      stay: true,
+      run: media.randomVideo,
+    },
+    {
+      id: "mark-start",
+      group: "Source",
+      searchOnly: true,
+      label: "Set start here",
+      keywords: "mark in from range trim export video",
+      shortcut: "I",
+      disabled: !duration,
+      run: () => app.video.setMarks((marks) => markStart(marks, now(), duration)),
+    },
+    {
+      id: "mark-end",
+      group: "Source",
+      searchOnly: true,
+      label: "Set end here",
+      keywords: "mark out to range trim export video",
+      shortcut: "O",
+      disabled: !duration,
+      run: () => app.video.setMarks((marks) => markEnd(marks, now(), duration)),
+    },
+    {
+      id: "clear-marks",
+      group: "Source",
+      searchOnly: true,
+      label: "Clear marks",
+      keywords: "start end range trim export video",
+      disabled: !app.video.marks,
+      run: () => app.video.setMarks(null),
+    },
+    {
+      id: "input-scale",
+      group: "Processing",
+      label: "Input scale",
+      value: times(state.scale),
+      keywords: "size resolution pixels performance slow",
+      hint: "Resizes the source before filtering. Smaller is faster.",
+      range: { value: state.scale, min: 0.05, max: 16, step: 0.05, set: actions.setScale },
+    },
+    {
+      id: "adaptive",
+      group: "Processing",
+      label: "Auto resolution",
+      value: app.adaptive.settings.on ? `${app.adaptive.settings.fps} fps` : "Off",
+      keywords: "adaptive quality performance slow frame rate target speed video smooth",
+      hint: "Lowers the resolution of slow filters when a playing video cannot keep up.",
+      choices: adaptiveChoice(app.adaptive),
+    },
+    {
+      id: "fit-input",
+      group: "Processing",
+      label: "Fit input to screen",
+      disabled: !state.inputImage,
+      run: shell.fitInput,
+    },
+    toggle(
+      "Processing",
+      "keep-width",
+      "Keep width for new files",
+      media.keepWidth,
+      media.setKeepWidth,
+      "New files load at the current input width.",
+    ),
+    toggle(
+      "Processing",
+      "grayscale",
+      "Grayscale",
+      state.convertGrayscale,
+      actions.setConvertGrayscale,
+      "Removes color before the chain runs.",
+    ),
+    toggle(
+      "Processing",
+      "gamma",
+      "Gamma-correct",
+      state.linearize,
+      actions.setLinearize,
+      "Blends light accurately. Can change results and cost speed.",
+    ),
+    {
+      id: "output-to-input",
+      group: "Source",
+      label: "Use result as source",
+      keywords: "copy output to input bake",
+      disabled: !state.outputImage,
+      run: media.copyOutputToInput,
+    },
+
+    toggle("View", "compare", "Compare", compare.enabled, (on) => {
+      compare.setEnabled(on);
+      compare.setOriginal(false);
+      if (on) shell.setView("output");
+    }),
+    toggle("View", "side-by-side", "Side by side", shell.view === "side", (on) => {
+      shell.setView(on ? "side" : "output");
+      if (!on) return;
+      compare.setEnabled(false);
+      compare.setOriginal(false);
+    }),
+    ...(state.inputImage
+      ? [toggle("View", "original", "Show original", compare.original, compare.setOriginal)]
+      : []),
+    ...(state.inputImage
+      ? ([
+          ["zoom-fit", "Zoom to fit", shell.zoom.fit],
+          ["zoom-in", "Zoom in", () => shell.zoom.by(ZOOM_STEP)],
+          ["zoom-out", "Zoom out", () => shell.zoom.by(1 / ZOOM_STEP)],
+          ["zoom-actual", "Zoom to 100%", shell.actualSize],
+        ] as const)
+      : []
+    ).map(([id, label, run]) => ({
+      id,
+      group: "View" as const,
+      label,
+      keywords: "magnify larger smaller size pan",
+      searchOnly: true,
+      stay: true,
+      run,
+    })),
+    {
+      id: "fullscreen",
+      group: "View",
+      label: "Fullscreen",
+      run: () => canvas.enterFullscreen("contain"),
+    },
+    {
+      id: "fullscreen-fill",
+      group: "View",
+      label: "Fullscreen, fill screen",
+      keywords: "cover crop",
+      run: () => canvas.enterFullscreen("cover"),
+    },
+    {
+      id: "output-scale",
+      group: "Processing",
+      label: "Output scale",
+      value: times(state.outputScale),
+      hint: "Resizes the result. Exports use this size.",
+      range: {
+        value: state.outputScale,
+        min: 0.05,
+        max: 16,
+        step: 0.05,
+        set: actions.setOutputScale,
+      },
+    },
+    {
+      id: "scaling",
+      group: "Processing",
+      label: "Scaling",
+      value: SCALING_ALGORITHM_OPTIONS.options.find(
+        (option) => option.value === state.scalingAlgorithm,
+      )?.name,
+      keywords: "smooth pixelated algorithm",
+      choices: {
+        options: SCALING_ALGORITHM_OPTIONS.options.map((option) => ({
+          value: String(option.value),
+          label: option.name ?? String(option.value),
+        })),
+        selected: state.scalingAlgorithm,
+        pick: actions.setScalingAlgorithm,
+      },
+    },
+    {
+      id: "size-in",
+      group: "Processing",
+      label: "Input size",
+      value: size(state.inputCanvas),
+      disabled: true,
+    },
+    {
+      id: "size-out",
+      group: "Processing",
+      label: "Result size",
+      value: size(state.outputImage),
+      disabled: true,
+    },
+    toggle(
+      "View",
+      "filter-timings",
+      "Show filter timings",
+      shell.timings,
+      shell.setTimings,
+      "Puts each filter's time and GL or WASM beside its name.",
+    ),
+    {
+      id: "timing",
+      group: "Processing",
+      label: "Frame time",
+      value:
+        state.frameTime == null
+          ? "None"
+          : `${state.frameTime.toFixed(0)} ms, ${formatFrameRate(state.frameTime)}`,
+      disabled: true,
+    },
+
+    {
+      id: "audio-chain",
+      group: "Audio",
+      label: "Audio mixer",
+      keywords: "map mapping chain visualizer microphone bpm beat modulation midi controller knob",
+      value: onOff(app.audio.chainMapped),
+      disabled: editor.isEmpty,
+      run: app.audio.openChain,
+    },
+    {
+      id: "audio-filter",
+      group: "Audio",
+      label: editor.activeEntry
+        ? `Audio mixer for ${editor.activeEntry.displayName}`
+        : "Audio mixer for a filter",
+      disabled: editor.isEmpty,
+      run: () => editor.activeEntry && app.audio.openFilter(editor.activeEntry.id),
+    },
+
+    {
+      id: "slideshow",
+      group: "Slideshow",
+      label: "Slideshow",
+      keywords: "screensaver fullscreen vj",
+      run: app.slideshow.show,
+    },
+
+    {
+      id: "link",
+      group: "Share",
+      label: "Copy link to filters",
+      keywords: "url",
+      hint: "Opens the same filters and settings, without your file.",
+      run: shell.copyLink,
+    },
+    {
+      id: "copy-image",
+      group: "Share",
+      label: "Copy image",
+      keywords: "clipboard result picture frame",
+      disabled: !state.outputImage,
+      run: shell.copyImage,
+    },
+    ...(shell.shareTo.link
+      ? [
+          {
+            id: "share-link",
+            group: "Share" as const,
+            label: "Send link",
+            keywords: "share message mail app",
+            run: shell.shareTo.link,
+          },
+        ]
+      : []),
+    ...(shell.shareTo.image
+      ? [
+          {
+            id: "share-image",
+            group: "Share" as const,
+            label: "Send image",
+            keywords: "share message mail app picture",
+            disabled: !state.outputImage,
+            run: shell.shareTo.image,
+          },
+        ]
+      : []),
+    {
+      id: "export",
+      group: "Share",
+      label: "Export image or video",
+      keywords: "save download gif",
+      disabled: !state.outputImage,
+      run: app.exporting.show,
+    },
+    {
+      id: "export-json",
+      group: "Share",
+      label: "Export project JSON",
+      run: () => shell.openDialog("json"),
+    },
+    {
+      id: "import-json",
+      group: "Source",
+      label: "Import project JSON",
+      run: () => shell.openDialog("import"),
+    },
+
+    {
+      id: "theme",
+      group: "Settings",
+      label: "Theme",
+      value: THEMES.find((theme) => theme.value === app.theme)?.label,
+      keywords: `appearance palette color skin ${THEMES.map((theme) => theme.label).join(" ")}`,
+      run: () => shell.openDialog("settings"),
+    },
+    toggle(
+      "Settings",
+      "auto",
+      "Apply automatically",
+      state.realtimeFiltering,
+      actions.setRealtimeFiltering,
+    ),
+    { id: "apply", group: "Edit", label: "Apply chain", keywords: "render run", run: app.apply },
+    toggle(
+      "Settings",
+      "wasm",
+      "WASM acceleration",
+      state.wasmAcceleration,
+      actions.setWasmAcceleration,
+    ),
+    toggle(
+      "Settings",
+      "webgl",
+      "WebGL acceleration",
+      state.webglAcceleration,
+      actions.setWebglAcceleration,
+    ),
+    {
+      id: "agents",
+      group: "Settings",
+      label: "WebMCP",
+      value: webMCPLabel(app.webMCPStatus),
+      keywords: "agent tools",
+      run: () => shell.openDialog("about-agents"),
+    },
+    {
+      id: "github",
+      group: "Settings",
+      label: "GitHub",
+      keywords: "source code",
+      run: () => window.open("https://github.com/gyng/ditherer/", "_blank", "noopener"),
+    },
+
+    {
+      id: "undo",
+      group: "Edit",
+      label: "Undo",
+      shortcut: isMac ? "⌘Z" : "Ctrl+Z",
+      disabled: !history.canUndo,
+      stay: true,
+      run: history.undo,
+    },
+    {
+      id: "redo",
+      group: "Edit",
+      label: "Redo",
+      shortcut: isMac ? "⇧⌘Z" : "Ctrl+Shift+Z",
+      disabled: !history.canRedo,
+      stay: true,
+      run: history.redo,
+    },
+    ...filters,
+  ];
+};

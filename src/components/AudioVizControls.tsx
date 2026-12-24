@@ -1,28 +1,56 @@
-import React, { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   getAudioVizSnapshot,
+  getAudioVizVideo,
   listAudioInputDevices,
   requestMicPermissionAndList,
+  resetAudioVizTempo,
   subscribeAudioViz,
+  tapDownbeat,
   updateAudioVizChannel,
   type AudioVizChannel,
   type AudioVizSnapshot,
   type AudioVizSource,
 } from "utils/audioVizBridge";
+import { canHearVideo } from "utils/audioSources";
 import AudioBeatStrip from "./AudioBeatStrip";
 import AudioBpmReadout from "./AudioBpmReadout";
 
-import controls from "components/controls/styles.module.css";
+import { Button, Field, IconButton, Select, Slider, Switch } from "@src/ui";
 import s from "./AudioVizControls.module.css";
 
-const SOURCE_OPTIONS: Array<{ value: AudioVizSource; label: string }> = [
-  { value: "microphone", label: "Microphone" },
-  { value: "display", label: "Tab/System audio" },
-];
+const SOURCE_LABELS: Record<AudioVizSource, string> = {
+  microphone: "Microphone",
+  display: "Tab or system audio",
+  video: "The open video",
+  file: "Audio file",
+  beat: "Steady beat",
+};
 
 const isFirefox = typeof navigator !== "undefined" && /firefox/i.test(navigator.userAgent);
 
-const AudioVizControls = ({ channel, title }: { channel: AudioVizChannel; title?: string }) => {
+const TEMPO_MIN = 40;
+const TEMPO_MAX = 240;
+const TEMPO_DEFAULT = 120;
+
+/** Why there is no detected tempo, or null when there is nothing to explain. */
+const tempoNotice = (snapshot: AudioVizSnapshot) => {
+  if (!snapshot.enabled) return "Audio is off. Turn it on to detect the tempo.";
+  // The status line covers connecting and errors.
+  if (snapshot.status !== "live") return null;
+  if (snapshot.bpmOverride != null && snapshot.bpmOverride > 0) return null;
+  if (snapshot.tempoStatus === "warmup") {
+    const percent = Math.round(snapshot.tempoWarmupProgress * 100);
+    return `Listening, ${percent}%. Detecting the tempo takes about 5 seconds of audio.`;
+  }
+  if (snapshot.tempoStatus === "silent") {
+    return "The audio is too quiet to detect a tempo. Turn it up or choose a louder source.";
+  }
+  if (snapshot.tempoStatus === "searching") return "No steady beat found yet.";
+  return null;
+};
+
+const useAudioVizControls = (channel: AudioVizChannel) => {
   const [snapshot, setSnapshot] = useState<AudioVizSnapshot>(() => getAudioVizSnapshot(channel));
   const [audioDevices, setAudioDevices] = useState<MediaDeviceInfo[]>([]);
   const [requestingDevices, setRequestingDevices] = useState(false);
@@ -83,227 +111,268 @@ const AudioVizControls = ({ channel, title }: { channel: AudioVizChannel; title?
     };
   }, [snapshot.status, snapshot.source, audioDevices]);
 
-  useEffect(() => {
-    if (snapshot.source !== "microphone") return;
-    const anyLabelled = audioDevices.some((device) => device.label);
-    if (anyLabelled) return;
-    let cancelled = false;
-    setRequestingDevices(true);
-    (async () => {
-      try {
-        const devices = await requestMicPermissionAndList();
-        if (!cancelled && devices.length > 0) setAudioDevices(devices);
-      } catch {
-        // ignore
-      } finally {
-        if (!cancelled) setRequestingDevices(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [snapshot.source]);
-
   const levelPercent = Math.round(Math.min(1, Math.max(0, snapshot.rawMetrics.level)) * 100);
   const peakPercent = Math.round(Math.min(1, Math.max(0, snapshot.rawMetrics.peakDecay)) * 100);
 
   const statusText = useMemo(() => {
     if (snapshot.status === "error" && snapshot.error) return snapshot.error;
-    if (snapshot.status === "connecting") return "Connecting...";
+    if (snapshot.status === "connecting") return "Connecting";
     if (snapshot.status === "live")
-      return snapshot.source === "display"
-        ? "Listening to shared audio"
-        : "Listening to microphone";
+      return `Listening to ${snapshot.deviceLabel ?? SOURCE_LABELS[snapshot.source]}`;
     return "Idle";
   }, [snapshot]);
 
+  const grantPermission = async () => {
+    setRequestingDevices(true);
+    try {
+      const devices = await requestMicPermissionAndList();
+      setAudioDevices(devices);
+    } finally {
+      setRequestingDevices(false);
+    }
+  };
+
+  const setSource = (source: AudioVizSource) => {
+    if (source === "display" && isFirefox) return;
+    void updateAudioVizChannel(channel, {
+      source,
+      enabled: true,
+      ...(source === "microphone" ? {} : { deviceId: null }),
+    });
+  };
+
+  const setMicrophone = (deviceId: string) => {
+    void updateAudioVizChannel(channel, {
+      source: "microphone",
+      deviceId: deviceId || null,
+      enabled: true,
+    });
+  };
+
+  const deviceMissing =
+    !audioDevices.some((device) => device.deviceId === snapshot.deviceId) &&
+    !!snapshot.deviceLabel &&
+    !!snapshot.deviceId;
+
+  return {
+    snapshot,
+    audioDevices,
+    requestingDevices,
+    needsPermissionGrant: audioDevices.length === 0 || needsPermissionGrant,
+    deviceMissing,
+    levelPercent,
+    peakPercent,
+    statusText,
+    grantPermission,
+    setSource,
+    setMicrophone,
+  };
+};
+
+const AudioVizControls = ({
+  channel,
+  children,
+}: {
+  channel: AudioVizChannel;
+  /** More rows for Options. */
+  children?: ReactNode;
+}) => {
+  const {
+    snapshot,
+    audioDevices,
+    requestingDevices,
+    needsPermissionGrant,
+    deviceMissing,
+    levelPercent,
+    peakPercent,
+    statusText,
+    grantPermission,
+    setSource,
+    setMicrophone,
+  } = useAudioVizControls(channel);
+  const usesMicrophone = snapshot.source === "microphone";
+  const steady = snapshot.source === "beat";
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const update = (changes: Parameters<typeof updateAudioVizChannel>[1]) =>
+    void updateAudioVizChannel(channel, changes);
+  // Without permission the browser lists devices that have no id to select.
+  const microphones = audioDevices.flatMap((device, index) =>
+    device.deviceId
+      ? [{ value: device.deviceId, label: device.label || `Microphone ${index + 1}` }]
+      : [],
+  );
+
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const live = snapshot.enabled && snapshot.status === "live";
+  const notice = tempoNotice(snapshot);
+  const byHand = snapshot.bpmOverride != null && snapshot.bpmOverride > 0;
+  const tempo = Math.round(
+    Math.min(
+      TEMPO_MAX,
+      Math.max(TEMPO_MIN, snapshot.bpmOverride ?? snapshot.detectedBpm ?? TEMPO_DEFAULT),
+    ),
+  );
+
   return (
     <div className={s.panel}>
-      {title ? <div className={controls.subsectionHeader}>{title}</div> : null}
-      <label className={s.row}>
-        <input
-          type="checkbox"
+      <div className={s.line}>
+        <Switch
+          label="Listen"
           checked={snapshot.enabled}
-          onChange={(event) => {
-            void updateAudioVizChannel(channel, { enabled: event.target.checked });
+          onChange={(enabled) => update({ enabled })}
+        />
+        <Select
+          label="Source"
+          value={snapshot.source}
+          options={[
+            { value: "microphone", label: SOURCE_LABELS.microphone },
+            { value: "display", label: SOURCE_LABELS.display, disabled: isFirefox },
+            {
+              value: "video",
+              label: SOURCE_LABELS.video,
+              disabled: !canHearVideo(getAudioVizVideo()),
+            },
+            { value: "file", label: SOURCE_LABELS.file },
+            { value: "beat", label: SOURCE_LABELS.beat },
+          ]}
+          onChange={(value) => {
+            if (value === "file" && !snapshot.file) fileInputRef.current?.click();
+            else setSource(value as AudioVizSource);
           }}
         />
-        <span>Enable audio visualizer input</span>
-      </label>
-      <div className={s.fieldRow}>
-        <label className={s.field}>
-          <span>Source</span>
-          <select
-            className={s.input}
-            value={snapshot.source}
-            onChange={(event) => {
-              const nextSource = event.target.value as AudioVizSource;
-              if (nextSource === "display" && isFirefox) return;
-              void updateAudioVizChannel(channel, {
-                source: nextSource,
-                enabled: true,
-                ...(nextSource === "display" ? { deviceId: null } : {}),
-              });
-            }}
-          >
-            {SOURCE_OPTIONS.map((option) => {
-              const disabledForFirefox = option.value === "display" && isFirefox;
-              return (
-                <option key={option.value} value={option.value} disabled={disabledForFirefox}>
-                  {option.label}
-                  {disabledForFirefox ? " (not supported on Firefox)" : ""}
-                </option>
-              );
-            })}
-          </select>
-          {isFirefox && snapshot.source === "microphone" && (
-            <span className={s.deviceHint}>
-              Firefox doesn&apos;t support tab/system audio capture. Use a mic (Stereo Mix,
-              VB-CABLE, etc.).
-            </span>
-          )}
-        </label>
-        {snapshot.source === "microphone" && (
-          <label className={s.field}>
-            <span>Microphone</span>
-            <select
-              className={s.input}
-              value={snapshot.deviceId ?? ""}
-              onChange={(event) => {
-                void updateAudioVizChannel(channel, {
-                  source: "microphone",
-                  deviceId: event.target.value || null,
-                  enabled: true,
-                });
-              }}
-            >
-              <option value="">
-                {audioDevices.length > 0
-                  ? "Default microphone"
-                  : "Request permission to list microphones"}
-              </option>
-              {audioDevices.map((device, index) => (
-                <option key={device.deviceId || `${device.label}-${index}`} value={device.deviceId}>
-                  {device.label || `Microphone ${index + 1}`}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-      </div>
-      {snapshot.source === "microphone" && (
-        <div className={s.deviceBlock}>
-          <div className={s.deviceRow}>
-            <div className={s.deviceLabel}>
-              Connected mic:{" "}
-              {snapshot.deviceLabel ||
-                (snapshot.status === "connecting" ? "Requesting permission..." : "Not connected")}
-            </div>
-            <div className={s.deviceStatus}>{statusText}</div>
-          </div>
-          {(audioDevices.length === 0 || needsPermissionGrant) && (
-            <button
-              type="button"
-              className={s.permissionButton}
-              disabled={requestingDevices}
-              onClick={async () => {
-                setRequestingDevices(true);
-                try {
-                  const devices = await requestMicPermissionAndList();
-                  setAudioDevices(devices);
-                } finally {
-                  setRequestingDevices(false);
-                }
-              }}
-            >
-              {requestingDevices ? "Requesting..." : "Grant mic permission to list devices"}
-            </button>
-          )}
-          {audioDevices.length === 0 && (
-            <div className={s.deviceHint}>
-              In Firefox, microphones are only listed once permission is granted. Click above to
-              unlock the dropdown.
-            </div>
-          )}
-          {!audioDevices.some((device) => device.deviceId === snapshot.deviceId) &&
-            snapshot.deviceLabel &&
-            snapshot.deviceId && (
-              <div className={s.deviceHint}>
-                Current device is active but no longer in the available device list.
-              </div>
-            )}
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="audio/*,video/*"
+          aria-label="Audio file"
+          hidden
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            // So that picking the same file again counts as a change.
+            event.target.value = "";
+            if (file) update({ source: "file", file, deviceId: null, enabled: true });
+          }}
+        />
+        <div className={s.meter} data-part="meter" data-tip={`Level ${levelPercent}%`}>
+          <div className={s.meterFill} style={{ width: `${live ? levelPercent : 0}%` }} />
+          {live ? <div className={s.meterPeak} style={{ left: `${peakPercent}%` }} /> : null}
         </div>
-      )}
-      {snapshot.enabled && snapshot.status === "live" && (
-        <>
-          <div
-            className={s.levelMeter}
-            title="Live input level (RMS) — lets you confirm the selected source is receiving audio."
-          >
-            <span>In</span>
-            <div className={s.levelMeterTrack}>
-              <div
-                className={s.levelMeterFill}
-                style={{ width: `${Math.max(2, Math.round(levelPercent))}%` }}
-              />
-              <div
-                className={s.levelMeterPeak}
-                style={{ left: `${Math.max(0, Math.min(100, peakPercent))}%` }}
-              />
-            </div>
-            <span className={s.levelMeterValue}>{Math.round(levelPercent)}%</span>
-          </div>
-          <div
-            className={s.levelMeter}
-            title={
-              snapshot.detectedBpm != null
-                ? `Beat grid — ${Math.round(snapshot.detectedBpm)} BPM`
-                : "Beat grid — waiting for a detected BPM"
-            }
-          >
-            <span>Beat</span>
-            <div style={{ flex: 1 }}>
-              <AudioBeatStrip channel={channel} boxes={8} height={10} />
-            </div>
-            <span className={s.levelMeterValue}>
-              <AudioBpmReadout channel={channel} snapshot={snapshot} showUnit={false} compact />
-            </span>
-          </div>
-        </>
-      )}
-      <label
-        className={s.row}
-        title="When on, every metric is auto-scaled to the recent min/max it has observed, so the full 0-100% range gets used even on quiet or uneven audio. Turn off for raw values."
-      >
-        <input
-          type="checkbox"
-          checked={snapshot.normalize}
-          disabled={!snapshot.enabled}
-          onChange={(event) => {
-            void updateAudioVizChannel(channel, { normalize: event.target.checked });
-          }}
+        <AudioBpmReadout channel={channel} snapshot={snapshot} compact />
+        <IconButton
+          icon="gear"
+          label="Options"
+          aria-expanded={optionsOpen}
+          onClick={() => setOptionsOpen((open) => !open)}
         />
-        <span>Auto-normalize all metrics</span>
-      </label>
-      <label
-        className={s.row}
-        title="Enable the browser's automatic gain control on the raw input stream. Useful when the source level varies a lot (quiet phone recording vs. loud concert). Toggling this re-acquires the mic."
-      >
-        <input
-          type="checkbox"
-          checked={snapshot.autoGainInput}
-          disabled={!snapshot.enabled || snapshot.source !== "microphone"}
-          onChange={(event) => {
-            void updateAudioVizChannel(channel, { autoGainInput: event.target.checked });
-          }}
-        />
-        <span>Auto-normalize input</span>
-      </label>
-      <div className={s.hint}>
-        Stretches every metric to its recent range (per-metric overrides on each patch-panel node).
-        Input-level AGC rides the raw signal at the hardware layer — mic only.
       </div>
-      {snapshot.source !== "microphone" && <div className={s.status}>{statusText}</div>}
+      {/* A failed start turns listening off, so an error shows either way. */}
+      {snapshot.enabled || snapshot.status === "error" ? (
+        <p
+          className={snapshot.status === "error" ? s.error : live ? s.srOnly : s.status}
+          role="status"
+        >
+          {statusText}
+        </p>
+      ) : null}
+      {snapshot.source === "file" ? (
+        <Field label={snapshot.file?.name ?? SOURCE_LABELS.file}>
+          <Button onClick={() => fileInputRef.current?.click()}>Choose file</Button>
+        </Field>
+      ) : null}
+      {usesMicrophone && needsPermissionGrant ? (
+        <Field label="Microphone">
+          <Button disabled={requestingDevices} onClick={() => void grantPermission()}>
+            {requestingDevices ? "Waiting for permission" : "Allow access"}
+          </Button>
+        </Field>
+      ) : null}
+      {optionsOpen ? (
+        <div className={s.options}>
+          {usesMicrophone && !needsPermissionGrant ? (
+            <Field label="Microphone">
+              <Select
+                label="Microphone"
+                value={snapshot.deviceId ?? ""}
+                options={[
+                  { value: "", label: "Default" },
+                  ...microphones,
+                  ...(deviceMissing
+                    ? [
+                        {
+                          value: snapshot.deviceId!,
+                          label: `${snapshot.deviceLabel} (not listed)`,
+                        },
+                      ]
+                    : []),
+                ]}
+                onChange={setMicrophone}
+              />
+            </Field>
+          ) : null}
+          <Field
+            label="Beat"
+            hint="Tap on the first beat of a bar to line it up. Reset detects the tempo again."
+          >
+            <div className={s.beats}>
+              <AudioBeatStrip channel={channel} boxes={4} height={4} />
+            </div>
+            <Button onClick={() => tapDownbeat(channel)}>Tap</Button>
+            <Button onClick={() => void resetAudioVizTempo(channel, { clearOverride: true })}>
+              Reset
+            </Button>
+          </Field>
+          {notice ? <p className={s.status}>{notice}</p> : null}
+          <Field label={steady ? "Tempo" : "Set tempo by hand"}>
+            {byHand || steady ? (
+              <div className={s.tempo}>
+                <Slider
+                  label="Tempo"
+                  min={TEMPO_MIN}
+                  max={TEMPO_MAX}
+                  value={tempo}
+                  onChange={(bpmOverride) => update({ bpmOverride })}
+                />
+              </div>
+            ) : null}
+            {steady ? null : (
+              <Switch
+                label="Set tempo by hand"
+                checked={byHand}
+                onChange={(on) => update({ bpmOverride: on ? tempo : null })}
+              />
+            )}
+          </Field>
+          <Field
+            label="Normalize sounds"
+            hint="Scales every sound to its recent range, so quiet or uneven audio still uses all of it. You can also set this for one sound at a time."
+          >
+            <Switch
+              label="Normalize sounds"
+              checked={snapshot.normalize}
+              disabled={!snapshot.enabled}
+              onChange={(normalize) => update({ normalize })}
+            />
+          </Field>
+          <Field
+            label="Automatic gain"
+            hint="Lets the browser even out the microphone volume. Changing it reconnects the microphone."
+          >
+            <Switch
+              label="Automatic gain"
+              checked={snapshot.autoGainInput}
+              disabled={!snapshot.enabled || !usesMicrophone}
+              onChange={(autoGainInput) => update({ autoGainInput })}
+            />
+          </Field>
+          {isFirefox ? (
+            <p className={s.status}>
+              Firefox cannot capture tab or system audio. Use a microphone or a loopback device such
+              as Stereo Mix or VB-CABLE.
+            </p>
+          ) : null}
+          {children}
+        </div>
+      ) : null}
     </div>
   );
 };

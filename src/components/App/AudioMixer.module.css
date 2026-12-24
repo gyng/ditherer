@@ -1,0 +1,224 @@
+.mixer {
+  min-width: 0;
+}
+
+.note,
+.range,
+.unit {
+  color: var(--ui-mute);
+}
+
+.quiet {
+  flex: none;
+  color: var(--ui-mute);
+}
+
+.quiet:hover {
+  color: var(--ui-fg);
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.views {
+  display: flex;
+  gap: 16px;
+}
+
+.view {
+  color: var(--ui-mute);
+}
+
+.view:hover,
+.view[aria-pressed="true"] {
+  color: var(--ui-fg);
+}
+
+.view[aria-pressed="true"] {
+  text-decoration: underline 1px;
+  text-underline-offset: 6px;
+}
+
+.filter {
+  margin: 20px 0 4px;
+  color: var(--ui-mute);
+}
+
+.setting[data-active="true"] {
+  margin: 4px 0 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--ui-line);
+}
+
+.row,
+.source {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--ui-row);
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.range,
+.live {
+  flex: none;
+  text-align: right;
+}
+
+.live {
+  min-width: 32px;
+}
+
+.source {
+  gap: 8px;
+  margin-top: 4px;
+}
+
+/* The slider, with a mark at zero: below it, more sound lowers the setting. */
+.source > .sound + * {
+  background: linear-gradient(var(--ui-mute), var(--ui-mute)) center / 1px 10px no-repeat;
+  flex: 1;
+  width: auto;
+  min-width: 40px;
+}
+
+.midi {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sound {
+  display: grid;
+  flex: none;
+  align-content: center;
+  gap: 2px;
+  width: 104px;
+  min-height: var(--ui-row);
+}
+
+.source[data-muted="true"] > .sound {
+  color: var(--ui-mute);
+  text-decoration: line-through;
+}
+
+.source[data-muted="true"] > .sound + * {
+  opacity: 0.5;
+}
+
+.unit {
+  margin-left: -8px;
+}
+
+.meter {
+  display: block;
+  height: 3px;
+  background: var(--ui-line);
+}
+
+.meter span {
+  display: block;
+  height: 100%;
+  background: var(--ui-accent);
+}
+
+.about,
+.suggest {
+  display: grid;
+  gap: 8px;
+  max-width: 320px;
+  padding: 8px;
+}
+
+.suggest {
+  width: min(320px, 100vw - 34px);
+}
+
+.amount {
+  width: 96px;
+}
+
+.amountValue {
+  flex: none;
+  min-width: 76px;
+  text-align: right;
+}
+
+.picker {
+  display: flex;
+  flex-direction: column;
+  width: min(280px, 100vw - 34px);
+  height: min(360px, 50dvh);
+}
+
+.picker .search {
+  flex: none;
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--ui-line);
+  border-radius: 0;
+  background: none;
+}
+
+/* The only field in the popover, always focused while it is open. */
+.picker .search:focus-visible {
+  outline: none;
+}
+
+.list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: var(--ui-row);
+  padding: 4px 8px;
+  border-radius: var(--ui-radius);
+  cursor: pointer;
+}
+
+.item[data-selected="true"] {
+  background: var(--ui-fill);
+}
+
+.item .meter {
+  flex: none;
+  width: 64px;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+@media (max-width: 960px), (pointer: coarse) {
+  .source {
+    gap: 0;
+  }
+
+  .source > .sound {
+    width: 88px;
+    margin-right: 8px;
+  }
+
+  .unit {
+    margin-left: 0;
+  }
+}

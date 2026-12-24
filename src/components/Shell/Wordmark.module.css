@@ -1,0 +1,161 @@
+/* Only the letters of "Ditherer" and the characters of progressBar.css, so the file is small enough to be inlined.
+ * ELSH is the element shape: 1 square, 20 circle, 40 grid, 60 triangle, 80 line.
+ * Every shape has the same widths, so changing it never moves the layout. */
+@font-face {
+  font-family: "GeistPixelWordmark";
+  src: url("../../styles/fonts/GeistPixel-Wordmark.woff2") format("woff2");
+  font-display: block;
+}
+
+.wordmark {
+  flex: none;
+  font: var(--ui-heading-weight) 16px/20px var(--ui-wordmark);
+  font-variation-settings: "ELSH" var(--ui-wordmark-shape);
+  color: var(--ui-heading-color);
+  white-space: nowrap;
+  cursor: default;
+}
+
+.wordmark span {
+  display: inline-block;
+}
+
+/* Each letter starts at its own time and runs at its own speed, so they never
+ * change together. The load animation stays listed on hover, or leaving would
+ * play it again. */
+@media (prefers-reduced-motion: no-preference) {
+  .wordmark span {
+    --speed: calc(480ms + mod(var(--i) * 5, 7) * 60ms);
+
+    animation: arrive var(--speed) step-end calc(mod(var(--i) * 3, 8) * 45ms) backwards;
+  }
+
+  .wordmark span:nth-child(3n + 2) {
+    animation-name: arrive-low;
+  }
+
+  /* The loading screen is still leaving. */
+  :global(:root[data-starting]) .wordmark span {
+    animation-play-state: paused;
+  }
+
+  @media (hover: hover) {
+    .wordmark:hover span {
+      animation:
+        arrive var(--speed) step-end calc(mod(var(--i) * 3, 8) * 45ms) backwards,
+        flicker calc(420ms + mod(var(--i) * 5, 7) * 70ms) step-end calc(mod(var(--i) * 3, 8) * 25ms)
+          infinite;
+    }
+
+    .wordmark:hover span:nth-child(3n + 2) {
+      animation-name: arrive-low, flicker-low;
+    }
+  }
+}
+
+@keyframes arrive {
+  0% {
+    opacity: 0;
+    font-variation-settings: "ELSH" 80;
+  }
+
+  12% {
+    opacity: 1;
+    translate: 3px 0;
+    font-variation-settings: "ELSH" 80;
+  }
+
+  24% {
+    opacity: 0;
+  }
+
+  34% {
+    opacity: 1;
+    translate: -2px -2px;
+    font-variation-settings: "ELSH" 60;
+  }
+
+  50% {
+    translate: 1px 0;
+    font-variation-settings: "ELSH" 40;
+  }
+
+  66% {
+    opacity: 0.4;
+    translate: 0;
+    font-variation-settings: "ELSH" 20;
+  }
+
+  80% {
+    opacity: 1;
+    translate: -1px 0;
+    font-variation-settings: "ELSH" 80;
+  }
+}
+
+@keyframes arrive-low {
+  0% {
+    opacity: 0;
+    font-variation-settings: "ELSH" 40;
+  }
+
+  18% {
+    opacity: 1;
+    translate: -3px 2px;
+    font-variation-settings: "ELSH" 60;
+  }
+
+  32% {
+    translate: 2px 0;
+    font-variation-settings: "ELSH" 80;
+  }
+
+  46% {
+    opacity: 0;
+  }
+
+  58% {
+    opacity: 1;
+    translate: 0 2px;
+    font-variation-settings: "ELSH" 20;
+  }
+
+  78% {
+    translate: 0;
+    font-variation-settings: "ELSH" 60;
+  }
+}
+
+@keyframes flicker {
+  0% {
+    translate: 1px 0;
+    font-variation-settings: "ELSH" 80;
+  }
+
+  30% {
+    translate: -1px 0;
+    font-variation-settings: "ELSH" 60;
+  }
+
+  60% {
+    translate: 0;
+    font-variation-settings: "ELSH" 40;
+  }
+}
+
+@keyframes flicker-low {
+  0% {
+    translate: 0 1px;
+    font-variation-settings: "ELSH" 20;
+  }
+
+  40% {
+    translate: 0 -1px;
+    font-variation-settings: "ELSH" 80;
+  }
+
+  70% {
+    translate: 0;
+    font-variation-settings: "ELSH" 60;
+  }
+}

@@ -1,0 +1,34 @@
+.screen {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  justify-content: center;
+  box-sizing: border-box;
+  max-width: 560px;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: 24px;
+  color: var(--ui-fg);
+}
+
+.text {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.details {
+  max-height: 30dvh;
+  margin: 0;
+  overflow: auto;
+  color: var(--ui-mute);
+  font-size: var(--ui-small);
+  user-select: text;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

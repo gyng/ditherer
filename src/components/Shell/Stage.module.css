@@ -1,0 +1,218 @@
+.stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  min-width: 0;
+  min-height: 0;
+  padding: 24px;
+  overflow: hidden;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: none;
+}
+
+.stacked {
+  flex-direction: column;
+}
+
+.canvas {
+  display: block;
+  flex: none;
+}
+
+.canvas[hidden] {
+  display: none;
+}
+
+.frame {
+  position: relative;
+  flex: none;
+}
+
+.frame:focus {
+  outline: none;
+}
+
+.fullscreen {
+  width: 100%;
+  height: 100%;
+  background: #000;
+}
+
+.fullscreen .canvas {
+  width: 100%;
+  height: 100%;
+}
+
+.cursorHidden {
+  cursor: none;
+}
+
+.original {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 2px 8px;
+  border-radius: var(--ui-radius);
+  background: var(--ui-bg);
+  color: var(--ui-fg);
+  font-size: var(--ui-small);
+  pointer-events: none;
+}
+
+.mark {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  margin: -28px;
+  border-radius: 50%;
+  background: var(--ui-fg);
+  color: var(--ui-bg);
+  opacity: 0;
+  pointer-events: none;
+  animation: mark 480ms var(--ui-ease);
+}
+
+.mark svg {
+  scale: 1.6;
+}
+
+@keyframes mark {
+  0% {
+    opacity: 0;
+    scale: 0.6;
+  }
+
+  20% {
+    opacity: 0.85;
+    scale: 1.08;
+  }
+
+  45% {
+    opacity: 0.85;
+    scale: 1;
+  }
+
+  100% {
+    opacity: 0;
+    scale: 1.25;
+  }
+}
+
+/* The color is what a first picture develops from. */
+.dissolve {
+  position: absolute;
+  inset: 0;
+  color: var(--ui-bg);
+  pointer-events: none;
+}
+
+.fullscreen .dissolve {
+  width: 100%;
+  height: 100%;
+  color: #000;
+}
+
+.divider {
+  position: absolute;
+  inset-block: 0;
+  width: 1px;
+  background: #fff;
+  mix-blend-mode: difference;
+  pointer-events: none;
+}
+
+/* The whole image is the slider. The divider above is its thumb. */
+.split {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.frame:has(.split:focus-visible) {
+  outline: 2px solid var(--ui-fg);
+  outline-offset: 2px;
+}
+
+.stage[data-pannable="true"] {
+  cursor: grab;
+}
+
+/* A click there plays or pauses, which matters more than that it can be dragged. */
+.stage[data-playable="true"]:not([data-space="true"]) .canvas {
+  cursor: pointer;
+}
+
+.stage[data-panning="true"],
+.stage[data-panning="true"] * {
+  cursor: grabbing;
+}
+
+/* Space takes the drag from the divider. */
+.stage[data-space="true"] .split {
+  pointer-events: none;
+}
+
+.empty {
+  min-height: 44px;
+  color: var(--ui-mute);
+}
+
+.empty:hover {
+  color: var(--ui-fg);
+}
+
+.drop {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--ui-bg) 85%, transparent);
+  color: var(--ui-fg);
+  font: var(--ui-heading-weight) var(--ui-title) / var(--ui-title-leading) var(--ui-heading);
+  pointer-events: none;
+}
+
+/* A dithered edge that drifts while a file is held over it. */
+.drop::before {
+  content: "";
+  position: absolute;
+  inset: 12px;
+  border-radius: var(--ui-radius-surface);
+  background: conic-gradient(currentcolor 25%, transparent 0 50%, currentcolor 0 75%, transparent 0)
+    0 0 / 8px 8px;
+  mask:
+    linear-gradient(#000 0 0) exclude,
+    linear-gradient(#000 0 0) content-box;
+  padding: 8px;
+  animation: drift 600ms linear infinite;
+}
+
+@keyframes drift {
+  to {
+    background-position: 8px 0;
+  }
+}
+
+@media (max-width: 960px) {
+  .stage {
+    padding: 0;
+  }
+}

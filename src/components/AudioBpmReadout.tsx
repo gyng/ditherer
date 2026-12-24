@@ -7,11 +7,13 @@ import {
   type AudioVizSnapshot,
 } from "utils/audioVizBridge";
 
+import { Icon } from "@src/ui";
 import s from "./AudioBpmReadout.module.css";
 
 type Props = {
   channel: AudioVizChannel;
   showUnit?: boolean;
+  /** Shows an icon until there is a tempo. Its tooltip says what is going on. */
   compact?: boolean;
   snapshot?: AudioVizSnapshot;
 };
@@ -37,7 +39,7 @@ const AudioBpmReadout = ({
 
   if (detectedBpm != null) {
     return (
-      <span className={compact ? s.compact : s.readout}>
+      <span className={s.readout}>
         {Math.round(detectedBpm)}
         {showUnit ? " BPM" : ""}
         {bpmOverride != null ? <span className={s.suffix}> override</span> : null}
@@ -45,12 +47,20 @@ const AudioBpmReadout = ({
     );
   }
 
+  const icon = (label: string, isHeard: boolean) => (
+    <span className={s.muted} role="img" aria-label={label} data-tip={label}>
+      <Icon name={isHeard ? "sound" : "quiet"} />
+    </span>
+  );
+
   if (!enabled || status === "idle") {
-    return <span className={compact ? s.compactMuted : s.muted}>off</span>;
+    if (compact) return icon("Not listening", false);
+    return <span className={s.muted}>Off</span>;
   }
 
   if (status === "error") {
-    return <span className={compact ? s.compactMuted : s.muted}>err</span>;
+    if (compact) return icon("Audio error", false);
+    return <span className={s.muted}>Error</span>;
   }
 
   const pct = Math.round(tempoWarmupProgress * 100);
@@ -60,23 +70,22 @@ const AudioBpmReadout = ({
       : tempoStatus === "silent"
         ? "Signal too quiet for tempo lock"
         : tempoStatus === "warmup"
-          ? `Warming up (${pct}%) — needs ~5 seconds of audio`
+          ? `Listening, ${pct}%. Needs about 5 seconds of audio`
           : tempoStatus === "searching"
             ? "Searching for tempo"
             : "Waiting for tempo";
 
+  if (compact) return icon(tooltip, status !== "connecting" && tempoStatus !== "silent");
+
   return (
-    <span className={compact ? s.compactPending : s.pending} title={tooltip}>
-      <span className={s.spinner} aria-hidden="true" />
-      <span className={s.pendingText}>
-        {tempoStatus === "warmup"
-          ? `${pct}%`
-          : tempoStatus === "silent"
-            ? "quiet"
-            : tempoStatus === "searching"
-              ? "search"
-              : "wait"}
-      </span>
+    <span className={s.muted} data-tip={tooltip}>
+      {tempoStatus === "warmup"
+        ? `Listening ${pct}%`
+        : tempoStatus === "silent"
+          ? "Too quiet"
+          : tempoStatus === "searching"
+            ? "Searching"
+            : "Waiting"}
     </span>
   );
 };

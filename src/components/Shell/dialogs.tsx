@@ -1,0 +1,497 @@
+import { adaptiveChoice } from "components/App/useAdaptiveQuality";
+import { useEffect, useRef, useState } from "react";
+import type { FormEvent } from "react";
+import { SCALING_ALGORITHM_OPTIONS } from "@gyng/ditherer-filters";
+import AudioVizControls from "components/AudioVizControls";
+import type { ChainEditor } from "components/ChainList/useChainEditor";
+import { ChainPopover } from "components/ChainPopover";
+import { assertProject } from "context/shareStateTypes";
+import { useFilter } from "context/useFilter";
+import { Button, Dialog, Field, Select, Switch, Tabs, TextField } from "@src/ui";
+import { cx } from "@src/ui/cx";
+import { getAudioVizSnapshot, subscribeAudioViz } from "utils/audioVizBridge";
+import type { ShellApp, SwapTiming } from "./types";
+import { SlideshowPreview, type SlideshowPreviewProps } from "./SlideshowPreview";
+import s from "./dialogs.module.css";
+
+const FORM = "shell-dialog-form";
+
+const submit = (run: () => void) => (event: FormEvent) => {
+  event.preventDefault();
+  run();
+};
+
+export const SaveChainDialog = ({
+  editor,
+  onClose,
+}: {
+  editor: ChainEditor;
+  onClose: () => void;
+}) => {
+  const [name, setName] = useState(editor.loadedSavedChain?.name ?? "");
+  const [failed, setFailed] = useState(false);
+  const trimmed = name.trim();
+  const replaces = editor.savedChains.some((saved) => saved.name === trimmed);
+  return (
+    <Dialog
+      title="Save chain"
+      size="small"
+      onClose={onClose}
+      footer={
+        <Button variant="outline" type="submit" form={FORM} disabled={!trimmed}>
+          {replaces ? "Replace" : "Save"}
+        </Button>
+      }
+    >
+      <form
+        id={FORM}
+        onSubmit={submit(() => (editor.saveChain(trimmed) ? onClose() : setFailed(true)))}
+      >
+        <TextField
+          label="Name"
+          placeholder="Name"
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          autoFocus
+        />
+        {failed ? (
+          <p className={s.error} role="alert">
+            Could not save. Browser storage is full or blocked.
+          </p>
+        ) : replaces ? (
+          <p className={s.note}>This replaces the saved chain with the same name.</p>
+        ) : null}
+      </form>
+    </Dialog>
+  );
+};
+
+export const CycleDialog = ({ editor, onClose }: { editor: ChainEditor; onClose: () => void }) => {
+  const [seconds, setSeconds] = useState(String(editor.suggestedCycleSeconds));
+  const value = Number(seconds);
+  const valid = Number.isFinite(value) && value > 0;
+  const finish = (next: number | null) => {
+    if (editor.setCycleSeconds(next)) onClose();
+  };
+  return (
+    <Dialog
+      title="Cycle random chains"
+      size="small"
+      onClose={onClose}
+      footer={
+        <>
+          {editor.cycleSeconds ? <Button onClick={() => finish(null)}>Stop</Button> : null}
+          <Button variant="outline" type="submit" form={FORM} disabled={!valid}>
+            {editor.cycleSeconds ? "Update" : "Start"}
+          </Button>
+        </>
+      }
+    >
+      <form id={FORM} onSubmit={submit(() => finish(value))}>
+        <Field label="Seconds between chains">
+          <NumberField
+            label="Seconds between chains"
+            value={seconds}
+            onChange={setSeconds}
+            autoFocus
+          />
+        </Field>
+        <p className={s.note}>Each swap replaces the current chain. Undo brings it back.</p>
+      </form>
+    </Dialog>
+  );
+};
+
+export const ImportDialog = ({ onClose }: { onClose: () => void }) => {
+  const { actions } = useFilter();
+  const [json, setJson] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <Dialog
+      title="Import project"
+      onClose={onClose}
+      footer={
+        <Button variant="outline" type="submit" form={FORM} disabled={!json.trim()}>
+          Import
+        </Button>
+      }
+    >
+      <form
+        id={FORM}
+        onSubmit={submit(() => {
+          try {
+            assertProject(json);
+            actions.importState(json);
+            onClose();
+          } catch (cause) {
+            setError(cause instanceof Error ? cause.message : "Unknown error");
+          }
+        })}
+      >
+        <textarea
+          className={s.json}
+          aria-label="Project JSON"
+          placeholder="Paste project JSON"
+          value={json}
+          onChange={(event) => setJson(event.target.value)}
+          spellCheck={false}
+          autoFocus
+        />
+        {error ? (
+          <p className={s.error} role="alert">
+            Could not import this. {error}
+          </p>
+        ) : null}
+      </form>
+    </Dialog>
+  );
+};
+
+/** Shows text to copy: project JSON, or a link the clipboard refused. */
+export const CopyDialog = ({
+  title,
+  text,
+  onClose,
+}: {
+  title: string;
+  text: string;
+  onClose: () => void;
+}) => {
+  const fieldRef = useRef<HTMLTextAreaElement>(null);
+  const [result, setResult] = useState<"copied" | "failed" | null>(null);
+  return (
+    <Dialog
+      title={title}
+      onClose={onClose}
+      initialFocusRef={fieldRef}
+      footer={
+        <Button
+          variant="outline"
+          onClick={() => {
+            fieldRef.current?.select();
+            Promise.resolve(
+              navigator.clipboard?.writeText(text) ?? Promise.reject(new Error()),
+            ).then(
+              () => setResult("copied"),
+              () => setResult("failed"),
+            );
+          }}
+        >
+          {result === "copied" ? "Copied" : "Copy"}
+        </Button>
+      }
+    >
+      <textarea ref={fieldRef} className={s.json} aria-label={title} value={text} readOnly />
+      {result === "failed" ? (
+        <p className={s.error} role="alert">
+          The browser blocked copying. The text is selected, so copy it from there.
+        </p>
+      ) : null}
+    </Dialog>
+  );
+};
+
+export const AgentsDialog = ({
+  status,
+  onClose,
+}: {
+  status: ShellApp["webMCPStatus"];
+  onClose: () => void;
+}) => (
+  <Dialog title="WebMCP" size="small" onClose={onClose}>
+    <p>
+      {status.phase === "unsupported"
+        ? "Lets browser agents use Ditherer. This browser does not support it. In Chrome 150 or later, turn on chrome://flags/#enable-webmcp-testing."
+        : status.phase === "ready"
+          ? `Browser agents can find looks, edit the chain, load files and export. ${status.registered} tools are ready.`
+          : status.phase === "registering"
+            ? "Starting…"
+            : `${status.registered} of ${status.total} tools are ready. ${status.error ?? ""}`}
+    </p>
+  </Dialog>
+);
+
+const NumberField = ({
+  label,
+  value,
+  onChange,
+  autoFocus,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  autoFocus?: boolean;
+}) => (
+  <TextField
+    label={label}
+    className={s.number ?? ""}
+    inputMode="decimal"
+    value={value}
+    aria-invalid={!(Number(value) > 0)}
+    onChange={(event) => onChange(event.target.value)}
+    autoFocus={autoFocus ?? false}
+  />
+);
+
+const useDetectedBpm = (channel: "chain" | "screensaver") => {
+  const [bpm, setBpm] = useState(() => getAudioVizSnapshot(channel).detectedBpm);
+  useEffect(
+    () =>
+      subscribeAudioViz((changed) => {
+        if (changed === channel) setBpm(getAudioVizSnapshot(channel).detectedBpm);
+      }),
+    [channel],
+  );
+  return bpm;
+};
+
+const BeatNote = ({ channel, beats }: { channel: "chain" | "screensaver"; beats: string }) => {
+  const bpm = useDetectedBpm(channel);
+  return (
+    <p className={s.note}>
+      {bpm && Number(beats) > 0
+        ? `About ${((60 / bpm) * Number(beats)).toFixed(1)} s at ${Math.round(bpm)} BPM.`
+        : "Waiting for a beat from the audio input."}
+    </p>
+  );
+};
+
+/** A length of time, counted in seconds or in beats of the audio. */
+const IntervalField = ({
+  label,
+  seconds,
+  setSeconds,
+  swap,
+}: {
+  label: string;
+  seconds: string;
+  setSeconds: (value: string) => void;
+  swap: SwapTiming;
+}) => (
+  <>
+    <Field label={label}>
+      <NumberField
+        label={label}
+        value={swap.synced ? swap.beats : seconds}
+        onChange={swap.synced ? swap.setBeats : setSeconds}
+      />
+      <Select
+        label={`${label}, unit`}
+        value={swap.synced ? "beats" : "seconds"}
+        onChange={(unit) => swap.setSynced(unit === "beats")}
+        options={[
+          { value: "seconds", label: "seconds" },
+          { value: "beats", label: "beats" },
+        ]}
+      />
+    </Field>
+    {swap.synced ? <BeatNote channel="screensaver" beats={swap.beats} /> : null}
+  </>
+);
+
+export const AudioDialog = ({
+  audio,
+  editor,
+}: {
+  audio: ShellApp["audio"];
+  editor: ChainEditor;
+}) => {
+  const chain = audio.editing === "chain";
+  const title = audio.editing === "chain" ? "Mixer" : `Mixer, ${audio.editing?.name}`;
+  return (
+    <Dialog
+      title={title}
+      size="medium"
+      docked
+      onClose={audio.close}
+      footer={
+        <>
+          {chain ? (
+            <div className={s.footerStart}>
+              <ChainPopover editor={editor} />
+            </div>
+          ) : null}
+          <Button onClick={audio.clear}>Clear mix</Button>
+        </>
+      }
+    >
+      <AudioVizControls channel="chain">
+        {chain ? (
+          <>
+            <Field label="Swap chains on the beat">
+              <Switch
+                label="Swap chains on the beat"
+                checked={audio.swap.synced}
+                onChange={audio.swap.setSynced}
+              />
+            </Field>
+            {audio.swap.synced ? (
+              <>
+                <Field label="Beats per swap">
+                  <NumberField
+                    label="Beats per swap"
+                    value={audio.swap.beats}
+                    onChange={audio.swap.setBeats}
+                  />
+                </Field>
+                <BeatNote channel="chain" beats={audio.swap.beats} />
+              </>
+            ) : null}
+          </>
+        ) : null}
+      </AudioVizControls>
+      {audio.panel}
+    </Dialog>
+  );
+};
+
+export const SlideshowDialog = ({
+  slideshow,
+  source,
+  video,
+  adaptive,
+}: {
+  slideshow: ShellApp["slideshow"];
+  adaptive: ShellApp["adaptive"];
+  source: SlideshowPreviewProps["source"];
+  video: HTMLVideoElement | null;
+}) => {
+  const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState("settings");
+  const quality = adaptiveChoice(adaptive);
+
+  const start = () => {
+    const problem = slideshow.start();
+    setError(problem);
+    // Every value that can be wrong is on the first tab.
+    if (problem) setTab("settings");
+  };
+
+  const settings = (
+    <>
+      <IntervalField
+        label="New look every"
+        seconds={slideshow.seconds}
+        setSeconds={slideshow.setSeconds}
+        swap={slideshow.swap}
+      />
+      <Field label="Show">
+        <Select
+          label="Show"
+          value={slideshow.randomVideo ? "videos" : "file"}
+          onChange={(value) => slideshow.setRandomVideo(value === "videos")}
+          options={[
+            { value: "file", label: "Current file" },
+            { value: "videos", label: "Random videos" },
+          ]}
+        />
+      </Field>
+      <Field
+        label="Adaptive quality"
+        hint="Works at a smaller size when a look cannot reach this frame rate."
+      >
+        <Select
+          label="Adaptive quality"
+          value={quality.selected}
+          onChange={quality.pick}
+          options={quality.options}
+        />
+      </Field>
+      {slideshow.randomVideo ? (
+        <>
+          <IntervalField
+            label="New video every"
+            seconds={slideshow.videoSeconds}
+            setSeconds={slideshow.setVideoSeconds}
+            swap={slideshow.videoSwap}
+          />
+          <Field label="Video width" hint="In pixels. Smaller keeps the slideshow smooth.">
+            <NumberField
+              label="Video width"
+              value={slideshow.videoWidth}
+              onChange={slideshow.setVideoWidth}
+            />
+          </Field>
+          <Field label="Scaling">
+            <Select
+              label="Scaling"
+              value={slideshow.videoScaling}
+              onChange={slideshow.setVideoScaling}
+              options={SCALING_ALGORITHM_OPTIONS.options.map((option) => ({
+                value: String(option.value),
+                label: option.name ?? String(option.value),
+              }))}
+            />
+          </Field>
+        </>
+      ) : null}
+    </>
+  );
+
+  return (
+    <Dialog
+      title="Slideshow"
+      size="large"
+      onClose={slideshow.close}
+      footer={
+        <>
+          {error ? (
+            <span className={cx(s.error, s.footerStart)} role="alert">
+              {error}
+            </span>
+          ) : (
+            <span className={cx(s.note, s.footerStart)}>Leave fullscreen to stop</span>
+          )}
+          <Button variant="solid" onClick={start}>
+            Start
+          </Button>
+        </>
+      }
+    >
+      <div className={s.slideshow}>
+        <SlideshowPreview
+          source={source}
+          video={video}
+          looks={{ seconds: slideshow.seconds, swap: slideshow.swap }}
+          videos={
+            slideshow.randomVideo
+              ? {
+                  seconds: slideshow.videoSeconds,
+                  swap: slideshow.videoSwap,
+                  width: slideshow.videoWidth,
+                  scaling: slideshow.videoScaling,
+                }
+              : null
+          }
+          mix={slideshow.mix}
+        />
+        <Tabs
+          label="Slideshow"
+          value={tab}
+          onChange={(next) => {
+            setTab(next);
+            if (next === "sound") slideshow.listen();
+          }}
+          tabs={[
+            { value: "settings", label: "Settings", content: settings },
+            {
+              value: "sound",
+              label: "Sound",
+              content: (
+                <>
+                  <AudioVizControls channel="screensaver" />
+                  {slideshow.mix ? (
+                    <p className={s.note}>
+                      Each new look gets its own mix. Below is the one for your chain.
+                    </p>
+                  ) : null}
+                  {slideshow.panel}
+                </>
+              ),
+            },
+          ]}
+        />
+      </div>
+    </Dialog>
+  );
+};

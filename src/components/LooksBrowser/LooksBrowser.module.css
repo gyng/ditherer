@@ -1,0 +1,279 @@
+.root {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  /* 142px: the dialog's margins, header, padding and borders. */
+  height: min(720px, calc(100dvh - 142px));
+  min-height: 0;
+}
+
+.toolbar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 24px;
+}
+
+.toolbar .search {
+  flex: 1 1 240px;
+  width: auto;
+  appearance: none;
+}
+
+.views,
+.selects {
+  display: flex;
+  gap: 24px;
+  min-width: 0;
+}
+
+.selects:empty {
+  display: none;
+}
+
+.choice {
+  color: var(--ui-mute);
+}
+
+.choice:hover,
+.choice[aria-pressed="true"] {
+  color: var(--ui-fg);
+}
+
+.panes {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 128px minmax(0, 1fr) 304px;
+  gap: 24px;
+  min-height: 0;
+}
+
+/* The padding keeps focus rings inside the scroll area. */
+.categories {
+  margin: -4px;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  overflow: auto;
+  scrollbar-color: var(--ui-line) transparent;
+  scrollbar-width: thin;
+}
+
+.categories .choice {
+  flex: none;
+  max-width: 100%;
+  text-align: left;
+  white-space: normal;
+}
+
+.results {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-height: 0;
+}
+
+/* Hidden, not removed, so the list keeps its scroll position. */
+.results[inert],
+.toolbar[inert] {
+  visibility: hidden;
+}
+
+.empty {
+  color: var(--ui-mute);
+  overflow-wrap: anywhere;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The padding keeps focus rings inside the scroll area. */
+.grid {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(auto-fill, minmax(144px, 1fr));
+  gap: 16px;
+  align-content: start;
+  width: calc(100% + 8px);
+  min-height: 0;
+  margin: -4px;
+  padding: 4px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-color: var(--ui-line) transparent;
+  scrollbar-width: thin;
+}
+
+.cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  border-radius: 0;
+}
+
+.thumbnail {
+  display: block;
+  aspect-ratio: 8 / 5;
+  overflow: hidden;
+  background: var(--ui-fill);
+}
+
+.thumbnail img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.thumbnail img[data-placeholder] {
+  opacity: 0.35;
+  filter: grayscale(1);
+}
+
+.name {
+  color: var(--ui-mute);
+  overflow-wrap: anywhere;
+}
+
+.cell:hover .name {
+  color: var(--ui-fg);
+}
+
+.cell[aria-selected="true"] .name {
+  color: var(--ui-fg);
+  text-decoration: underline 1px;
+  text-underline-offset: 4px;
+}
+
+.cell[aria-disabled="true"] {
+  cursor: default;
+}
+
+.cell[aria-disabled="true"] .thumbnail {
+  opacity: 0.35;
+}
+
+.details {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* The padding keeps focus rings inside the scroll area. */
+.about {
+  margin: -4px;
+  padding: 4px;
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-color: var(--ui-line) transparent;
+  scrollbar-width: thin;
+}
+
+.about > * {
+  flex: none;
+}
+
+.preview {
+  display: block;
+  align-self: flex-start;
+  max-width: 100%;
+  image-rendering: pixelated;
+}
+
+.title {
+  margin-top: 8px;
+}
+
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.muted {
+  color: var(--ui-mute);
+}
+
+.actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 0 24px;
+  padding-top: 8px;
+}
+
+.quiet {
+  color: var(--ui-mute);
+}
+
+.quiet:hover,
+.quiet[aria-pressed="true"] {
+  color: var(--ui-fg);
+}
+
+.danger {
+  color: var(--ui-danger);
+}
+
+@media (max-width: 960px) {
+  .root {
+    gap: 8px;
+    height: calc(92dvh - 84px - env(safe-area-inset-bottom));
+  }
+
+  .toolbar .search {
+    flex-basis: 100%;
+  }
+
+  .selects {
+    flex: 1;
+    justify-content: flex-end;
+    gap: 16px;
+  }
+
+  .panes {
+    display: flex;
+  }
+
+  .results {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .details {
+    position: absolute;
+    inset: 0;
+    background: var(--ui-bg);
+  }
+
+  .about {
+    flex: 1;
+  }
+
+  .back {
+    flex: none;
+    align-self: flex-start;
+  }
+}

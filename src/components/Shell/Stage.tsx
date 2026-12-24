@@ -1,0 +1,308 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { CSSProperties, MouseEvent } from "react";
+import { SCALING_ALGORITHM } from "@gyng/ditherer-filters";
+import { useFilter } from "context/useFilter";
+import { cx } from "@src/ui/cx";
+import { hasMotion } from "@src/ui/spring";
+import { Icon } from "@src/ui/Icon";
+import { pressPicture } from "./pressPicture";
+import { Dissolve } from "./Dissolve";
+import { fitCanvas, type Size } from "./fit";
+import type { Shown } from "./Readout";
+import type { ShellApp } from "./types";
+import { clampZoom, type ZoomControl } from "./useZoom";
+import { useZoomGestures } from "./useZoomGestures";
+import glitch from "@src/ui/glitch.module.css";
+import s from "./Stage.module.css";
+
+type StageProps = {
+  app: ShellApp;
+  zoom: ZoomControl;
+  sideBySide: boolean;
+  dropping: boolean;
+  /** Reports the space one canvas can fill. */
+  onSpace: (space: { width: number; height: number }) => void;
+  /** Reports what is drawn, and how wide it is on screen. */
+  onShown: (shown: Shown) => void;
+  onContextMenu: (event: MouseEvent) => void;
+};
+
+const GAP = 24;
+
+/** Shows for a moment that a click played or paused. */
+type Mark = { id: number; icon: "play" | "pause" };
+
+/** Keeps a zoomed picture out of the one beside it. */
+const clipTo = (size: Size, space: Size, x: number, y: number, grown: number) => {
+  const across = (size.width - space.width) / 2;
+  const down = (size.height - space.height) / 2;
+  const inset = [down - y, across + x, down + y, across - x];
+  return `inset(${inset.map((side) => `${Math.max(0, side) / grown}px`).join(" ")})`;
+};
+
+export const Stage = ({
+  app,
+  zoom,
+  sideBySide,
+  dropping,
+  onSpace,
+  onShown,
+  onContextMenu,
+}: StageProps) => {
+  const { state } = useFilter();
+  const { canvas, compare, media, video } = app;
+  const [stage, setStage] = useState<HTMLDivElement | null>(null);
+  const [room, setRoom] = useState({ width: 0, height: 0 });
+  const [holding, setHolding] = useState(false);
+  const dismissesRef = useRef(false);
+  const [mark, setMark] = useState<Mark | null>(null);
+  // Counts the files opened, as two can share a name. A video's frames are one file.
+  const openedRef = useRef({ source: null as unknown, count: 0 });
+  const current = state.video ?? state.inputImage;
+  if (openedRef.current.source !== current)
+    openedRef.current = { source: current, count: openedRef.current.count + 1 };
+  const opened = openedRef.current.count;
+  const inputNode = useRef<HTMLCanvasElement | null>(null);
+  const setInput = useCallback(
+    (node: HTMLCanvasElement | null) => {
+      inputNode.current = node;
+      canvas.input(node);
+    },
+    [canvas.input],
+  );
+
+  useEffect(() => {
+    if (!stage) return;
+    const measure = () => {
+      const { paddingLeft, paddingRight, paddingTop, paddingBottom } = getComputedStyle(stage);
+      setRoom({
+        width: stage.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight),
+        height: stage.clientHeight - parseFloat(paddingTop) - parseFloat(paddingBottom),
+      });
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, [stage]);
+
+  const output = state.outputImage
+    ? {
+        width: Math.floor(state.outputImage.width * state.outputScale),
+        height: Math.floor(state.outputImage.height * state.outputScale),
+      }
+    : { width: 0, height: 0 };
+
+  // Two images sit whichever way leaves them larger.
+  const crisp = state.scalingAlgorithm === SCALING_ALGORITHM.PIXELATED;
+  const row = { width: (room.width - GAP) / 2, height: room.height };
+  const column = { width: room.width, height: (room.height - GAP) / 2 };
+  const stacked =
+    sideBySide &&
+    fitCanvas(output, column, 1, false).width > fitCanvas(output, row, 1, false).width;
+  const space = !sideBySide ? room : stacked ? column : row;
+  const fit = fitCanvas(output, space, window.devicePixelRatio, crisp);
+  // Side by side, neither picture may grow over the gap between them.
+  const view = !sideBySide
+    ? space
+    : stacked
+      ? { width: space.width, height: fit.height }
+      : { width: fit.width, height: space.height };
+  zoom.boundsRef.current = {
+    fit,
+    space: view,
+    actual: fit.width ? (state.inputImage?.width ?? fit.width) / fit.width : 1,
+  };
+  // The window or the picture can change size under a zoom.
+  const { factor } = zoom.zoom;
+  const placeOf = () => {
+    const at = clampZoom(zoom.zoomRef.current, fit, view, true);
+    const give = zoom.giveRef.current;
+    return { x: at.x + give.x, y: at.y + give.y };
+  };
+  const size = { width: fit.width * factor, height: fit.height * factor };
+  const spills = size.width > view.width + 1 || size.height > view.height + 1;
+  const shrunk = size.width < output.width / Math.max(window.devicePixelRatio, 1);
+
+  useEffect(() => onSpace(space), [onSpace, space.width, space.height]);
+  useEffect(
+    () => onShown({ width: size.width, result: output }),
+    [onShown, size.width, output.width, output.height],
+  );
+
+  const style: CSSProperties = {
+    width: size.width,
+    height: size.height,
+    imageRendering: crisp && !shrunk ? "pixelated" : "auto",
+  };
+  // Takes the place of the size that fits, so that zooming moves nothing around it.
+  const placed: CSSProperties = {
+    width: size.width,
+    height: size.height,
+    margin: `${(fit.height - size.height) / 2}px ${(fit.width - size.width) / 2}px`,
+  };
+  // Its place is not in the styles above: it is painted for each step of a drag as well.
+  const paint = () => {
+    const { x, y } = placeOf();
+    // What it has grown by since its styles were set.
+    const grown = zoom.zoomRef.current.factor / factor;
+    const now = { width: size.width * grown, height: size.height * grown };
+    const moved = !canvas.fullscreen && Boolean(x || y || grown !== 1);
+    const clipped = !canvas.fullscreen && sideBySide && (spills || moved);
+    for (const node of [inputNode.current, canvas.frame.current]) {
+      if (!node) continue;
+      node.style.transform = moved ? `translate(${x}px, ${y}px) scale(${grown})` : "";
+      node.style.clipPath = clipped ? clipTo(now, view, x, y, grown) : "";
+    }
+  };
+  useLayoutEffect(() => {
+    zoom.paintRef.current = paint;
+    paint();
+  });
+  const { space: spaceHeld, panning } = useZoomGestures(
+    stage,
+    zoom,
+    !canvas.fullscreen && size.width > 0,
+    (target) => {
+      const picture =
+        target === inputNode.current || !stage ? inputNode.current : canvas.frame.current;
+      const box = (picture ?? stage)?.getBoundingClientRect();
+      const { x, y } = placeOf();
+      return box
+        ? { x: box.left + box.width / 2 - x, y: box.top + box.height / 2 - y }
+        : { x: 0, y: 0 };
+    },
+  );
+  const resetZoom = zoom.reset;
+  useEffect(resetZoom, [resetZoom, opened, sideBySide]);
+  const setOriginal = compare.setOriginal;
+  useEffect(() => setOriginal(false), [setOriginal, opened]);
+  const outputStyle: CSSProperties = canvas.fullscreen
+    ? { objectFit: canvas.fullscreenMode, imageRendering: crisp ? "pixelated" : "auto" }
+    : style;
+  // Named from the result itself: one from before a change can still arrive after it.
+  const look = [opened, ...(state.stepTimes ?? []).map((step) => step.name)].join();
+  const original = compare.original && !canvas.fullscreen;
+  const comparing = compare.enabled && !canvas.fullscreen;
+  const split = holding || original ? 100 : compare.position;
+
+  return (
+    <div
+      ref={setStage}
+      className={cx(s.stage, stacked && s.stacked)}
+      data-pannable={size.width > 0 && !canvas.fullscreen}
+      data-space={spaceHeld}
+      data-playable={Boolean(state.video) && !canvas.fullscreen}
+      data-panning={panning}
+      // The browser would drag what is selected, and the picture would stay behind.
+      onDragStart={(event) => event.preventDefault()}
+      onContextMenu={canvas.fullscreen || !state.inputImage ? undefined : onContextMenu}
+      onPointerDownCapture={() => {
+        dismissesRef.current = Boolean(
+          document.querySelector('[data-part="surface"][data-state="open"]:not([role="tooltip"])'),
+        );
+      }}
+      onClick={(event) => {
+        // A click that closes a menu does only that.
+        if (dismissesRef.current) return;
+        if (!state.video || !(event.target instanceof HTMLCanvasElement) || !stage) return;
+        const picture =
+          event.target === inputNode.current ? inputNode.current : canvas.frame.current;
+        if (picture && hasMotion(picture)) {
+          const box = picture.getBoundingClientRect();
+          if (!canvas.fullscreen) pressPicture(picture, box, event);
+          setMark((last) => ({ id: (last?.id ?? 0) + 1, icon: video.paused ? "play" : "pause" }));
+        }
+        video.toggle();
+      }}
+    >
+      <canvas
+        ref={setInput}
+        className={s.canvas}
+        style={{ ...style, ...placed }}
+        hidden={!sideBySide}
+        role="img"
+        aria-label="Original"
+      />
+      <div
+        ref={canvas.frame}
+        tabIndex={-1}
+        className={cx(
+          s.frame,
+          canvas.fullscreen && s.fullscreen,
+          canvas.cursorHidden && s.cursorHidden,
+        )}
+        style={canvas.fullscreen ? undefined : placed}
+      >
+        <canvas
+          ref={canvas.output}
+          className={s.canvas}
+          style={outputStyle}
+          role="img"
+          aria-label="Result"
+          aria-hidden={original || undefined}
+        />
+        <Dissolve image={state.outputImage} look={look} style={outputStyle} />
+        {comparing || original ? (
+          <canvas
+            ref={canvas.comparison}
+            className={cx(s.canvas, s.original)}
+            style={{ ...style, clipPath: `inset(0 ${100 - split}% 0 0)` }}
+            {...(original ? { role: "img", "aria-label": "Original" } : { "aria-hidden": true })}
+          />
+        ) : null}
+        {original ? (
+          <span aria-hidden="true" className={s.badge}>
+            Original
+          </span>
+        ) : null}
+        {comparing && !original ? (
+          <>
+            <span className={s.divider} style={{ left: `${split}%` }} aria-hidden="true" />
+            <input
+              type="range"
+              className={s.split}
+              min={0}
+              max={100}
+              value={compare.position}
+              onChange={(event) => compare.setPosition(Number(event.target.value))}
+              onKeyDown={(event) => {
+                if (event.key === " ") {
+                  event.preventDefault();
+                  setHolding(true);
+                }
+              }}
+              onKeyUp={() => setHolding(false)}
+              onBlur={() => setHolding(false)}
+              aria-label="Original and result split. Hold Space for the original."
+            />
+          </>
+        ) : null}
+        {mark ? (
+          <span
+            key={mark.id}
+            aria-hidden="true"
+            className={s.mark}
+            onAnimationEnd={() => setMark(null)}
+          >
+            <Icon name={mark.icon} />
+          </span>
+        ) : null}
+        {canvas.overlay}
+      </div>
+      {!state.inputImage && !media.loading ? (
+        <button
+          type="button"
+          className={s.empty}
+          onClick={() => media.fileInputRef.current?.click()}
+        >
+          Open, drop or paste an image or video
+        </button>
+      ) : null}
+      {dropping ? (
+        <div className={s.drop}>
+          <span className={glitch.arrive}>Drop to open</span>
+        </div>
+      ) : null}
+    </div>
+  );
+};

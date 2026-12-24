@@ -1,0 +1,68 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  width: min(360px, 100vw - 34px);
+  max-height: min(480px, 60dvh);
+  padding: 8px 16px 8px 32px;
+}
+
+/* Room around the rows for the grip and a lifted row, which scrolling would clip. */
+.list {
+  margin: -8px -16px 0 -32px;
+  padding: 8px 16px 8px 32px;
+  list-style: none;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--ui-row);
+}
+
+.handle {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  align-self: stretch;
+  min-width: 0;
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row[data-off="true"] .name {
+  color: var(--ui-mute);
+  text-decoration: line-through;
+}
+
+.add {
+  flex: none;
+  align-self: start;
+}
+
+.note {
+  color: var(--ui-mute);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+@media (max-width: 960px), (pointer: coarse) {
+  .row {
+    gap: 0;
+  }
+}

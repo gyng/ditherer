@@ -1,8 +1,12 @@
+import { resolveRegisteredFilter } from "utils/registeredFilters";
+
 export type SerializedOptionMap = Record<string, unknown>;
 export type SerializedAudioVizConnection = {
   k: string;
   o: string;
   w: number;
+  /** Set when the connection is switched off. */
+  x?: 1;
 };
 
 export type SerializedAudioVizModulation = {
@@ -36,6 +40,8 @@ export interface SerializedChainEntry {
   o?: SerializedOptionMap;
   e?: boolean;
   m?: SerializedAudioVizModulation;
+  /** Resolution, where it is not left to be chosen. */
+  s?: number;
 }
 
 export interface ShareStateV1 {
@@ -85,4 +91,17 @@ export const hasV1SelectedState = (value: unknown): value is ShareStateV1 => {
   if (!isRecord(value) || !isRecord(value.selected)) return false;
   const filter = value.selected.filter;
   return isRecord(filter) && typeof filter.name === "string" && filter.name.length > 0;
+};
+
+/** Throws unless the text holds a project with a known filter, for what a person gives. */
+export const assertProject = (json: string) => {
+  const data: unknown = JSON.parse(json);
+  const names = isShareStateV2(data)
+    ? data.chain.map((entry: unknown) => (isRecord(entry) ? entry.n : null))
+    : hasV1SelectedState(data)
+      ? [data.selected.filter.name]
+      : null;
+  if (!names) throw new Error("It is not a Ditherer project.");
+  if (!names.some((name) => resolveRegisteredFilter(name)))
+    throw new Error("It has no filters that this version knows.");
 };

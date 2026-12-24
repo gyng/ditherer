@@ -361,6 +361,17 @@ describe("filters reducer — LOAD_STATE v1 (selected format)", () => {
     expect(state.chain[0].filter.options).not.toHaveProperty("downsampleFactor");
   });
 
+  it.each([null, 5])("keeps the filter's own palette when the saved one is %s", (palette) => {
+    const saved = { name: "Floyd-Steinberg", options: { palette } };
+    for (const data of [
+      { selected: { filter: saved } },
+      { v: 2, chain: [{ n: saved.name, o: saved.options }] },
+    ]) {
+      const result = reducer(initialState, { type: "LOAD_STATE", data: data as never });
+      expect(result.chain[0].filter.options?.palette).toHaveProperty("getColor");
+    }
+  });
+
   it("returns prior state when the v1 selected filter name is unknown", () => {
     const prior = reducer(initialState, { type: "__INIT__" } as never);
     const result = reducer(prior, {
@@ -414,5 +425,23 @@ describe("filters reducer — palette guards", () => {
     expect(result).toBe(prior);
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
+  });
+});
+
+describe("filters reducer — LOAD_STATE palettes", () => {
+  const load = (palette: object) =>
+    reducer(initialState, {
+      type: "LOAD_STATE",
+      data: { v: 2, chain: [{ n: "Floyd-Steinberg", o: { palette } }] },
+    } as never).chain[0].filter.options?.palette as { name: string; options: object };
+
+  it("keeps a palette other than the filter's own", () => {
+    const colors = [
+      [0, 0, 0, 255],
+      [255, 176, 0, 255],
+    ];
+    const palette = load({ name: "User/Adaptive", options: { colors } });
+    expect(palette.name).toBe("User/Adaptive");
+    expect(palette.options).toEqual({ colors });
   });
 });

@@ -1,0 +1,168 @@
+/* The height is fixed so the search field stays put while results change. */
+.surface {
+  width: min(340px, 100vw - 16px);
+  height: min(520px, var(--radix-popover-content-available-height, 520px));
+}
+
+.command {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.command .input {
+  flex: none;
+  width: 100%;
+  height: calc(var(--ui-field) + 8px);
+  padding: 0 12px;
+  border: 0;
+  border-bottom: 1px solid var(--ui-line);
+  border-radius: 0;
+  background: none;
+}
+
+/* The only field in the popover, always focused while it is open. */
+.command .input:focus-visible {
+  outline: none;
+}
+
+.chips {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 8px 8px 4px;
+}
+
+.chip {
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--ui-line);
+  border-radius: 12px;
+  color: var(--ui-mute);
+  font-size: var(--ui-small);
+  line-height: 1;
+  transition:
+    background var(--ui-quick),
+    color var(--ui-quick);
+}
+
+.chip:hover {
+  color: var(--ui-fg);
+}
+
+.chip[aria-pressed="true"] {
+  border-color: var(--ui-fg);
+  background: var(--ui-fg);
+  color: var(--ui-bg);
+}
+
+/* One line to swipe through, at a size for fingers. */
+@media (max-width: 960px), (pointer: coarse) {
+  .chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+
+  /* Stays in reach, and covers the others as they pass. */
+  .all {
+    position: sticky;
+    left: -8px;
+    z-index: 1;
+    flex: none;
+    margin: 0 -4px 0 -8px;
+    padding: 0 4px 0 8px;
+    background: var(--ui-raised);
+  }
+
+  .chip {
+    flex: none;
+    height: 44px;
+    padding: 0 14px;
+    border-radius: 22px;
+  }
+}
+
+.list {
+  flex: 1;
+  min-height: 0;
+  padding: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: var(--ui-row);
+  padding: 3px 8px 3px 4px;
+  border-radius: var(--ui-radius);
+  cursor: pointer;
+  user-select: none;
+}
+
+.item[data-selected="true"] {
+  background: var(--ui-fill);
+}
+
+.item[data-disabled="true"] {
+  color: var(--ui-mute);
+  cursor: default;
+}
+
+.name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.picture {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 48px;
+  height: 30px;
+  border-radius: calc(var(--ui-radius) / 2);
+}
+
+.text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note {
+  flex: none;
+  color: var(--ui-mute);
+}
+
+.random {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.empty {
+  padding: 8px;
+  color: var(--ui-mute);
+}
+
+/* On phones, sit at the top of the screen so the keyboard never covers it. */
+@media (max-width: 600px) {
+  :global([data-radix-popper-content-wrapper]):has(> .surface) {
+    /* biome-ignore lint/complexity/noImportantStyles: overrides Radix inline positioning. */
+    top: 8px !important;
+    /* biome-ignore lint/complexity/noImportantStyles: overrides Radix inline positioning. */
+    left: 8px !important;
+    /* biome-ignore lint/complexity/noImportantStyles: overrides Radix inline positioning. */
+    transform: none !important;
+  }
+
+  .surface {
+    width: calc(100vw - 16px);
+    height: 50dvh;
+  }
+}

@@ -1,0 +1,174 @@
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { useHistory } from "components/App/useHistory";
+import type { FilterActions, FilterState } from "context/filterContextValue";
+import { getGlobalAudioVizModulation, setGlobalAudioVizModulation } from "utils/audioVizBridge";
+
+type Look = { steps: string[]; scale: number; randomCycleSeconds?: number | null };
+
+beforeAll(() => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+});
+
+let history: ReturnType<typeof useHistory>;
+let look: Look;
+let root: Root;
+
+const render = () => act(() => root.render(<Probe />));
+const actions = {
+  exportState: ({ chain, scale }: FilterState) =>
+    JSON.stringify({
+      steps: chain.map((entry) => entry.displayName),
+      scale,
+      mix: getGlobalAudioVizModulation("chain"),
+    }),
+  importState: (snapshot: string) => {
+    const { mix, ...rest } = JSON.parse(snapshot);
+    look = rest;
+    setGlobalAudioVizModulation("chain", mix);
+  },
+} as unknown as FilterActions;
+
+const Probe = () => {
+  const { steps, ...settings } = look;
+  // Loading a snapshot gives steps new ids, as the app does.
+  const chain = steps.map((displayName) => ({ id: displayName, displayName, enabled: true }));
+  const state = { ...settings, chain: useStable(chain) } as unknown as FilterState;
+  history = useHistory(state, { current: actions });
+  return null;
+};
+
+/** Keeps a chain's identity between renders, as the reducer does. */
+let lastChain: unknown[] = [];
+const useStable = <T,>(chain: T[]) => {
+  if (JSON.stringify(chain) !== JSON.stringify(lastChain)) lastChain = chain;
+  return lastChain as T[];
+};
+
+const edit = (change: Partial<Look>) => {
+  look = { ...look, ...change };
+  render();
+};
+const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+const go = (offset: -1 | 1) => {
+  act(() => history.restoreHistory(offset));
+  render();
+  wait(1000);
+};
+const undo = () => go(-1);
+const redo = () => go(1);
+
+describe("useHistory", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    look = { steps: ["A"], scale: 1 };
+    lastChain = [];
+    setGlobalAudioVizModulation("chain", null);
+    root = createRoot(document.createElement("div"));
+    render();
+    wait(1000);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    setGlobalAudioVizModulation("chain", null);
+    vi.useRealTimers();
+  });
+
+  it("joins settings changed in quick succession, and separates later ones", () => {
+    expect(history.canUndo).toBe(false);
+    edit({ scale: 2 });
+    wait(100);
+    edit({ scale: 3 });
+    wait(1000);
+    edit({ scale: 4 });
+    wait(1000);
+
+    undo();
+    expect(look.scale).toBe(3);
+    undo();
+    expect(look.scale).toBe(1);
+    expect(history.canUndo).toBe(false);
+    redo();
+    redo();
+    expect(look.scale).toBe(4);
+    expect(history.canRedo).toBe(false);
+  });
+
+  it("gives every chain edit its own step, and an unsettled setting too", () => {
+    edit({ scale: 2 });
+    edit({ steps: ["A", "B"] });
+    edit({ steps: ["B", "A"] });
+    undo();
+    expect(look.steps).toEqual(["A", "B"]);
+    undo();
+    expect(look).toEqual({ steps: ["A"], scale: 2 });
+    undo();
+    expect(look).toEqual({ steps: ["A"], scale: 1 });
+  });
+
+  it("undoes an edit that has not settled yet", () => {
+    edit({ scale: 2 });
+    undo();
+    expect(look.scale).toBe(1);
+    redo();
+    expect(look.scale).toBe(2);
+  });
+
+  it("drops what was undone once something else is edited", () => {
+    edit({ steps: ["A", "B"] });
+    undo();
+    edit({ steps: ["A", "C"] });
+    expect(history.canRedo).toBe(false);
+    undo();
+    expect(look.steps).toEqual(["A"]);
+  });
+
+  it("makes a run of random chains one step", () => {
+    edit({ randomCycleSeconds: 1, steps: ["B"] });
+    edit({ steps: ["C"] });
+    edit({ steps: ["D"] });
+    undo();
+    expect(look.steps).toEqual(["A"]);
+  });
+
+  it("keeps an edit made right after an undo as its own step", () => {
+    edit({ steps: ["A", "B"] });
+    edit({ scale: 2 });
+    wait(1000);
+    act(() => history.restoreHistory(-1));
+    render();
+    edit({ scale: 3 });
+    wait(1000);
+    expect(history.canRedo).toBe(false);
+    undo();
+    expect(look).toMatchObject({ steps: ["A", "B"], scale: 1 });
+  });
+
+  it("makes a mix edit its own step, and adds a mix made for a new chain to that chain's step", () => {
+    const mix = (weight: number) =>
+      act(() =>
+        setGlobalAudioVizModulation("chain", {
+          connections: [{ metric: "bass", target: "A:scale", weight }],
+          normalizedMetrics: [],
+        }),
+      );
+    mix(0.5);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(history.canUndo).toBe(true);
+    undo();
+    expect(history.canUndo).toBe(false);
+
+    edit({ steps: ["A", "B"] });
+    history.mixFollowsChainRef.current = true;
+    mix(0.7);
+    history.mixFollowsChainRef.current = false;
+    // Still one step: the chain and its mix.
+    undo();
+    expect(look.steps).toEqual(["A"]);
+    expect(history.canUndo).toBe(false);
+    redo();
+    expect(getGlobalAudioVizModulation("chain")?.connections[0]?.weight).toBe(0.7);
+  });
+});

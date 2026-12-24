@@ -1,0 +1,357 @@
+.shell {
+  display: grid;
+  /* Apart, as the build drops the areas from a shorthand that has a variable. */
+  grid-template-areas:
+    "stage column"
+    "transport transport"
+    "line line";
+  grid-template-rows: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) var(--ui-column);
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.stage {
+  grid-area: stage;
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+}
+
+.column {
+  grid-area: column;
+  min-height: 0;
+  /* Room on the left for the grips and for a lifted row. */
+  padding: 24px 24px 24px 36px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
+
+/* A docked dialog is right on top of the column, so nothing else moves. */
+:global(body:has([data-docked="true"])) .column {
+  visibility: hidden;
+}
+
+.transport {
+  grid-area: transport;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 0 24px;
+}
+
+.transport button {
+  flex: none;
+}
+
+.play {
+  min-width: 40px;
+}
+
+.quiet {
+  color: var(--ui-mute);
+}
+
+.quiet:hover:not(:disabled) {
+  color: var(--ui-fg);
+}
+
+.withIcon {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.steady {
+  text-align: center;
+}
+
+.steady::after {
+  content: attr(data-widest);
+  display: block;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
+.speed {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  width: 184px;
+}
+
+.rates {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.rates [aria-pressed="true"] {
+  text-decoration-color: currentcolor;
+}
+
+.rates [aria-pressed="false"] {
+  color: var(--ui-mute);
+}
+
+.speedHint {
+  grid-column: 1 / -1;
+  color: var(--ui-mute);
+}
+
+.time {
+  flex: none;
+  color: var(--ui-mute);
+  white-space: nowrap;
+}
+
+.extras,
+.steps,
+.whilePlaying {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.live {
+  flex: 1;
+  color: var(--ui-mute);
+}
+
+.line {
+  grid-area: line;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  min-height: 56px;
+  padding: 0 24px;
+}
+
+.file {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: var(--ui-row);
+}
+
+/* Belongs to the name before it. */
+.showOriginal {
+  flex: none;
+  margin-left: -16px;
+  color: var(--ui-mute);
+}
+
+.showOriginal:is(:hover, [aria-pressed="true"]) {
+  color: var(--ui-fg);
+}
+
+.showOriginal[aria-pressed="true"] {
+  background: var(--ui-fill);
+}
+
+.fileName {
+  min-width: 0;
+  overflow: hidden;
+  text-decoration: underline 1px;
+  text-overflow: ellipsis;
+  text-underline-offset: 4px;
+  white-space: nowrap;
+}
+
+.readout {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  white-space: nowrap;
+}
+
+.quality {
+  flex: none;
+  color: var(--ui-mute);
+}
+
+.quality:is(:hover, [data-state="open"]) {
+  color: var(--ui-fg);
+}
+
+.zoomButtons {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.zoom {
+  min-width: 5ch;
+  color: var(--ui-mute);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.zoom:is(:hover, [data-state="open"]) {
+  color: var(--ui-fg);
+}
+
+.sizes {
+  display: flex;
+  gap: 12px;
+  color: var(--ui-mute);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.srOnly {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.notice {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ui-mute);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notice:not(:empty) {
+  animation: notice-in calc(var(--ui-quick) * 1.5) var(--ui-ease);
+}
+
+@keyframes notice-in {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+
+.notice[data-tone="error"] {
+  color: var(--ui-danger);
+  white-space: normal;
+}
+
+.tools,
+.actions {
+  display: flex;
+  flex: none;
+  gap: 24px;
+}
+
+.actions {
+  margin-left: auto;
+}
+
+.fileInput {
+  display: none;
+}
+
+/* A notice needs the room. All of these are in the Menu too. */
+@media (max-width: 1200px) {
+  .line[data-crowded="true"] .quality {
+    display: none;
+  }
+}
+
+@media (max-width: 960px) {
+  .shell {
+    grid-template:
+      "stage" minmax(120px, 46dvh)
+      "transport" auto
+      "column" minmax(0, 1fr)
+      "line" auto / minmax(0, 1fr);
+    height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  }
+
+  .column {
+    padding: 8px 16px;
+  }
+
+  .transport {
+    gap: clamp(8px, 4vw - 4px, 16px);
+    padding: 0 16px;
+  }
+
+  .duration {
+    display: none;
+  }
+
+  .extras {
+    display: grid;
+    align-items: center;
+  }
+
+  .steps,
+  .whilePlaying {
+    grid-area: 1 / 1;
+    justify-content: flex-end;
+  }
+
+  .transport[data-paused="false"] .steps,
+  .transport[data-paused="true"] .whilePlaying {
+    visibility: hidden;
+  }
+
+  .line {
+    gap: 16px;
+    padding: 0 16px;
+    border-top: 1px solid var(--ui-line);
+  }
+
+  .tools,
+  .actions {
+    gap: 16px;
+  }
+
+  .file {
+    justify-content: center;
+    min-width: 24px;
+  }
+
+  .fileName,
+  .readout,
+  .quality,
+  .line[data-crowded="true"] .tools {
+    display: none;
+  }
+}
+
+/* The name of the file comes first. */
+@media (max-width: 1240px) {
+  .sizes {
+    display: none;
+  }
+}
+
+@media (max-width: 1080px) {
+  .readout {
+    display: none;
+  }
+}
+
+/* These are in the Menu too. */
+@media (max-width: 480px) {
+  .share {
+    display: none;
+  }
+
+  .line,
+  .tools,
+  .actions {
+    gap: 8px;
+  }
+
+  .showOriginal {
+    margin-left: -8px;
+  }
+}
+
+@media (max-width: 370px) {
+  .tools {
+    display: none;
+  }
+}

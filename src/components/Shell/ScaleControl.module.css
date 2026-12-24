@@ -1,0 +1,32 @@
+.control {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.scale {
+  width: 72px;
+  text-align: right;
+}
+
+.row,
+.presets {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.presets button {
+  color: var(--ui-mute);
+}
+
+.presets button:hover,
+.presets button[aria-pressed="true"] {
+  color: var(--ui-fg);
+}
+
+.hint {
+  color: var(--ui-mute);
+  font-size: var(--ui-small);
+  line-height: 16px;
+}

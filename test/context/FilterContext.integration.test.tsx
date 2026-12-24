@@ -3,7 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FilterProvider } from "context/FilterContext";
 import { FilterContext, type FilterContextValue } from "context/filterContextValue";
-import { filterIndex } from "@gyng/ditherer-filters";
+import { filterIndex, filterList } from "@gyng/ditherer-filters";
 import type { FilterDefinition } from "filters/types";
 import { getGlobalAudioVizModulation, setGlobalAudioVizModulation } from "utils/audioVizBridge";
 import { applyAudioModulationToOptions } from "utils/autoViz";
@@ -210,6 +210,36 @@ describe("FilterProvider action contract", () => {
     await flush(() => latest.actions.importState(json));
     expect(latest.state.chain).toHaveLength(1);
     expect(latest.state.chain[0]).toMatchObject({ id: entryId, enabled: false });
+  });
+
+  it("keeps the resolution chosen for a filter, and leaves Auto out", async () => {
+    const entryId = latest.state.chain[0].id;
+    expect(latest.state.chain[0]).not.toHaveProperty("resolution");
+    await flush(() => latest.actions.chainSetResolution(entryId, 0.5));
+    const json = latest.actions.exportState(latest.state);
+    await flush(() => latest.actions.chainSetResolution(entryId, null));
+    expect(latest.state.chain[0]).not.toHaveProperty("resolution");
+
+    await flush(() => latest.actions.importState(json));
+    expect(latest.state.chain[0].resolution).toBe(0.5);
+
+    const odd = JSON.parse(json);
+    odd.chain[0].s = 40;
+    await flush(() => latest.actions.importState(JSON.stringify(odd)));
+    expect(latest.state.chain[0]).not.toHaveProperty("resolution");
+  });
+
+  it("brings back entries that share a filter but start from other settings", async () => {
+    const entry = filterList.find(({ displayName }) => displayName === "E-ink (grayscale)")!;
+    await flush(() => latest.actions.selectFilter(entry.displayName, entry));
+    const { mode } = latest.state.chain[0].filter.options!;
+    expect(mode).not.toBe(filterIndex[entry.filter.name].options!.mode);
+
+    await flush(() =>
+      latest.actions.importState(latest.actions.exportState(latest.state, { forUndo: true })),
+    );
+    expect(latest.state.chain[0].displayName).toBe(entry.displayName);
+    expect(latest.state.chain[0].filter.options!.mode).toBe(mode);
   });
 
   it("round-trips single-entry per-entry and ID-qualified global modulation through v2", async () => {

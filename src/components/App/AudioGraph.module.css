@@ -1,0 +1,197 @@
+.add,
+.note {
+  color: var(--ui-mute);
+}
+
+.add {
+  margin: 4px 0 8px;
+}
+
+.add:hover {
+  color: var(--ui-fg);
+}
+
+.graph {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(80px, 25%) minmax(48px, 1fr) minmax(0, 48%);
+  user-select: none;
+}
+
+.column,
+.lines {
+  grid-row: 1 / -1;
+}
+
+.column {
+  display: grid;
+  grid-template-rows: subgrid;
+  min-width: 0;
+}
+
+.lines {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.sound,
+.setting {
+  position: relative;
+  /* Clear of the editor when focus scrolls to it. */
+  scroll-margin-bottom: calc(var(--ui-row) + 100px);
+  min-width: 0;
+  text-align: left;
+}
+
+/* Clear of the round port at the edge that faces the lines. */
+.sound {
+  display: grid;
+  align-content: center;
+  gap: 2px;
+  padding-right: 14px;
+}
+
+.setting {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 14px;
+}
+
+.sound::after,
+.setting::before {
+  content: "";
+  position: absolute;
+  top: calc(50% - 4px);
+  z-index: 1;
+  width: 8px;
+  height: 8px;
+  border: 1px solid var(--ui-fg);
+  border-radius: 50%;
+  background: var(--ui-bg);
+  transition: scale var(--ui-bounce);
+}
+
+.sound::after {
+  right: -4px;
+}
+
+.setting::before {
+  left: -4px;
+}
+
+.setting[data-connected="true"]::before,
+.sound:is(:hover, [aria-pressed="true"])::after,
+.setting:is(:hover, [aria-pressed="true"])::before {
+  background: var(--ui-fg);
+}
+
+.sound:hover::after,
+.setting:hover::before {
+  scale: 1.4;
+}
+
+.setting:not([data-connected="true"], :hover, [aria-pressed="true"]) {
+  color: var(--ui-mute);
+}
+
+/* Pressing one picks it, and pulling draws a line from it. */
+.sound,
+.setting {
+  cursor: grab;
+}
+
+:is(.sound, .setting):active {
+  cursor: grabbing;
+}
+
+.label,
+.filter {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.setting .label {
+  flex: 1;
+}
+
+:is(.sound, .setting)[aria-pressed="true"] .label {
+  text-decoration: underline 1px;
+  text-underline-offset: 4px;
+}
+
+.filter {
+  align-self: end;
+  padding: 0 0 4px 14px;
+  color: var(--ui-mute);
+}
+
+.line {
+  cursor: pointer;
+}
+
+.line:focus {
+  outline: none;
+}
+
+.hit,
+.stroke {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+
+.hit {
+  stroke: transparent;
+  stroke-width: 16px;
+  pointer-events: stroke;
+}
+
+@media (pointer: coarse) {
+  .hit {
+    stroke-width: 32px;
+  }
+}
+
+.stroke {
+  stroke: var(--ui-fg);
+  pointer-events: none;
+}
+
+.line:hover .stroke {
+  stroke-opacity: 1;
+}
+
+.line:focus-visible .hit {
+  stroke: var(--ui-fill);
+}
+
+.line:focus-visible .stroke {
+  stroke-opacity: 1;
+}
+
+/* In reach however long the chain is. */
+.editor {
+  position: sticky;
+  bottom: calc(-1 * var(--dialog-pad));
+  z-index: 2;
+  min-height: calc(var(--ui-row) + 36px);
+  margin: 16px 0 calc(-1 * var(--dialog-pad));
+  padding: 8px 0 var(--dialog-pad);
+  border-top: 1px solid var(--ui-line);
+  background: var(--ui-bg);
+}
+
+/* A title cannot be read by touch, so names take two lines instead. */
+@media (max-width: 960px), (pointer: coarse) {
+  .graph {
+    grid-template-columns: minmax(104px, 28%) minmax(40px, 1fr) minmax(0, 48%);
+  }
+
+  .sound .label {
+    line-height: 1.1;
+    white-space: normal;
+  }
+}

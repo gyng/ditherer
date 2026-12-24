@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <title>ＤＩＴＨＥＲＥＲ ▓▒░</title>
+    <title>Ditherer</title>
     <meta charset="utf-8" />
     <meta http-equiv="Content-Language" content="en" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -31,37 +31,308 @@
 
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
     <link rel="manifest" href="site.webmanifest" />
+    <script>
+      // Pick the interface before first paint. Mirrors applyTheme in src/ui/skin.ts.
+      (function () {
+        var theme = null;
+        try {
+          theme = localStorage.getItem("ditherer-theme");
+        } catch (e) {}
+        var root = document.documentElement;
+        var match = /^(?:(modern|light|dark|xp|aero|aqua)|default$|rainy-day$|win98-)/.exec(
+          theme || "",
+        );
+        root.dataset.theme = match ? theme : "modern";
+        root.dataset.skin = !match
+          ? "modern"
+          : /^(?:light|dark)$/.test(match[1])
+            ? "modern"
+            : match[1] || "win98";
+      })();
+    </script>
+    <style>
+      body {
+        background: rgb(38, 38, 38);
+      }
+      /* Said outright, as the build turns light-dark() into something that needs it. */
+      html {
+        color-scheme: light;
+      }
+      [data-skin="modern"] {
+        color-scheme: light dark;
+      }
+      [data-skin="modern"]:is([data-theme="modern-light"], [data-theme^="light-"]) {
+        color-scheme: light;
+      }
+      [data-skin="modern"]:is([data-theme="modern-dark"], [data-theme^="dark-"]) {
+        color-scheme: dark;
+      }
+      /* No weight, so the theme's own background wins once styles load. */
+      :where([data-skin="modern"]) body {
+        background: light-dark(#fff, #0c0c0c);
+      }
+
+      /* The loading screen. Its motion is all transform and opacity, which the browser
+         runs apart from the page's own code, so it goes on while that code is starting. */
+      #boot {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: grid;
+        place-content: center;
+        gap: 16px;
+        background: var(--ui-bg, light-dark(#fff, #0c0c0c));
+        color: var(--ui-fg, light-dark(#0c0c0c, #ededed));
+        font: 400 16px/20px var(--ui-wordmark, "GeistPixelWordmark", ui-monospace, monospace);
+        text-align: center;
+        pointer-events: none;
+        transition: opacity 140ms;
+      }
+      #boot[data-failed] {
+        padding: 24px;
+        font-family: system-ui, sans-serif;
+        pointer-events: auto;
+      }
+      #boot button {
+        justify-self: center;
+        min-height: 44px;
+        padding: 0 16px;
+        border: 1px solid;
+        border-radius: 6px;
+        background: none;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+      }
+      #boot-name i {
+        display: inline-block;
+        font-style: normal;
+      }
+      /* Two animations, as only the first goes on while the page's code is busy. */
+      #boot-name i {
+        --turn: calc(1300ms + mod(var(--i) * 5, 7) * 130ms);
+        --wait: calc(mod(var(--i) * 3, 8) * 170ms);
+        animation:
+          boot-slip var(--turn) step-end var(--wait) infinite,
+          boot-shape var(--turn) step-end var(--wait) infinite;
+      }
+      @keyframes boot-slip {
+        0% {
+          transform: translate(2px, 0);
+        }
+        8% {
+          transform: translate(-2px, 1px);
+        }
+        16% {
+          opacity: 0.4;
+          transform: translate(1px, -1px);
+        }
+        24% {
+          opacity: 1;
+          transform: none;
+        }
+      }
+      @keyframes boot-shape {
+        0% {
+          font-variation-settings: "ELSH" 80;
+        }
+        8% {
+          font-variation-settings: "ELSH" 60;
+        }
+        16% {
+          font-variation-settings: "ELSH" 40;
+        }
+        24% {
+          font-variation-settings: "ELSH" 20;
+        }
+        34%,
+        100% {
+          font-variation-settings: "ELSH" 1;
+        }
+      }
+      /* Each letter breaks up in its own time, through the shapes the font can draw. */
+      #boot[data-leaving] #boot-name i {
+        animation: boot-out calc(200ms + mod(var(--i) * 5, 7) * 20ms) step-end
+          calc(mod(var(--i) * 3, 8) * 15ms) forwards;
+      }
+      #boot[data-leaving] #boot-bar {
+        opacity: 0;
+        transition: opacity 200ms;
+      }
+      @keyframes boot-out {
+        0% {
+          translate: 2px 0;
+          font-variation-settings: "ELSH" 20;
+        }
+        20% {
+          translate: -2px 1px;
+          font-variation-settings: "ELSH" 40;
+        }
+        40% {
+          opacity: 0.4;
+          translate: 1px -2px;
+          font-variation-settings: "ELSH" 60;
+        }
+        60% {
+          opacity: 1;
+          translate: -3px 0;
+          font-variation-settings: "ELSH" 80;
+        }
+        80%,
+        100% {
+          opacity: 0;
+        }
+      }
+      #boot[data-done] {
+        opacity: 0;
+      }
+      #boot > * {
+        /* A quick start should not flash a loader. */
+        animation: boot-in 200ms 150ms backwards;
+      }
+      #boot-bar {
+        width: 180px;
+        justify-self: center;
+      }
+      @keyframes boot-in {
+        from {
+          opacity: 0;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #boot-name i {
+          animation: none;
+        }
+        #boot {
+          transition: none;
+        }
+      }
+    </style>
+    <style data-inline="src/ui/progressBar.css"></style>
   </head>
 
-  <body style="background-color: rgba(38, 38, 38)">
-    <div id="root" style="height: 100%">
-      <div style="font-family: monospace; color: white">
-        <div>プロテクトメモリが最低１Ｍ以上必要です。</div>
-        <div>
-          ＶＥＭ４８６ Ｖｉｒｔｕａｌ　ＸＭＳ　／　ＥＭＳ　／　ＶＣＰＩ　Ｍｅｍｏｒｙ　Ｓｅｒｖｅｒ
-        </div>
-        <div>______________________________</div>
-
-        <pre
-          style="
-            margin: 1em 0;
-            padding: 0;
-            background: none;
-            box-shadow: none;
-            color: inherit;
-            font-family: monospace;
-          "
-        >
-    ___ __  __
-___/ (_) /_/ /  ___ _______ ____
-/ _  / / __/ _ \/ -_) __/ -_) __/
-\_,_/_/\__/_//_/\__/_/  \__/_/
-</pre>
-        <div>ＤＩＴＨＥＲＥＲ　Ｖｅｒ．　０．０．２</div>
-        <br />
-        <div>Ｎｏｗ　Ｌｏａｄｉｎｇ　ＧＵＩ．．．</div>
-      </div>
+  <body>
+    <div id="root" style="height: 100%"></div>
+    <div id="boot" role="progressbar" aria-label="Loading Ditherer">
+      <span id="boot-name" aria-hidden="true"
+        ><i style="--i: 0">D</i><i style="--i: 1">i</i><i style="--i: 2">t</i><i style="--i: 3">h</i
+        ><i style="--i: 4">e</i><i style="--i: 5">r</i><i style="--i: 6">e</i
+        ><i style="--i: 7">r</i></span
+      >
+      <div id="boot-bar" class="progress-bar" aria-hidden="true"></div>
     </div>
+    <script>
+      // The app's own message for a crash cannot show if its files do not load or run.
+      window.addEventListener(
+        "error",
+        function (event) {
+          var boot = document.getElementById("boot");
+          var from = event.target;
+          var file = from && (from.tagName === "SCRIPT" || from.rel === "modulepreload");
+          var empty = !document.getElementById("root").firstChild;
+          if (!boot || !empty || boot.dataset.failed || !(file || event.error)) return;
+          boot.dataset.failed = "";
+          boot.setAttribute("role", "alert");
+          boot.removeAttribute("aria-label");
+          boot.textContent = "Ditherer could not load. Check your connection and try again.";
+          var again = document.createElement("button");
+          again.textContent = "Reload";
+          again.onclick = function () {
+            location.reload();
+          };
+          boot.appendChild(again);
+        },
+        true,
+      );
+
+      // Follows the app's files as they arrive. src/index.tsx reports the rest.
+      (function () {
+        var CELLS = 20;
+        var bar = document.getElementById("boot-bar");
+        for (var i = 0; i < CELLS; i++)
+          bar.appendChild(document.createElement("i")).style.setProperty("--i", i);
+        var reached = 0;
+        // Cells fill as in src/ui/ProgressBar.tsx.
+        window.bootProgress = function (share) {
+          reached = Math.max(reached, share);
+          Array.from(bar.children).forEach(function (cell, index) {
+            var level = Math.round(reached * (CELLS + 4) - index);
+            cell.style.setProperty("--at", Math.min(4, Math.max(0, level)));
+            if (level >= 4) cell.dataset.full = "";
+          });
+        };
+        try {
+          var waiting = new Set(
+            Array.from(
+              document.querySelectorAll('link[rel="modulepreload"], script[type="module"][src]'),
+              function (element) {
+                return element.href || element.src;
+              },
+            ),
+          );
+          var total = waiting.size;
+          new PerformanceObserver(function (list) {
+            list.getEntries().forEach(function (entry) {
+              waiting.delete(entry.name);
+            });
+            if (total > 1) window.bootProgress(0.8 * (1 - waiting.size / total));
+          }).observe({ type: "resource", buffered: true });
+        } catch (e) {}
+      })();
+    </script>
+    <script>
+      // The tab's icon glitches with the title: rows of it slip sideways. From the start until a
+      // moment after the loading screen has gone, and while the title is pointed at.
+      (function () {
+        var link = document.querySelector('link[rel="icon"]');
+        var still = link.href;
+        var givesUp = Date.now() + 20000;
+        var left = 0;
+        var drawing = null;
+        var loading = function () {
+          return document.getElementById("boot") && Date.now() < givesUp;
+        };
+        var slip = function (svg) {
+          var slips = Array.from({ length: 8 }, function () {
+            return Math.random() < 0.4 ? Math.round(Math.random() * 6) - 3 : 0;
+          });
+          return (
+            "data:image/svg+xml," +
+            encodeURIComponent(
+              svg.replace(/M(\d) (\d)/g, function (_, x, y) {
+                return "M" + (+x + slips[y]) + " " + y;
+              }),
+            )
+          );
+        };
+        window.glitchIcon = function (times) {
+          if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+          var running = left > 0;
+          // None stops it.
+          left = times && Math.max(left, times);
+          if (running || !times) return;
+          drawing =
+            drawing ||
+            fetch(still).then(function (response) {
+              return response.text();
+            });
+          drawing
+            .then(function (svg) {
+              (function next(slipped) {
+                if (slipped && !loading()) left -= 1;
+                link.href = slipped ? slip(svg) : still;
+                if (slipped || left > 0)
+                  setTimeout(next, slipped ? 90 : 60 + Math.random() * 140, !slipped);
+              })(true);
+            })
+            .catch(function () {
+              left = 0;
+              drawing = null;
+            });
+        };
+        window.glitchIcon(5);
+      })();
+    </script>
     <script type="module" src="/src/index.tsx"></script>
   </body>
 </html>

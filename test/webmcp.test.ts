@@ -281,7 +281,11 @@ describe("WebMCP tool contracts", () => {
       sizeBytes: 2,
     });
     expect(harness.actions.loadMediaAsync).toHaveBeenCalledWith(expect.any(File), 0.4, 1.25);
-    expect(harness.waitForMediaReady).toHaveBeenCalledWith({ inputImage: null, outputImage: null });
+    expect(harness.waitForMediaReady).toHaveBeenCalledWith({
+      inputImage: null,
+      outputImage: null,
+      video: null,
+    });
 
     const fetchMock = vi
       .spyOn(globalThis, "fetch")

@@ -1,0 +1,133 @@
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import type { FilterActions, FilterState } from "context/filterContextValue";
+import {
+  getGlobalAudioVizModulation,
+  setGlobalAudioVizModulation,
+  subscribeGlobalAudioVizModulation,
+} from "utils/audioVizBridge";
+import { getCurrentScreensaverCycleSeconds } from "utils/randomCycleBridge";
+
+/** Undo and redo over snapshots of the state and the chain's audio mix. */
+export const useHistory = (state: FilterState, actionsRef: RefObject<FilterActions>) => {
+  const [historyVersion, setHistoryVersion] = useState(0);
+
+  const historyRef = useRef<string[]>([]);
+
+  const historyIndexRef = useRef(-1);
+
+  const historyApplyingRef = useRef(false);
+  const historyCyclingRef = useRef(false);
+
+  const historyChainStructureRef = useRef<string | null>(null);
+
+  // The chain's mix lives outside the state but in its snapshots, so it needs a
+  // nudge to be undoable. Mixes made for a changed chain belong to that change.
+  const [mixVersion, setMixVersion] = useState(0);
+  const mixFollowsChainRef = useRef(false);
+  /** True until the restored chain has been seen, as it comes with its own mix. */
+  const restoredRef = useRef(false);
+  const exportStep = (current: FilterState) =>
+    actionsRef.current.exportState(current, { forUndo: true });
+  const exportStepRef = useRef<() => string>(() => "");
+  exportStepRef.current = () => exportStep(state);
+  useEffect(() => {
+    let known = "";
+    return subscribeGlobalAudioVizModulation((channel) => {
+      if (channel !== "chain") return;
+      const mix = getGlobalAudioVizModulation("chain");
+      const current = mix?.connections.length ? JSON.stringify(mix) : "";
+      if (current === known) return;
+      known = current;
+      if (mixFollowsChainRef.current) {
+        // The changed chain already has its step, so the mix is added to it.
+        if (historyIndexRef.current >= 0)
+          historyRef.current[historyIndexRef.current] = exportStepRef.current();
+      } else {
+        setMixVersion((version) => version + 1);
+      }
+    });
+  }, []);
+
+  /** An edit still waiting for its undo step. */
+  const pendingSnapshotRef = useRef<string | null>(null);
+  const commitSnapshotRef = useRef<(snapshot: string) => void>(() => {});
+  useEffect(() => {
+    const snapshot = exportStep(state);
+    const chainStructure = JSON.stringify(
+      state.chain.map((entry) => [entry.id, entry.displayName, entry.enabled]),
+    );
+    const commitSnapshot = (snapshot: string) => {
+      pendingSnapshotRef.current = null;
+      const current = historyRef.current[historyIndexRef.current];
+      if (current === snapshot) return;
+      const next = historyRef.current.slice(0, historyIndexRef.current + 1);
+      // A run of random chains is one step, so undo returns to what came before.
+      const cycling = Boolean(state.randomCycleSeconds || getCurrentScreensaverCycleSeconds());
+      if (cycling && historyCyclingRef.current) next.pop();
+      historyCyclingRef.current = cycling;
+      next.push(snapshot);
+      historyRef.current = next.slice(-50);
+      historyIndexRef.current = historyRef.current.length - 1;
+      setHistoryVersion((version) => version + 1);
+    };
+
+    commitSnapshotRef.current = commitSnapshot;
+
+    if (historyApplyingRef.current) {
+      // Loading can normalize a snapshot. Keep the result in place of the original,
+      // so it does not count as a new edit. The next change does.
+      historyApplyingRef.current = false;
+      historyChainStructureRef.current = chainStructure;
+      historyRef.current[historyIndexRef.current] = snapshot;
+      return;
+    }
+
+    // Chain structure changes are discrete commands: never merge a quick
+    // reorder/toggle/remove into the slider debounce or Undo can skip it.
+    if (historyChainStructureRef.current !== chainStructure) {
+      historyChainStructureRef.current = chainStructure;
+      // An edit made just before gets its own step first.
+      if (pendingSnapshotRef.current !== null) commitSnapshot(pendingSnapshotRef.current);
+      commitSnapshot(snapshot);
+      return;
+    }
+
+    pendingSnapshotRef.current = snapshot;
+    const timeout = window.setTimeout(() => commitSnapshot(snapshot), 220);
+    return () => window.clearTimeout(timeout);
+  }, [
+    mixVersion,
+    state.chain,
+    state.convertGrayscale,
+    state.linearize,
+    state.outputScale,
+    state.realtimeFiltering,
+    state.scale,
+    state.scalingAlgorithm,
+    state.wasmAcceleration,
+    state.webglAcceleration,
+  ]);
+
+  const restoreHistory = useCallback((offset: -1 | 1) => {
+    // An edit made just before is the one to undo.
+    if (pendingSnapshotRef.current !== null) commitSnapshotRef.current(pendingSnapshotRef.current);
+    const nextIndex = historyIndexRef.current + offset;
+    const snapshot = historyRef.current[nextIndex];
+    if (!snapshot) return;
+    historyIndexRef.current = nextIndex;
+    historyApplyingRef.current = true;
+    pendingSnapshotRef.current = null;
+    historyCyclingRef.current = false;
+    restoredRef.current = true;
+    const slideshowMix = getGlobalAudioVizModulation("screensaver");
+    actionsRef.current.importState(snapshot);
+    setGlobalAudioVizModulation("screensaver", slideshowMix);
+    setHistoryVersion((version) => version + 1);
+  }, []);
+
+  const canUndo = historyVersion >= 0 && historyIndexRef.current > 0;
+
+  const canRedo = historyVersion >= 0 && historyIndexRef.current < historyRef.current.length - 1;
+
+  return { canUndo, canRedo, restoreHistory, mixFollowsChainRef, restoredRef };
+};

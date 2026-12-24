@@ -1,3 +1,4 @@
+import type { Resolutions } from "utils/adaptiveResolution";
 import { createContext } from "react";
 import { filterIndex, filterList, type FilterDefinition } from "@gyng/ditherer-filters";
 import type { FilterReducerState } from "reducers/filters";
@@ -18,19 +19,26 @@ export interface ExportFrameOptions {
   video?: AnimatedVideoElement | null;
 }
 
+export type VideoLoadOptions = {
+  preserveScale?: boolean;
+  /** Stays on the first frame until the picture has come in, instead of playing at once. */
+  hold?: boolean;
+};
+
 export interface FilterActions {
   loadMediaAsync: (
     file: File,
     volume?: number,
     playbackRate?: number,
-    options?: { preserveScale?: boolean },
+    options?: VideoLoadOptions,
   ) => Promise<void>;
   loadVideoFromUrlAsync: (
     src: string,
     volume?: number,
     playbackRate?: number,
-    options?: { preserveScale?: boolean },
+    options?: VideoLoadOptions,
   ) => Promise<void>;
+  loadLiveAsync: (stream: MediaStream, options?: { preserveScale?: boolean }) => Promise<void>;
   filterImageAsync: (input: HTMLCanvasElement | OffscreenCanvas | null) => void;
   triggerDegauss: (inputCanvas: HTMLCanvasElement | null) => void;
   triggerBurst: (inputCanvas: HTMLCanvasElement | null, frames: number, fps?: number) => void;
@@ -76,17 +84,28 @@ export interface FilterActions {
   chainReorder: (fromIndex: number, toIndex: number) => void;
   chainSetActive: (index: number) => void;
   chainToggle: (id: string) => void;
+  /** The share of the full size a filter works at. Null leaves it to be chosen. */
+  chainSetResolution: (id: string, resolution: number | null) => void;
+  /** What filters without a resolution of their own work at. Those left out, at full size. */
+  setAutoResolutions: (resolutions: Resolutions) => void;
   chainReplace: (id: string, displayName: string, filter: FilterDefinition) => void;
   chainDuplicate: (id: string) => void;
   setChainAudioModulation: (id: string, modulation: EntryAudioModulation | null) => void;
   copyChainToClipboard: () => void;
   pasteChainFromClipboard: () => Promise<void>;
   getExportUrl: (filterState: FilterState) => string;
-  exportState: (filterState: FilterState, formatHint?: string) => string;
-  getIntermediatePreview: (entryId: string) => HTMLCanvasElement | null;
+  /** `forUndo` leaves out the slideshow's own mix, which is not an edit, and always keeps ids. */
+  exportState: (filterState: FilterState, options?: { forUndo?: boolean }) => string;
+  /**
+   * The picture after a filter. While a video plays, asking keeps them coming with each frame, or
+   * with `once` brings one more, as each is a full picture to copy.
+   */
+  getIntermediatePreview: (entryId: string, once?: boolean) => HTMLCanvasElement | null;
 }
 
 export interface FilterContextValue {
+  /** The animation loop runs, which gives a still image new frames. */
+  animating?: boolean;
   state: FilterState;
   actions: FilterActions;
   filterList: typeof filterList;
@@ -94,3 +113,24 @@ export interface FilterContextValue {
 }
 
 export const FilterContext = createContext<FilterContextValue | null>(null);
+
+/** What a new frame of a video changes, and nothing else does it so often. */
+export const FRAME_KEYS = [
+  "inputImage",
+  "time",
+  "inputFrameToken",
+  "outputImage",
+  "outputFrameToken",
+  "outputReduced",
+  "outputTime",
+  "frameTime",
+  "passTime",
+  "stepTimes",
+] as const satisfies readonly (keyof FilterState)[];
+
+export type CalmFilterValue = Omit<FilterContextValue, "state"> & {
+  state: Omit<FilterState, (typeof FRAME_KEYS)[number]>;
+};
+
+/** The same without what each frame changes, for what need not be drawn again for it. */
+export const CalmFilterContext = createContext<CalmFilterValue | null>(null);
