@@ -1,0 +1,55 @@
+.root {
+  position: relative;
+  flex: none;
+  width: 26px;
+  height: 16px;
+  padding: 2px;
+  border: 1px solid var(--ui-mute);
+  border-radius: var(--ui-radius-round, 999px);
+  transition:
+    border-color var(--ui-quick),
+    background-color var(--ui-quick);
+}
+
+.root::after {
+  content: "";
+  position: absolute;
+  /* Grows to the left only: switches sit on the right edge of their row. */
+  inset: calc((14px - var(--ui-row)) / 2) -1px calc((14px - var(--ui-row)) / 2)
+    calc(25px - max(var(--ui-row), 26px));
+}
+
+.thumb {
+  display: block;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--ui-radius-round, 999px);
+  background: var(--ui-mute);
+  transition:
+    transform var(--ui-bounce),
+    width var(--ui-bounce),
+    background-color var(--ui-quick);
+}
+
+/* Leans the way it is about to go. */
+.root:where(:active:not(:disabled)) .thumb {
+  width: 14px;
+}
+
+.root[data-state="checked"] {
+  border-color: var(--ui-accent);
+  background: var(--ui-accent);
+}
+
+.root:where([data-state="checked"]) .thumb {
+  background: var(--ui-bg);
+  transform: translateX(10px);
+}
+
+.root:where([data-state="checked"]:active:not(:disabled)) .thumb {
+  transform: translateX(6px);
+}
+
+.root:disabled {
+  opacity: 0.5;
+}

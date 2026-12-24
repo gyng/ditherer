@@ -1,0 +1,83 @@
+.surface {
+  z-index: var(--ui-z-popover);
+  max-width: calc(100vw - 16px);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-surface);
+  background: var(--ui-raised);
+  box-shadow: var(--ui-shadow);
+  color: var(--ui-fg);
+  overscroll-behavior: contain;
+}
+
+/* Grows out of the control that opened it. Closing is instant, so nothing waits on it. */
+.surface[data-state="open"] {
+  transform-origin: var(
+    --radix-popper-transform-origin,
+    var(
+      --radix-select-content-transform-origin,
+      var(
+        --radix-popover-content-transform-origin,
+        var(--radix-dropdown-menu-content-transform-origin)
+      )
+    )
+  );
+  animation:
+    surface-appear var(--ui-quick) var(--ui-ease),
+    surface-pop var(--ui-quick) var(--ui-spring);
+}
+
+@keyframes surface-appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes surface-pop {
+  from {
+    scale: 0.93;
+  }
+}
+
+.surface:focus-visible {
+  outline: none;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  min-height: var(--ui-row);
+  padding: 4px 8px;
+  border-radius: var(--ui-radius);
+  cursor: pointer;
+  user-select: none;
+}
+
+.item[data-highlighted] {
+  outline: none;
+  background: var(--ui-fill);
+}
+
+/* cmdk writes data-disabled="false" on enabled items. */
+.item[data-disabled]:where(:not([data-disabled="false"])) {
+  color: var(--ui-mute);
+  cursor: default;
+}
+
+/* The title of a group of choices. It stays in view while its choices scroll past. */
+.title,
+.titled :global([cmdk-group-heading]) {
+  position: sticky;
+  z-index: 1;
+  /* Over the padding of the list, where choices would show above it. */
+  top: -4px;
+  padding: 10px 8px 4px;
+  background: var(--ui-raised);
+  color: var(--ui-fg);
+  font-weight: 700;
+}
+
+/* Keeps what the arrow keys reach clear of the title. */
+.titles {
+  scroll-padding-block: 40px 4px;
+}

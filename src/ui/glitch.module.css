@@ -1,0 +1,92 @@
+/* Text that breaks up for a moment, through the shapes the pixel font can draw. They
+ * have the same widths, so nothing moves. Skins with other fonts set the time to zero. */
+/* Letters by themselves have no kerning, so the whole has none either. */
+.text {
+  font-kerning: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Plays once, as the text shows up. */
+  .arrive {
+    animation: arrive var(--ui-glitch) step-end;
+  }
+
+  .heading {
+    display: inline-block;
+    max-width: 100%;
+    animation: arrive var(--ui-glitch) step-end;
+  }
+
+  /* Each letter runs at its own speed, so they never change together. They stay inline, so
+   * that the text wraps and is cut off as before. */
+  .letter {
+    position: relative;
+    animation: flicker calc(420ms + mod(var(--i) * 5, 7) * 70ms) step-end
+      calc(mod(var(--i) * 3, 8) * 25ms) infinite;
+  }
+
+  .letter:nth-child(3n + 2) {
+    animation-name: flicker-low;
+  }
+}
+
+@keyframes arrive {
+  0% {
+    opacity: 0.4;
+    translate: 3px 0;
+    clip-path: inset(0 0 55% 0);
+    font-variation-settings: "ELSH" 80;
+  }
+
+  25% {
+    opacity: 1;
+    translate: -2px 0;
+    clip-path: polygon(0 0, 100% 0, 100% 30%, 0 30%, 0 60%, 100% 60%, 100% 100%, 0 100%);
+    font-variation-settings: "ELSH" 60;
+  }
+
+  50% {
+    translate: 1px 0;
+    clip-path: none;
+    font-variation-settings: "ELSH" 40;
+  }
+
+  75% {
+    translate: 0;
+    font-variation-settings: "ELSH" 20;
+  }
+}
+
+@keyframes flicker {
+  0% {
+    left: 1px;
+    font-variation-settings: "ELSH" 80;
+  }
+
+  30% {
+    left: -1px;
+    font-variation-settings: "ELSH" 60;
+  }
+
+  60% {
+    left: 0;
+    font-variation-settings: "ELSH" 40;
+  }
+}
+
+@keyframes flicker-low {
+  0% {
+    top: 1px;
+    font-variation-settings: "ELSH" 20;
+  }
+
+  40% {
+    top: -1px;
+    font-variation-settings: "ELSH" 80;
+  }
+
+  70% {
+    top: 0;
+    font-variation-settings: "ELSH" 60;
+  }
+}

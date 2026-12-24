@@ -1,0 +1,31 @@
+.trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--ui-row);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ui-mute);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.trigger:hover,
+.trigger[aria-expanded="true"] {
+  color: var(--ui-fg);
+}
+
+.content {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* To the side there must be room for focus rings. */
+.clip {
+  margin-inline: -8px;
+  padding-inline: 8px;
+  overflow: clip;
+}

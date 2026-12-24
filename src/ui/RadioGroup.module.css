@@ -1,0 +1,44 @@
+.group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+}
+
+.option {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  min-width: var(--ui-row);
+  min-height: var(--ui-row);
+  color: var(--ui-mute);
+  cursor: pointer;
+}
+
+.option:hover,
+.option:has(:checked) {
+  color: var(--ui-fg);
+}
+
+.option[data-disabled] {
+  color: var(--ui-mute);
+  cursor: default;
+  opacity: 0.5;
+}
+
+.radio {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  border: 1px solid currentcolor;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--ui-accent) 0 3.5px, transparent 4px) center / 0 0
+    no-repeat;
+  appearance: none;
+  cursor: inherit;
+  transition: background-size var(--ui-quick) var(--ui-ease);
+}
+
+.radio:checked {
+  background-size: 100% 100%;
+}

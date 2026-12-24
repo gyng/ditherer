@@ -1,0 +1,27 @@
+import type { ReactNode } from "react";
+import * as RadixTabs from "@radix-ui/react-tabs";
+import s from "./Tabs.module.css";
+
+export type TabsProps = {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  tabs: { value: string; label: ReactNode; content: ReactNode }[];
+};
+
+export const Tabs = ({ label, value, onChange, tabs }: TabsProps) => (
+  <RadixTabs.Root value={value} onValueChange={onChange}>
+    <RadixTabs.List data-part="tabs" className={s.list} aria-label={label}>
+      {tabs.map((tab) => (
+        <RadixTabs.Trigger key={tab.value} value={tab.value} data-part="tab" className={s.tab}>
+          {tab.label}
+        </RadixTabs.Trigger>
+      ))}
+    </RadixTabs.List>
+    {tabs.map((tab) => (
+      <RadixTabs.Content key={tab.value} value={tab.value} className={s.panel}>
+        {tab.content}
+      </RadixTabs.Content>
+    ))}
+  </RadixTabs.Root>
+);

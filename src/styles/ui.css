@@ -1,0 +1,190 @@
+/* Design tokens, fonts and element defaults.
+ *
+ * Components read only --ui-* tokens. A skin (skins.css) replaces the tokens and
+ * restyles the shared parts; it never changes the layout. */
+
+@font-face {
+  font-family: "Geist";
+  src: url("./fonts/Geist-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "GeistPixel";
+  src: url("./fonts/GeistPixel-Variable.woff2") format("woff2");
+  font-display: swap;
+}
+
+/* Also on [data-skin="modern"], so the theme picker can show these inside a skin. */
+:root,
+[data-skin="modern"] {
+  color-scheme: light dark;
+
+  /* Color */
+  --ui-bg: light-dark(#fff, #0c0c0c);
+  --ui-fg: light-dark(#111, #ededed);
+  --ui-mute: light-dark(#6b6b6b, #949494);
+  --ui-scrim: color-mix(in srgb, var(--ui-bg) 70%, transparent);
+  --ui-line: light-dark(#e6e6e6, #262626);
+  /* Translucent, so it shows on the page and on raised surfaces. */
+  --ui-fill: light-dark(rgb(0 0 0 / 0.045), rgb(255 255 255 / 0.08));
+  /* Dropdowns and menus. */
+  --ui-raised: light-dark(#fff, #171717);
+  --ui-shadow:
+    0 1px 2px light-dark(rgb(0 0 0 / 0.06), rgb(0 0 0 / 0.3)),
+    0 8px 24px light-dark(rgb(0 0 0 / 0.1), rgb(0 0 0 / 0.6));
+  /* Controls that are on or filled, and headings. Palettes color them. */
+  --ui-accent: var(--ui-fg);
+  --ui-heading-color: currentcolor;
+  --ui-danger: light-dark(#b3261e, #ff8a80);
+
+  /* Type */
+  --ui-sans: "Geist", ui-sans-serif, system-ui, sans-serif;
+  --ui-heading: "GeistPixel", ui-monospace, monospace;
+  --ui-heading-weight: 400;
+  --ui-wordmark: "GeistPixelWordmark", var(--ui-heading);
+  --ui-wordmark-shape: 1;
+  --ui-glitch: 320ms;
+  --ui-text: 14px;
+  --ui-leading: 20px;
+  --ui-small: 12px;
+  --ui-title: 22px;
+  --ui-title-leading: 28px;
+
+  /* Shape and rhythm: spacing is a 4px grid. */
+  --ui-row: 32px;
+  --ui-field: 32px;
+  --ui-radius: 5px;
+  --ui-radius-surface: 8px;
+
+  /* Motion. Skins from before animated controls set the time to 0. */
+  /* The settings beside the picture, and a docked dialog in their place. */
+  --ui-column: clamp(368px, 34vw, 440px);
+  --ui-quick: 140ms;
+  --ui-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ui-spring: cubic-bezier(0.3, 1.5, 0.5, 1);
+  /* How much a small thing grows under the pointer. */
+  --ui-lift: 1.15;
+  /* For letting go: overshoots, swings back and comes to rest. */
+  --ui-bounce: calc(var(--ui-quick) * 3)
+    linear(
+      0,
+      0.04,
+      0.147,
+      0.296,
+      0.466,
+      0.641,
+      0.805,
+      0.948,
+      1.063,
+      1.148,
+      1.202,
+      1.229,
+      1.232,
+      1.217,
+      1.188,
+      1.15,
+      1.11,
+      1.07,
+      1.033,
+      1.002,
+      0.977,
+      0.96,
+      0.95,
+      0.946,
+      1
+    );
+
+  /* Floating layers, lowest first. */
+  --ui-z-dialog: 200;
+  --ui-z-popover: 300;
+
+  --field-font-size: var(--ui-text);
+}
+
+[data-theme="modern-light"] {
+  color-scheme: light;
+}
+
+[data-theme="modern-dark"] {
+  color-scheme: dark;
+}
+
+/* Touch targets, and 16px fields so iOS does not zoom on focus. */
+@media (max-width: 960px), (pointer: coarse) {
+  :root {
+    --ui-row: 44px;
+    --ui-field: 44px;
+    --field-font-size: 16px;
+  }
+}
+
+body {
+  background: var(--ui-bg);
+  color: var(--ui-fg);
+  font: 400 var(--ui-text) / var(--ui-leading) var(--ui-sans);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  accent-color: var(--ui-accent);
+}
+
+:where(*, *::before, *::after) {
+  box-sizing: border-box;
+}
+
+:where(h1, h2, h3, h4, p) {
+  margin: 0;
+  font: inherit;
+}
+
+:where(a) {
+  color: inherit;
+}
+
+:where(button) {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ui-radius);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+
+:where(button:disabled) {
+  color: var(--ui-mute);
+  cursor: default;
+}
+
+:where(input, select, textarea) {
+  color: inherit;
+  font: inherit;
+  font-size: var(--field-font-size);
+}
+
+:where(input[type="text"], input[type="search"], input[type="number"], select, textarea) {
+  min-width: 0;
+  height: var(--ui-field);
+  padding: 0 8px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius);
+  background: var(--ui-bg);
+}
+
+:where(textarea) {
+  height: auto;
+  padding: 8px;
+}
+
+:where(:focus-visible) {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 2px;
+}
+
+::placeholder {
+  color: var(--ui-mute);
+  opacity: 1;
+}

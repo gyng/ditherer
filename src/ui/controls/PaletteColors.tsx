@@ -1,0 +1,468 @@
+import { useEffect, useReducer, useRef, useState } from "react";
+import { RgbaColorPicker, type RgbaColor } from "react-colorful";
+import { findMatchingThemeKey, getThemeDescription, rgba, THEMES } from "@gyng/ditherer-filters";
+import {
+  downloadPalette,
+  EXTRACT_ALGORITHMS,
+  extractPalette,
+  LAB_ADAPT_AVERAGE,
+  PALETTE_FAVORITES_KEY,
+  PALETTE_RECENTS_KEY,
+  readPaletteNames,
+  rememberRecentPalette,
+  SAVED_PALETTE_PREFIX,
+  savedPaletteKey,
+  toggleFavoritePalette,
+  type ExtractMode,
+  type PaletteColor,
+} from "./paletteHelpers";
+import { Button } from "../Button";
+import { Dialog } from "../Dialog";
+import { Field, TextField } from "../Field";
+import { Icon } from "../Icon";
+import { IconButton } from "../IconButton";
+import { ContextMenu, Menu, MenuItem, useContextMenu } from "../Menu";
+import { Popover } from "../Popover";
+import { Select } from "../Select";
+import { randomPalette } from "./randomColors";
+import { ThemePicker } from "./ThemePicker";
+import { useSwatchMotion } from "./useSwatchMotion";
+import { useSwatchSelection } from "./useSwatchSelection";
+import shared from "./FilterControls.module.css";
+import s from "./PaletteColors.module.css";
+
+export type PaletteColorsProps = {
+  colors: PaletteColor[];
+  inputCanvas?: HTMLCanvasElement | null | undefined;
+  onAdd: (color: PaletteColor) => void;
+  onChange: (colors: PaletteColor[]) => void;
+  onSave: (name: string, colors: PaletteColor[]) => void;
+  onDelete: (name: string) => void;
+};
+
+const TOGGLE_KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
+
+const cssColor = ([r, g, b, a = 255]: PaletteColor) => `rgb(${r} ${g} ${b} / ${a / 255})`;
+
+const parsePalette = (text: string): PaletteColor[] | null => {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    const isColor = (entry: unknown): entry is PaletteColor =>
+      Array.isArray(entry) &&
+      entry.length >= 3 &&
+      entry.every((channel) => typeof channel === "number");
+    return Array.isArray(parsed) && parsed.length > 0 && parsed.every(isColor)
+      ? parsed.map(([r, g, b, a = 255]) => [r, g, b, a])
+      : null;
+  } catch {
+    return null;
+  }
+};
+
+const toPicker = ([r, g, b, a = 255]: PaletteColor): RgbaColor => ({ r, g, b, a: a / 255 });
+const fromPicker = ({ r, g, b, a }: RgbaColor) =>
+  rgba(r, g, b, Math.round(a * 255)) as PaletteColor;
+
+const CHANNELS = [
+  ["Red", "r", 255],
+  ["Green", "g", 255],
+  ["Blue", "b", 255],
+  ["Alpha", "a", 1],
+] as const;
+
+const ColorPicker = ({
+  color,
+  onChange,
+}: {
+  color: RgbaColor;
+  onChange: (color: RgbaColor) => void;
+}) => (
+  <>
+    <RgbaColorPicker color={color} onChange={onChange} />
+    <div className={s.channels}>
+      {CHANNELS.map(([label, key, max]) => (
+        <TextField
+          key={key}
+          label={label}
+          type="number"
+          min={0}
+          max={max}
+          step={max === 1 ? 0.01 : 1}
+          value={max === 1 ? Math.round(color[key] * 100) / 100 : color[key]}
+          onChange={(event) =>
+            onChange({
+              ...color,
+              [key]: Math.min(max, Math.max(0, Number(event.target.value) || 0)),
+            })
+          }
+        />
+      ))}
+    </div>
+  </>
+);
+
+const AddColor = ({ onAdd }: { onAdd: PaletteColorsProps["onAdd"] }) => {
+  const [color, setColor] = useState<RgbaColor>({ r: 255, g: 0, b: 0, a: 1 });
+  return (
+    <Popover
+      label="Add color"
+      align="end"
+      trigger={
+        <button type="button" className={s.add} aria-label="Add color" data-tip="Add color">
+          <Icon name="plus" />
+        </button>
+      }
+    >
+      <div className={shared.picker}>
+        <ColorPicker color={color} onChange={setColor} />
+        <div className={s.addRow}>
+          <span
+            className={shared.chip}
+            style={{ background: `rgb(${color.r} ${color.g} ${color.b} / ${color.a})` }}
+          />
+          <Button onClick={() => onAdd(fromPicker(color))}>Add to palette</Button>
+        </div>
+      </div>
+    </Popover>
+  );
+};
+
+const ExtractColors = ({
+  inputCanvas,
+  onChange,
+}: Pick<PaletteColorsProps, "inputCanvas" | "onChange">) => {
+  const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState<ExtractMode>(LAB_ADAPT_AVERAGE);
+  const [count, setCount] = useState("16");
+  return (
+    <Popover
+      label="Extract from image"
+      open={open}
+      onOpenChange={setOpen}
+      trigger={<Button>Extract</Button>}
+    >
+      <form
+        className={s.extract}
+        onSubmit={(event) => {
+          event.preventDefault();
+          const colors = extractPalette(inputCanvas, mode, parseInt(count, 10));
+          if (!colors) return;
+          onChange(colors);
+          setOpen(false);
+        }}
+      >
+        <Field label="Method">
+          <Select
+            label="Method"
+            value={mode}
+            onChange={(next) => setMode(next as ExtractMode)}
+            options={EXTRACT_ALGORITHMS.map(({ name, value }) => ({ value, label: name }))}
+          />
+        </Field>
+        <Field label="Colors">
+          <TextField
+            label="Number of colors"
+            type="number"
+            className={s.count}
+            min={1}
+            required
+            value={count}
+            onChange={(event) => setCount(event.target.value)}
+          />
+        </Field>
+        <Button type="submit" disabled={!inputCanvas}>
+          {inputCanvas ? "Extract from image" : "Open an image first"}
+        </Button>
+      </form>
+    </Popover>
+  );
+};
+
+const ImportDialog = ({
+  onChange,
+  onClose,
+}: {
+  onChange: PaletteColorsProps["onChange"];
+  onClose: () => void;
+}) => {
+  const [text, setText] = useState("");
+  const [failed, setFailed] = useState(false);
+  return (
+    <Dialog
+      title="Import palette"
+      size="small"
+      onClose={onClose}
+      footer={
+        <Button
+          onClick={() => {
+            const colors = parsePalette(text);
+            if (!colors) return setFailed(true);
+            onChange(colors);
+            onClose();
+          }}
+        >
+          Import
+        </Button>
+      }
+    >
+      <textarea
+        data-part="text-field"
+        className={shared.textArea}
+        aria-label="Palette JSON"
+        aria-invalid={failed}
+        placeholder="[[0, 0, 0, 255], [255, 255, 255, 255]]"
+        rows={6}
+        spellCheck={false}
+        value={text}
+        onChange={(event) => {
+          setText(event.target.value);
+          setFailed(false);
+        }}
+      />
+      <p className={s.error} role="alert">
+        {failed ? "Not a palette. Paste a JSON list of [r, g, b, a] colors." : null}
+      </p>
+    </Dialog>
+  );
+};
+
+const SaveDialog = ({
+  onSave,
+  onClose,
+}: {
+  onSave: (key: string) => void;
+  onClose: () => void;
+}) => {
+  const [name, setName] = useState("");
+  const [failed, setFailed] = useState(false);
+  const save = () => {
+    const key = savedPaletteKey(name.trim());
+    if (!key) return setFailed(true);
+    onSave(key);
+    onClose();
+  };
+  return (
+    <Dialog
+      title="Save palette"
+      size="small"
+      onClose={onClose}
+      footer={<Button onClick={save}>Save</Button>}
+    >
+      <TextField
+        label="Palette name"
+        placeholder="Name"
+        aria-invalid={failed}
+        value={name}
+        onChange={(event) => {
+          setName(event.target.value);
+          setFailed(false);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") save();
+        }}
+      />
+      <p className={s.error} role="alert">
+        {failed ? (name.trim() ? "That name is taken." : "Enter a name.") : null}
+      </p>
+    </Dialog>
+  );
+};
+
+/** Editor for a palette's color list: swatches, then ways to fill it and to keep it. */
+export const PaletteColors = ({
+  colors,
+  inputCanvas,
+  onAdd,
+  onChange,
+  onSave,
+  onDelete,
+}: PaletteColorsProps) => {
+  const [favorites, setFavorites] = useState(() => readPaletteNames(PALETTE_FAVORITES_KEY));
+  const [recents, setRecents] = useState(() => readPaletteNames(PALETTE_RECENTS_KEY));
+  const [dialog, setDialog] = useState<"import" | "save" | null>(null);
+  const [editing, setEditing] = useState<number | null>(null);
+  // Saving and deleting change THEMES in place, which React cannot see.
+  const [, refresh] = useReducer((count: number) => count + 1, 0);
+
+  const swatchesRef = useSwatchMotion(colors);
+  const theme = findMatchingThemeKey(colors);
+  const swatchRef = useRef<HTMLButtonElement | null>(null);
+  const edited = editing === null ? undefined : colors[editing];
+  const swatchAt = (index: number) =>
+    (swatchesRef.current?.children[index] as HTMLButtonElement | undefined) ?? null;
+
+  const edit = (index: number) => {
+    swatchRef.current = swatchAt(index);
+    setEditing(index);
+  };
+  const selection = useSwatchSelection({
+    count: colors.length,
+    onOpen: (index) => (index === editing ? setEditing(null) : edit(index)),
+    onRemove: (chosen) => {
+      setEditing(null);
+      // A picture cannot be drawn with no colors at all.
+      const indices = chosen.length < colors.length ? chosen : chosen.filter(Boolean);
+      if (indices.length === 0) return;
+      onChange(colors.filter((_, index) => !indices.includes(index)));
+      // The last swatches are the ones that go, wherever the colors came from.
+      swatchAt(
+        Math.max(0, Math.min(Math.min(...indices), colors.length - indices.length - 1)),
+      )?.focus();
+    },
+  });
+  const { selected } = selection;
+  const contextMenu = useContextMenu<number>();
+  const clicked = contextMenu.at?.target;
+  // An undo can take the color away while its menu is open.
+  const clickedGone = clicked !== undefined && !colors[clicked];
+  useEffect(() => {
+    if (clickedGone) contextMenu.close();
+  }, [clickedGone]);
+  /** With other colors altogether, so what was selected is gone. */
+  const replace = (next: PaletteColor[]) => {
+    selection.clear();
+    setEditing(null);
+    onChange(next);
+  };
+
+  return (
+    <>
+      <div ref={swatchesRef} className={s.swatches} role="group" aria-label="Palette colors">
+        {colors.map((color, index) => (
+          <button
+            key={index}
+            type="button"
+            className={s.swatch}
+            style={{ background: cssColor(color) }}
+            data-tip={`${color.join(", ")}\nClick to edit. ${TOGGLE_KEY}-click or Shift-click to select, then Delete to remove.`}
+            aria-label={`Color ${index + 1}, ${color.join(" ")}`}
+            {...selection.swatchProps(index)}
+            onContextMenu={(event) => {
+              // Control and a click select, which a Mac also reports here.
+              if (event.ctrlKey) selection.swatchProps(index).onContextMenu(event);
+              else contextMenu.open(event, index);
+              event.stopPropagation();
+            }}
+          />
+        ))}
+        <AddColor onAdd={onAdd} />
+        <button
+          type="button"
+          className={s.add}
+          aria-label="Random colors"
+          data-tip="Random colors"
+          onClick={() => replace(randomPalette(Math.max(2, colors.length)) as PaletteColor[])}
+        >
+          <Icon name="dice" />
+        </button>
+      </div>
+      {contextMenu.at && clicked !== undefined && colors[clicked] ? (
+        <ContextMenu
+          at={contextMenu.at}
+          onClose={contextMenu.close}
+          label={`Color ${clicked + 1} actions`}
+        >
+          <MenuItem onSelect={() => edit(clicked)}>Edit</MenuItem>
+          <MenuItem
+            onSelect={() => {
+              selection.clear();
+              setEditing(null);
+              onChange(
+                colors.flatMap((color, index) =>
+                  index === clicked ? [color, [...color] as PaletteColor] : [color],
+                ),
+              );
+            }}
+          >
+            Duplicate
+          </MenuItem>
+          <MenuItem
+            danger
+            disabled={colors.length < 2}
+            onSelect={() => selection.remove(selected.includes(clicked) ? selected : [clicked])}
+          >
+            {selected.includes(clicked) && selected.length > 1
+              ? `Remove ${selected.length} colors`
+              : "Remove"}
+          </MenuItem>
+        </ContextMenu>
+      ) : null}
+      {edited && editing !== null ? (
+        <Popover
+          label={`Edit color ${editing + 1}`}
+          anchor={{ ref: swatchRef, within: swatchesRef }}
+          open
+          onOpenChange={() => setEditing(null)}
+        >
+          <div className={shared.picker}>
+            <ColorPicker
+              color={toPicker(edited)}
+              onChange={(color) =>
+                onChange(colors.map((old, index) => (index === editing ? fromPicker(color) : old)))
+              }
+            />
+          </div>
+        </Popover>
+      ) : null}
+      {selected.length > 0 ? (
+        <div className={s.actions}>
+          <span role="status">
+            {selected.length === 1
+              ? colors[selected[0]].join(", ")
+              : `${selected.length} colors selected`}
+          </span>
+          {selected.length === 1 ? <Button onClick={() => edit(selected[0])}>Edit</Button> : null}
+          <Button onClick={() => selection.remove(selected)}>Remove</Button>
+        </div>
+      ) : null}
+      <Field label="Theme" hint={(theme && getThemeDescription(theme)) || undefined}>
+        <ThemePicker
+          current={theme}
+          favorites={favorites}
+          recents={recents}
+          onSelect={(name) => {
+            setRecents(rememberRecentPalette(recents, name));
+            replace(THEMES[name]);
+          }}
+        />
+      </Field>
+      <div className={s.sources}>
+        <ExtractColors inputCanvas={inputCanvas} onChange={replace} />
+        <Button onClick={() => setDialog("import")}>Import</Button>
+        <Menu label="Palette actions" trigger={<IconButton icon="more" label="Palette actions" />}>
+          {theme ? (
+            <MenuItem onSelect={() => setFavorites(toggleFavoritePalette(favorites, theme))}>
+              {favorites.includes(theme) ? "Unfavorite" : "Favorite"}
+            </MenuItem>
+          ) : (
+            <MenuItem onSelect={() => setDialog("save")}>Save</MenuItem>
+          )}
+          <MenuItem onSelect={() => downloadPalette(colors)}>Export</MenuItem>
+          {theme?.startsWith(SAVED_PALETTE_PREFIX) ? (
+            <MenuItem
+              danger
+              onSelect={() => {
+                onDelete(theme);
+                refresh();
+              }}
+            >
+              Delete
+            </MenuItem>
+          ) : null}
+        </Menu>
+      </div>
+      {dialog === "import" ? (
+        <ImportDialog onChange={replace} onClose={() => setDialog(null)} />
+      ) : null}
+      {dialog === "save" ? (
+        <SaveDialog
+          onSave={(key) => {
+            onSave(key, colors);
+            refresh();
+          }}
+          onClose={() => setDialog(null)}
+        />
+      ) : null}
+    </>
+  );
+};

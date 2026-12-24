@@ -1,0 +1,121 @@
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(24px, 1fr));
+  max-height: 240px;
+  /* Room for a swatch at the edge to grow. */
+  margin: 0 -4px;
+  padding: 4px;
+  overflow-y: auto;
+}
+
+.swatch {
+  height: 24px;
+  /* Keeps a swatch visible when it matches the page. */
+  border: 1px solid color-mix(in srgb, var(--ui-fg) 16%, transparent);
+  border-radius: 0;
+  transition:
+    scale var(--ui-bounce),
+    box-shadow var(--ui-quick);
+}
+
+.add {
+  display: grid;
+  place-items: center;
+  height: 24px;
+  color: var(--ui-mute);
+}
+
+.add:hover,
+.add[data-state="open"] {
+  color: var(--ui-fg);
+}
+
+.swatch:hover,
+.swatch:focus-visible {
+  position: relative;
+  z-index: 1;
+  scale: var(--ui-lift);
+}
+
+.swatch:active {
+  scale: calc(2 - var(--ui-lift));
+  transition-duration: min(var(--ui-quick), 60ms);
+}
+
+.swatch:focus-visible,
+.swatch[aria-pressed="true"] {
+  outline: 2px solid var(--ui-fg);
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 4px var(--ui-bg);
+}
+
+@media (max-width: 960px), (pointer: coarse) {
+  .swatches {
+    grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+  }
+
+  .swatch,
+  .add {
+    height: 44px;
+  }
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 20px;
+}
+
+.actions > span {
+  flex: 1;
+  color: var(--ui-mute);
+}
+
+.sources {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+.sources > :last-child {
+  margin-left: auto;
+}
+
+.channels {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+
+.channels input {
+  padding: 0 4px;
+  text-align: center;
+  appearance: textfield;
+}
+
+.channels input::-webkit-inner-spin-button {
+  display: none;
+}
+
+.addRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.extract {
+  width: min(320px, 100vw - 34px);
+  padding: 0 4px;
+}
+
+.count {
+  width: 72px;
+  text-align: right;
+}
+
+.error {
+  min-height: var(--ui-leading);
+  margin-top: 4px;
+  color: var(--ui-danger);
+}

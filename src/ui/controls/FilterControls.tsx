@@ -1,0 +1,297 @@
+import { memo, useId } from "react";
+import type {
+  ActionOptionDefinition,
+  EnumOptionDefinition,
+  FilterOptionDefinitions,
+  FilterOptionValues,
+  RangeOptionDefinition,
+  ThresholdMapPreviewOptionDefinition,
+} from "@gyng/ditherer-filters";
+import {
+  ACTION,
+  BOOL,
+  COLOR,
+  COLOR_ARRAY,
+  CURVE,
+  ENUM,
+  PALETTE,
+  paletteList,
+  RANGE,
+  STRING,
+  TEXT,
+  THRESHOLD_MAP_PREVIEW,
+} from "@gyng/ditherer-filters";
+import { valuesMatch, visibleOptionEntries } from "./helpers";
+import { humanizeControlName } from "./labels";
+import type { NestedControlsProps, PaletteValue } from "./types";
+import { useCalmFilter } from "context/useFilter";
+import { Button } from "../Button";
+import { Field, TextField } from "../Field";
+import { Popover } from "../Popover";
+import { Select } from "../Select";
+import { Switch } from "../Switch";
+import { ColorControl } from "./ColorControl";
+import { CurveControl } from "./CurveControl";
+import { PaletteColors } from "./PaletteColors";
+import { RangeControl } from "./RangeControl";
+import { ThresholdPattern } from "./ThresholdPattern";
+import s from "./FilterControls.module.css";
+
+export type FilterControlsProps = NestedControlsProps;
+
+const rowLabel = (name: string) => {
+  const label = humanizeControlName(name);
+  return label.charAt(0).toUpperCase() + label.slice(1);
+};
+
+type EnumEntry = { name?: string; value: string | number; desc?: string };
+
+const enumEntry = (option: EnumEntry) => ({
+  value: String(option.value),
+  label: option.name || String(option.value),
+  hint: option.desc,
+});
+
+/** Set where the choices of an option are threshold maps, which are easier to pick by eye. */
+const patternFor = (
+  name: string,
+  optionTypes: FilterOptionDefinitions,
+  options: FilterOptionValues,
+) => {
+  const preview = Object.values(optionTypes).find(
+    (option) =>
+      option.type === THRESHOLD_MAP_PREVIEW &&
+      ((option as ThresholdMapPreviewOptionDefinition).sourceOption ?? "thresholdMap") === name,
+  ) as ThresholdMapPreviewOptionDefinition | undefined;
+  return preview
+    ? { polarity: String(options[preview.polarityOption ?? "thresholdPolarity"] ?? "") }
+    : null;
+};
+
+const paletteOptions = paletteList.map((entry) => ({
+  value: entry.palette.name,
+  label: entry.name,
+}));
+
+/** Settings for a filter, one row per option. Defaults to the selected filter. */
+export const FilterControls = memo(function FilterControls(props: FilterControlsProps) {
+  const id = useId();
+  const { state, actions, animating = false } = useCalmFilter();
+  const { inputCanvas } = props;
+  const filter = state.selected?.filter;
+  const optionTypes: FilterOptionDefinitions = props.optionTypes || filter?.optionTypes || {};
+  const options: FilterOptionValues = props.options || filter?.options || {};
+  const onSetFilterOption = props.onSetFilterOption || actions.setFilterOption;
+  const onSetPaletteOption = props.onSetPaletteOption || actions.setFilterPaletteOption;
+  const onAddPaletteColor: (color: number[]) => void =
+    props.onAddPaletteColor || actions.addPaletteColor;
+  const onSaveColorPalette: (name: string, colors: number[][]) => void =
+    props.onSaveColorPalette || actions.saveCurrentColorPalette;
+  const onDeleteColorPalette: (name: string) => void =
+    props.onDeleteColorPalette || actions.deleteCurrentColorPalette;
+
+  return (
+    <div className={s.controls}>
+      {visibleOptionEntries(optionTypes, options, animating).map(([name, option]) => {
+        const value = options[name] !== undefined ? options[name] : option.default;
+        const label = rowLabel(option.label || name);
+        const set = (next: unknown) => onSetFilterOption(name, next);
+        const field = {
+          label,
+          hint: option.desc,
+          onReset:
+            option.default !== undefined && !valuesMatch(value, option.default)
+              ? () => set(option.default)
+              : undefined,
+        };
+
+        switch (option.type) {
+          case ACTION: {
+            const action = option as ActionOptionDefinition;
+            const run = () =>
+              action.action(actions, inputCanvas ?? null, state.selected?.filter?.func, options);
+            if (action.toggle)
+              return (
+                <Field
+                  key={name}
+                  label={label}
+                  hint="Keeps running the filter, so that it moves on a still image too."
+                >
+                  <Switch label={label} checked={animating} onChange={run} />
+                </Field>
+              );
+            return (
+              <div key={name} className={s.action}>
+                <Button
+                  data-tip={action.desc}
+                  aria-describedby={action.desc ? `${id}-${name}` : undefined}
+                  onClick={run}
+                >
+                  {label}
+                </Button>
+                {action.desc ? (
+                  <>
+                    <Popover
+                      label={`About ${label}`}
+                      align="end"
+                      trigger={
+                        <Button className={s.quiet} aria-label={`About ${label}`}>
+                          About
+                        </Button>
+                      }
+                    >
+                      <p className={s.note}>{action.desc}</p>
+                    </Popover>
+                    <span id={`${id}-${name}`} hidden>
+                      {action.desc}
+                    </span>
+                  </>
+                ) : null}
+              </div>
+            );
+          }
+          case RANGE: {
+            const range = option as RangeOptionDefinition;
+            return (
+              <Field key={name} {...field}>
+                <RangeControl
+                  label={label}
+                  value={typeof value === "number" ? value : Number(value ?? 0)}
+                  min={range.range[0]}
+                  max={range.range[1]}
+                  step={range.step}
+                  onChange={set}
+                />
+              </Field>
+            );
+          }
+          case BOOL:
+            return (
+              <Field key={name} {...field}>
+                <Switch label={label} checked={Boolean(value)} onChange={set} />
+              </Field>
+            );
+          case ENUM: {
+            const pattern = patternFor(name, optionTypes, options);
+            const entryOf = (entry: EnumEntry) => {
+              const choice = enumEntry(entry);
+              return pattern
+                ? {
+                    ...choice,
+                    picture: <ThresholdPattern map={choice.value} polarity={pattern.polarity} />,
+                  }
+                : choice;
+            };
+            return (
+              <Field
+                key={name}
+                {...field}
+                // Choosing an entry stores its text, so "2" and 2 are the same choice.
+                onReset={String(value) === String(option.default) ? undefined : field.onReset}
+              >
+                <Select
+                  label={label}
+                  value={String(value ?? "")}
+                  onChange={set}
+                  options={(option as EnumOptionDefinition).options.map((entry) =>
+                    "options" in entry
+                      ? { label: entry.label, options: entry.options.map(entryOf) }
+                      : entryOf(entry),
+                  )}
+                />
+              </Field>
+            );
+          }
+          case STRING:
+            return (
+              <Field key={name} {...field}>
+                <TextField
+                  label={label}
+                  className={s.text}
+                  value={String(value ?? "")}
+                  onChange={(event) => set(event.target.value)}
+                />
+              </Field>
+            );
+          case TEXT:
+            return (
+              <Field key={name} {...field} stacked>
+                <textarea
+                  data-part="text-field"
+                  className={s.textArea}
+                  aria-label={label}
+                  aria-description={option.desc}
+                  value={String(value ?? "")}
+                  rows={6}
+                  wrap="off"
+                  spellCheck={false}
+                  onChange={(event) => set(event.target.value)}
+                />
+              </Field>
+            );
+          case COLOR:
+            return (
+              <Field key={name} {...field}>
+                <ColorControl
+                  label={label}
+                  value={Array.isArray(value) ? (value as number[]) : String(value ?? "")}
+                  onChange={set}
+                />
+              </Field>
+            );
+          case CURVE:
+            return (
+              <Field key={name} {...field} stacked>
+                <CurveControl label={label} value={value} onChange={set} />
+              </Field>
+            );
+          // Drawn in the dropdown of the option it belongs to.
+          case THRESHOLD_MAP_PREVIEW:
+            return null;
+          case PALETTE: {
+            const palette = value as PaletteValue;
+            return (
+              <div key={name} role="group" aria-label={label}>
+                <Field label={label} hint={option.desc}>
+                  <Select
+                    label={label}
+                    value={palette.name}
+                    onChange={(next) => {
+                      const chosen = paletteList.find((entry) => entry.palette.name === next);
+                      if (chosen) set(chosen.palette);
+                    }}
+                    options={paletteOptions}
+                  />
+                </Field>
+                <FilterControls
+                  {...(inputCanvas !== undefined ? { inputCanvas } : {})}
+                  optionTypes={palette.optionTypes ?? {}}
+                  options={palette.options ?? {}}
+                  onAddPaletteColor={onAddPaletteColor}
+                  onSetPaletteOption={onSetPaletteOption}
+                  onSetFilterOption={onSetPaletteOption}
+                  onSaveColorPalette={onSaveColorPalette}
+                  onDeleteColorPalette={onDeleteColorPalette}
+                />
+              </div>
+            );
+          }
+          case COLOR_ARRAY:
+            return (
+              <PaletteColors
+                key={name}
+                colors={Array.isArray(options.colors) ? (options.colors as number[][]) : []}
+                inputCanvas={inputCanvas}
+                onAdd={onAddPaletteColor}
+                onChange={(colors) => onSetPaletteOption("colors", colors)}
+                onSave={onSaveColorPalette}
+                onDelete={onDeleteColorPalette}
+              />
+            );
+          default:
+            return <div key={name}>Unknown setting type</div>;
+        }
+      })}
+    </div>
+  );
+});

@@ -1,0 +1,162 @@
+import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
+import type { ComponentProps, PointerEvent, ReactNode } from "react";
+import { Button } from "./Button";
+import { cx } from "./cx";
+import { Icon } from "./Icon";
+import { Popover } from "./Popover";
+import s from "./Field.module.css";
+
+const DescriptionContext = createContext<string | undefined>(undefined);
+
+/** Id of the enclosing Field's hint, for the control's `aria-describedby`. */
+export const useFieldDescription = () => useContext(DescriptionContext);
+
+const HOVER_OPEN_MS = 400;
+/** Long enough to cross the gap between the label and its explanation. */
+const HOVER_CLOSE_MS = 120;
+
+/** An explanation that shows while a mouse rests on its label, and stays once clicked. */
+const useExplanation = (hoverable: boolean) => {
+  const [open, setOpen] = useState<false | "hovered" | "clicked">(false);
+  const timer = useRef(0);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const later = (next: typeof open, ms: number) => {
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(
+      () => setOpen((current) => (current === "clicked" ? current : next)),
+      ms,
+    );
+  };
+  const close = () => later(false, HOVER_CLOSE_MS);
+  return {
+    open: open !== false,
+    onOpenChange: (next: boolean) => {
+      window.clearTimeout(timer.current);
+      setOpen(next && "clicked");
+    },
+    popover: {
+      hovered: open === "hovered",
+      onPointerEnter: () => window.clearTimeout(timer.current),
+      onPointerLeave: close,
+    },
+    label: {
+      onPointerEnter: (event: PointerEvent) => {
+        if (hoverable && event.pointerType === "mouse") later("hovered", HOVER_OPEN_MS);
+      },
+      onPointerLeave: close,
+      onClick: (event: { preventDefault: () => void }) => {
+        window.clearTimeout(timer.current);
+        if (open !== "hovered") return;
+        // A click would close it, but the text was only just asked for.
+        event.preventDefault();
+        setOpen("clicked");
+      },
+    },
+  };
+};
+
+export type FieldProps = {
+  /** Visible label. The control still needs its own accessible `label`. */
+  label: string;
+  children: ReactNode;
+  /** Explanation, opened from the label. */
+  hint?: string | undefined;
+  /** Pass only while the value differs from its default. */
+  onReset?: (() => void) | undefined;
+  /** Puts the control under the label, at full width. */
+  stacked?: boolean | undefined;
+};
+
+export const Field = ({ label, children, hint, onReset, stacked }: FieldProps) => {
+  const hintId = useId();
+  const { open, onOpenChange, popover, label: labelProps } = useExplanation(Boolean(hint));
+  const controlRef = useRef<HTMLDivElement>(null);
+  return (
+    <DescriptionContext value={hint ? hintId : undefined}>
+      <div data-part="field" className={cx(s.field, stacked && s.stacked)}>
+        <div className={s.heading}>
+          {hint || onReset || open ? (
+            <Popover
+              label={`About ${label}`}
+              open={open}
+              onOpenChange={onOpenChange}
+              {...popover}
+              trigger={
+                <button
+                  type="button"
+                  data-part="field-label"
+                  className={cx(s.label, s.labelButton)}
+                  {...labelProps}
+                >
+                  <span className={s.labelText}>{label}</span>
+                  {hint ? <Icon name="info" /> : null}
+                </button>
+              }
+            >
+              <div className={s.about}>
+                {hint ? <p>{hint}</p> : null}
+                {onReset ? (
+                  <Button
+                    aria-label={`Reset ${label}`}
+                    onClick={() => {
+                      onReset();
+                      onOpenChange(false);
+                      // Without a hint the label stops being a button, so it cannot take focus back.
+                      if (!hint)
+                        controlRef.current
+                          ?.querySelector<HTMLElement>("button, input, textarea, [tabindex='0']")
+                          ?.focus();
+                    }}
+                  >
+                    Reset
+                  </Button>
+                ) : null}
+              </div>
+            </Popover>
+          ) : (
+            <span data-part="field-label" className={s.label}>
+              {label}
+            </span>
+          )}
+          {onReset ? (
+            // Pointer shortcut. The label's popover offers the same to keyboard and touch.
+            <button
+              type="button"
+              className={s.reset}
+              tabIndex={-1}
+              aria-hidden="true"
+              data-tip={`Reset ${label}`}
+              onClick={onReset}
+            >
+              <Icon name="reset" />
+            </button>
+          ) : null}
+          {hint ? (
+            <span id={hintId} hidden>
+              {hint}
+            </span>
+          ) : null}
+        </div>
+        <div ref={controlRef} className={s.control}>
+          {children}
+        </div>
+      </div>
+    </DescriptionContext>
+  );
+};
+
+export type TextFieldProps = Omit<ComponentProps<"input">, "aria-label"> & { label: string };
+
+export const TextField = ({ label, className, type = "text", ...props }: TextFieldProps) => {
+  const description = useFieldDescription();
+  return (
+    <input
+      data-part="text-field"
+      aria-describedby={description}
+      {...props}
+      type={type}
+      aria-label={label}
+      className={cx(s.input, className)}
+    />
+  );
+};

@@ -1,0 +1,74 @@
+.root {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 96px;
+  height: 24px;
+  cursor: pointer;
+  touch-action: pan-y;
+  user-select: none;
+}
+
+.track {
+  flex: 1;
+  height: 1px;
+  background: var(--ui-mute);
+}
+
+.thumb {
+  position: relative;
+  display: block;
+  width: 11px;
+  height: 11px;
+  border-radius: var(--ui-radius-round, 999px);
+  background: var(--ui-accent);
+  transition:
+    scale var(--ui-bounce),
+    box-shadow var(--ui-quick);
+}
+
+/* While it runs by itself, the animation alone places the thumb. Radix places its wrapper. */
+.root[data-moving] > :has(> .thumb) {
+  /* biome-ignore lint/complexity/noImportantStyles: outranks the place Radix sets inline */
+  left: 0 !important;
+}
+
+.root:where(:not([data-disabled]):hover) .thumb {
+  scale: 1.2;
+}
+
+.root:where(:not([data-disabled]):active) .thumb {
+  scale: 1.45;
+  box-shadow: 0 0 0 4px var(--ui-fill);
+}
+
+.root:where(:not([data-disabled])) .thumb {
+  cursor: grab;
+}
+
+.root:where(:not([data-disabled]):active),
+.root:where(:not([data-disabled]):active) .thumb {
+  cursor: grabbing;
+}
+
+.thumb::after {
+  content: "";
+  position: absolute;
+  inset: -7px;
+}
+
+.root[data-disabled] {
+  cursor: default;
+  opacity: 0.5;
+}
+
+@media (max-width: 960px), (pointer: coarse) {
+  .root {
+    height: 44px;
+  }
+
+  .thumb::after {
+    inset: -17px;
+  }
+}

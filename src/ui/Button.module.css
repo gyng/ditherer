@@ -1,0 +1,60 @@
+.button {
+  position: relative;
+  min-height: var(--ui-row);
+  text-decoration: underline 1px transparent;
+  text-underline-offset: 2px;
+  white-space: nowrap;
+  transition:
+    scale var(--ui-bounce),
+    color var(--ui-quick),
+    background-color var(--ui-quick),
+    text-decoration-color var(--ui-quick),
+    text-underline-offset var(--ui-quick) var(--ui-ease);
+}
+
+.button:hover:where(:not(:disabled, [aria-disabled="true"])) {
+  text-decoration-color: currentcolor;
+  text-underline-offset: 4px;
+}
+
+.button:active:where(:not(:disabled, [aria-disabled="true"])) {
+  scale: 0.95;
+  transition-duration: min(var(--ui-quick), 60ms);
+}
+
+/* Widens short labels ("OK") to a full touch target without moving them. */
+.text::after {
+  content: "";
+  position: absolute;
+  inset: 0 min(0px, (100% - var(--ui-row)) / 2);
+}
+
+.outline {
+  padding: 0 12px;
+  border: 1px solid var(--ui-line);
+  text-align: center;
+}
+
+.outline:hover:where(:not(:disabled, [aria-disabled="true"])) {
+  background: var(--ui-fill);
+  text-decoration-color: transparent;
+}
+
+/* A callout, for the one action a screen most wants. */
+.solid {
+  padding: 0 12px;
+  border-radius: var(--ui-radius);
+  background: var(--ui-fg);
+  color: var(--ui-bg);
+  text-align: center;
+}
+
+.solid:is(:hover, [data-state="open"]):where(:not(:disabled, [aria-disabled="true"])) {
+  background: color-mix(in srgb, var(--ui-fg) 85%, var(--ui-bg));
+  text-decoration-color: transparent;
+}
+
+.button[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.4;
+}

@@ -1,0 +1,65 @@
+.trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--ui-row);
+}
+
+.current {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.command {
+  display: flex;
+  flex-direction: column;
+  width: min(304px, 100vw - 34px);
+}
+
+.command:focus-visible {
+  outline: none;
+}
+
+.search {
+  height: var(--ui-field);
+  padding: 0 8px;
+  border: 0;
+  background: none;
+}
+
+.search:focus-visible {
+  outline: none;
+}
+
+.list {
+  max-height: min(400px, var(--radix-popover-content-available-height) - 64px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: var(--ui-line) transparent;
+  scrollbar-width: thin;
+}
+
+.empty {
+  padding: 12px 8px 4px;
+  color: var(--ui-mute);
+}
+
+.item[data-selected="true"] {
+  background: var(--ui-fill);
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.bands {
+  flex: none;
+  width: 64px;
+  height: 12px;
+}

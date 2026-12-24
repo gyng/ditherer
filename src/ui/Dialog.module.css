@@ -1,0 +1,146 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--ui-z-dialog);
+  background: var(--ui-scrim);
+  animation: fade var(--ui-quick);
+}
+
+.content {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: var(--ui-z-dialog);
+  display: flex;
+  flex-direction: column;
+  width: calc(100vw - 48px);
+  max-height: calc(100dvh - 48px);
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-surface);
+  background: var(--ui-bg);
+  color: var(--ui-fg);
+  animation: rise calc(var(--ui-quick) * 1.5) var(--ui-ease);
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    translate: 0 12px;
+  }
+}
+
+@keyframes slide-in {
+  from {
+    opacity: 0;
+    translate: 24px 0;
+  }
+}
+
+@keyframes sheet {
+  from {
+    translate: 0 40%;
+  }
+}
+
+.content:focus-visible {
+  outline: none;
+}
+
+.small {
+  max-width: 400px;
+}
+
+.medium {
+  max-width: 560px;
+}
+
+.large {
+  max-width: 1040px;
+}
+
+.docked {
+  top: 0;
+  right: 0;
+  /* Above the lines at the bottom, which the Shell measures. */
+  bottom: var(--ui-dock-bottom, 0px);
+  left: auto;
+  width: var(--ui-column);
+  max-height: none;
+  transform: none;
+  border-width: 0 0 0 1px;
+  border-radius: 0;
+  animation-name: slide-in;
+}
+
+.header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 24px 8px;
+}
+
+.header .away {
+  visibility: hidden;
+}
+
+.body {
+  flex: 0 1 auto;
+  min-height: 0;
+  --dialog-pad: 24px;
+  padding: 8px 24px var(--dialog-pad);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.footer {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 24px;
+  padding: 8px 24px 16px;
+}
+
+.docked .body {
+  flex-grow: 1;
+}
+
+@media (max-width: 960px) {
+  .content {
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    max-width: none;
+    max-height: 92dvh;
+    padding-bottom: env(safe-area-inset-bottom);
+    transform: none;
+    animation-name: sheet;
+    border-width: 1px 0 0;
+    border-radius: var(--ui-radius-surface) var(--ui-radius-surface) 0 0;
+  }
+
+  .header {
+    padding: 8px 16px 0;
+  }
+
+  .body {
+    --dialog-pad: 16px;
+    padding: 8px 16px var(--dialog-pad);
+  }
+
+  .footer {
+    padding: 8px 16px;
+  }
+}

@@ -1,0 +1,133 @@
+/* A label that wraps keeps its control beside the first line. */
+.field {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: var(--ui-row);
+}
+
+.heading {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  min-width: 72px;
+  align-self: stretch;
+}
+
+.label {
+  min-width: 0;
+  padding-block: calc((var(--ui-row) - 1lh) / 2);
+  color: var(--ui-mute);
+  overflow-wrap: break-word;
+}
+
+.labelButton {
+  display: flex;
+  align-self: stretch;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.labelText {
+  min-width: 0;
+}
+
+/* As tall as the first line, which it belongs to when the label wraps. */
+.labelButton svg {
+  flex: none;
+  width: 14px;
+  height: 1lh;
+}
+
+.labelButton:hover,
+.labelButton[data-state="open"] {
+  color: var(--ui-fg);
+}
+
+/* Keeps its place while hidden, so nothing moves under the pointer. */
+.reset {
+  display: none;
+  flex: none;
+  align-self: flex-start;
+  width: 22px;
+  height: var(--ui-row);
+  padding: 0 4px;
+  color: var(--ui-mute);
+  opacity: 0;
+}
+
+.reset svg {
+  width: 14px;
+  height: 14px;
+}
+
+.reset:hover {
+  color: var(--ui-fg);
+}
+
+@media (hover: hover) {
+  .reset {
+    display: grid;
+    place-items: center;
+  }
+
+  .field:hover .reset {
+    opacity: 1;
+  }
+}
+
+.control {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+  min-height: var(--ui-row);
+}
+
+.stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  padding-bottom: 8px;
+}
+
+.stacked .heading {
+  flex: none;
+  min-height: var(--ui-row);
+}
+
+.stacked .control {
+  display: block;
+  min-height: 0;
+}
+
+.about {
+  max-width: 264px;
+  padding: 4px;
+}
+
+/* A hint may have lines of its own. */
+.about p {
+  white-space: pre-line;
+}
+
+.about p + button {
+  margin-top: 4px;
+}
+
+.input {
+  width: 100%;
+  min-width: 0;
+  height: var(--ui-field);
+  padding: 0 8px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius);
+  background: var(--ui-bg);
+}
+
+.input[aria-invalid="true"] {
+  border-color: var(--ui-danger);
+}

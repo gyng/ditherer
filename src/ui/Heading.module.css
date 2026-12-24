@@ -1,0 +1,6 @@
+.heading {
+  min-width: 0;
+  color: var(--ui-heading-color);
+  font: var(--ui-heading-weight) var(--ui-title) / var(--ui-title-leading) var(--ui-heading);
+  overflow-wrap: anywhere;
+}

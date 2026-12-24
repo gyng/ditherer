@@ -1,0 +1,98 @@
+.controls {
+  min-width: 0;
+}
+
+.quiet {
+  color: var(--ui-mute);
+}
+
+.quiet:hover {
+  color: var(--ui-fg);
+}
+
+.action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.note {
+  max-width: 264px;
+  padding: 4px;
+}
+
+.slider {
+  width: 96px;
+}
+
+.number {
+  flex: none;
+  width: 48px;
+  height: var(--ui-row);
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: right;
+  appearance: textfield;
+}
+
+.number::-webkit-inner-spin-button {
+  display: none;
+}
+
+.text {
+  width: 160px;
+}
+
+.textArea {
+  display: block;
+  width: 100%;
+  resize: vertical;
+}
+
+.colorRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.color {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--ui-row);
+}
+
+.chip {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-round, 999px);
+}
+
+.picker {
+  display: grid;
+  gap: 8px;
+  width: 216px;
+  /* Room for the picker handles, which overhang its edges. */
+  padding: 8px;
+}
+
+.fill {
+  width: 100%;
+}
+
+.threshold {
+  display: block;
+  width: 24px;
+  height: 24px;
+  image-rendering: pixelated;
+}
+
+@media (max-width: 960px) {
+  .slider {
+    width: clamp(96px, 32vw, 240px);
+  }
+}

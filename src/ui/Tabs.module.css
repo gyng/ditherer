@@ -1,0 +1,27 @@
+.list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+}
+
+.tab {
+  min-width: var(--ui-row);
+  min-height: var(--ui-row);
+  text-align: start;
+  color: var(--ui-mute);
+  text-underline-offset: 6px;
+}
+
+.tab:hover {
+  color: var(--ui-fg);
+}
+
+.tab[data-state="active"] {
+  color: var(--ui-fg);
+  text-decoration: underline 1px;
+  text-underline-offset: 6px;
+}
+
+.panel {
+  padding-top: 8px;
+}

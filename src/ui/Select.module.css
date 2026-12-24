@@ -1,0 +1,68 @@
+.trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: var(--ui-row);
+  max-width: 100%;
+  min-height: var(--ui-row);
+  text-align: right;
+}
+
+.value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.content {
+  display: flex;
+  min-width: max(var(--radix-select-trigger-width), 160px);
+  max-width: min(360px, calc(100vw - 16px));
+  max-height: min(480px, var(--radix-select-content-available-height));
+  overflow: hidden;
+}
+
+/* Doubled to outrank the rule Radix injects to hide the scrollbar. */
+.viewport.viewport {
+  padding: 4px;
+  overscroll-behavior: contain;
+  scrollbar-color: var(--ui-line) transparent;
+  scrollbar-width: thin;
+}
+
+/* The explanation goes under the name. */
+.item:has(.hint) {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0;
+  padding-block: 6px;
+}
+
+.item:has(.picture) {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 10px;
+  padding-block: 4px;
+}
+
+.picture:has(~ .hint) {
+  grid-row: span 2;
+}
+
+.hint {
+  color: var(--ui-mute);
+}
+
+/* A highlight in a strong color sets its own text color. */
+.item[data-highlighted] .hint {
+  color: inherit;
+}
+
+.item[data-state="checked"] .label {
+  text-decoration: underline 1px;
+  text-underline-offset: 4px;
+}

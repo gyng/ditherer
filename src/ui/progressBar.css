@@ -1,0 +1,110 @@
+/* A bar of characters, for the loading screen (inlined into index.html) and ProgressBar.
+ * Each cell holds the same column of characters, from empty to full, and shows the one at --at.
+ * The pulse moves the column on by a step or two, so what follows the full one thins out again.
+ * It is the same for every cell, as browsers keep the old one while --at changes, and it goes on
+ * while the page's own code is busy. */
+@font-face {
+  font-family: "GeistPixelWordmark";
+  src: url("/src/styles/fonts/GeistPixel-Wordmark.woff2") format("woff2");
+  font-display: block;
+}
+
+.progress-bar {
+  display: flex;
+  height: 16px;
+  overflow: hidden;
+  font:
+    400 16px/16px "GeistPixelWordmark",
+    ui-monospace,
+    monospace;
+  font-variation-settings: "ELSH" 1;
+  text-align: center;
+  user-select: none;
+}
+
+.progress-bar > i {
+  flex: 0 0 9px;
+  height: 112px;
+  font-style: normal;
+  white-space: pre;
+  transform: translateY(calc(var(--at, 0) * -16px));
+}
+
+.progress-bar > i::before {
+  /* The full one is a block, which the font does not have. */
+  background: linear-gradient(currentcolor, currentcolor) 0 66px / 100% 12px no-repeat;
+  content: ".\a:\a=\a#\a \a#\a=";
+  display: block;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .progress-bar > i::before {
+    animation: progress-pulse 1600ms step-end calc(var(--i) * 50ms) infinite;
+  }
+
+  /* Each in its own time, as the letters of the title. What is full stays solid. */
+  .progress-bar > i:not([data-full])::before {
+    --turn: calc(1100ms + mod(var(--i) * 5, 7) * 170ms);
+    --wait: calc(mod(var(--i) * 3, 8) * -210ms);
+
+    animation:
+      progress-pulse 1600ms step-end calc(var(--i) * 50ms) infinite,
+      progress-slip var(--turn) step-end var(--wait) infinite,
+      progress-shape var(--turn) step-end var(--wait) infinite;
+  }
+}
+
+@keyframes progress-pulse {
+  0%,
+  15% {
+    transform: translateY(-16px);
+  }
+
+  5% {
+    transform: translateY(-32px);
+  }
+
+  20%,
+  100% {
+    transform: none;
+  }
+}
+
+@keyframes progress-slip {
+  0% {
+    translate: 1px -1px;
+  }
+
+  7% {
+    translate: -1px 1px;
+  }
+
+  14% {
+    translate: 0 -2px;
+  }
+
+  21%,
+  100% {
+    translate: none;
+  }
+}
+
+/* Circle, triangle, grid, and square again. All are as wide. */
+@keyframes progress-shape {
+  0% {
+    font-variation-settings: "ELSH" 20;
+  }
+
+  7% {
+    font-variation-settings: "ELSH" 60;
+  }
+
+  14% {
+    font-variation-settings: "ELSH" 40;
+  }
+
+  21%,
+  100% {
+    font-variation-settings: "ELSH" 1;
+  }
+}

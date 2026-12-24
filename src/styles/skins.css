@@ -1,0 +1,721 @@
+/* Skins: Windows 98, Windows XP, Windows Aero and Mac OS X Aqua.
+ *
+ * Same markup and layout as the default look. Each theme sets a --skin-*
+ * palette (on any element, so the picker can show it), the shared block maps it onto the --ui-* tokens, and the skin blocks
+ * shape the parts that src/ui and the shell mark with data-part. */
+
+[data-theme="default"] {
+  --skin-face: #c0c0c0;
+  --skin-text: black;
+  --skin-light: white;
+  --skin-shade: #808080;
+  --skin-dark: black;
+  --skin-accent: #000080;
+  --skin-accent-end: #107abd;
+  --skin-accent-text: #fff;
+  --skin-field: white;
+  --skin-field-text: black;
+  --skin-edge: #ccc;
+  --skin-desktop: #008080;
+  --skin-focus: #001a9e;
+}
+
+[data-theme="rainy-day"] {
+  --skin-face: #8399b1;
+  --skin-text: #000000;
+  --skin-light: #c1ccd9;
+  --skin-shade: #4f657d;
+  --skin-dark: #000000;
+  --skin-accent: #4f657d;
+  --skin-accent-end: #80b4d0;
+  --skin-accent-text: #fff;
+  --skin-field: #ffffff;
+  --skin-field-text: #000000;
+  --skin-edge: #4f657d;
+  --skin-desktop: #405a73;
+  --skin-focus: #173f6a;
+}
+
+[data-theme="win98-storm"] {
+  --skin-face: #b6bdc6;
+  --skin-text: #10151b;
+  --skin-light: #eef1f5;
+  --skin-shade: #7c8794;
+  --skin-dark: #2a3038;
+  --skin-accent: #2f4f6f;
+  --skin-accent-end: #6a8fb0;
+  --skin-accent-text: #fff;
+  --skin-field: #ffffff;
+  --skin-field-text: #10151b;
+  --skin-edge: #7c8794;
+  --skin-desktop: #47535f;
+  --skin-focus: #1c3a5a;
+}
+
+[data-theme="win98-desert"] {
+  --skin-face: #d8cdb5;
+  --skin-text: #241d10;
+  --skin-light: #f5efe0;
+  --skin-shade: #9a8c6f;
+  --skin-dark: #3a3020;
+  --skin-accent: #6b5836;
+  --skin-accent-end: #a5904f;
+  --skin-accent-text: #fff;
+  --skin-field: #fffef7;
+  --skin-field-text: #241d10;
+  --skin-edge: #9a8c6f;
+  --skin-desktop: #7e6f4f;
+  --skin-focus: #5a4620;
+}
+
+[data-theme="win98-spruce"] {
+  --skin-face: #b9c9bf;
+  --skin-text: #10201a;
+  --skin-light: #eef4f0;
+  --skin-shade: #7c948a;
+  --skin-dark: #24322b;
+  --skin-accent: #24503a;
+  --skin-accent-end: #5f9b78;
+  --skin-accent-text: #fff;
+  --skin-field: #ffffff;
+  --skin-field-text: #10201a;
+  --skin-edge: #7c948a;
+  --skin-desktop: #35573f;
+  --skin-focus: #1c4a2f;
+}
+
+[data-theme="win98-slate"] {
+  --skin-face: #a9b0b8;
+  --skin-text: #0e1013;
+  --skin-light: #dfe3e8;
+  --skin-shade: #6f767e;
+  --skin-dark: #16191d;
+  --skin-accent: #2b3138;
+  --skin-accent-end: #5b6b7b;
+  --skin-accent-text: #fff;
+  --skin-field: #f4f6f8;
+  --skin-field-text: #0e1013;
+  --skin-edge: #6f767e;
+  --skin-desktop: #2e333a;
+  --skin-focus: #46505a;
+}
+
+[data-theme="xp"] {
+  --skin-face: #ece9d8;
+  --skin-text: #000;
+  --skin-light: #fff;
+  --skin-shade: #aca899;
+  --skin-dark: #716f64;
+  --skin-accent: #0a56e0;
+  --skin-accent-end: #0a56e0;
+  --skin-accent-text: #fff;
+  --skin-field: #fff;
+  --skin-field-text: #000;
+  --skin-edge: #7f9db9;
+  --skin-desktop: #5a7edc;
+  --skin-focus: #003c74;
+}
+
+[data-theme="aero"] {
+  --skin-face: #f0f0f0;
+  --skin-text: #000;
+  --skin-light: #fff;
+  --skin-shade: #a0a0a0;
+  --skin-dark: #696969;
+  --skin-accent: #dcebfc;
+  --skin-accent-end: #c1dbfc;
+  --skin-accent-text: #000;
+  --skin-field: #fff;
+  --skin-field-text: #000;
+  --skin-edge: #abadb3;
+  --skin-desktop: #1f5c99;
+  --skin-focus: #1c5a88;
+}
+
+[data-theme="aqua-blue"] {
+  --skin-face: #ededed;
+  --skin-text: #1a1a1a;
+  --skin-light: #ffffff;
+  --skin-shade: #b9c0c8;
+  --skin-dark: #7f8890;
+  --skin-accent: #5ba6ee;
+  --skin-accent-end: #b9e2ff;
+  --skin-accent-text: #000;
+  --skin-field: #ffffff;
+  --skin-field-text: #1a1a1a;
+  --skin-edge: #9aa4ae;
+  --skin-desktop: #4377ae;
+  --skin-focus: #2b6fd6;
+}
+
+[data-theme="aqua-graphite"] {
+  --skin-face: #ededed;
+  --skin-text: #1a1a1a;
+  --skin-light: #ffffff;
+  --skin-shade: #b7bbbf;
+  --skin-dark: #7c8085;
+  --skin-accent: #9aa3ad;
+  --skin-accent-end: #e0e6ec;
+  --skin-accent-text: #000;
+  --skin-field: #ffffff;
+  --skin-field-text: #1a1a1a;
+  --skin-edge: #a0a4a8;
+  --skin-desktop: #6f7880;
+  --skin-focus: #6b7075;
+}
+
+:root:where(:not([data-skin="modern"])) {
+  color-scheme: light;
+  --ui-quick: 0ms;
+  --ui-lift: 1;
+
+  --ui-bg: var(--skin-face);
+  --ui-fg: var(--skin-text);
+  --ui-mute: color-mix(in srgb, var(--skin-text) 75%, var(--skin-face));
+  --ui-line: var(--skin-shade);
+  --ui-fill: color-mix(in srgb, var(--skin-light) 50%, var(--skin-face));
+  --ui-danger: #8c0000;
+  --ui-scrim: rgb(0 0 0 / 0.35);
+  --ui-radius-round: 0;
+  --ui-sans: Tahoma, Verdana, "Segoe UI", sans-serif;
+  --ui-heading: var(--ui-sans);
+  --ui-wordmark: var(--ui-heading);
+  --ui-glitch: 0ms;
+  --ui-heading-weight: 700;
+  --ui-text: 12px;
+  --ui-leading: 16px;
+  --ui-title: 13px;
+  --ui-title-leading: 20px;
+  --ui-row: 28px;
+  --ui-field: 24px;
+  --ui-radius: 0;
+  --ui-radius-surface: 0;
+
+  --skin-raised:
+    inset -1px -1px var(--skin-dark), inset 1px 1px var(--skin-light),
+    inset -2px -2px var(--skin-shade);
+  --skin-pressed: inset 1px 1px var(--skin-dark), inset 2px 2px var(--skin-shade);
+  --skin-sunken:
+    inset -1px -1px var(--skin-light), inset 1px 1px var(--skin-shade),
+    inset 2px 2px var(--skin-dark);
+}
+
+/* Two attributes here and below, so skins outrank component state rules. */
+[data-skin]:not([data-skin="modern"]) {
+  & :focus-visible {
+    outline-color: var(--skin-focus);
+  }
+
+  & [data-part="stage"] {
+    background: var(--skin-desktop);
+    color: #fff;
+    --ui-mute: #fff;
+    --ui-fg: #fff;
+    --ui-bg: var(--skin-desktop);
+  }
+
+  /* The slideshow's details, drawn over the image. */
+  & [data-part="stage"] [data-part="surface"] {
+    --ui-fg: var(--skin-text);
+    --ui-mute: color-mix(in srgb, var(--skin-text) 75%, var(--skin-face));
+  }
+
+  & :is([data-part="panel"], [data-part="bar"], [data-part="surface"], [data-part="dialog"]) {
+    --ui-raised: var(--skin-face);
+
+    border: 0;
+    background: var(--skin-face);
+    box-shadow: var(--skin-raised);
+  }
+
+  /* A list row while it is dragged. */
+  & [data-sorting] [data-lifted]::before {
+    border-radius: 2px;
+    background: var(--skin-face);
+    box-shadow:
+      var(--skin-raised),
+      2px 3px 6px rgb(0 0 0 / 0.3);
+  }
+
+  & [data-part="bar"] {
+    padding-block: 6px;
+  }
+
+  & [data-part="wordmark"] {
+    font-size: 13px;
+  }
+
+  & :is([data-part="button"], [data-part="tab"]) {
+    min-height: var(--ui-field);
+    padding: 0 10px;
+    background: var(--skin-face);
+    box-shadow: var(--skin-raised);
+    color: var(--skin-text);
+    text-align: center;
+    text-decoration: none;
+  }
+
+  & [data-part="button"]:is([data-variant="outline"], [data-variant="solid"]) {
+    border: 0;
+    font-weight: 700;
+  }
+
+  & [data-part="button"]:is(:active, [data-state="open"], [aria-pressed="true"]):not(:disabled) {
+    box-shadow: var(--skin-pressed);
+  }
+
+  & [data-part="button"]:is(:disabled, [aria-disabled="true"]) {
+    color: var(--skin-shade);
+    text-shadow: 1px 1px var(--skin-light);
+  }
+
+  & [data-part="tab"][data-state="active"] {
+    box-shadow: var(--skin-pressed);
+    font-weight: 700;
+  }
+
+  /* The open step and every title bar share the accent gradient. */
+  & [data-part="dialog-header"],
+  & [data-part="step"][data-open="true"] {
+    padding-inline: 8px 4px;
+    background: linear-gradient(90deg, var(--skin-accent), var(--skin-accent-end));
+    color: var(--skin-accent-text);
+  }
+
+  & [data-part="dialog-header"] {
+    align-items: center;
+    margin: 3px 3px 8px;
+    padding-block: 3px;
+  }
+
+  & [data-part="item"] {
+    padding-inline: 8px;
+  }
+
+  & [data-part="item"]:is([data-highlighted], [data-selected="true"]) {
+    background: var(--skin-accent);
+    color: var(--skin-accent-text);
+    --ui-mute: var(--skin-accent-text);
+  }
+
+  & :is([data-part="text-field"], [data-part="number-field"], [data-part="select"], textarea) {
+    border: 0;
+    background: var(--skin-field);
+    box-shadow: var(--skin-sunken);
+    color: var(--skin-field-text);
+  }
+
+  & [data-part="number-field"] {
+    padding-inline: 4px 8px;
+  }
+
+  & [data-part="select"] {
+    min-height: var(--ui-field);
+    padding: 2px 2px 2px 8px;
+  }
+
+  & [data-part="select"] > svg {
+    box-sizing: content-box;
+    padding: 7px 4px;
+    background: var(--skin-face);
+    box-shadow: var(--skin-raised);
+    color: var(--skin-text);
+  }
+
+  & [data-part="slider-track"] {
+    height: 4px;
+    background: var(--skin-field);
+    box-shadow: var(--skin-sunken);
+  }
+
+  & [data-part="slider-thumb"] {
+    width: 11px;
+    height: 20px;
+    border-radius: 0;
+    background: var(--skin-face);
+    box-shadow: var(--skin-raised);
+  }
+
+  /* Switches become checkboxes. */
+  & [data-part="switch"] {
+    width: 14px;
+    height: 14px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: var(--skin-field);
+    box-shadow: var(--skin-sunken);
+  }
+
+  & [data-part="switch-thumb"] {
+    width: 8px;
+    height: 5px;
+    margin: 3px 0 0 3px;
+    border: solid var(--skin-field-text);
+    border-width: 0 0 2px 2px;
+    border-radius: 0;
+    background: none;
+    transform: rotate(-45deg);
+  }
+
+  & [data-part="switch"][data-state="unchecked"] [data-part="switch-thumb"] {
+    visibility: hidden;
+  }
+}
+
+:root[data-skin="xp"] {
+  --ui-radius: 3px;
+  --ui-radius-surface: 8px 8px 0 0;
+  --skin-raised: inset 0 0 0 1px var(--skin-focus);
+  --skin-pressed: inset 0 0 0 1px var(--skin-focus), inset 1px 2px 2px rgb(0 0 0 / 0.2);
+  --skin-sunken: inset 0 0 0 1px var(--skin-edge);
+  --skin-title: linear-gradient(#0997ff, #0053ee 12%, #0050ee 45%, #06f 88%, #003dd7);
+}
+
+[data-skin="xp"][data-theme] {
+  & :is([data-part="button"], [data-part="tab"]) {
+    background: linear-gradient(#fff, #f4f3ee 85%, #d8d0c4);
+    text-shadow: none;
+  }
+
+  & [data-part="button"][aria-pressed="true"] {
+    background: #dfdcd0;
+  }
+
+  & [data-part="button"]:hover:not(:disabled, [aria-disabled="true"]) {
+    box-shadow:
+      inset 0 0 0 1px var(--skin-focus),
+      inset 0 0 0 3px #f9c05a;
+  }
+
+  & :is([data-part="panel"], [data-part="bar"]) {
+    box-shadow: 0 0 0 1px var(--skin-shade);
+  }
+
+  & [data-part="surface"] {
+    border-radius: 0;
+    box-shadow:
+      inset 0 0 0 1px var(--skin-shade),
+      2px 2px 3px rgb(0 0 0 / 0.35);
+  }
+
+  & [data-part="dialog"] {
+    box-shadow: inset 0 0 0 3px #0050ee;
+  }
+
+  & :is([data-part="dialog-header"], [data-part="step"][data-open="true"]) {
+    background: var(--skin-title);
+    text-shadow: 1px 1px #0f1089;
+  }
+
+  & [data-part="dialog-header"] {
+    margin: 0 0 8px;
+    border-radius: 8px 8px 0 0;
+  }
+
+  & [data-part="step"][data-open="true"] {
+    border-radius: 4px 4px 0 0;
+  }
+
+  /* The taskbar. */
+  & footer[data-part="bar"] {
+    background: linear-gradient(#3f8cf3, #245edb 10%, #245edb 88%, #1941a5);
+    box-shadow: none;
+    color: #fff;
+    --ui-mute: #fff;
+    --ui-danger: #fff;
+  }
+
+  & footer[data-part="bar"] [data-part="button"] {
+    background: linear-gradient(#5a9bf7, #3c81f0 20%, #3a7cea);
+    box-shadow: inset 0 0 0 1px #1c4fb8;
+    color: #fff;
+  }
+
+  & footer[data-part="bar"] [data-part="button"]:is(:hover, [data-state="open"]):not(:disabled) {
+    background: #1e52b7;
+  }
+
+  & [data-part="select"] > svg {
+    border-radius: 2px;
+    background: linear-gradient(#dce6fd, #b9cdf9);
+    box-shadow: inset 0 0 0 1px #9ebaf5;
+    color: #22437c;
+  }
+
+  & [data-part="switch-thumb"] {
+    border-color: #1a8a1a;
+  }
+
+  & [data-part="slider-thumb"] {
+    border-radius: 2px;
+    background: linear-gradient(90deg, #fff, #f0efe6);
+    box-shadow:
+      inset 0 0 0 1px #778892,
+      inset 0 3px #3fb73f,
+      inset 0 -3px #3fb73f;
+  }
+}
+
+:root[data-skin="aero"] {
+  --ui-quick: 140ms;
+  --ui-lift: 1.15;
+  --ui-sans: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --ui-heading-weight: 400;
+  --ui-title: 15px;
+  --ui-radius: 3px;
+  --ui-radius-surface: 7px;
+  --ui-scrim: rgb(0 20 40 / 0.25);
+  --skin-raised: inset 0 0 0 1px #707070, inset 0 0 0 2px rgb(255 255 255 / 0.8);
+  --skin-pressed: inset 0 0 0 1px #2c628b, inset 0 2px 3px rgb(0 0 0 / 0.25);
+  --skin-sunken: inset 0 0 0 1px var(--skin-edge);
+  --skin-glass: linear-gradient(
+    rgb(255 255 255 / 0.65),
+    rgb(255 255 255 / 0.35) 50%,
+    rgb(255 255 255 / 0.2) 50%,
+    rgb(255 255 255 / 0.45)
+  );
+}
+
+[data-skin="aero"][data-theme] {
+  & [data-part="stage"] {
+    background: radial-gradient(circle at 50% 35%, #4d9ad3, var(--skin-desktop) 55%, #0c2f5c);
+  }
+
+  & :is([data-part="button"], [data-part="tab"], [data-part="select"]) {
+    background: linear-gradient(#f4f4f4, #ebebeb 50%, #dcdcdc 50%, #cfcfcf);
+    box-shadow: var(--skin-raised);
+  }
+
+  & :is([data-part="button"], [data-part="select"]):hover:not(:disabled) {
+    background: linear-gradient(#eaf6fd, #d9f0fc 50%, #bee6fd 50%, #a7d9f5);
+    box-shadow:
+      inset 0 0 0 1px #3c7fb1,
+      inset 0 0 0 2px rgb(255 255 255 / 0.7);
+  }
+
+  & [data-part="select"] > svg {
+    background: none;
+    box-shadow: none;
+  }
+
+  & :is([data-part="panel"], [data-part="bar"]) {
+    box-shadow: 0 0 0 1px #8e9aa6;
+  }
+
+  & :is([data-part="dialog"], footer[data-part="bar"]) {
+    background: var(--skin-glass), rgb(150 185 220 / 0.85);
+    backdrop-filter: blur(12px);
+  }
+
+  & [data-part="dialog"] {
+    padding: 0 7px 7px;
+    box-shadow:
+      inset 0 0 0 1px rgb(255 255 255 / 0.7),
+      0 0 0 1px #35506b,
+      0 8px 28px rgb(0 0 0 / 0.5);
+  }
+
+  & [data-part="dialog-header"] {
+    margin: 0;
+    padding: 6px 0 6px 4px;
+    background: none;
+    text-shadow: 0 0 8px #fff;
+  }
+
+  & :is([data-part="dialog-body"], [data-part="dialog-footer"]) {
+    background: var(--skin-face);
+  }
+
+  & [data-part="dialog-body"] {
+    padding-top: 16px;
+  }
+
+  & [data-part="surface"] {
+    border-radius: 0;
+    box-shadow:
+      inset 0 0 0 1px #979797,
+      3px 3px 5px rgb(0 0 0 / 0.3);
+  }
+
+  &
+    :is(
+      [data-part="step"][data-open="true"],
+      [data-part="item"][data-highlighted],
+      [data-part="item"][data-selected="true"]
+    ) {
+    border-radius: 3px;
+    background: linear-gradient(var(--skin-accent), var(--skin-accent-end));
+    box-shadow: inset 0 0 0 1px #7da2ce;
+  }
+
+  & [data-part="slider-thumb"] {
+    border-radius: 2px 2px 5px 5px;
+    background: linear-gradient(#f4f4f4, #cfcfcf);
+  }
+}
+
+/* Mac OS X: pinstripes, white gel controls and accent gel for active ones. */
+:root[data-skin="aqua"] {
+  --ui-quick: 140ms;
+  --ui-lift: 1.15;
+  --ui-sans: "Lucida Grande", "Helvetica Neue", Helvetica, sans-serif;
+  --ui-heading-weight: 400;
+  --ui-radius: 999px;
+  --ui-radius-surface: 8px;
+  --ui-radius-round: 999px;
+  --skin-raised:
+    inset 0 0 0 1px var(--skin-edge), inset 0 -3px 4px rgb(255 255 255 / 0.8),
+    0 1px 2px rgb(0 0 0 / 0.3);
+  --skin-pressed: inset 0 0 0 1px var(--skin-dark), inset 0 2px 4px rgb(0 0 0 / 0.35);
+  --skin-sunken: inset 0 0 0 1px var(--skin-edge), inset 0 1px 3px rgb(0 0 0 / 0.2);
+  --skin-stripes: repeating-linear-gradient(#f6f6f6 0 2px, #ebebeb 2px 4px);
+  --skin-white-gel: linear-gradient(#fff, #f3f3f3 45%, #dedede 50%, #fbfbfb);
+  --skin-gel: linear-gradient(
+    color-mix(in srgb, var(--skin-accent) 45%, #fff),
+    var(--skin-accent) 48%,
+    color-mix(in srgb, var(--skin-accent) 88%, #000) 50%,
+    var(--skin-accent-end)
+  );
+}
+
+[data-skin="aqua"][data-theme] {
+  & [data-part="stage"] {
+    background: linear-gradient(
+      160deg,
+      color-mix(in srgb, var(--skin-desktop) 75%, #fff),
+      var(--skin-desktop) 60%
+    );
+    color: #000;
+    --ui-fg: #000;
+    --ui-mute: #000;
+  }
+
+  & :is([data-part="panel"], [data-part="bar"], [data-part="dialog"]) {
+    background: var(--skin-stripes);
+    box-shadow: 0 0 0 1px rgb(0 0 0 / 0.3);
+  }
+
+  & [data-part="dialog"] {
+    box-shadow:
+      0 0 0 1px rgb(0 0 0 / 0.3),
+      0 12px 32px rgb(0 0 0 / 0.45);
+  }
+
+  & [data-part="surface"] {
+    --ui-raised: #fafafa;
+
+    border-radius: 5px;
+    background: rgb(250 250 250 / 0.96);
+    box-shadow:
+      0 0 0 1px rgb(0 0 0 / 0.2),
+      0 6px 16px rgb(0 0 0 / 0.35);
+  }
+
+  & :is([data-part="button"], [data-part="tab"], [data-part="select"]) {
+    background: var(--skin-white-gel);
+    box-shadow: var(--skin-raised);
+  }
+
+  &
+    :is(
+      [data-part="button"]:is([data-variant="outline"], [data-variant="solid"]):not(:disabled),
+      [data-part="tab"][data-state="active"],
+      [data-part="slider-thumb"],
+      [data-part="select"] > svg,
+      [data-part="switch"][data-state="checked"],
+      [data-part="step"][data-open="true"]
+    ) {
+    background: var(--skin-gel);
+  }
+
+  & [data-part="button"]:active:not(:disabled, [aria-disabled="true"]) {
+    background: var(--skin-gel);
+  }
+
+  & [data-part="step"][data-open="true"] {
+    border-radius: 6px;
+  }
+
+  & [data-part="item"] {
+    border-radius: 3px;
+  }
+
+  & [data-part="dialog-header"] {
+    margin: 0 0 8px;
+    padding-block: 5px;
+    border-radius: 8px 8px 0 0;
+    border-bottom: 1px solid #a5a5a5;
+    background: linear-gradient(#fdfdfd, #d2d2d2);
+    color: #000;
+  }
+
+  & [data-part="select"] {
+    padding: 0 0 0 12px;
+    overflow: hidden;
+  }
+
+  & [data-part="select"] > svg {
+    align-self: stretch;
+    height: auto;
+    padding: 0 6px;
+    box-shadow: inset 1px 0 var(--skin-edge);
+  }
+
+  & :is([data-part="text-field"], [data-part="number-field"], textarea) {
+    border-radius: 0;
+  }
+
+  & [data-part="switch"] {
+    border-radius: 3px;
+    box-shadow: var(--skin-raised);
+  }
+
+  & [data-part="slider-track"] {
+    border-radius: 2px;
+  }
+
+  & [data-part="slider-thumb"] {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+  }
+}
+
+/* Drawn buttons are wide, and the bottom line has to fit them all on a phone. */
+@media (max-width: 480px) {
+  :root:not([data-skin="modern"]) footer[data-part="bar"] {
+    gap: 8px;
+
+    & [data-part="wordmark"] {
+      display: none;
+    }
+  }
+}
+
+/* Icons sit in the middle of a button that is drawn. */
+:root:not([data-skin="modern"])
+  :is([data-part="step"], [data-part="step-actions"])
+  [data-part="button"] {
+  justify-items: center;
+}
+
+/* These thumbs keep their shape while pressed. */
+:root:not([data-skin="modern"]) [data-part="slider-thumb"] {
+  scale: none;
+}
+
+/* Repeats the touch sizes, which the skin tokens above would otherwise undo. */
+@media (max-width: 960px), (pointer: coarse) {
+  :root:where(:not([data-skin="modern"])) {
+    --ui-text: 14px;
+    --ui-leading: 20px;
+    --ui-title: 16px;
+    --ui-row: 44px;
+    --ui-field: 44px;
+  }
+  [data-skin]:not([data-skin="modern"])
+    :is([data-part="button"], [data-part="select"], [data-part="number-field"]) {
+    margin-block: 3px;
+  }
+}

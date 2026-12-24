@@ -1,0 +1,16 @@
+.caret {
+  flex: none;
+  width: 8px;
+  height: 5px;
+  fill: none;
+  stroke: var(--ui-mute);
+  transition: rotate var(--ui-quick) var(--ui-ease);
+}
+
+:is(button[data-state="open"], button[aria-expanded="true"]) > .caret {
+  rotate: x 180deg;
+}
+
+:is(button:hover, button[data-state="open"]) > .caret {
+  stroke: var(--ui-fg);
+}

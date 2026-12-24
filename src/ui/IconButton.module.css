@@ -1,0 +1,22 @@
+.button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  min-width: 24px;
+  color: var(--ui-mute);
+}
+
+.button:hover,
+.button[aria-expanded="true"] {
+  color: var(--ui-fg);
+}
+
+.button:disabled {
+  opacity: 0.5;
+}
+
+@media (max-width: 960px), (pointer: coarse) {
+  .button {
+    min-width: 44px;
+  }
+}

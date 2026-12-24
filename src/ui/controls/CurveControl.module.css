@@ -1,0 +1,54 @@
+.editor {
+  display: block;
+  width: calc(100% - 16px);
+  margin: 8px;
+  aspect-ratio: 1;
+  overflow: visible;
+  background: var(--ui-fill);
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.guide,
+.path {
+  fill: none;
+  stroke: var(--ui-mute);
+  vector-effect: non-scaling-stroke;
+}
+
+.guide {
+  stroke-dasharray: 2 4;
+}
+
+.path {
+  stroke: var(--ui-fg);
+  stroke-width: 1.5px;
+}
+
+.point {
+  cursor: grab;
+}
+
+.point:active,
+.editor:has(.point:active) {
+  cursor: grabbing;
+}
+
+.hit {
+  fill: transparent;
+}
+
+.dot {
+  fill: var(--ui-fg);
+}
+
+.help {
+  padding: 8px 0;
+  color: var(--ui-mute);
+}
+
+.points {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}

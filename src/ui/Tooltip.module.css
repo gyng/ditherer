@@ -1,0 +1,29 @@
+.tip {
+  position: fixed;
+  z-index: calc(var(--ui-z-popover) + 1);
+  width: max-content;
+  max-width: min(280px, 100vw - 16px);
+  padding: 4px 8px;
+  font-size: var(--ui-small);
+  line-height: 16px;
+  white-space: pre-line;
+  pointer-events: none;
+}
+
+.list {
+  margin: 4px 0 0;
+  padding: 0 0 0 14px;
+  list-style: disc;
+}
+
+.row {
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+}
+
+.value {
+  flex: none;
+  color: var(--ui-mute);
+  font-variant-numeric: tabular-nums;
+}

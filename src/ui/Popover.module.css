@@ -1,0 +1,5 @@
+.content {
+  max-height: var(--radix-popover-content-available-height);
+  padding: 8px;
+  overflow: auto;
+}

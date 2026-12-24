@@ -1,0 +1,26 @@
+.icon {
+  display: block;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: rotate calc(var(--ui-quick) * 2) var(--ui-spring);
+}
+
+/* What removes says so before it is pressed. */
+button:not(:disabled):is(:hover, :focus-visible)
+  > .icon:is([data-icon="trash"], [data-icon="trashChain"]) {
+  color: var(--ui-danger);
+}
+
+button:is(:hover, [aria-expanded="true"]) > .icon[data-icon="gear"] {
+  rotate: 60deg;
+}
+
+button:hover > .icon[data-icon="close"] {
+  rotate: 90deg;
+}

@@ -1,0 +1,86 @@
+/* For rows moved by useSortable. */
+[data-sortable] {
+  user-select: none;
+  -webkit-touch-callout: none;
+  cursor: grab;
+}
+
+[data-sorting],
+[data-sorting] [data-sortable] {
+  cursor: grabbing;
+}
+
+.item {
+  position: relative;
+}
+
+[data-sorting] > .item {
+  transition: transform 260ms cubic-bezier(0.3, 1.35, 0.5, 1);
+}
+
+/* The row follows the pointer at once, and its tilt swings with the speed. */
+[data-sorting] > .item[data-lifted] {
+  z-index: 2;
+  pointer-events: none;
+  rotate: -0.8deg;
+  scale: 1.02;
+  transition: scale var(--ui-quick) var(--ui-ease);
+}
+
+/* The card under a lifted row, wide enough to take in the grip. */
+.item::before {
+  content: "";
+  position: absolute;
+  inset: 0 -8px 0 -28px;
+  z-index: -1;
+  border-radius: var(--ui-radius-surface);
+  opacity: 0;
+  transition: opacity var(--ui-quick) var(--ui-ease);
+  pointer-events: none;
+}
+
+[data-sorting] > .item[data-lifted]::before {
+  background: var(--ui-raised);
+  box-shadow: var(--ui-shadow);
+  opacity: 1;
+}
+
+[data-sorting] > .item[data-lifted="settling"]::before {
+  opacity: 0;
+}
+
+/* A slight overshoot, for the snap into place. */
+[data-sorting] > .item[data-lifted="settling"] {
+  rotate: 0deg;
+  scale: 1;
+  transition:
+    transform 160ms cubic-bezier(0.3, 1.4, 0.5, 1),
+    rotate 160ms ease-out,
+    scale 160ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-sorting] > .item[data-lifted] {
+    rotate: none;
+    scale: none;
+  }
+}
+
+/* In the space beside the row, where a mouse can find it. */
+.grip {
+  position: absolute;
+  top: 50%;
+  left: var(--grip, -20px);
+  color: var(--ui-mute);
+  opacity: 0;
+  translate: 0 -50%;
+  transition: opacity var(--ui-quick) var(--ui-ease);
+  pointer-events: none;
+}
+
+@media (hover: hover) {
+  [data-lifted] .grip,
+  [data-sortable]:hover > .grip {
+    opacity: 1;
+  }
+}
