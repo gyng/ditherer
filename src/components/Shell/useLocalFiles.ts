@@ -75,6 +75,19 @@ export const useLocalFiles = ({ drawings, open, pickOtherwise, say }: Options) =
     if (savingRef.current) return;
     savingRef.current = true;
     const failed = "The project could not be saved to a file";
+    const session = drawings.session();
+    /** Questions and large files take time, in which people can go on to something else. */
+    const isGone = () => {
+      if (drawings.isPaused()) say("End the slideshow first to save the project");
+      else if (drawings.session() !== session)
+        say("Something else was opened, so the project was not saved to its file");
+      else return false;
+      return true;
+    };
+    if (isGone()) {
+      savingRef.current = false;
+      return;
+    }
     try {
       const linked = another ? null : drawings.linkedFile();
       if (linked) {
@@ -90,17 +103,19 @@ export const useLocalFiles = ({ drawings, open, pickOtherwise, say }: Options) =
       }
       const name = fileNameOf(drawings.title ?? drawings.nameNow());
       const target = linked?.handle ?? (canUseLocalFiles() ? await pickProjectTarget(name) : null);
+      if (!target && canUseLocalFiles()) return;
+      if (isGone()) return;
       if (!target) {
-        if (canUseLocalFiles()) return;
         const { file, title, isFrame } = await drawings.projectFile();
         downloadBlob(file, fileNameOf(title));
         if (isFrame) say(ONLY_FRAME);
         return;
       }
       const { file, id, isFrame } = await drawings.projectFile();
+      if (isGone()) return;
       await writeLocalFile(target, file);
       const { lastModified } = await target.getFile();
-      drawings.linkFile({ handle: target, modified: lastModified }, id);
+      drawings.linkFile({ handle: target, modified: lastModified }, id, session);
       remember(target);
       say(isFrame ? `${ONLY_FRAME}, in ${target.name}` : `Saved to ${target.name}`);
     } catch (error) {

@@ -3,7 +3,10 @@ import {
   expectAccessible,
   expectNoSidewaysScroll,
   expectSteps,
+  fileInput,
   loadLook,
+  menu,
+  menuSearch,
   openApp,
   PHONE,
   runCommand,
@@ -113,4 +116,98 @@ test("a project saves back to its file, but not over someone else's change", asy
   await runCommand(page, "Save project");
   await status(page, /was changed elsewhere/);
   expect(await sizeOf(page, "pepper.png.ditherer")).toBe(changed);
+});
+
+/** Holds back the next question or write until it is let go. */
+const holdNext = (page: Page, what: "requestPermission" | "createWritable") =>
+  page.evaluate((name) => {
+    const own = FileSystemFileHandle.prototype as unknown as Record<string, unknown>;
+    const before = own[name] as (() => Promise<unknown>) | undefined;
+    if (name === "requestPermission") own.queryPermission = async () => "prompt";
+    own[name] = async function hold(this: FileSystemFileHandle) {
+      Object.assign(window, { isHeld: true });
+      await new Promise((resolve) => Object.assign(window, { letGo: resolve }));
+      if (name === "requestPermission") return "granted";
+      own[name] = before;
+      return before!.call(this);
+    };
+  }, what);
+const isHeld = (page: Page) =>
+  page.waitForFunction(() => (window as unknown as { isHeld?: boolean }).isHeld);
+const letGo = (page: Page) =>
+  page.evaluate(() => (window as unknown as { letGo: () => void }).letGo());
+const saveShortcut = (page: Page) => page.keyboard.press("ControlOrMeta+Shift+S");
+const FILE = "pepper.png.ditherer";
+
+test("what is opened while a project is saved never gets into its file", async ({ page }) => {
+  await answerPickers(page);
+  await openApp(page);
+  await loadLook(page, "Amber Terminal");
+  await saveShortcut(page);
+  await status(page, `Saved to ${FILE}`);
+  const size = await sizeOf(page, FILE);
+
+  // While the browser asks for permission.
+  await holdNext(page, "requestPermission");
+  await saveShortcut(page);
+  await isHeld(page);
+  await fileInput(page).setInputFiles("public/test-assets/image/lenna.png");
+  await expect(source(page)).toHaveText("lenna.png");
+  await letGo(page);
+  await status(page, /was not saved to its file/);
+  expect(await sizeOf(page, FILE)).toBe(size);
+
+  // While the file is written, by a picture that has only filters and so no id.
+  await page.reload();
+  await fileInput(page).setInputFiles("public/test-assets/image/airplane.png");
+  await expect(source(page)).toHaveText("airplane.png");
+  await holdNext(page, "createWritable");
+  await saveShortcut(page);
+  await isHeld(page);
+  await fileInput(page).setInputFiles("public/test-assets/image/lenna.png");
+  await expect(source(page)).toHaveText("lenna.png");
+  await letGo(page);
+  await status(page, "Saved to airplane.png.ditherer");
+  await page.keyboard.press("ControlOrMeta+k");
+  await menuSearch(page).fill("Save project");
+  await expect(menu(page).getByRole("option", { name: /^Save project to a file/ })).toBeVisible();
+});
+
+test("a project keeps its file through other files, broken ones, and being opened twice", async ({
+  page,
+}) => {
+  await answerPickers(page);
+  await openApp(page);
+  await loadLook(page, "Amber Terminal");
+  await runCommand(page, "Projects");
+  const projects = page.getByRole("dialog", { name: "Projects" });
+  await projects.getByRole("textbox", { name: "Name of the project" }).fill("Night");
+  await projects.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(projects.getByRole("status")).toHaveText("Saved “Night”.");
+  await page.keyboard.press("Escape");
+  await saveShortcut(page);
+  await status(page, "Saved to Night.ditherer");
+
+  await fileInput(page).setInputFiles({
+    name: "broken.png",
+    mimeType: "image/png",
+    buffer: Buffer.from("no picture"),
+  });
+  await expect(page.getByText("Could not open that file")).toBeVisible();
+  // Another one right after a change, which is still to be saved.
+  await page.getByRole("button", { name: "Remove Bloom" }).click();
+  await fileInput(page).setInputFiles("public/test-assets/image/lenna.png");
+  await expect(source(page)).toHaveText("lenna.png");
+
+  for (let round = 0; round < 2; round += 1) {
+    await choose(page, "Night.ditherer");
+    await status(page, "Opened with your changes");
+    await expect(source(page)).toHaveText("pepper.png");
+    await expectSteps(page, AMBER.slice(0, 2));
+  }
+  await runCommand(page, "Projects");
+  await expect(projects.getByRole("button", { name: /^Open Night/ })).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await saveShortcut(page);
+  await status(page, "Saved to Night.ditherer");
 });

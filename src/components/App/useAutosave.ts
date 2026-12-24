@@ -3,7 +3,9 @@ import type { FilterActions, FilterState } from "context/filterContextValue";
 import {
   deleteDrawing,
   drawingOfTab,
+  drawingOfFile,
   keepDrawing,
+  linkDrawing,
   listDrawings,
   noteUnsaved,
   readDrawing,
@@ -99,6 +101,8 @@ export const useAutosave = ({
   /** The project file on this device that what is open came from or was saved to. */
   const fileRef = useRef<LinkedFile | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
+  /** Another number for each thing that is opened, as not all of them have an id. */
+  const sessionRef = useRef(0);
   const link = useCallback((file: LinkedFile | null) => {
     fileRef.current = file;
     setFileName(file?.handle.name ?? null);
@@ -118,7 +122,12 @@ export const useAutosave = ({
 
   /** All of what is open now, or null if there is nothing. */
   const collect = useCallback(
-    async (id: string, titled: string | null, most = MOST_BYTES): Promise<Drawing | null> => {
+    async (
+      id: string,
+      titled: string | null,
+      file: LinkedFile | null,
+      most = MOST_BYTES,
+    ): Promise<Drawing | null> => {
       const { state: now, filename: name } = latestRef.current;
       if (!now.inputImage) return null;
       const project = actionsRef.current.exportState(now, { forUndo: true });
@@ -140,7 +149,7 @@ export const useAutosave = ({
         saved: Date.now(),
         name: name ?? "Drawing",
         ...(titled === null ? {} : { title: titled }),
-        ...(fileRef.current ? { file: fileRef.current } : {}),
+        ...(file ? { file } : {}),
         href: window.location.href,
         project,
         scale: now.scale,
@@ -156,11 +165,12 @@ export const useAutosave = ({
   const save = useCallback(() => {
     // Something else may be open by the time it is its turn.
     const titled = titleRef.current;
+    const file = fileRef.current;
     const run = async () => {
       if (restoringRef.current || pausedRef.current || !latestRef.current.state.inputImage) return;
       const changes = changesRef.current;
       const id = (idRef.current ??= crypto.randomUUID());
-      const drawing = await collect(id, titled);
+      const drawing = await collect(id, titled, file);
       if (!drawing || idRef.current !== id) return;
       const keptId = await keepDrawing(drawing, knownRef.current);
       if (idRef.current !== id) return;
@@ -236,6 +246,7 @@ export const useAutosave = ({
   const restore = useCallback(
     async (drawing: Drawing) => {
       restoringRef.current = true;
+      sessionRef.current += 1;
       setOffer(null);
       try {
         await savingRef.current;
@@ -282,9 +293,15 @@ export const useAutosave = ({
   /** Leaves the last one in the list, and keeps what comes as another. */
   const startAnother = useCallback(() => {
     // The first picture, or one after another without a drawing.
-    if (!pausedRef.current) link(null);
-    if (pausedRef.current || (idRef.current === null && !isPending())) return;
+    if (pausedRef.current) return;
+    sessionRef.current += 1;
+    if (idRef.current === null && !isPending()) {
+      link(null);
+      return;
+    }
+    // Before the name and the file are let go of, which it still has.
     if (isPending()) void save();
+    link(null);
     void savingRef.current.then(() => {
       idRef.current = null;
       knownRef.current = null;
@@ -323,6 +340,7 @@ export const useAutosave = ({
         else await savingRef.current;
         idRef.current = null;
         knownRef.current = null;
+        sessionRef.current += 1;
         link(null);
       }
       const before = titleRef.current;
@@ -354,25 +372,33 @@ export const useAutosave = ({
   const projectFile = useCallback(
     async (id?: string) => {
       if (id && id === idRef.current && isPending()) await save();
+      const openId = idRef.current;
+      const isVideo = Boolean(latestRef.current.state.video);
       const drawing = id
         ? await readDrawing(id)
-        : await collect(crypto.randomUUID(), titleRef.current, MOST_FILE_BYTES);
+        : await collect(crypto.randomUUID(), titleRef.current, null, MOST_FILE_BYTES);
       if (!drawing) throw new Error("There is nothing to save");
       const file = await writeProjectFile(drawing);
-      const isFrame =
-        !id && Boolean(latestRef.current.state.video) && !drawing.source.type.startsWith("video/");
-      return { file, title: drawing.title ?? drawing.name, id: idRef.current, isFrame };
+      const isFrame = !id && isVideo && !drawing.source.type.startsWith("video/");
+      return { file, title: drawing.title ?? drawing.name, id: openId, isFrame };
     },
     [collect, save, isPending],
   );
   const openProjectFile = useCallback(
-    async (file: File, handle: FileSystemFileHandle | null = null) => {
+    async (file: File, handle: FileSystemFileHandle | null = null): Promise<string | null> => {
       const drawing = await readProjectFile(file);
       // Before anything that is open is let go of.
       const size = await mediaSize(drawing.source).catch(() => {
         throw new Error("The picture in that project file is damaged");
       });
       Object.assign(drawing, fitScales(size, drawing));
+      // This browser has the project of that file, maybe with changes since it was saved there.
+      const known = handle && (await drawingOfFile(handle, file.lastModified));
+      if (known && (await open(known.id)))
+        return JSON.stringify(JSON.parse(known.project)) ===
+          JSON.stringify(JSON.parse(drawing.project))
+          ? null
+          : "Opened with your changes since it was saved to that file";
       if (handle) drawing.file = { handle, modified: file.lastModified };
       startAnother();
       // Without room for it, it still opens.
@@ -382,8 +408,9 @@ export const useAutosave = ({
       );
       await restore(drawing);
       if (!isKept) knownRef.current = null;
+      return null;
     },
-    [restore, startAnother],
+    [open, restore, startAnother],
   );
   /** One that is deleted while it is open goes on without a name. */
   const forget = useCallback(
@@ -403,12 +430,19 @@ export const useAutosave = ({
     [nameProject],
   );
 
-  /** After saving to a file, unless something else was opened meanwhile. */
+  /** After saving to a file, for the project it was in that session. */
   const linkFile = useCallback(
-    (file: LinkedFile, id: string | null) => {
-      if (idRef.current !== id) return;
+    (file: LinkedFile, id: string | null, session: number) => {
+      if (sessionRef.current !== session) {
+        // Only what is kept of it has to know.
+        if (id)
+          savingRef.current = savingRef.current
+            .then(() => linkDrawing(id, file))
+            .catch((error: unknown) => console.warn("Could not note the file:", error));
+        return;
+      }
       link(file);
-      if (id === null) return;
+      if (idRef.current === null) return;
       changesRef.current += 1;
       void save();
     },
@@ -421,6 +455,10 @@ export const useAutosave = ({
     fileName,
     linkedFile: useCallback(() => fileRef.current, []),
     linkFile,
+    /** Changes when something else is opened. */
+    session: useCallback(() => sessionRef.current, []),
+    /** A slideshow shows other pictures and filters than those of the project. */
+    isPaused: useCallback(() => pausedRef.current, [pausedRef]),
     nameNow: useCallback(() => latestRef.current.filename ?? "Drawing", []),
     saveProject,
     renameProject,

@@ -25,6 +25,8 @@ it elsewhere.
   and a project opened from or saved to a `.ditherer` file goes back to that file. It is not written
   if the file changed since, for example through a synced folder. The handle is kept with the project,
   and dropped when a second tab goes on with a copy, so that two tabs never write to one file.
+  Questions and writing take time, so each opening has a session number, and a save that finds
+  another one stops. Opening a file whose project this browser has goes on with that project.
 - **Installed app.** Several pictures opened together go to the export of many. The icon's menu has the
   camera and the projects. The screen stays on during exports and slideshows, and the icon gets a dot
   when an export ends in the background.

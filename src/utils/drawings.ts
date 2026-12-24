@@ -96,6 +96,27 @@ export const renameDrawing = async (id: string, title: string) => {
   if (drawing) await settle(drawings.put({ ...drawing, title }));
 };
 
+/** After its file was written while something else was open already. */
+export const linkDrawing = async (id: string, file: LinkedFile) => {
+  const drawings = await store("readwrite");
+  const drawing = await settle<Drawing | undefined>(drawings.get(id));
+  if (drawing) await settle(drawings.put({ ...drawing, file }));
+};
+
+/** The one that goes with a file as it is now, or null. */
+export const drawingOfFile = async (handle: LinkedFile["handle"], modified: number) => {
+  try {
+    const all = await settle<Drawing[]>((await store("readonly")).getAll());
+    all.sort((one, other) => other.saved - one.saved);
+    for (const { id, file, project } of all)
+      if (file?.modified === modified && (await file.handle.isSameEntry(handle)))
+        return { id, project };
+  } catch {
+    // It opens as another one.
+  }
+  return null;
+};
+
 /** Whether this browser keeps anything at all. */
 export const canKeep = () =>
   open().then(

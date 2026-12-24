@@ -24,24 +24,25 @@ export const decodePicture = (blob: Blob): Promise<HTMLCanvasElement> =>
     return canvas;
   });
 
+type Size = { width: number; height: number };
+export const videoSize = (url: string) =>
+  new Promise<Size>((resolve, reject) => {
+    const video = document.createElement("video");
+    video.muted = true;
+    video.preload = "metadata";
+    video.onloadedmetadata = () => {
+      const { videoWidth: width, videoHeight: height } = video;
+      video.onerror = null;
+      video.removeAttribute("src");
+      if (width && height) resolve({ width, height });
+      else reject(new Error("It has no picture"));
+    };
+    video.onerror = () => reject(new Error("It cannot be played"));
+    video.src = url;
+  });
+
 /** The size of a picture or video. Throws if this browser cannot show it. */
-export const mediaSize = (blob: Blob): Promise<{ width: number; height: number }> =>
+export const mediaSize = (blob: Blob): Promise<Size> =>
   blob.type.startsWith("video/")
-    ? withUrl(
-        blob,
-        (url) =>
-          new Promise((resolve, reject) => {
-            const video = document.createElement("video");
-            video.muted = true;
-            video.preload = "metadata";
-            video.onloadedmetadata = () => {
-              const { videoWidth: width, videoHeight: height } = video;
-              video.removeAttribute("src");
-              if (width && height) resolve({ width, height });
-              else reject(new Error("It has no picture"));
-            };
-            video.onerror = () => reject(new Error("It cannot be played"));
-            video.src = url;
-          }),
-      )
+    ? withUrl(blob, videoSize)
     : decodePicture(blob).then(({ width, height }) => ({ width, height }));

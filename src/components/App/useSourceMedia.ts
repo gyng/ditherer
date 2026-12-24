@@ -10,6 +10,7 @@ import {
   type Facing,
 } from "utils/liveVideo";
 import type { Layer } from "utils/layers";
+import { mediaSize, videoSize } from "utils/decodeMedia";
 import { parseSharedTestMedia } from "utils/testMediaShare";
 import {
   basename,
@@ -174,6 +175,8 @@ export const useSourceMedia = ({
       pendingLoadedMediaFilterRef.current = true;
       currentInputIsRandomTestVideoRef.current = false;
       void withInputLoading(label, async () => {
+        // One that does not open must not close the project that is open.
+        if (latestRef.current.state.inputImage) await mediaSize(file);
         // What was drawn on the last one stays in the list as it was.
         startAnother();
         await actions.loadMediaAsync(file, state.videoVolume, state.videoPlaybackRate, {
@@ -186,6 +189,8 @@ export const useSourceMedia = ({
     },
     [
       actions,
+      latestRef,
+      startAnother,
       preserveInputWidthOnNewMedia,
       state.videoPlaybackRate,
       state.videoVolume,
@@ -298,7 +303,6 @@ export const useSourceMedia = ({
       pendingLoadedMediaFilterRef.current = true;
       currentInputIsRandomTestVideoRef.current = false;
       void withInputLoading("LOADING IMAGE", async () => {
-        startAnother();
         const perfStart = performance.now();
         const hadCache = imageAssetPromiseCacheRef.current.has(src);
         const logPerf = (stage: string, extra: Record<string, unknown> = {}) => {
@@ -308,6 +312,7 @@ export const useSourceMedia = ({
         logPerf("click", { cache: hadCache ? "hit" : "miss" });
         const img = await loadImageAsset(src);
         logPerf("image-ready", { width: img.naturalWidth, height: img.naturalHeight });
+        startAnother();
         actions.loadImage(cloneImageToCanvas(img));
         setInputFilename(basename(src));
         syncSharedTestMediaUrl("image", src);
@@ -341,6 +346,7 @@ export const useSourceMedia = ({
       pendingLoadedMediaFilterRef.current = true;
       currentInputIsRandomTestVideoRef.current = Boolean(options?.isRandomPick);
       return withInputLoading("LOADING VIDEO", async () => {
+        if (latestRef.current.state.inputImage && !options?.getMaxWidth) await videoSize(src);
         startAnother();
         const perfStart = performance.now();
         const logPerf = (stage: string, extra: Record<string, unknown> = {}) => {
@@ -533,8 +539,9 @@ export const useSourceMedia = ({
           const blob = new Blob(chunks, { type: mimeType });
           const file = new File([blob], "filtered.webm", { type: mimeType });
           void withInputLoading("LOADING VIDEO", async () => {
-            await actions.loadMediaAsync(file, state.videoVolume, state.videoPlaybackRate);
+            // First, or what is saved last of the old one has the new picture.
             startAnother();
+            await actions.loadMediaAsync(file, state.videoVolume, state.videoPlaybackRate);
             // The new picture has them already.
             forgetLayers();
             setInputFilename(file.name);
