@@ -25,7 +25,8 @@ const bytes = async (blob: Blob) => [...new Uint8Array(await blob.arrayBuffer())
 
 describe("a project file", () => {
   it("has all that is needed to go on, under an id of its own", async () => {
-    const read = await readProjectFile(asFile(await writeProjectFile(drawing)));
+    const { drawings } = await readProjectFile(asFile(await writeProjectFile([drawing])));
+    const [read] = drawings;
     expect(read).toMatchObject({
       name: "pepper.png",
       title: "My art",
@@ -39,6 +40,20 @@ describe("a project file", () => {
     expect(await bytes(read.images["a-1"])).toEqual([4, 5]);
   });
 
+  it("holds several pictures in their order, each with its own work", async () => {
+    const second = { ...drawing, id: "two", name: "b.png", scale: 1, images: {} };
+    const packed = asFile(await writeProjectFile([drawing, second], 1));
+    const { drawings, open } = await readProjectFile(packed);
+    expect(open).toBe(1);
+    expect(drawings.map(({ name, scale, title }) => [name, scale, title])).toEqual([
+      ["pepper.png", 0.5, "My art"],
+      ["b.png", 1, "My art"],
+    ]);
+    expect(new Set(drawings.map(({ set }) => set)).size).toBe(1);
+    expect(Object.keys(drawings[0].images)).toEqual(["a-1"]);
+    expect(Object.keys(drawings[1].images)).toEqual([]);
+  });
+
   it("refuses what is not one, and says why", async () => {
     const project = { chain: [] };
     await expect(readProjectFile(asFile(new Uint8Array([1, 2])))).rejects.toThrow("damaged");
@@ -47,7 +62,9 @@ describe("a project file", () => {
   });
 
   it("takes only pictures and videos from a file, and sizes that make sense", async () => {
-    const read = await readProjectFile(
+    const {
+      drawings: [read],
+    } = await readProjectFile(
       pack({ project: { chain: [] }, source: { type: "text/html" }, scale: 1e9 }),
     );
     expect(read.source.type).toBe("image/png");

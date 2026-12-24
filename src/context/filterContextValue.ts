@@ -67,6 +67,8 @@ export interface FilterActions {
     options: ExportFrameOptions,
   ) => Promise<HTMLCanvasElement | OffscreenCanvas | null>;
   clearExportSession: (sessionId: string) => void;
+  /** Lets go of a file that is still loading, for a picture that is there at once. */
+  cancelLoading: () => void;
   loadImage: (
     image: CanvasImageSource,
     time?: number | null,

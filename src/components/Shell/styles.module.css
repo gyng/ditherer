@@ -3,9 +3,10 @@
   /* Apart, as the build drops the areas from a shorthand that has a variable. */
   grid-template-areas:
     "stage column panels"
+    "pictures pictures pictures"
     "transport transport transport"
     "line line line";
-  grid-template-rows: minmax(0, 1fr) auto auto;
+  grid-template-rows: minmax(0, 1fr) auto auto auto;
   grid-template-columns: minmax(0, 1fr) var(--ui-column) var(--ui-rail);
   height: 100dvh;
   overflow: hidden;
@@ -122,6 +123,12 @@
 
 .transport button {
   flex: none;
+}
+
+/* Here, as each file has names of its own for areas after a build. */
+.pictures {
+  grid-area: pictures;
+  min-width: 0;
 }
 
 .frames {
@@ -360,6 +367,7 @@
   .shell {
     grid-template:
       "stage" minmax(120px, 46dvh)
+      "pictures" auto
       "transport" auto
       "panels" auto
       "column" minmax(0, 1fr)
@@ -370,6 +378,7 @@
   .shell:is([data-panel="none"], [data-panel="docked"]) {
     grid-template:
       "stage" minmax(0, 1fr)
+      "pictures" auto
       "transport" auto
       "panels" auto
       "line" auto / minmax(0, 1fr);

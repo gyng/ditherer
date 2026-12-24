@@ -1563,6 +1563,12 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     isAnimating,
     renderFrameForExport,
     clearExportSession,
+    cancelLoading: () => {
+      mediaLoadGenerationRef.current += 1;
+      pendingMediaLoadRejectRef.current?.(
+        new DOMException("Media load was superseded", "AbortError"),
+      );
+    },
     loadImage: (
       image: CanvasImageSource,
       time?: number | null,

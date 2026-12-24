@@ -14,6 +14,13 @@ it elsewhere.
   the same way, and does not count toward the twelve that are kept. Unlike those it is also saved
   with only filters on it. A `.ditherer` file is a ZIP with the picture or video, the pictures of
   layers and `project.json`. What it unpacks to is limited, and only pictures and videos come out.
+- **Several pictures in a project.** Each stays a record of its own, as a drawing without a project
+  is, and the records of one project name the same `set` and have an `order`. So saving, reloading
+  and two tabs work as before. While a project is open, whatever is opened becomes another picture of
+  it, with the same filters and nothing drawn on it, until the project is closed. The strip under the
+  stage has them. One that is taken out becomes a recent drawing. A file with several pictures has a
+  folder for each. Undo ends at a change of the picture. A slideshow is not work on a project: its
+  last look stays on the screen, and is kept only once something else is changed.
 - **Many pictures.** Each goes through `renderFrameForExport`, at the size it would have when opened,
   as filters work on pixels. One that fails is named and does not stop the rest.
 - **Print separations.** Either a plate for each color of the result, or CMYK with or without dots.

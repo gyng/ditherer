@@ -102,6 +102,8 @@ type Shell = {
   pickFile: () => void;
   /** With `another`, to a file that is chosen. */
   saveProjectFile: (another: boolean) => void;
+  goToPicture: (by: -1 | 1) => void;
+  exportProject: () => void;
   copyLink: () => void;
   copyImage: () => void;
   /** Through the apps of the device, where the browser can. */
@@ -272,6 +274,40 @@ export const useCommands = (shell: Shell): Command[] => {
       keywords: "save name open recent drawings autosave restore reopen last kept",
       run: () => shell.openDialog("drawings"),
     },
+    ...(media.drawings.title === null
+      ? []
+      : [
+          {
+            id: "picture-previous",
+            group: "Source" as const,
+            searchOnly: true,
+            label: "Previous picture",
+            keywords: "project strip",
+            run: () => shell.goToPicture(-1),
+          },
+          {
+            id: "picture-next",
+            group: "Source" as const,
+            searchOnly: true,
+            label: "Next picture",
+            keywords: "project strip",
+            run: () => shell.goToPicture(1),
+          },
+          {
+            id: "project-close",
+            group: "Source" as const,
+            label: "Close project",
+            keywords: "leave end workspace",
+            run: () => void media.drawings.closeProject(),
+          },
+          {
+            id: "project-pictures",
+            group: "Share" as const,
+            label: "Export all pictures",
+            keywords: "project zip many",
+            run: shell.exportProject,
+          },
+        ]),
     {
       id: "paste",
       group: "Source",

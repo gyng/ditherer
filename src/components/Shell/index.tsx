@@ -40,6 +40,8 @@ import { BatchDialog } from "./BatchDialog";
 import { SeparationsDialog } from "./SeparationsDialog";
 import { HistoryPanel } from "./HistoryPanel";
 import { DrawingOffer, ProjectsDialog } from "./Drawings";
+import { ProjectStrip } from "./ProjectStrip";
+import { useProjectExport } from "./useProjectExport";
 import { NewCanvasDialog } from "./NewCanvasDialog";
 import { ResizeDialog } from "./ResizeDialog";
 import { FrameStrip } from "components/LayerTools/FrameStrip";
@@ -211,7 +213,18 @@ const Shell = ({ app }: { app: ShellApp }) => {
     pickOtherwise: () => media.fileInputRef.current?.click(),
     say: setNotice,
   });
+  const projectExport = useProjectExport(app, setNotice);
+  const picturesInputRef = useRef<HTMLInputElement>(null);
+  const hasProject = media.drawings.title !== null;
+  const addPictures = (chosen: File[]) => {
+    const pictures = chosen.filter(({ type }) => /^(image|video)\//.test(type));
+    if (pictures.length === 0) return setNotice("Only pictures and videos can be added");
+    void media.drawings.addPictures(pictures).then(({ added, failed }) => {
+      if (failed > 0) setNotice(`${failed} of ${added + failed} could not be added`);
+    });
+  };
   const openMany = (pictures: File[]) => {
+    if (hasProject) return addPictures(pictures);
     setBatchFiles(pictures);
     setDialog("batch");
   };
@@ -242,6 +255,12 @@ const Shell = ({ app }: { app: ShellApp }) => {
       openDialog: setDialog,
       pickFile: files.pick,
       saveProjectFile: files.saveProject,
+      goToPicture: (by) => {
+        const { pictures, openId, open } = media.drawings;
+        const next = pictures[pictures.findIndex(({ id }) => id === openId) + by];
+        if (next) void open(next.id);
+      },
+      exportProject: projectExport.start,
       showHistory: () => {
         if (panel !== "history") openPanel("history");
       },
@@ -440,7 +459,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
         event.preventDefault();
         setDropping(false);
         const pictures = [...event.dataTransfer.files].filter(({ type }) =>
-          type.startsWith("image/"),
+          (hasProject ? /^(image|video)\// : /^image\//).test(type),
         );
         if (pictures.length > 1) {
           openMany(pictures);
@@ -524,6 +543,29 @@ const Shell = ({ app }: { app: ShellApp }) => {
       ) : null}
       <PanelMenu rootRef={panelsRef} open={shownPanel} onOpen={openPanel} canMix={editor.canMix} />
 
+      {hasProject && !canvas.fullscreen ? (
+        <div className={s.pictures}>
+          <ProjectStrip
+            drawings={media.drawings}
+            exporting={projectExport}
+            onAdd={() => picturesInputRef.current?.click()}
+            say={setNotice}
+          />
+        </div>
+      ) : null}
+      <input
+        ref={picturesInputRef}
+        className={s.fileInput}
+        type="file"
+        accept="image/*,video/*"
+        multiple
+        aria-label="Pictures for the project"
+        onChange={(event) => {
+          const chosen = [...(event.target.files ?? [])];
+          event.target.value = "";
+          if (chosen.length > 0) addPictures(chosen);
+        }}
+      />
       {state.video ? <Transport video={app.video} media={app.media} /> : null}
       {frames.animation && !state.video && state.inputImage && !canvas.fullscreen ? (
         <div className={s.frames}>

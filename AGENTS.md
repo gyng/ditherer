@@ -102,6 +102,9 @@ into controls, including palettes, colours, curves and threshold previews.
   `src/utils/projectFile.ts` packs one with its picture into a `.ditherer` file. Check what comes out of such a file
 - `Shell/HistoryPanel` lists the undo steps. `src/utils/describeStep.ts` names each from what changed, so a new kind
   of change needs a name there
+- A project (`Shell/ProjectStrip`, `App/useAutosave`) has several pictures: records of `utils/drawings.ts` with the
+  same `set`. What is opened meanwhile joins it. Whoever saves takes a `snapshot` at once, as the next picture may be
+  there before it is written
 - `Shell/BatchDialog` runs the chain on many pictures with `renderFrameForExport`. `Shell/SeparationsDialog` splits
   the result into a plate for each ink (`src/utils/separations.ts`)
 - `Shell/NewCanvasDialog` — an empty picture. While drawing, a pasted picture becomes a layer (`src/utils/layerImages.ts`)

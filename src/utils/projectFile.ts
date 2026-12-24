@@ -10,42 +10,60 @@ export const PROJECT_EXTENSION = ".ditherer";
 export const isProjectFile = ({ name }: { name: string }) =>
   name.toLowerCase().endsWith(PROJECT_EXTENSION);
 
-const VERSION = 1;
+/** One picture is written as the first version was, which has it at the top of the file. */
+const VERSION = 2;
 /** What a small file could otherwise unpack to. */
 const MOST_BYTES = 1e9;
 type Contents = {
-  ditherer: number;
-  title: string;
   name: string;
   scale: number;
   outputScale: number;
   source: { type: string };
   images: Record<string, string>;
+  isFrame?: boolean;
   /** As an undo step has it. */
   project: unknown;
 };
 
 const bytesOf = async (blob: Blob) => new Uint8Array(await blob.arrayBuffer());
 
-export const writeProjectFile = async (drawing: Drawing): Promise<Blob> => {
-  const { title, name, scale, outputScale, source, images, project } = drawing;
-  const contents: Contents = {
-    ditherer: VERSION,
-    title: title ?? name,
-    name,
-    scale,
-    outputScale,
-    source: { type: source.type },
-    images: Object.fromEntries(Object.entries(images).map(([id, { type }]) => [id, type])),
-    project: JSON.parse(project),
-  };
-  const files: AsyncZippable = {
-    "project.json": strToU8(JSON.stringify(contents)),
+/** All the pictures of a project, and which of them was open. */
+export const writeProjectFile = async (drawings: Drawing[], open = 0): Promise<Blob> => {
+  const total = drawings.reduce(
+    (sum, { source, images }) =>
+      Object.values(images).reduce((size, image) => size + image.size, sum + source.size),
+    0,
+  );
+  if (total > MOST_BYTES * 0.98) throw new Error("The pictures are too large for one file");
+  const files: AsyncZippable = {};
+  const pictures: Contents[] = [];
+  for (const [index, drawing] of drawings.entries()) {
+    const { name, scale, outputScale, source, images, project, thumbnail, isFrame } = drawing;
+    const folder = drawings.length > 1 ? `pictures/${index}/` : "";
+    pictures.push({
+      name,
+      scale,
+      outputScale,
+      source: { type: source.type },
+      images: Object.fromEntries(Object.entries(images).map(([id, { type }]) => [id, type])),
+      ...(isFrame ? { isFrame } : {}),
+      project: JSON.parse(project),
+    });
     // Pictures and videos are packed already.
-    source: [await bytesOf(source), { level: 0 }],
-  };
-  for (const [id, image] of Object.entries(images))
-    files[`images/${id}`] = [await bytesOf(image), { level: 0 }];
+    files[`${folder}source`] = [await bytesOf(source), { level: 0 }];
+    if (thumbnail) files[`${folder}thumbnail`] = [await bytesOf(thumbnail), { level: 0 }];
+    for (const [id, image] of Object.entries(images))
+      files[`${folder}images/${id}`] = [await bytesOf(image), { level: 0 }];
+  }
+  const [{ title, name }] = drawings;
+  const isOne = pictures.length === 1;
+  files["project.json"] = strToU8(
+    JSON.stringify({
+      ditherer: isOne ? 1 : VERSION,
+      title: title ?? name,
+      ...(isOne ? pictures[0] : { open, pictures }),
+    }),
+  );
   const packed = await new Promise<Uint8Array>((resolve, reject) =>
     zip(files, (error, data) => (error ? reject(error) : resolve(data))),
   );
@@ -62,8 +80,60 @@ const textOf = (value: unknown, otherwise: string) =>
 const mediaType = (value: unknown) =>
   typeof value === "string" && /^(image|video)\/[\w.+-]+/.test(value) ? value : "image/png";
 
+const NOT_ONE = "That file is not a Ditherer project";
+const MOST_PICTURES = 200;
+
+/** One picture of a file, from what is said about it and the files in its folder. */
+const readPicture = (
+  contents: unknown,
+  files: Record<string, Uint8Array>,
+  folder: string,
+): Omit<Drawing, "title"> => {
+  const source = files[`${folder}source`];
+  if (
+    !source ||
+    !isRecord(contents) ||
+    !isRecord(contents.project) ||
+    !Array.isArray(contents.project.chain)
+  )
+    throw new Error(NOT_ONE);
+  const project = JSON.stringify(contents.project, null, 2);
+  // A project of only a picture and layers has no filters, and is fine.
+  if (contents.project.chain.length > 0) assertProject(project);
+  const types = isRecord(contents.images) ? contents.images : {};
+  const images = Object.fromEntries(
+    Object.entries(files).flatMap(([path, bytes]) => {
+      const id = path.startsWith(folder)
+        ? /^images\/([\w-]+)$/.exec(path.slice(folder.length))?.[1]
+        : null;
+      return id
+        ? [[id, new Blob([new Uint8Array(bytes)], { type: mediaType(types[id]) })] as const]
+        : [];
+    }),
+  );
+  const thumbnail = files[`${folder}thumbnail`];
+  return {
+    // Another one, as this browser may have the project already and gone on with it.
+    id: crypto.randomUUID(),
+    saved: Date.now(),
+    name: textOf(contents.name, "Picture"),
+    href: `${window.location.origin}${window.location.pathname}`,
+    project,
+    scale: scaleOf(contents.scale),
+    outputScale: scaleOf(contents.outputScale),
+    source: new Blob([new Uint8Array(source)], {
+      type: mediaType(isRecord(contents.source) ? contents.source.type : null),
+    }),
+    images,
+    ...(contents.isFrame === true ? { isFrame: true } : {}),
+    thumbnail: thumbnail ? new Blob([new Uint8Array(thumbnail)], { type: "image/webp" }) : null,
+  };
+};
+
 /** Throws a message for people if it is not a project. */
-export const readProjectFile = async (file: File): Promise<Drawing> => {
+export const readProjectFile = async (
+  file: File,
+): Promise<{ drawings: Drawing[]; open: number }> => {
   const packed = await bytesOf(file);
   let total = 0;
   const files = await new Promise<Record<string, Uint8Array>>((resolve, reject) =>
@@ -80,46 +150,28 @@ export const readProjectFile = async (file: File): Promise<Drawing> => {
   );
   if (total > MOST_BYTES) throw new Error("That project file is too large to open");
   const json = files["project.json"];
-  const { source } = files;
-  if (!json || !source) throw new Error("That file is not a Ditherer project");
+  if (!json) throw new Error(NOT_ONE);
   let contents: unknown;
   try {
     contents = JSON.parse(strFromU8(json));
   } catch {
     throw new Error("That project file is damaged");
   }
-  if (!isRecord(contents) || !isRecord(contents.project) || !Array.isArray(contents.project.chain))
-    throw new Error("That file is not a Ditherer project");
+  if (!isRecord(contents)) throw new Error(NOT_ONE);
   if (typeof contents.ditherer === "number" && contents.ditherer > VERSION)
     throw new Error("That project is from a newer version. Reload the app to update it");
-  const project = JSON.stringify(contents.project, null, 2);
-  // A project of only a picture and layers has no filters, and is fine.
-  if (contents.project.chain.length > 0) assertProject(project);
-  const types = isRecord(contents.images) ? contents.images : {};
-  const images = Object.fromEntries(
-    Object.entries(files).flatMap(([path, bytes]) => {
-      const id = /^images\/([\w-]+)$/.exec(path)?.[1];
-      return id
-        ? [[id, new Blob([new Uint8Array(bytes)], { type: mediaType(types[id]) })] as const]
-        : [];
-    }),
-  );
-  const name = textOf(contents.name, "Picture");
+  const { pictures, open } = contents;
+  const read = Array.isArray(pictures)
+    ? pictures
+        .slice(0, MOST_PICTURES)
+        .map((picture, index) => readPicture(picture, files, `pictures/${index}/`))
+    : [readPicture(contents, files, "")];
+  if (read.length === 0) throw new Error(NOT_ONE);
+  const title = textOf(contents.title, read[0].name);
+  const set = crypto.randomUUID();
   return {
-    // Another one, as this browser may have the project already and gone on with it.
-    id: crypto.randomUUID(),
-    saved: Date.now(),
-    name,
-    title: textOf(contents.title, name),
-    href: `${window.location.origin}${window.location.pathname}`,
-    project,
-    scale: scaleOf(contents.scale),
-    outputScale: scaleOf(contents.outputScale),
-    source: new Blob([new Uint8Array(source)], {
-      type: mediaType(isRecord(contents.source) ? contents.source.type : null),
-    }),
-    images,
-    thumbnail: null,
+    drawings: read.map((drawing, order) => ({ ...drawing, title, set, order })),
+    open: typeof open === "number" && read[open] ? open : 0,
   };
 };
 

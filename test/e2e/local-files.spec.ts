@@ -197,6 +197,7 @@ test("a project keeps its file through other files, broken ones, and being opene
   await expect(page.getByText("Could not open that file")).toBeVisible();
   // Another one right after a change, which is still to be saved.
   await page.getByRole("button", { name: "Remove Bloom" }).click();
+  await runCommand(page, "Close project");
   await fileInput(page).setInputFiles("public/test-assets/image/lenna.png");
   await expect(source(page)).toHaveText("lenna.png");
 
@@ -339,4 +340,36 @@ test("a save right after a slideshow does not take its video", async ({ page }) 
   expect(await sizeOf(page, "akiyo.mp4.ditherer")).toBe(size);
   letGo();
   await expect(source(page)).toHaveText("akiyo.mp4");
+});
+
+test("what is still loading gives way to what is chosen after it, unless that cannot open", async ({
+  page,
+}) => {
+  await openApp(page);
+  await holdPictures(page);
+  await fileInput(page).setInputFiles("public/test-assets/image/lenna.png");
+  await expect.poll(() => heldPictures(page)).toBeGreaterThan(0);
+  await runCommand(page, "New canvas");
+  await page
+    .getByRole("dialog", { name: "New canvas" })
+    .getByRole("button", { name: "Create" })
+    .click();
+  await expect(source(page)).toHaveText("Canvas");
+  await letPicturesGo(page);
+  await expect(page.getByText("Loading…")).toHaveCount(0);
+  await expect(source(page)).toHaveText("Canvas");
+
+  // A project that is damaged stops nothing.
+  await holdPictures(page);
+  await fileInput(page).setInputFiles("public/test-assets/image/lenna.png");
+  await expect.poll(() => heldPictures(page)).toBeGreaterThan(0);
+  await fileInput(page).setInputFiles({
+    name: "bad.ditherer",
+    mimeType: "",
+    buffer: Buffer.from("not a project"),
+  });
+  await status(page, "That project file is damaged");
+  await letPicturesGo(page);
+  await expect(source(page)).toHaveText("lenna.png");
+  await expect(page.getByText("Loading…")).toHaveCount(0);
 });

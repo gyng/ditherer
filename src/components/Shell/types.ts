@@ -121,6 +121,8 @@ export interface ShellApp {
     close: () => void;
     /** The result at full quality, as a PNG. */
     image: () => Promise<Blob>;
+    /** The same of what `open` opens, or null if that did not work. */
+    imageAfter: (open: () => Promise<boolean>) => Promise<Blob | null>;
     copyImage: () => Promise<void>;
     /** Waits for full quality, and keeps it until the returned call. */
     hold: () => Promise<() => void>;

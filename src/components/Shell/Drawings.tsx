@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button, Dialog, IconButton, Menu, MenuItem, MenuSeparator, TextField } from "@src/ui";
 import { downloadBlob } from "components/SaveAs/helpers";
-import { canKeep, listDrawings, type DrawingEntry } from "utils/drawings";
+import { canKeep, listProjects, type DrawingEntry, type Project } from "utils/drawings";
 import { fileNameOf } from "utils/projectFile";
 import type { ShellApp } from "./types";
 import s from "./Drawings.module.css";
@@ -16,7 +16,7 @@ const ageOf = (saved: number) => {
   return ages.format(Math.round(minutes / 1440), "day");
 };
 
-const Picture = ({ blob }: { blob: Blob | null }) => {
+export const Picture = ({ blob }: { blob: Blob | null }) => {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
     if (!blob) return;
@@ -86,7 +86,7 @@ const Entry = ({
   onChanged,
   say,
 }: {
-  entry: DrawingEntry;
+  entry: Project;
   drawings: Drawings;
   onClose: () => void;
   /** With `deleted` it is gone, and says so. */
@@ -95,7 +95,8 @@ const Entry = ({
 }) => {
   const [renaming, setRenaming] = useState(false);
   const [asking, setAsking] = useState(false);
-  const { id, saved, thumbnail } = entry;
+  const { id, key, pictures, saved, thumbnail } = entry;
+  const age = pictures > 1 ? `${pictures} pictures, ${ageOf(saved)}` : ageOf(saved);
   const name = nameOf(entry);
   const openRef = useRef<HTMLButtonElement>(null);
   const isOverRef = useRef(false);
@@ -109,7 +110,7 @@ const Entry = ({
     if (isOverRef.current) return;
     stopRenaming();
     if (next.trim() && next.trim() !== entry.title)
-      void drawings.renameProject(id, next.trim()).then(() => onChanged());
+      void drawings.renameProject(key, next.trim()).then(() => onChanged());
   };
   return (
     <li className={s.item}>
@@ -117,7 +118,7 @@ const Entry = ({
         ref={openRef}
         type="button"
         className={s.open}
-        aria-label={`Open ${name}, ${ageOf(saved)}`}
+        aria-label={`Open ${name}, ${age}`}
         onClick={() =>
           void drawings
             .open(id)
@@ -126,7 +127,7 @@ const Entry = ({
       >
         <Picture blob={thumbnail} />
         {renaming ? null : <span>{name}</span>}
-        {renaming ? null : <small>{ageOf(saved)}</small>}
+        {renaming ? null : <small>{age}</small>}
       </button>
       {renaming ? (
         <form
@@ -164,7 +165,7 @@ const Entry = ({
           </MenuItem>
           <MenuItem
             onSelect={() =>
-              void drawings.projectFile(id).then(
+              void drawings.projectFile(key).then(
                 ({ file, title }) => downloadBlob(file, fileNameOf(title)),
                 () => say("That one could not be saved to a file."),
               )
@@ -204,7 +205,7 @@ const Entry = ({
           <Button
             className={s.delete}
             onClick={() =>
-              void drawings.forget(id).then(
+              void drawings.forget(key).then(
                 () => onChanged(`Deleted “${name}”.`),
                 () => say("That one could not be deleted."),
               )
@@ -231,13 +232,13 @@ export const ProjectsDialog = ({
   onOpenFile: () => void;
   onClose: () => void;
 }) => {
-  const [list, setList] = useState<DrawingEntry[] | null>(null);
+  const [list, setList] = useState<Project[] | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [saving, setSaving] = useState(false);
   const [keeps, setKeeps] = useState(true);
   const listsRef = useRef<HTMLDivElement>(null);
-  const refresh = () => void listDrawings().then(setList);
+  const refresh = () => void listProjects().then(setList);
   useEffect(() => {
     void canKeep().then(setKeeps);
     refresh();
@@ -302,8 +303,8 @@ export const ProjectsDialog = ({
         {!keeps
           ? "This browser does not let the app keep projects, as in some private windows. Save them to a file."
           : drawings.title === null
-            ? "Projects stay in this browser. Save one to a file to move it, or to be safe."
-            : `“${drawings.title}” is open, and saves as you work.`}
+            ? "A project can hold several pictures, and stays in this browser. Save it to a file to move it, or to be safe."
+            : `“${drawings.title}” is open, and saves as you work. What you open next is added to it.`}
       </p>
       <p role="status" className={s.message}>
         {message}
@@ -316,7 +317,7 @@ export const ProjectsDialog = ({
               <ul className={s.list}>
                 {entries.map((entry) => (
                   <Entry
-                    key={entry.id}
+                    key={entry.key}
                     entry={entry}
                     drawings={drawings}
                     onClose={onClose}

@@ -24,6 +24,7 @@ import { type Opening, useSourceMedia, type SourceMedia } from "./useSourceMedia
 import { useVideoTransport } from "./useVideoTransport";
 
 import { GLINTS, glintAt } from "utils/bling";
+import { listProjects, picturesOf } from "utils/drawings";
 import { frameNow, layersAt } from "utils/frames";
 import { useSteady } from "@src/hooks/useSteady";
 import {
@@ -272,9 +273,29 @@ const App = () => {
             : (latestRef.current.state.inputImage as CanvasImageSource | null),
         waitForResult,
         newCanvas: (size) => mediaRef.current?.newCanvas(size),
-        beforeOpen: () => autosaveRef.current.startAnother(),
-        afterOpen: (filename) => mediaRef.current?.nameOpened(filename),
+        openFile: async (file, volume, playbackRate) =>
+          mediaRef.current?.openForAgent(file, volume, playbackRate),
         undo: () => restoreHistory(-1),
+        replacePicture: (picture, layers) => mediaRef.current?.replacePicture(picture, layers),
+        projects: {
+          current: async () => {
+            const { projectNow } = autosaveRef.current;
+            return projectNow();
+          },
+          list: async () => {
+            const kept = (await listProjects()).filter(({ title }) => title);
+            return Promise.all(
+              kept.map(async ({ key, title, pictures }) => ({
+                name: title!,
+                pictures,
+                first: (await picturesOf(key))[0].id,
+              })),
+            );
+          },
+          save: async (name) => (await autosaveRef.current.saveProject(name)) !== "failed",
+          open: (id) => autosaveRef.current.open(id),
+          close: () => autosaveRef.current.closeProject(),
+        },
         holdQuality,
         waitForMediaReady: waitForWebMCPMediaReady,
       },
@@ -419,6 +440,7 @@ const App = () => {
 
   // Each needs the other: one opens the files, and one knows which was open.
   const mediaRef = useRef<SourceMedia | null>(null);
+  // Here, so that both have it in the same render as the picture.
   const [filename, setFilename] = useState<string | null>(null);
   const slideshowRunsRef = useRef(false);
   const pausedRef = useRef(false);
@@ -433,6 +455,7 @@ const App = () => {
       [],
     ),
     forgetHistory,
+    forgetLayers,
     pausedRef,
     slideshowRunsRef,
     openingRef,
@@ -451,9 +474,10 @@ const App = () => {
     restoreAtStart: autosave.restoreAtStart,
     startAnother: autosave.startAnother,
     openingRef,
+    inputFilename: filename,
+    setInputFilename: setFilename,
   });
   mediaRef.current = media;
-  useEffect(() => setFilename(media.inputFilename), [media.inputFilename]);
   const audio = useAudioMapping({ state, actions, actionsRef, mixFollowsChainRef, restoredRef });
   const slideshow = useSlideshow({
     state,
@@ -469,12 +493,7 @@ const App = () => {
   const { screensaverActive, screensaverBpmSwapEnabled } = slideshow;
   slideshowRunsRef.current = screensaverActive;
   // Until the picture from before is back as well.
-  const isPaused = screensaverActive || slideshow.isPuttingBack;
-  pausedRef.current = isPaused;
-  const { noteChange } = autosave;
-  useEffect(() => {
-    if (!isPaused) noteChange();
-  }, [isPaused, noteChange]);
+  pausedRef.current = screensaverActive || slideshow.isPuttingBack;
   useStayAwake(screensaverActive);
   useEffect(() => {
     // The slideshow keeps its own time, so it goes first while its switch is on.
@@ -648,6 +667,11 @@ const App = () => {
       show: () => setShowSaveAs(true),
       close: () => setShowSaveAs(false),
       image: resultImage,
+      imageAfter: async (open) => {
+        const { state: before } = latestRef.current;
+        if (!(await open()) || !(await waitForResult(before))) return null;
+        return resultImage();
+      },
       hold: holdQuality,
       // Given at once and filled in later, as Safari only allows it right after a click.
       copyImage: async () =>

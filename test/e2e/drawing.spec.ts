@@ -4,6 +4,7 @@ import {
   canvasPixels,
   choose,
   expectAccessible,
+  fileInput,
   openApp,
   original,
   pickFilter,
@@ -440,10 +441,7 @@ test("a stroke right before a reload comes back, and another file leaves the dra
   await page.reload();
   await expect.poll(async () => (await colors(page))[RED]).toBe(2);
 
-  await page
-    .locator('input[type="file"][accept*="image"]')
-    .first()
-    .setInputFiles("public/test-assets/image/pepper.png");
+  await fileInput(page).setInputFiles("public/test-assets/image/pepper.png");
   await expect
     .poll(async () => (await kept(page)).map(([name]) => name).sort())
     .toEqual(["Canvas", "pepper.png"]);

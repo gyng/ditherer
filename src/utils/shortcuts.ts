@@ -24,6 +24,8 @@ export const SHORTCUT_GROUPS: { label: string; shortcuts: Shortcut[] }[] = [
       { id: "batch", label: "Export many pictures", keys: ["Shift+E"] },
       { id: "separations", label: "Print separations", keys: ["Shift+I"] },
       { id: "drawings", label: "Projects", keys: ["Shift+O"] },
+      { id: "picture-previous", label: "Previous picture of the project", keys: ["PageUp"] },
+      { id: "picture-next", label: "Next picture of the project", keys: ["PageDown"] },
     ],
   },
   {

@@ -113,11 +113,11 @@ export const useLocalFiles = ({ drawings, open, pickOtherwise, say }: Options) =
         if (isFrame) say(ONLY_FRAME);
         return;
       }
-      const { file, id, isFrame } = await drawings.projectFile();
+      const { file, key, isFrame } = await drawings.projectFile();
       if (isGone()) return;
       await writeLocalFile(target, file);
       const { lastModified } = await target.getFile();
-      drawings.linkFile({ handle: target, modified: lastModified }, id, session);
+      drawings.linkFile({ handle: target, modified: lastModified }, key, session);
       remember(target);
       say(isFrame ? `${ONLY_FRAME}, in ${target.name}` : `Saved to ${target.name}`);
     } catch (error) {

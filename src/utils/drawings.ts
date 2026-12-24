@@ -12,6 +12,12 @@ export type Drawing = {
   file?: LinkedFile;
   /** What a person called it. It is a project then, and stays until it is deleted. */
   title?: string;
+  /** The project it is a picture of, which all its pictures name. Without one it is on its own. */
+  set?: string;
+  /** Its place among them, the lowest first. */
+  order?: number;
+  /** Only a frame of a video, which was too large to keep. */
+  isFrame?: boolean;
   /** The address then. Another one opens something else, which comes first. */
   href: string;
   /** Layers, filters and settings, as an undo step has them. */
@@ -24,7 +30,16 @@ export type Drawing = {
   images: Record<string, Blob>;
   thumbnail: Blob | null;
 };
-export type DrawingEntry = Pick<Drawing, "id" | "saved" | "name" | "title" | "thumbnail">;
+export type DrawingEntry = Pick<
+  Drawing,
+  "id" | "saved" | "name" | "title" | "thumbnail" | "set" | "order"
+>;
+/** What is listed as one: a project with its pictures, or a drawing on its own. */
+export type Project = DrawingEntry & { key: string; pictures: number };
+
+export const setOf = ({ id, set }: Pick<Drawing, "id" | "set">) => set ?? id;
+const byPlace = (one: DrawingEntry, other: DrawingEntry) =>
+  (one.order ?? one.saved) - (other.order ?? other.saved);
 
 const STORE = "drawings";
 const MOST = 12;
@@ -66,11 +81,13 @@ export const listDrawings = async (): Promise<DrawingEntry[]> => {
     const all = await settle<Drawing[]>((await store("readonly")).getAll());
     return all
       .sort((one, other) => other.saved - one.saved)
-      .map(({ id, saved, name, title, thumbnail }) => ({
+      .map(({ id, saved, name, title, thumbnail, set, order }) => ({
         id,
         saved,
         name,
         ...(title === undefined ? {} : { title }),
+        ...(set === undefined ? {} : { set }),
+        ...(order === undefined ? {} : { order }),
         thumbnail,
       }));
   } catch {
@@ -86,22 +103,96 @@ export const readDrawing = async (id: string): Promise<Drawing | null> => {
   }
 };
 
+/** Each project once, by the picture of it that was worked on last. */
+export const listProjects = async (): Promise<Project[]> => {
+  const projects = new Map<string, Project>();
+  for (const entry of await listDrawings()) {
+    const key = setOf(entry);
+    const known = projects.get(key);
+    if (known) known.pictures += 1;
+    else projects.set(key, { ...entry, key, pictures: 1 });
+  }
+  return [...projects.values()];
+};
+
+/** The pictures of a project in their order, without what is large. */
+export const picturesOf = async (key: string): Promise<DrawingEntry[]> =>
+  (await listDrawings()).filter((entry) => setOf(entry) === key).sort(byPlace);
+
+export const readProject = async (key: string): Promise<Drawing[]> => {
+  const all = await settle<Drawing[]>((await store("readonly")).getAll());
+  return all.filter((drawing) => setOf(drawing) === key).sort(byPlace);
+};
+
 export const deleteDrawing = async (id: string) => {
   await settle((await store("readwrite")).delete(id));
 };
 
-export const renameDrawing = async (id: string, title: string) => {
-  const drawings = await store("readwrite");
-  const drawing = await settle<Drawing | undefined>(drawings.get(id));
-  if (drawing) await settle(drawings.put({ ...drawing, title }));
+/** All or nothing, as half of a project would be another one. */
+const changeAll = async (
+  isMeant: (drawing: Drawing) => boolean,
+  change: (drawing: Drawing) => Drawing | null,
+) => {
+  const { transaction } = await store("readwrite");
+  const drawings = transaction.objectStore(STORE);
+  await new Promise<void>((resolve, reject) => {
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = () => reject(transaction.error ?? new Error("not kept"));
+    const request = drawings.getAll();
+    request.onsuccess = () => {
+      for (const drawing of request.result as Drawing[]) {
+        if (!isMeant(drawing)) continue;
+        const next = change(drawing);
+        if (next) drawings.put(next);
+        else drawings.delete(drawing.id);
+      }
+    };
+  });
 };
+const changeProject = (key: string, change: (drawing: Drawing) => Drawing | null) =>
+  changeAll((drawing) => setOf(drawing) === key, change);
 
-/** After its file was written while something else was open already. */
-export const linkDrawing = async (id: string, file: LinkedFile) => {
-  const drawings = await store("readwrite");
-  const drawing = await settle<Drawing | undefined>(drawings.get(id));
-  if (drawing) await settle(drawings.put({ ...drawing, file }));
+export const deleteProject = (key: string) => changeProject(key, () => null);
+export const renameProject = (key: string, title: string) =>
+  changeProject(key, (drawing) => ({ ...drawing, title, set: key }));
+/** After its file was written. */
+export const linkProject = (key: string, file: LinkedFile) =>
+  changeProject(key, (drawing) => ({ ...drawing, file }));
+/** Another one with the same pictures. Gives the new id of each. */
+export const copyProject = async (key: string, to: string, title: string) => {
+  const ids = new Map<string, string>();
+  const { transaction } = await store("readwrite");
+  const drawings = transaction.objectStore(STORE);
+  await new Promise<void>((resolve, reject) => {
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = () => reject(transaction.error ?? new Error("not kept"));
+    const request = drawings.getAll();
+    request.onsuccess = () => {
+      for (const drawing of request.result as Drawing[]) {
+        if (setOf(drawing) !== key) continue;
+        const id = crypto.randomUUID();
+        ids.set(drawing.id, id);
+        const copy = { ...drawing, id, set: to, title };
+        // Two projects that saved to one file would undo each other's work.
+        delete copy.file;
+        drawings.put(copy);
+      }
+    };
+  });
+  return ids;
 };
+/** Puts the pictures of a project in this order. */
+export const orderPictures = (ids: string[]) =>
+  changeAll(
+    ({ id }) => ids.includes(id),
+    (drawing) => ({ ...drawing, order: ids.indexOf(drawing.id) }),
+  );
+/** Out of its project, as a drawing of its own that goes in time like the others. */
+export const takeOut = (id: string) =>
+  changeAll(
+    (drawing) => drawing.id === id,
+    ({ title: _title, set: _set, order: _order, file: _file, ...rest }) => rest,
+  );
 
 /** The one that goes with a file as it is now, or null. */
 export const drawingOfFile = async (handle: LinkedFile["handle"], modified: number) => {
@@ -145,9 +236,14 @@ export const keepDrawing = async (drawing: Drawing, known: number | null): Promi
       // Two tabs that saved to one file would undo each other's work.
       // Another tab may have named it since. Only `renameDrawing` changes a name.
       const title = id === drawing.id ? (there?.title ?? rest.title) : rest.title;
+      // The same goes for its place, which only `orderPictures` changes.
+      const order = there?.order ?? rest.order;
       drawings.put({
         ...rest,
         ...(title === undefined ? {} : { title }),
+        ...(order === undefined ? {} : { order }),
+        // A picture that was only just opened has none of its own yet.
+        thumbnail: rest.thumbnail ?? there?.thumbnail ?? null,
         ...(file && id === drawing.id ? { file } : {}),
         id,
       });

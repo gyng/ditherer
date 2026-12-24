@@ -281,7 +281,11 @@ export const useSlideshow = ({
         return null;
       });
       // Something else was opened, which stays.
-      if (openingRef.current.turn !== turn) return;
+      if (openingRef.current.turn !== turn) {
+        actions.setScalingAlgorithm(restore.scalingAlgorithm);
+        if (media?.kind === "live") for (const track of media.stream.getTracks()) track.stop();
+        return;
+      }
 
       if (media?.kind === "image") {
         actions.loadImage(media.image);
@@ -343,7 +347,10 @@ export const useSlideshow = ({
         if (error instanceof DOMException && error.name === "AbortError") return;
         console.error("Failed to put back what was open before the slideshow:", error);
       })
-      .finally(() => setIsPuttingBack(false));
+      .finally(() =>
+        // After the picture is on the screen, as its coming back is not a change to keep.
+        setTimeout(() => setIsPuttingBack(false), 100),
+      );
   }, [
     actions,
     clearWarmedTestVideo,
