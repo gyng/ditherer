@@ -11,6 +11,7 @@ import { formatFrameRate } from "utils/frameTiming";
 import { canCaptureScreen, isLiveVideo } from "utils/liveVideo";
 import { markEnd, markStart } from "utils/marks";
 import { shortcutLabel, useShortcuts } from "utils/shortcuts";
+import type { Frames } from "components/LayerTools/useFrames";
 import type { LayerTools } from "components/LayerTools/useLayerTools";
 import type { ShellApp } from "./types";
 
@@ -87,6 +88,7 @@ type Shell = {
   paste: () => void;
   /** Copies what is selected. False if nothing is. */
   cropToSelection: () => void;
+  frames: Frames;
   copyPiece: () => boolean;
   /** Shows the file at its own size. */
   actualSize: () => void;
@@ -124,7 +126,7 @@ const withRandom = (options: Choice[], pick: (value: string) => void, random: ()
 
 export const useCommands = (shell: Shell): Command[] => {
   const { state, actions } = useFilter();
-  const { app, editor, tools } = shell;
+  const { app, editor, tools, frames } = shell;
   const { media, compare, canvas, history } = app;
   const [hasGL] = useState(glAvailable);
   const length = state.video?.duration ?? 0;
@@ -754,6 +756,38 @@ export const useCommands = (shell: Shell): Command[] => {
       disabled: !state.inputImage || !tools.canBling,
       run: tools.blingIt,
     },
+    {
+      id: "animate",
+      group: "Source",
+      label: "Animate frame by frame",
+      keywords: "frames animation flipbook onion skin gif draw cel",
+      value: onOff(Boolean(frames.animation)),
+      disabled: !frames.canStart,
+      run: () => {
+        if (frames.animation) frames.end();
+        else {
+          frames.start();
+          tools.setOpen(true);
+        }
+      },
+    },
+    ...(frames.animation && frames.canStart
+      ? [
+          ["frame-previous", "Previous frame", () => frames.go(frames.frame - 1)] as const,
+          ["frame-next", "Next frame", () => frames.go(frames.frame + 1)] as const,
+          ["frame-play", frames.isPlaying ? "Stop playing" : "Play frames", frames.toggle] as const,
+          ["frame-add", "Add frame", frames.add] as const,
+        ].map(([id, label, run]): Command => ({
+          id,
+          group: "Edit",
+          searchOnly: true,
+          label,
+          keywords: "animation",
+          disabled: id === "frame-add" && frames.isFull,
+          stay: true,
+          run: () => void run(),
+        }))
+      : []),
     {
       id: "undo",
       group: "Edit",

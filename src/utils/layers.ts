@@ -10,6 +10,7 @@ import {
   samplesOf,
   type Tip,
 } from "./brushes";
+import { layersAt } from "./frames";
 import { layerImage } from "./layerImages";
 import { ditherFill, ditherOf, type Dither } from "./ditherPattern";
 import { maskOf } from "./mask";
@@ -96,6 +97,8 @@ type LayerBase = {
   blend?: Blend;
   /** Drawn on the result, so that no filter changes it. */
   above?: boolean;
+  /** Of an animation, the only one it is on. */
+  frame?: number;
 };
 export type PaintLayer = LayerBase & { kind: "paint"; strokes: Stroke[] };
 export type TextLayer = LayerBase & {
@@ -126,7 +129,9 @@ export type ImageLayer = LayerBase & {
 };
 export type Layer = PaintLayer | TextLayer | AreaLayer | ImageLayer;
 
+/** At once. An animation has as many for each frame, up to the second number. */
 export const MAX_LAYERS = 20;
+export const MOST_LAYERS = 300;
 /** The layer that "Bling it" makes, and makes again. */
 export const BLING_ID = "bling";
 export const FONTS = {
@@ -249,7 +254,7 @@ const validStroke = (value: unknown): Stroke[] => {
 export const validLayers = (value: unknown): Layer[] => {
   if (!Array.isArray(value)) return [];
   const ids = new Set<string>();
-  return value.slice(0, MAX_LAYERS).flatMap((entry: unknown): Layer[] => {
+  return value.slice(0, MOST_LAYERS).flatMap((entry: unknown): Layer[] => {
     if (!isRecord(entry)) return [];
     const id =
       typeof entry.id === "string" && entry.id && !ids.has(entry.id)
@@ -266,6 +271,9 @@ export const validLayers = (value: unknown): Layer[] => {
         ? { blend: entry.blend as Blend }
         : {}),
       ...(entry.above === true && entry.kind !== "area" ? { above: true } : {}),
+      ...(Number.isInteger(entry.frame) && (entry.frame as number) >= 0 && entry.kind !== "area"
+        ? { frame: entry.frame as number }
+        : {}),
     };
     if ((entry.kind === "paint" || entry.kind === "area") && Array.isArray(entry.strokes))
       return [{ ...base, kind: entry.kind, strokes: entry.strokes.flatMap(validStroke) }];
@@ -884,6 +892,10 @@ export const objectAt = (layers: Layer[], x: number, y: number, width: number, h
     }
     return x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height;
   });
+
+/** For one more on this frame, or on the picture if there are none. */
+export const hasRoom = (layers: Layer[], frame: number | null) =>
+  layers.length < MOST_LAYERS && layersAt(layers, frame).length < MAX_LAYERS;
 
 /** Only what is on the picture before the filters. */
 export const onPicture = (layers: Layer[]) =>

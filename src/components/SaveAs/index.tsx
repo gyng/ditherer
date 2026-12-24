@@ -33,7 +33,10 @@ const SaveAs = ({ outputCanvasRef, onClose, marks, setMarks, renderSeekBar }: Sa
   const hasTemporalFilter = (state.chain || []).some(
     (entry) => entry.enabled !== false && temporalFilterNamesRef.current.has(entry.filter?.name),
   );
-  const isAnimated = !!state.video || actions.isAnimating() || layersMove(state.layers);
+  /** Its own frames set how many there are to export, so that it loops. */
+  const drawn = state.video ? null : state.animation;
+  const isAnimated =
+    !!state.video || actions.isAnimating() || layersMove(state.layers) || drawn !== null;
   // A shared screen has no start to render from, so it is recorded as it plays.
   const sourceVideo = isLiveVideo(state.video) ? null : state.video;
   const showVideoTab = isAnimated || hasTemporalFilter || state.realtimeFiltering;
@@ -48,7 +51,7 @@ const SaveAs = ({ outputCanvasRef, onClose, marks, setMarks, renderSeekBar }: Sa
 
   // Video settings
   const [recordingFormats] = useState(() => detectRecordingFormats());
-  const [videoFormat, setVideoFormat] = useState("recording"); // "recording" | "gif" | "sequence" | "contact"
+  const [videoFormat, setVideoFormat] = useState(drawn ? "gif" : "recording"); // "recording" | "gif" | "sequence" | "contact"
   const [selectedRecFormat, setSelectedRecFormat] = useState(0); // index into recordingFormats
   const [autoBitrate, setAutoBitrate] = useState(true);
   const [bitrate, setBitrate] = useState(2.5);
@@ -71,10 +74,10 @@ const SaveAs = ({ outputCanvasRef, onClose, marks, setMarks, renderSeekBar }: Sa
   const setRangeStart = (start: number) =>
     setMarks((now) => ({ start, end: now?.end ?? videoDuration }));
   const setRangeEnd = (end: number) => setMarks((now) => ({ start: now?.start ?? 0, end }));
-  const [frames, setFrames] = useState(30);
-  const [gifFps, setGifFps] = useState(10);
+  const [frames, setFrames] = useState(drawn?.frames ?? 30);
+  const [gifFps, setGifFps] = useState(drawn?.fps ?? 10);
   const [contactColumns, setContactColumns] = useState(5);
-  const [loopAutoFps, setLoopAutoFps] = useState(true);
+  const [loopAutoFps, setLoopAutoFps] = useState(!drawn);
 
   // Recording state
   const [capturing, setCapturing] = useState(false);

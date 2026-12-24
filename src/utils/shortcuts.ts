@@ -75,6 +75,15 @@ export const SHORTCUT_GROUPS: { label: string; shortcuts: Shortcut[] }[] = [
       { id: "mirror", label: "Mirror", keys: ["M"] },
     ],
   },
+  {
+    label: "Frames",
+    shortcuts: [
+      { id: "frame-previous", label: "Previous frame", keys: [","] },
+      { id: "frame-next", label: "Next frame", keys: ["."] },
+      { id: "frame-play", label: "Play frames", keys: ["K"] },
+      { id: "frame-add", label: "Add frame", keys: ["N"] },
+    ],
+  },
 ];
 const ALL = SHORTCUT_GROUPS.flatMap(({ shortcuts }) => shortcuts);
 const byId = new Map(ALL.map((shortcut) => [shortcut.id, shortcut]));

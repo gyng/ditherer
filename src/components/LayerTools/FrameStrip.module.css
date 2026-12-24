@@ -1,0 +1,84 @@
+.strip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 0 24px;
+  animation: strip-in calc(var(--ui-quick) * 2) var(--ui-spring);
+}
+
+.strip > button {
+  flex: none;
+}
+
+@keyframes strip-in {
+  from {
+    opacity: 0;
+    translate: 0 16px;
+  }
+}
+
+.list {
+  display: flex;
+  position: relative;
+  flex: 0 1 auto;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.frame {
+  display: grid;
+  flex: none;
+  justify-items: center;
+  gap: 2px;
+  min-width: 44px;
+  color: var(--ui-mute);
+  font-size: 12px;
+}
+
+.frame canvas {
+  max-width: 96px;
+  height: 40px;
+  border-radius: 3px;
+  background: repeating-conic-gradient(rgb(128 128 128 / 0.3) 0 25%, transparent 0 50%) 0 0 / 8px
+    8px;
+  outline: 1px solid var(--ui-line);
+  object-fit: cover;
+  transition: translate var(--ui-bounce);
+}
+
+.frame:hover canvas {
+  translate: 0 -2px;
+}
+
+.frame:active canvas {
+  translate: 0 1px;
+}
+
+.frame[aria-pressed="true"] {
+  color: var(--ui-fg);
+}
+
+.frame[aria-pressed="true"] canvas {
+  outline: 2px solid var(--ui-fg);
+  outline-offset: 1px;
+}
+
+.speed {
+  color: var(--ui-mute);
+  white-space: nowrap;
+}
+
+.settings {
+  width: min(280px, calc(100vw - 48px));
+}
+
+@media (max-width: 960px) {
+  .strip {
+    gap: 4px;
+    padding: 0 8px;
+  }
+}

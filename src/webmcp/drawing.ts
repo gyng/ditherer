@@ -2,11 +2,13 @@ import type { FilterState } from "context/filterContextValue";
 import { SHAPES } from "utils/bling";
 import { TIPS } from "utils/brushes";
 import { PATTERNS } from "utils/ditherPattern";
+import { endFrames, MOST_FPS, MOST_FRAMES, START, startFrames } from "utils/frames";
 import { addLayerImage } from "utils/layerImages";
 import {
   BLENDS,
   boxOf,
   FONTS,
+  hasRoom,
   layerName,
   MAX_LAYERS,
   stacked,
@@ -73,9 +75,14 @@ export const describeLayers = (state: FilterState) => {
       ...(layer.blend && { blend: layer.blend }),
       ...(layer.above && { aboveFilters: true }),
       visible: !layer.hidden,
+      ...(layer.frame !== undefined && { frame: layer.frame + 1 }),
     };
   });
 };
+
+/** Counted from one, as the app shows them. */
+export const describeAnimation = ({ animation, frame }: FilterState) =>
+  animation && { frames: animation.frames, fps: animation.fps, shown: frame + 1 };
 
 const STROKE_SCHEMA = {
   type: "object",
@@ -175,9 +182,17 @@ const findLayer = (layers: Layer[], id: unknown) => {
 
 export const drawingTools = (bindings: WebMCPBindings, prefix: string): WebMCPTool[] => {
   /** One undo step, and back once it shows. */
-  const apply = async (layers: Layer[], id?: string) => {
+  const apply = async (
+    layers: Layer[],
+    id?: string,
+    /** The frame to show with it. */
+    frame = bindings.getState().frame,
+    animation = bindings.getState().animation,
+  ) => {
     const previous = bindings.getState();
-    bindings.getActions().setLayers(stacked(layers));
+    if (animation || previous.animation)
+      bindings.getActions().setAnimation(animation, stacked(layers), frame);
+    else bindings.getActions().setLayers(stacked(layers));
     const rendered = await bindings.waitForResult?.(previous);
     return {
       ...(id && { layer: id }),
@@ -185,9 +200,15 @@ export const drawingTools = (bindings: WebMCPBindings, prefix: string): WebMCPTo
       rendered: rendered ?? false,
     };
   };
-  const checkRoom = (layers: Layer[]) => {
-    if (layers.length >= MAX_LAYERS)
+  const checkRoom = (layers: Layer[], frame: number | null) => {
+    if (!hasRoom(layers, frame))
       throw new Error(`There are ${MAX_LAYERS} layers already. Remove one with setLayer first.`);
+  };
+  /** From the number an agent gives. Null if the drawing has no frames. */
+  const frameOf = ({ animation, frame }: FilterState, value: unknown) => {
+    if (value === undefined) return animation ? frame : null;
+    if (!animation) throw new Error("There are no frames yet. Start them with setFrames.");
+    return Math.round(numberOf(value, "frame", 1, animation.frames)) - 1;
   };
   return [
     {
@@ -231,11 +252,17 @@ export const drawingTools = (bindings: WebMCPBindings, prefix: string): WebMCPTo
             description:
               'Id of a paint layer, or "new" for one on top. The topmost paint layer if left out.',
           },
+          frame: {
+            type: "integer",
+            minimum: 1,
+            description: "Of an animation. The one that shows if left out.",
+          },
         },
       },
       execute: async (rawArgs) => {
-        const args = (rawArgs || {}) as { strokes?: unknown; layer?: unknown };
+        const args = (rawArgs || {}) as { strokes?: unknown; layer?: unknown; frame?: unknown };
         const state = bindings.getState();
+        const frame = frameOf(state, args.frame);
         const [width, height] = sizeOf(state);
         const { strokes } = args;
         if (!Array.isArray(strokes) || strokes.length === 0 || strokes.length > MOST_STROKES)
@@ -244,15 +271,25 @@ export const drawingTools = (bindings: WebMCPBindings, prefix: string): WebMCPTo
         const isPaint = (layer: Layer): layer is PaintLayer => layer.kind === "paint";
         let target =
           args.layer === undefined
-            ? [...layers].reverse().find(isPaint)
+            ? [...layers]
+                .reverse()
+                .filter(isPaint)
+                .find((layer) => frame === null || layer.frame === frame)
             : args.layer === "new"
               ? undefined
               : findLayer(layers, args.layer);
         if (target && !isPaint(target))
           throw new Error('That layer takes no paint. Give the id of a paint layer, or "new".');
         const isNew = !target;
-        if (isNew) checkRoom(layers);
-        target ??= { id: crypto.randomUUID(), kind: "paint", x: 0, y: 0, strokes: [] };
+        if (isNew) checkRoom(layers, frame);
+        target ??= {
+          id: crypto.randomUUID(),
+          kind: "paint",
+          x: 0,
+          y: 0,
+          strokes: [],
+          ...(frame === null ? {} : { frame }),
+        };
         const home = target;
         const read = strokes.map((stroke, index) => readStroke(stroke, index, home, width, height));
         const [checked] = validLayers([{ ...home, strokes: read }]) as PaintLayer[];
@@ -261,6 +298,8 @@ export const drawingTools = (bindings: WebMCPBindings, prefix: string): WebMCPTo
         return apply(
           isNew ? [...layers, next] : layers.map((layer) => (layer.id === next.id ? next : layer)),
           next.id,
+          // One that was named may be on another.
+          next.frame ?? frame ?? undefined,
         );
       },
     },
@@ -291,6 +330,11 @@ export const drawingTools = (bindings: WebMCPBindings, prefix: string): WebMCPTo
             description: "Draws the layer on the result, so that no filter changes it.",
           },
           visible: { type: "boolean" },
+          frame: {
+            type: "integer",
+            minimum: 0,
+            description: "Of an animation: the only frame it is on, or 0 for every one.",
+          },
           position: { type: "integer", minimum: 0, description: "0 is the bottom." },
           remove: { type: "boolean", description: "Takes the layer away." },
         },
@@ -308,7 +352,7 @@ export const drawingTools = (bindings: WebMCPBindings, prefix: string): WebMCPTo
         let layer: Layer;
         if (known) layer = { ...known };
         else {
-          checkRoom(state.layers);
+          checkRoom(state.layers, frameOf(state, undefined));
           const source = args.url ?? args.dataUrl;
           if ((source === undefined) === (args.text === undefined))
             throw new Error("A new layer needs either text, or a url or dataUrl of a picture");
@@ -374,6 +418,11 @@ export const drawingTools = (bindings: WebMCPBindings, prefix: string): WebMCPTo
           if (args.turn !== undefined)
             layer.turn = (numberOf(args.turn, "turn", -360, 360) * Math.PI) / 180;
         }
+        if (args.frame !== undefined) {
+          if (args.frame === 0) delete layer.frame;
+          else if (layer.kind === "area") throw new Error("A filter area is on every frame");
+          else layer.frame = frameOf(state, args.frame) ?? 0;
+        }
         const layers = known
           ? state.layers.map((one) => (one.id === layer.id ? layer : one))
           : [...state.layers, layer];
@@ -382,7 +431,60 @@ export const drawingTools = (bindings: WebMCPBindings, prefix: string): WebMCPTo
           layers.splice(layers.indexOf(layer), 1);
           layers.splice(Math.round(place), 0, layer);
         }
-        return apply(layers, layer.id);
+        return apply(layers, layer.id, layer.frame);
+      },
+    },
+    {
+      name: `${prefix}setFrames`,
+      title: "Animate frame by frame",
+      description:
+        "Give the drawing frames, set how fast they play, or go to one. The first call makes what is painted the first frame. New frames are added at the end and are empty: draw on them with the frame argument of draw. Exports loop through them.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          frames: {
+            type: "integer",
+            minimum: 1,
+            maximum: MOST_FRAMES,
+            description: "How many. Fewer than before takes away the last ones.",
+          },
+          fps: { type: "number", minimum: 1, maximum: MOST_FPS, description: "Frames a second." },
+          show: { type: "integer", minimum: 1, description: "The frame to show." },
+          stop: { type: "boolean", description: "Keeps only the frame that shows." },
+        },
+      },
+      execute: async (rawArgs) => {
+        const args = (rawArgs || {}) as Record<string, unknown>;
+        const state = bindings.getState();
+        sizeOf(state);
+        if (state.video) throw new Error("Only a still picture can have frames, not a video.");
+        const { animation, layers, frame } = state;
+        const result = async (made: Promise<Record<string, unknown>>) => ({
+          ...(await made),
+          animation: describeAnimation(bindings.getState()),
+        });
+        if (args.stop) {
+          if (!animation) throw new Error("There are no frames to stop");
+          return result(apply(endFrames(layers, frame), undefined, 0, null));
+        }
+        const next = {
+          frames:
+            args.frames === undefined
+              ? (animation ?? START).frames
+              : Math.round(numberOf(args.frames, "frames", 1, MOST_FRAMES)),
+          fps:
+            args.fps === undefined
+              ? (animation ?? START).fps
+              : numberOf(args.fps, "fps", 1, MOST_FPS),
+        };
+        const show =
+          args.show === undefined
+            ? Math.min(frame, next.frames - 1)
+            : Math.round(numberOf(args.show, "show", 1, next.frames)) - 1;
+        const kept = (animation ? layers : startFrames(layers)).filter(
+          (layer) => layer.frame === undefined || layer.frame < next.frames,
+        );
+        return result(apply(kept, undefined, show, next));
       },
     },
   ];

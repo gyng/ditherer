@@ -68,6 +68,7 @@ export const pieceOf = (
     ...(layer?.opacity === undefined ? {} : { opacity: layer.opacity }),
     ...(layer?.blend ? { blend: layer.blend } : {}),
     ...(layer?.above ? { above: true } : {}),
+    ...(layer?.frame === undefined ? {} : { frame: layer.frame }),
   };
 };
 

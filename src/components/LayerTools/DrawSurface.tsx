@@ -425,7 +425,7 @@ export const DrawSurface = ({
       onPick(x, y);
       return;
     }
-    const object = objectAt(layers, x, y, box.width, box.height);
+    const object = objectAt(tools.visible, x, y, box.width, box.height);
     if (blocked) return;
     const handle = event.target instanceof HTMLElement ? event.target.dataset.handle : undefined;
     if (handle && active?.kind === "image")

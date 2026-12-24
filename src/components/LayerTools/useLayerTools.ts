@@ -8,11 +8,12 @@ import type { Pattern } from "utils/ditherPattern";
 import { addLayerImage, layerImage } from "utils/layerImages";
 import { NO_SYMMETRY, repeated } from "utils/symmetry";
 import { cutStroke, pieceOf, settle } from "utils/selection";
+import { layersAt } from "utils/frames";
 import { makeBling } from "./makeBling";
 import { MOST_BRUSHES, readBrushes, storeBrushes, type SavedBrush } from "./savedBrushes";
 import {
   BLING_ID,
-  MAX_LAYERS,
+  hasRoom,
   stacked,
   type Blend,
   type AreaLayer,
@@ -96,7 +97,11 @@ export const useLayerTools = (
   picture: (CanvasImageSource & { width: number; height: number }) | null,
 ) => {
   const { state, actions } = useCalmFilter();
-  const { layers, chain, activeIndex } = state;
+  const { layers, chain, activeIndex, animation } = state;
+  const frame = animation ? state.frame : null;
+  /** Those of the frame that is chosen. */
+  const visible = layersAt(layers, frame);
+  const [onion, setOnion] = useState(true);
   const areaId = chain[activeIndex]?.area;
   const [open, setOpen] = useState(false);
   const [tool, setTool] = useState<Tool>("brush");
@@ -138,10 +143,10 @@ export const useLayerTools = (
   const [writing, setWriting] = useState(0);
   // An area is chosen while its filters are, so that both always agree.
   const active =
-    layers.find(({ id, kind }) => (areaId ? id === areaId : id === activeId && kind !== "area")) ??
+    visible.find(({ id, kind }) => (areaId ? id === areaId : id === activeId && kind !== "area")) ??
     null;
-  const canAddArea = layers.length < MAX_LAYERS && chain.length < MAX_CHAIN_LENGTH;
-  const isFull = layers.length >= MAX_LAYERS;
+  const isFull = !hasRoom(layers, frame);
+  const canAddArea = !isFull && chain.length < MAX_CHAIN_LENGTH;
   const canBling = !isFull || layers.some(({ id }) => id === BLING_ID);
   const { chainSetActive } = actions;
   const setLayers = useCallback(
@@ -190,6 +195,8 @@ export const useLayerTools = (
   const setLayersRef = useRef(setLayers);
   setLayersRef.current = setLayers;
   const palette = useMemo(() => paletteOf(chain, activeIndex), [chain, activeIndex]);
+  const frameRef = useRef(frame);
+  frameRef.current = frame;
   const pictureWidth = picture?.width ?? 1;
   const pictureHeight = picture?.height ?? 1;
 
@@ -200,6 +207,10 @@ export const useLayerTools = (
       setLayers([...layers, layer]);
       choose(layer.id);
     };
+    const newOnFrame = (): PaintLayer => ({
+      ...newPaint([]),
+      ...(frame === null ? {} : { frame }),
+    });
     /** Where a stroke goes: the chosen layer, or a new one if that takes no paint. */
     const paintTarget = (kind: Tool): Target | null => {
       if (kind === "area") {
@@ -209,16 +220,17 @@ export const useLayerTools = (
       if (active?.kind === "area" && kind === "eraser") return active;
       // The next bling would take away what is painted on the last.
       if (active?.kind === "paint" && (active.id !== BLING_ID || kind === "eraser")) return active;
-      const top = [...layers]
-        .reverse()
-        .find(
-          (layer): layer is PaintLayer =>
-            layer.kind === "paint" && (layer.id !== BLING_ID || kind === "eraser"),
-        );
+      const top = [...visible].reverse().find(
+        (layer): layer is PaintLayer =>
+          layer.kind === "paint" &&
+          // One that is on every frame has to be chosen.
+          (frame === null || layer.frame === frame) &&
+          (layer.id !== BLING_ID || kind === "eraser"),
+      );
       // There is nothing to rub out or smudge on a new one.
       if (kind === "eraser" || (kind === "brush" && brush.tip === "smudge") || isFull)
         return top ?? null;
-      return newPaint([]);
+      return top && frame !== null ? top : newOnFrame();
     };
     const withStroke = (target: Target, stroke: Stroke): Layer[] => {
       const added = repeated(stroke, target, mirror, pictureWidth / pictureHeight);
@@ -263,6 +275,8 @@ export const useLayerTools = (
     };
     return {
       layers,
+      visible,
+      frame,
       open,
       setOpen: (next: boolean) => {
         if (!next) putDown();
@@ -278,8 +292,9 @@ export const useLayerTools = (
       putDown: letGo,
       /** Lifts what is selected, as it is or as a copy. Null if nothing is there. */
       lift: (copy: boolean): { layers: Layer[]; piece: ImageLayer } | null => {
-        const lifted = selection && !isFull ? takeOut() : null;
-        if (!lifted || !selection) return null;
+        const taken = selection && !isFull ? takeOut() : null;
+        if (!taken || !selection) return null;
+        const lifted = source || frame === null ? taken : { ...taken, frame };
         const rest = copy ? layers : without(selection);
         const at = source ? rest.findIndex(({ id }) => id === source.id) + 1 : rest.length;
         return { layers: [...rest.slice(0, at), lifted, ...rest.slice(at)], piece: lifted };
@@ -438,7 +453,7 @@ export const useLayerTools = (
         );
       },
       addPaint: () => {
-        add(newPaint([]));
+        add(newOnFrame());
         if (tool === "text" || tool === "move" || tool === "area") setTool("brush");
       },
       addText: (x = 0.1, y = 0.1) => {
@@ -462,7 +477,7 @@ export const useLayerTools = (
       addImage: async (file: Blob) => {
         const { id, width, height } = await addLayerImage(file);
         const now = layersRef.current;
-        if (now.length >= MAX_LAYERS) return false;
+        if (!hasRoom(now, frameRef.current)) return false;
         const most = Math.min(1, pictureWidth / width, pictureHeight / height);
         // Pixel art keeps whole pixels where it fits.
         const wide = (width * most) / pictureWidth;
@@ -489,6 +504,15 @@ export const useLayerTools = (
         if (!blend) delete next.blend;
         setLayers(layers.map((layer) => (layer.id === active.id ? next : layer)));
       },
+      /** On every frame, or only on this one. */
+      setEveryFrame: (every: boolean) => {
+        if (!active || frame === null) return;
+        const next = { ...active, frame };
+        if (every) delete (next as Layer).frame;
+        setLayers(layers.map((layer) => (layer.id === active.id ? next : layer)));
+      },
+      onion,
+      setOnion,
       setAbove: (above: boolean) => {
         if (!active) return;
         const next = { ...active, ...(above ? { above } : {}) };
@@ -498,13 +522,18 @@ export const useLayerTools = (
       remove: (id: string) => setLayers(layers.filter((layer) => layer.id !== id)),
       /** Counted from the bottom up. */
       move: (from: number, to: number) => {
-        const next = [...layers];
-        next.splice(to, 0, ...next.splice(from, 1));
-        setLayers(next);
+        const list = [...visible];
+        list.splice(to, 0, ...list.splice(from, 1));
+        // Those of other frames stay where they are among them.
+        const next = list[Symbol.iterator]();
+        setLayers(layers.map((layer) => (visible.includes(layer) ? next.next().value! : layer)));
       },
     };
   }, [
     layers,
+    visible,
+    frame,
+    onion,
     open,
     tool,
     selection,

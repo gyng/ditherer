@@ -4,6 +4,8 @@ const FILTER_IMAGE = "FILTER_IMAGE";
 const SELECT_FILTER = "SELECT_FILTER";
 const SET_LAYERS = "SET_LAYERS";
 const SET_GLINT = "SET_GLINT";
+const SET_ANIMATION = "SET_ANIMATION";
+const SHOW_FRAME = "SHOW_FRAME";
 const SET_GRAYSCALE = "SET_GRAYSCALE";
 const SET_REAL_TIME_FILTERING = "SET_REAL_TIME_FILTERING";
 const SET_INPUT_CANVAS = "SET_INPUT_CANVAS";
@@ -51,6 +53,7 @@ import {
   type SerializedPaletteState,
 } from "context/shareStateTypes";
 import type { EntryAudioModulation } from "utils/audioVizBridge";
+import { validAnimation, type Animation } from "utils/frames";
 import { validLayers, type Layer } from "utils/layers";
 import { isLiveVideo, stopLiveVideo } from "utils/liveVideo";
 import { RESOLUTIONS } from "utils/adaptiveResolution";
@@ -266,6 +269,10 @@ export const initialState = {
   areaDraft: null as ChainEntry | null,
   /** Counts up while glitter in the layers moves. */
   glint: 0,
+  /** Null while the drawing has no frames. */
+  animation: null as Animation | null,
+  frame: 0,
+  playingFrame: null as number | null,
   time: null as number | null,
   inputFrameToken: 0,
   outputFrameToken: 0,
@@ -275,6 +282,7 @@ export const initialState = {
   outputChain: null as ChainEntry[] | null,
   /** The layers that were on the picture for this result. */
   outputLayers: null as Layer[] | null,
+  outputFrame: null as number | null,
   outputTime: null as number | null,
   video: null as HTMLVideoElement | null,
   videoVolume: localStorage.getItem("ditherer-mute") === "1" ? 0 : 1,
@@ -491,6 +499,14 @@ type FilterOptionAction =
 type ImageAction =
   | { type: typeof SET_GLINT; glint: number; frameToken: number }
   | {
+      type: typeof SET_ANIMATION;
+      animation: Animation | null;
+      layers: Layer[];
+      frame: number;
+      frameToken: number;
+    }
+  | { type: typeof SHOW_FRAME; frame: number; playing: boolean; frameToken: number }
+  | {
       type: typeof SET_LAYERS;
       layers: Layer[];
       draft?: boolean;
@@ -518,6 +534,7 @@ type ImageAction =
       reduced?: boolean;
       chain?: ChainEntry[];
       layers?: Layer[];
+      frame?: number | null;
     };
 
 type ScalarStateAction =
@@ -658,6 +675,7 @@ const filterReducer = (
           });
         }
         if (chain.length === 0) return state;
+        const animation = validAnimation(data.an);
         const active = state.chain[state.activeIndex];
         let activeIndex = 0;
         let layers = state.layers;
@@ -694,7 +712,16 @@ const filterReducer = (
               }
             : {}),
           // Links and looks have none, and leave what is on the picture alone.
-          ...(data.y ? { layers, layersDraft: null, areaDraft: null } : {}),
+          ...(data.y
+            ? {
+                layers,
+                layersDraft: null,
+                areaDraft: null,
+                animation,
+                frame: Math.min(state.frame, (animation?.frames ?? 1) - 1),
+                playingFrame: null,
+              }
+            : {}),
         });
       }
 
@@ -986,6 +1013,25 @@ const filterReducer = (
     }
     case SET_GLINT:
       return { ...state, glint: action.glint, inputFrameToken: action.frameToken };
+    case SET_ANIMATION:
+      return withSelected({
+        ...state,
+        animation: action.animation,
+        layers: action.layers,
+        layersDraft: null,
+        areaDraft: null,
+        frame: Math.min(action.frame, (action.animation?.frames ?? 1) - 1),
+        playingFrame: null,
+        inputFrameToken: action.frameToken,
+      });
+    case SHOW_FRAME:
+      return {
+        ...state,
+        ...(action.playing
+          ? { playingFrame: action.frame }
+          : { frame: action.frame, playingFrame: null }),
+        inputFrameToken: action.frameToken,
+      };
     case SET_LAYERS: {
       const inputFrameToken = action.frameToken ?? state.inputFrameToken;
       let areaDraft: ChainEntry | null = null;
@@ -1026,6 +1072,7 @@ const filterReducer = (
         outputReduced: action.reduced ?? false,
         outputChain: action.chain ?? null,
         outputLayers: action.layers ?? null,
+        outputFrame: action.frame ?? null,
         frameTime: action.frameTime ?? state.frameTime,
         passTime: action.passTime ?? state.passTime,
         stepTimes: action.stepTimes ?? state.stepTimes,

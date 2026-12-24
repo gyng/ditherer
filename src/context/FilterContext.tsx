@@ -8,6 +8,7 @@ import filterReducer, {
 } from "reducers/filters";
 import type { Resolutions } from "utils/adaptiveResolution";
 import { glintAt } from "utils/bling";
+import { frameAt, frameNow, layersAt } from "utils/frames";
 import { areasOf, drawLayers, onPicture, onResult, sameLayers, type Layer } from "utils/layers";
 import { serializeOptions } from "utils/serializeOptions";
 import {
@@ -864,6 +865,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     reduced: boolean,
     chain: ChainEntry[],
     layers: Layer[],
+    frame: number | null,
   ) => {
     frameCountRef.current += 1;
     filteringRef.current = false;
@@ -878,6 +880,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       reduced,
       chain,
       layers,
+      frame,
     });
     if (pendingFilterRef.current) {
       pendingFilterRef.current = false;
@@ -908,7 +911,9 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     const sourceFrameToken = curState.inputFrameToken ?? 0;
     const sourceTime = curState.time ?? 0;
     const chain = curState.areaDraft ? [...curState.chain, curState.areaDraft] : curState.chain;
-    const layers = curState.layersDraft ?? curState.layers;
+    const allLayers = curState.layersDraft ?? curState.layers;
+    const frame = frameNow(curState);
+    const layers = layersAt(allLayers, frame);
     const isAnimating = Boolean(
       animLoopRef.current != null ||
       degaussAnimRef.current != null ||
@@ -1199,7 +1204,8 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
               sourceTime,
               reduced,
               curState.chain,
-              layers,
+              allLayers,
+              frame,
             );
           } finally {
             if (!transactionCommitted) {
@@ -1258,7 +1264,8 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
             sourceTime,
             reduced,
             curState.chain,
-            layers,
+            allLayers,
+            frame,
           );
         })
         .catch((fallbackError) => {
@@ -1313,7 +1320,8 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
             sourceTime,
             reduced,
             curState.chain,
-            layers,
+            allLayers,
+            frame,
           );
         } catch (error) {
           releasePreprocessingCanvas();
@@ -1458,7 +1466,14 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     try {
       const exportCtx = exportCanvas.getContext("2d", { willReadFrequently: true });
       if (!exportCtx) return null;
-      const { inputImage, layers, scalingAlgorithm, video: openVideo } = stateRef.current;
+      const {
+        inputImage,
+        layers: allLayers,
+        animation,
+        scalingAlgorithm,
+        video: openVideo,
+      } = stateRef.current;
+      const layers = layersAt(allLayers, animation && frameAt(animation, time));
       // A frame of a video file comes without the video, but it is not a still.
       if (withLayers && !openVideo && inputImage) {
         // The canvas of a still has its layers already, as they were at one moment.
@@ -1864,6 +1879,23 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
         ...(samePicture ? {} : { frameToken: ++videoFrameTokenRef.current }),
       });
     },
+    setAnimation: (animation, layers, frame) => {
+      supersedeRun();
+      dispatch({
+        type: "SET_ANIMATION",
+        animation,
+        layers,
+        frame,
+        frameToken: ++videoFrameTokenRef.current,
+      });
+    },
+    showFrame: (frame, playing = false) =>
+      dispatch({
+        type: "SHOW_FRAME",
+        frame,
+        playing,
+        frameToken: ++videoFrameTokenRef.current,
+      }),
     setGlint: (glint) =>
       dispatch({ type: "SET_GLINT", glint, frameToken: ++videoFrameTokenRef.current }),
     getIntermediatePreview: (entryId: string, once = false): HTMLCanvasElement | null => {

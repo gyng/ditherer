@@ -18,7 +18,7 @@ import {
   recordCanvas,
   triggerDownload,
 } from "./media";
-import { describeLayers, drawingTools } from "./drawing";
+import { describeAnimation, describeLayers, drawingTools } from "./drawing";
 import { describeOptionDefinition, describeOptionValue, readOptionValue } from "./options";
 
 export type WebMCPTool = {
@@ -369,6 +369,7 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
             }
           : null,
         layers: describeLayers(state),
+        ...(state.animation && { animation: describeAnimation(state) }),
         chain: describeChain(state),
       };
     },
@@ -522,6 +523,7 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
       const state = bindings.getState();
       return {
         layers: describeLayers(state),
+        ...(state.animation && { animation: describeAnimation(state) }),
         chain: describeChain(state),
         rendered: rendered ?? false,
       };

@@ -1,5 +1,6 @@
 import { zipSync } from "fflate";
-import { normalizeGifFrames, toGifBuffer, type GifFrame } from "../helpers";
+import { encodeGif } from "./animatedGif";
+import { normalizeGifFrames, type GifFrame } from "../helpers";
 
 export const revokeObjectUrl = (url: string | null) => {
   if (url) {
@@ -17,20 +18,8 @@ export const canvasToBlob = (canvas: HTMLCanvasElement, type: string, quality?: 
     canvas.toBlob((blob) => resolve(blob), type, quality);
   });
 
-export const encodeGifBlob = async (frames: GifFrame[]) => {
-  const normalizedFrames = normalizeGifFrames(frames);
-  const { encode } = await import("modern-gif");
-  const output = await encode({
-    width: normalizedFrames[0].width,
-    height: normalizedFrames[0].height,
-    frames: normalizedFrames.map((frame) => ({
-      data: toGifBuffer(frame.data),
-      delay: frame.delay,
-    })),
-  });
-
-  return new Blob([output], { type: "image/gif" });
-};
+export const encodeGifBlob = async (frames: GifFrame[]) =>
+  new Blob((await encodeGif(normalizeGifFrames(frames))) as BlobPart[], { type: "image/gif" });
 
 /** The images are packed already, so the archive only holds them. */
 export const zipFrames = async (images: Blob[]) => {

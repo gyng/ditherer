@@ -78,6 +78,7 @@ export const useHistory = (state: FilterState, actionsRef: RefObject<FilterActio
       // Each stroke is a step of its own as well.
       [
         pictureId,
+        state.animation?.frames,
         ...state.chain.map((entry) => [entry.id, entry.displayName, entry.enabled]),
         ...state.layers.map((layer) => [
           layer.id,
@@ -128,6 +129,7 @@ export const useHistory = (state: FilterState, actionsRef: RefObject<FilterActio
   }, [
     pictureId,
     mixVersion,
+    state.animation,
     state.chain,
     state.layers,
     state.convertGrayscale,
@@ -169,9 +171,10 @@ export const useHistory = (state: FilterState, actionsRef: RefObject<FilterActio
     const without = (snapshot: string) =>
       // As `exportState` writes it, or the present state would not match its own step.
       {
-        const saved = JSON.parse(snapshot) as { chain?: { a?: string }[] };
+        const saved = JSON.parse(snapshot) as { chain?: { a?: string }[]; an?: unknown };
         // The areas are layers too, and their filters go with them.
         const chain = saved.chain?.filter((entry) => !entry.a);
+        delete saved.an;
         return JSON.stringify({ ...saved, ...(chain ? { chain } : {}), y: [] }, null, 2);
       };
     const kept: string[] = [];
@@ -185,7 +188,7 @@ export const useHistory = (state: FilterState, actionsRef: RefObject<FilterActio
     historyIndexRef.current = index;
     if (pendingSnapshotRef.current !== null)
       pendingSnapshotRef.current = without(pendingSnapshotRef.current);
-    actionsRef.current.setLayers([]);
+    actionsRef.current.setAnimation(null, [], 0);
     setHistoryVersion((version) => version + 1);
   }, [actionsRef]);
 

@@ -61,7 +61,8 @@ export const LayersPanel = ({
   onAddPicture: (file: File) => void;
 }) => {
   const fileRef = useRef<HTMLInputElement>(null);
-  const { layers, active, areaId } = tools;
+  // Of the frame that is chosen, if there are frames.
+  const { visible: layers, active, areaId } = tools;
   const listRef = useSettle(layers.map(({ id }) => id).join());
   // Its row may go away under the mouse.
   const { setPointedId } = tools;
@@ -113,8 +114,15 @@ export const LayersPanel = ({
                   <span className={s.title}>{name}</span>
                   {layer.kind === "area" ? (
                     <span className={s.filters}>{namesOf(chain, layer.id)}</span>
-                  ) : layer.above ? (
-                    <span className={s.filters}>Above filters</span>
+                  ) : layer.above || (tools.frame !== null && layer.frame === undefined) ? (
+                    <span className={s.filters}>
+                      {[
+                        tools.frame !== null && layer.frame === undefined ? "Every frame" : "",
+                        layer.above ? "Above filters" : "",
+                      ]
+                        .filter(Boolean)
+                        .join(", ")}
+                    </span>
                   ) : null}
                 </button>
               </div>
@@ -189,6 +197,15 @@ export const LayersPanel = ({
               onChange={tools.setAbove}
             />
           </Field>
+          {tools.frame === null ? null : (
+            <Field label="On every frame">
+              <Switch
+                label="On every frame"
+                checked={active.frame === undefined}
+                onChange={tools.setEveryFrame}
+              />
+            </Field>
+          )}
         </>
       ) : null}
       <div className={s.adds}>

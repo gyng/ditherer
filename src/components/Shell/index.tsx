@@ -37,6 +37,8 @@ import { imagesOf } from "utils/layers";
 import { DrawingOffer, DrawingsDialog } from "./Drawings";
 import { NewCanvasDialog } from "./NewCanvasDialog";
 import { ResizeDialog } from "./ResizeDialog";
+import { FrameStrip } from "components/LayerTools/FrameStrip";
+import { useFrames } from "components/LayerTools/useFrames";
 import { cutPicture, reframe } from "utils/reframe";
 import { ShortcutsDialog } from "./ShortcutsDialog";
 import { useDockBottom } from "./useDockBottom";
@@ -165,9 +167,11 @@ const Shell = ({ app }: { app: ShellApp }) => {
 
   const stageMenu = useContextMenu<null>();
   const zoom = useZoom();
+  const frames = useFrames();
   const commands = useSteadyTree(
     useCommands({
       zoom,
+      frames,
       actualSize: () => {
         if (state.inputImage && shown?.width) zoom.to(actualSize(state.inputImage, shown, zoom));
       },
@@ -453,6 +457,11 @@ const Shell = ({ app }: { app: ShellApp }) => {
       <PanelMenu rootRef={panelsRef} open={shownPanel} onOpen={openPanel} canMix={editor.canMix} />
 
       {state.video ? <Transport video={app.video} stopLive={app.media.stopLive} /> : null}
+      {frames.animation && !state.video && state.inputImage && !canvas.fullscreen ? (
+        <div className={s.frames}>
+          <FrameStrip frames={frames} tools={tools} picture={state.inputImage} />
+        </div>
+      ) : null}
 
       <footer className={s.line} data-part="bar" data-crowded={crowded}>
         <Wordmark />

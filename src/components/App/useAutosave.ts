@@ -155,7 +155,19 @@ export const useAutosave = ({
     changesRef.current += 1;
     const timer = setTimeout(() => void save(), WAIT_MS);
     return () => clearTimeout(timer);
-  }, [isWorth, layers, layersDraft, chain, scale, outputScale, picture, filename, save, pausedRef]);
+  }, [
+    isWorth,
+    state.animation,
+    layers,
+    layersDraft,
+    chain,
+    scale,
+    outputScale,
+    picture,
+    filename,
+    save,
+    pausedRef,
+  ]);
   useEffect(() => {
     // The last chance on a phone, where a page is not told that it closes.
     const flush = () => {

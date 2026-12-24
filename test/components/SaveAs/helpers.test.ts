@@ -8,7 +8,6 @@ import {
   makeFilename,
   normalizeGifFrames,
   quantizeGifDelay,
-  toGifBuffer,
 } from "components/SaveAs/helpers";
 
 describe("normalizeGifFrames", () => {
@@ -52,15 +51,6 @@ describe("makeFilename", () => {
   it("builds a timestamped ditherer filename with the given extension", () => {
     const name = makeFilename("png");
     expect(name).toMatch(/^ditherer-\d{4}-\d{2}-\d{2}-\d{6}\.png$/);
-  });
-});
-
-describe("toGifBuffer", () => {
-  it("returns a fresh Uint8Array sharing the same bytes as the clamped source", () => {
-    const src = new Uint8ClampedArray([1, 2, 3, 4]);
-    const out = toGifBuffer(src);
-    expect(out).toBeInstanceOf(Uint8Array);
-    expect(Array.from(out)).toEqual([1, 2, 3, 4]);
   });
 });
 

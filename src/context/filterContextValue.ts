@@ -1,3 +1,4 @@
+import type { Animation } from "utils/frames";
 import type { Layer } from "utils/layers";
 import type { FilterMix } from "@gyng/ditherer-filters";
 import type { Keyframes } from "utils/keyframes";
@@ -117,6 +118,9 @@ export interface FilterActions {
   ) => string;
   /** A `draft` is shown, but is not an edit yet. */
   setLayers: (layers: Layer[], draft?: boolean, area?: NewArea) => void;
+  /** Frames, with the layers that lie on them, and the one to go to. */
+  setAnimation: (animation: Animation | null, layers: Layer[], frame: number) => void;
+  showFrame: (frame: number, playing?: boolean) => void;
   /** Moves the glitter in the layers on. */
   setGlint: (glint: number) => void;
   /**
@@ -144,12 +148,14 @@ export const FRAME_KEYS = [
   "layersDraft",
   "areaDraft",
   "glint",
+  "playingFrame",
   "inputFrameToken",
   "outputImage",
   "outputFrameToken",
   "outputReduced",
   "outputChain",
   "outputLayers",
+  "outputFrame",
   "outputTime",
   "frameTime",
   "passTime",

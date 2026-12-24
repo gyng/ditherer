@@ -22,6 +22,7 @@ import { useSourceMedia, type SourceMedia } from "./useSourceMedia";
 import { useVideoTransport } from "./useVideoTransport";
 
 import { GLINTS, glintAt } from "utils/bling";
+import { frameNow, layersAt } from "utils/frames";
 import { useSteady } from "@src/hooks/useSteady";
 import {
   areasOf,
@@ -32,6 +33,7 @@ import {
   sameLayers,
   type Layer,
 } from "utils/layers";
+import { useFramePlayer } from "./useFramePlayer";
 import { useGlint } from "./useGlint";
 
 type PreviousCanvasProps = {
@@ -223,11 +225,15 @@ const App = () => {
         let asked = false;
         const check = () => {
           const { state: current } = latestRef.current;
-          const drawn = current.layers !== previous.layers;
+          const framed =
+            current.frame !== previous.frame || current.animation !== previous.animation;
+          const drawn = framed || current.layers !== previous.layers;
           const changed = drawn || current.chain !== previous.chain;
           const isShown =
             current.outputChain === current.chain &&
-            (!drawn || current.outputLayers === current.layers);
+            (!drawn ||
+              (current.outputLayers === current.layers &&
+                current.outputFrame === frameNow(current)));
           if (changed && isShown) {
             requestAnimationFrame(() => resolve(true));
             return;
@@ -279,10 +285,11 @@ const App = () => {
 
   // Draw to canvas when input/output changes.
   const prevPropsRef = useRef<PreviousCanvasProps>({});
-  const layers = state.layersDraft ?? state.layers;
+  const layers = layersAt(state.layersDraft ?? state.layers, frameNow(state));
   const glitters = layersMove(layers);
   const glint = glitters ? (glintAt(state.time ?? 0) + state.glint) % GLINTS : 0;
   useGlint({ state, actions, moves: glitters });
+  useFramePlayer(state, actions);
 
   // Before the next frame, which may filter the canvas. A pass over the old
   // pixels would leave its first steps in the cache for the new image.

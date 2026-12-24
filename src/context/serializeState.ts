@@ -148,6 +148,9 @@ const serializeState = (
     ...(state.randomCycleSeconds != null ? { r: state.randomCycleSeconds } : {}),
     // Without any too, as this tells a project from a look.
     ...(forUndo || withLayers ? { y: state.layers } : {}),
+    ...((forUndo || withLayers) && state.animation
+      ? { an: [state.animation.frames, state.animation.fps] }
+      : {}),
     // An undo step finds them where they are kept.
     ...(withLayers && !forUndo && pictures.length > 0 ? { p: writeLayerImages(pictures) } : {}),
   };

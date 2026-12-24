@@ -666,3 +666,95 @@ test("cropping and extending keep the drawing in place, and undo brings the pict
   await dialog.getByRole("button", { name: "Scale", exact: true }).click();
   await expect.poll(seen).toEqual([16, 20, 16, 8, 4]);
 });
+
+test("a drawing is animated frame by frame, and exported as it loops", async ({ page }) => {
+  await openApp(page);
+  await newCanvas(page, /^Tiny pixels/);
+  await page.keyboard.press("p");
+  const red = async () => (await colors(page))[RED] ?? 0;
+  await draw(page, [8.5 / 32, 8.5 / 32], [11.5 / 32, 8.5 / 32]);
+  await expect.poll(red).toBe(4);
+
+  await runCommand(page, "Animate frame by frame");
+  const strip = page.getByRole("region", { name: "Frames" });
+  const frames = strip.getByRole("group", { name: "All frames" }).getByRole("button");
+  await expect(frames).toHaveCount(2);
+  // The second is empty, with the first seen through it.
+  await expect(strip.getByRole("button", { name: "Frame 2" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect.poll(red).toBe(0);
+  await expect(page.locator("[data-onion]")).toBeVisible();
+  await draw(page, [8.5 / 32, 20.5 / 32], [9.5 / 32, 20.5 / 32]);
+  await expect.poll(red).toBe(2);
+  await page.keyboard.press(",");
+  await expect.poll(red).toBe(4);
+  await expect(page.locator("[data-onion]")).toHaveCount(0);
+
+  // What is undone takes the frame with it, and comes back whole.
+  await strip.getByRole("button", { name: "Frame actions" }).click();
+  await page.getByRole("menuitem", { name: "Duplicate" }).click();
+  await expect(frames).toHaveCount(3);
+  await draw(page, [20.5 / 32, 8.5 / 32]);
+  await expect.poll(red).toBe(5);
+  await page.keyboard.press(",");
+  await expect.poll(red).toBe(4);
+  await page.keyboard.press("ControlOrMeta+z");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(frames).toHaveCount(2);
+  await page.keyboard.press("ControlOrMeta+Shift+z");
+  await expect(frames).toHaveCount(3);
+  await strip.getByRole("button", { name: "Frame 2" }).click();
+  await expect.poll(red).toBe(4);
+  await page.keyboard.press("ControlOrMeta+Shift+z");
+  await expect.poll(red).toBe(5);
+  await expectAccessible(page, "frames");
+  // It lies between the picture and the bottom line, as wide as the page.
+  const lies = (await strip.boundingBox())!;
+  const line = (await page.getByRole("contentinfo").boundingBox())!;
+  expect(lies.x).toBe(0);
+  expect(lies.width).toBe(line.width);
+  expect(lies.y + lies.height).toBeLessThanOrEqual(line.y);
+
+  await strip.getByRole("button", { name: "Play frames" }).click();
+  await expect.poll(red).toBe(2);
+  await expect.poll(red).toBe(4);
+  // A press on the picture stops them.
+  await page.locator("[data-stops]").click();
+  await expect(strip.getByRole("button", { name: "Play frames" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Export" });
+  await dialog.getByRole("button", { name: "Render", exact: true }).click();
+  const exported = dialog.getByRole("img", { name: "GIF export preview" });
+  await expect(exported).toBeVisible();
+  expect(
+    await exported.evaluate(async (image: HTMLImageElement) => {
+      const { body } = await fetch(image.src);
+      const decoder = new ImageDecoder({ data: body!, type: "image/gif" });
+      await decoder.completed;
+      const found: number[] = [];
+      for (
+        let frameIndex = 0;
+        frameIndex < decoder.tracks.selectedTrack!.frameCount;
+        frameIndex++
+      ) {
+        const { image: frame } = await decoder.decode({ frameIndex });
+        const canvas = new OffscreenCanvas(32, 32);
+        const context = canvas.getContext("2d")!;
+        context.imageSmoothingEnabled = false;
+        context.drawImage(frame, 0, 0, 32, 32);
+        const { data } = context.getImageData(0, 0, 32, 32);
+        found.push(
+          [...data].filter((value, at) => at % 4 === 1 && value < 128 && data[at - 1] > 128).length,
+        );
+      }
+      return found;
+    }),
+  ).toEqual([4, 5, 2]);
+  await page.keyboard.press("Escape");
+
+  await page.reload();
+  await expect(frames).toHaveCount(3);
+});

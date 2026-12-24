@@ -44,8 +44,6 @@ export const areFrameBuffersEqual = (a: Uint8ClampedArray, b: Uint8ClampedArray)
   return true;
 };
 
-export const toGifBuffer = (data: Uint8ClampedArray) => new Uint8Array(data);
-
 export const detectRecordingFormats = (): RecordingFormat[] => {
   const codecCandidates: { container: string; codec: string; mime: string; ext: string }[] = [
     { container: "webm", codec: "vp9", mime: "video/webm; codecs=vp9", ext: "webm" },

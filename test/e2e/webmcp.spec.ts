@@ -78,7 +78,7 @@ test("an agent finds, previews, sets, changes and undoes filters", async ({ page
 
   await runCommand(page, "WebMCP");
   await expect(menu(page)).toHaveCount(0);
-  await expect(page.getByRole("dialog")).toContainText("14 tools are ready");
+  await expect(page.getByRole("dialog")).toContainText("15 tools are ready");
   expect(errors).toEqual([]);
 });
 
@@ -180,4 +180,36 @@ test("an agent draws, writes, moves layers and undoes it", async ({ page }) => {
     layers: [{ text: "Hi", x: 4, y: 10 }, { strokes: 3 }],
   });
   expect(errors).toEqual([]);
+});
+
+test("an agent animates frame by frame", async ({ page }) => {
+  await openReady(page);
+  await run(page, "newCanvas", { width: 16, height: 16, color: "#ffffff" });
+  await run(page, "setChain", { filters: [{ name: "Invert", enabled: false }] });
+  const started = await run<{ animation: unknown; rendered: boolean }>(page, "setFrames", {
+    frames: 3,
+    fps: 6,
+  });
+  expect(started).toMatchObject({
+    animation: { frames: 3, fps: 6, shown: 1 },
+    rendered: true,
+  });
+  for (const frame of [1, 2, 3])
+    await run(page, "draw", {
+      frame,
+      strokes: [{ tool: "pencil", color: "#ff0000", points: [[frame + 0.5, 5.5]] }],
+    });
+  const where = () =>
+    result(page).evaluate((canvas: HTMLCanvasElement) => {
+      const { data } = canvas.getContext("2d")!.getImageData(0, 5, canvas.width, 1);
+      return [...data].findIndex((value, at) => at % 4 === 1 && value === 0) >> 2;
+    });
+  expect(await where()).toBe(3);
+  expect(await run(page, "setFrames", { show: 1 })).toMatchObject({ rendered: true });
+  expect(await where()).toBe(1);
+  const { layers } = await run<{ layers: { frame: number }[] }>(page, "getCurrentChain");
+  expect(layers.map(({ frame }) => frame)).toEqual([1, 2, 3]);
+  expect(await run(page, "draw", { frame: 9, strokes: [{}] })).toEqual({
+    error: "frame must be a number from 1 to 3",
+  });
 });

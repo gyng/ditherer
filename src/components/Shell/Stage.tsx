@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, MouseEvent } from "react";
 import { SCALING_ALGORITHM } from "@gyng/ditherer-filters";
 import { useFilter } from "context/useFilter";
@@ -8,7 +8,9 @@ import { Icon } from "@src/ui/Icon";
 import { pressPicture } from "./pressPicture";
 import { AreaGlow } from "components/LayerTools/AreaGlow";
 import { DrawSurface } from "components/LayerTools/DrawSurface";
+import { OnionSkin } from "components/LayerTools/OnionSkin";
 import { PendingLayers } from "components/LayerTools/PendingLayers";
+import { frameNow, layersAt } from "utils/frames";
 import type { LayerTools } from "components/LayerTools/useLayerTools";
 import { Dissolve } from "./Dissolve";
 import { fitCanvas, type Size } from "./fit";
@@ -55,7 +57,13 @@ export const Stage = ({
   onContextMenu,
   tools,
 }: StageProps) => {
-  const { state } = useFilter();
+  const { state, actions } = useFilter();
+  const { layers, frame } = state;
+  /** What the frame before has that this one has not. */
+  const before = useMemo(
+    () => (frame > 0 ? layers.filter((layer) => layer.frame === frame - 1) : null),
+    [layers, frame],
+  );
   const { canvas, compare, media, video } = app;
   const [stage, setStage] = useState<HTMLDivElement | null>(null);
   const [room, setRoom] = useState({ width: 0, height: 0 });
@@ -298,12 +306,25 @@ export const Stage = ({
           </>
         ) : null}
         {!state.realtimeFiltering && state.inputImage && !original ? (
-          <PendingLayers layers={state.layersDraft ?? state.layers} applied={state.outputLayers} />
+          <PendingLayers
+            layers={layersAt(state.layersDraft ?? state.layers, frameNow(state))}
+            applied={state.outputLayers && layersAt(state.outputLayers, state.outputFrame)}
+          />
         ) : null}
         {state.inputImage && !original && state.layers.some(({ kind }) => kind === "area") ? (
           <AreaGlow chosen={tools.areaId ? tools.active : null} pointed={tools.pointed} />
         ) : null}
-        {tools.open && state.inputImage && !original && !canvas.fullscreen ? (
+        {tools.open && tools.onion && before && !original && !canvas.fullscreen ? (
+          <OnionSkin layers={before} />
+        ) : null}
+        {tools.open && state.playingFrame !== null ? (
+          // A press stops them, as a stroke needs one to go on.
+          <div
+            className={s.stop}
+            data-stops
+            onPointerDown={() => actions.showFrame(state.playingFrame ?? 0)}
+          />
+        ) : tools.open && state.inputImage && !original && !canvas.fullscreen ? (
           <DrawSurface
             tools={tools}
             aspect={size.width / Math.max(1, size.height)}

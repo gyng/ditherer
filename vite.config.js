@@ -56,7 +56,7 @@ const applicationChunkGroups = () => [
   },
   {
     name: "export-vendor",
-    test: /node_modules[\\/](?:modern-gif|fflate|mp4box|web-demuxer|webm-muxer)[\\/]/,
+    test: /node_modules[\\/](?:modern-palette|fflate|mp4box|web-demuxer|webm-muxer)[\\/]/,
     priority: 20,
   },
   ...filterChunkGroups(),
