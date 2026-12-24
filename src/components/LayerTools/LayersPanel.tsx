@@ -2,19 +2,29 @@ import { useEffect, useRef } from "react";
 import { Button, Field, Heading, IconButton, SortGrip, useSortable } from "@src/ui";
 import { RangeControl } from "@src/ui/controls/RangeControl";
 import { cx } from "@src/ui/cx";
+import { enter } from "@src/ui/enter";
+import { hasMotion, springEasing } from "@src/ui/spring";
+import { withViewTransition } from "@src/ui/viewTransition";
+import { useSettle } from "components/ChainColumn/useSettle";
 import { drawLayers, layerName, type Layer } from "utils/layers";
 import type { ChainEntry } from "reducers/filters";
 import type { LayerTools } from "./useLayerTools";
 import s from "./LayersPanel.module.css";
 
 const THUMB = 72;
+const POP = springEasing({ stiffness: 520, damping: 16 });
 
 /** A layer alone, or the picture where there is none. */
 const Thumb = ({ layer, picture }: { layer?: Layer; picture: HTMLCanvasElement | null }) => {
   const ref = useRef<HTMLCanvasElement>(null);
+  const drawnRef = useRef<Layer | undefined>(undefined);
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas || !picture?.width) return;
+    // It gives a little when something is painted on the layer.
+    if (layer && drawnRef.current && drawnRef.current !== layer && hasMotion(canvas))
+      canvas.animate?.([{ scale: 0.86 }, { scale: 1 }], POP);
+    drawnRef.current = layer;
     const scale = THUMB / Math.max(picture.width, picture.height);
     canvas.width = Math.max(1, Math.round(picture.width * scale));
     canvas.height = Math.max(1, Math.round(picture.height * scale));
@@ -45,7 +55,10 @@ export const LayersPanel = ({
   onOpenFilters: () => void;
 }) => {
   const { layers, active, areaId } = tools;
-  const listRef = useRef<HTMLDivElement>(null);
+  const listRef = useSettle(layers.map(({ id }) => id).join());
+  // Its row may go away under the mouse.
+  const { setPointedId } = tools;
+  useEffect(() => () => setPointedId(null), [setPointedId]);
   // The one on top comes first, as in other editors.
   const shown = [...layers].reverse();
   const fromBottom = (index: number) => layers.length - 1 - index;
@@ -65,6 +78,11 @@ export const LayersPanel = ({
           return (
             <li
               key={layer.id}
+              ref={enter}
+              onPointerEnter={(event) => {
+                if (event.pointerType === "mouse") setPointedId(layer.id);
+              }}
+              onPointerLeave={() => setPointedId(null)}
               className={cx(sortable.itemClassName, s.row)}
               data-chosen={chosen}
               data-off={layer.hidden}
@@ -102,8 +120,11 @@ export const LayersPanel = ({
                 tip=""
                 data-danger
                 label={`Remove ${name}`}
-                onClick={() => {
-                  tools.remove(layer.id);
+                onClick={(event) => {
+                  setPointedId(null);
+                  withViewTransition(() => tools.remove(layer.id), {
+                    parts: [event.currentTarget.closest("li")],
+                  });
                   listRef.current?.querySelector<HTMLElement>("[data-picture]")?.focus();
                 }}
               />

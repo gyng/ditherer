@@ -26,6 +26,7 @@ import {
 } from "@src/ui";
 import { cx } from "@src/ui/cx";
 import { Caret } from "@src/ui/Caret";
+import { enter } from "@src/ui/enter";
 import { Icon } from "@src/ui/Icon";
 import { IconButton } from "@src/ui/IconButton";
 import { randomFilter } from "components/filterCatalog";
@@ -64,17 +65,6 @@ const StepTiming = ({ ms, backend }: StepTime) => (
     {[formatMs(ms), backend && backendTag(backend)].filter(Boolean).join(" ")}
   </span>
 );
-
-/** Ref that marks an element while its entry animation runs. */
-const enter = (node: HTMLElement | null) => {
-  if (!node) return;
-  node.dataset.entering = "";
-  const done = (event: Event) => {
-    if (event.target === node) delete node.dataset.entering;
-  };
-  node.addEventListener("animationend", done);
-  node.addEventListener("animationcancel", done);
-};
 
 /** The chain: one row per filter, with the active one's settings in place. */
 export const ChainColumn = memo(function ChainColumn({

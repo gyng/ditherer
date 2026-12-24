@@ -26,7 +26,8 @@ export const DrawSurface = ({ tools, aspect }: { tools: LayerTools; aspect: numb
   const heldRef = useRef<Held | null>(null);
   const frameRef = useRef(0);
   const { tool, layers, active, size, color, finish } = tools;
-  const paints = tool !== "move" && tool !== "text";
+  const blocked = tool === "area" && !tools.areaId && !tools.canAddArea;
+  const paints = tool !== "move" && tool !== "text" && !blocked;
 
   // Escape, or another tool, can take the surface away in the middle of a stroke.
   const previewRef = useRef(tools.preview);
@@ -183,6 +184,7 @@ export const DrawSurface = ({ tools, aspect }: { tools: LayerTools; aspect: numb
     if (document.querySelector('[role="menu"][data-state="open"]')) return;
     const { x, y, box } = placeOf(event);
     const text = textAt(layers, x, y, box.width, box.height);
+    if (blocked) return;
     if (paints) {
       press(0.8);
       startStroke(event, tool);
@@ -239,6 +241,7 @@ export const DrawSurface = ({ tools, aspect }: { tools: LayerTools; aspect: numb
       className={s.draw}
       data-draws
       data-tool={tool}
+      data-blocked={blocked}
       role="application"
       aria-label={
         tool === "move" ? "Picture. Arrow keys move the chosen layer." : "Picture to draw on"

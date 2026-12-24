@@ -41,6 +41,8 @@
 }
 
 .panels {
+  position: relative;
+  isolation: isolate;
   grid-area: panels;
   display: flex;
   flex-direction: column;
@@ -66,8 +68,23 @@
   color: var(--ui-fg);
 }
 
-.panelButton[aria-expanded="true"] {
+.panelMark {
+  position: absolute;
+  z-index: -1;
+  top: 16px;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--ui-radius);
   background: var(--ui-fill);
+  opacity: 0;
+  translate: 0 calc(max(var(--at), 0) * 40px);
+  transition:
+    translate var(--ui-bounce),
+    opacity var(--ui-quick);
+}
+
+.panelMark[data-shown="true"] {
+  opacity: 1;
 }
 
 .panelButton[aria-expanded="true"] svg {
@@ -80,6 +97,14 @@
 
 .areaChoice {
   margin-bottom: 12px;
+  animation: choice-in calc(var(--ui-quick) * 2) var(--ui-spring);
+}
+
+@keyframes choice-in {
+  from {
+    opacity: 0;
+    translate: 0 -10px;
+  }
 }
 
 /* A docked dialog is right on top of the column, so nothing else moves. */
@@ -348,9 +373,17 @@
     padding: 4px 12px 0;
   }
 
-  .panelButton {
+  .panelButton,
+  .panelMark {
     width: 44px;
     height: 44px;
+  }
+
+  /* From the right, as they are at that end. */
+  .panelMark {
+    top: 4px;
+    right: 12px;
+    translate: calc((max(var(--at), 0) - 2) * 48px) 0;
   }
 
   .transport {

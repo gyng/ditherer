@@ -51,6 +51,8 @@ export const useLayerTools = () => {
         : [brushSize, setBrushSize];
   const [finish, setFinish] = useState<Finish | null>(null);
   const [shape, setShape] = useState<Shape>("heart");
+  /** The layer whose row the mouse is on. */
+  const [pointedId, setPointedId] = useState<string | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   /** Counts the texts begun, as each moves focus to its field. */
   const [writing, setWriting] = useState(0);
@@ -138,6 +140,8 @@ export const useLayerTools = () => {
       setTool,
       areaId,
       canAddArea,
+      pointed: layers.find(({ id }) => id === pointedId) ?? null,
+      setPointedId,
       color,
       size,
       setSize,
@@ -233,6 +237,7 @@ export const useLayerTools = () => {
     tool,
     areaId,
     canAddArea,
+    pointedId,
     choose,
     color,
     size,

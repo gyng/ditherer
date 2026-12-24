@@ -21,6 +21,18 @@
   transition: background var(--ui-quick);
 }
 
+.list > li[data-entering] {
+  animation: row-in calc(var(--ui-quick) * 2) var(--ui-spring);
+}
+
+@keyframes row-in {
+  from {
+    opacity: 0;
+    translate: 0 -14px;
+    scale: 0.96;
+  }
+}
+
 .row[data-chosen="true"] {
   background: var(--ui-fill);
 }

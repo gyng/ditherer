@@ -140,6 +140,9 @@ export const LayerTools = ({ tools }: { tools: Tools }) => {
                 key={one}
                 icon={icon}
                 label={label}
+                {...(one === "area" && !tools.canAddArea && !tools.areaId
+                  ? { tip: "No room for more filters or layers" }
+                  : {})}
                 className={s.tool}
                 aria-pressed={tool === one}
                 disabled={one === "area" && !tools.canAddArea && !tools.areaId}

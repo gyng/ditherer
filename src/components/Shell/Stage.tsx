@@ -6,6 +6,7 @@ import { cx } from "@src/ui/cx";
 import { hasMotion } from "@src/ui/spring";
 import { Icon } from "@src/ui/Icon";
 import { pressPicture } from "./pressPicture";
+import { AreaGlow } from "components/LayerTools/AreaGlow";
 import { DrawSurface } from "components/LayerTools/DrawSurface";
 import { PendingLayers } from "components/LayerTools/PendingLayers";
 import type { LayerTools } from "components/LayerTools/useLayerTools";
@@ -293,6 +294,9 @@ export const Stage = ({
         ) : null}
         {!state.realtimeFiltering && state.inputImage && !original ? (
           <PendingLayers layers={state.layersDraft ?? state.layers} applied={state.outputLayers} />
+        ) : null}
+        {state.inputImage && !original && state.layers.some(({ kind }) => kind === "area") ? (
+          <AreaGlow chosen={tools.areaId ? tools.active : null} pointed={tools.pointed} />
         ) : null}
         {tools.open && state.inputImage && !original && !canvas.fullscreen ? (
           <DrawSurface tools={tools} aspect={size.width / Math.max(1, size.height)} />

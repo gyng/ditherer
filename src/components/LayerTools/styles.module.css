@@ -271,12 +271,26 @@
   pointer-events: none;
 }
 
+.glow {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
 /* Over the picture. */
 .draw {
   position: absolute;
   inset: 0;
   cursor: none;
   touch-action: none;
+}
+
+.draw[data-blocked="true"] {
+  cursor: not-allowed;
 }
 
 .draw[data-tool="move"] {
