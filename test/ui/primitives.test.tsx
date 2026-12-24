@@ -25,7 +25,7 @@ const press = (element: Element, key: string) =>
   act(() => {
     element.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
   });
-const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
+const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
 const byRole = (role: string, text = "") =>
   [...document.querySelectorAll(`[role="${role}"]`)].find((element) =>
     element.textContent?.includes(text),

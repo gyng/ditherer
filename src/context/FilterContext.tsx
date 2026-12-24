@@ -33,13 +33,11 @@ import {
   getActiveAudioVizChannel,
   getActiveAudioVizSnapshot,
   getGlobalAudioVizModulation,
-  hasTarget,
-  setGlobalAudioVizModulation,
   subscribeGlobalAudioVizModulation,
-  type AudioVizMetric,
   type EntryAudioModulation,
 } from "utils/audioVizBridge";
 import { applyAudioModulationToOptions as applyAudioModulationToOptionsPure } from "utils/autoViz";
+import { playDegaussSound } from "utils/degaussSound";
 import { holdPlayback } from "utils/holdPlayback";
 import { mixAt, optionsAt, type Keyframes } from "utils/keyframes";
 import { isLiveVideo, stopLiveVideo } from "utils/liveVideo";
@@ -56,43 +54,17 @@ import type {
   VideoLoadOptions,
 } from "./filterContextValue";
 import { getAutoScale, roundScale } from "./autoScale";
+import {
+  DEFAULT_SHARE_STATE_JSON,
+  restoreAudioVizFromShareState,
+  serializeStateJson,
+} from "./serializeState";
+import { useOutputCache } from "./useOutputCache";
 import { getShareHash, getShareUrl } from "./shareUrl";
 import { getShareableTestMediaSearch } from "utils/testMediaShare";
-import { resolveRegisteredFilter } from "utils/registeredFilters";
-import {
-  hasV1SelectedState,
-  isShareStateV2,
-  type SerializedAudioVizModulation,
-  type SerializedChainEntry,
-  type SerializedFilterState,
-  type ShareStateV1,
-  type ShareStateV2,
-} from "./shareStateTypes";
+import { type SerializedFilterState } from "./shareStateTypes";
 
-type SerializableOptions = Record<string, unknown>;
 const grayscale = filterIndex.Grayscale;
-type SerializedPaletteOption = { name?: string; options?: SerializableOptions };
-const serializeAudioModulation = (
-  audioMod: EntryAudioModulation | null | undefined,
-): SerializedAudioVizModulation | undefined => {
-  if (
-    !audioMod ||
-    ((!Array.isArray(audioMod.connections) || audioMod.connections.length === 0) &&
-      (!Array.isArray(audioMod.normalizedMetrics) || audioMod.normalizedMetrics.length === 0))
-  ) {
-    return undefined;
-  }
-  return {
-    c: audioMod.connections.map((connection) => ({
-      k: connection.metric,
-      o: connection.target,
-      w: connection.weight,
-      ...(connection.muted ? { x: 1 as const } : {}),
-    })),
-    ...(audioMod.normalizedMetrics?.length ? { z: [...audioMod.normalizedMetrics] } : {}),
-  };
-};
-
 // Audio modulation math lives in src/utils/autoViz.ts so it can be unit
 // tested with a stub snapshot (no AudioContext / MediaDevices needed).
 const applyAudioModulationToOptions = (
@@ -149,175 +121,6 @@ const mixNow = (entry: ChainEntry, time: number | null) => {
 type FilterRunner = (input: HTMLCanvasElement | OffscreenCanvas | null) => void;
 type AnimationParams = { inputCanvas: HTMLCanvasElement | null; fps: number };
 
-// Serialize state to v2 format with delta encoding
-const serializeState = (state: typeof initialState, forUndo = false): SerializedFilterState => {
-  const chain = state.chain;
-  // Without the connections of filters that have since left the chain.
-  const serializeGlobal = (channel: "chain" | "screensaver") => {
-    const mix = getGlobalAudioVizModulation(channel);
-    return serializeAudioModulation(
-      mix && {
-        ...mix,
-        connections: mix.connections.filter((connection) => hasTarget(chain, connection.target)),
-      },
-    );
-  };
-  const chainGlobal = serializeGlobal("chain");
-  const screensaverGlobal = forUndo ? null : serializeGlobal("screensaver");
-  const singleEntryAudioMod =
-    chain.length === 1 ? serializeAudioModulation(chain[0].audioMod) : null;
-  // v1 has nowhere to store an entry's id, state or audio modulation. Keep its
-  // compact shape only when the sole entry is fully representable by that format.
-  if (
-    !forUndo &&
-    chain.length === 1 &&
-    chain[0].enabled === true &&
-    chain[0].resolution === undefined &&
-    !chain[0].mix &&
-    !chain[0].keys &&
-    !singleEntryAudioMod &&
-    !chainGlobal &&
-    !screensaverGlobal
-  ) {
-    const v1State: ShareStateV1 = {
-      selected: state.selected,
-      convertGrayscale: state.convertGrayscale,
-      linearize: state.linearize,
-      wasmAcceleration: state.wasmAcceleration,
-      ...(state.randomCycleSeconds != null ? { r: state.randomCycleSeconds } : {}),
-    };
-    return v1State;
-  }
-
-  const serializedChain: SerializedChainEntry[] = chain.map((entry: ChainEntry) => {
-    const result: SerializedChainEntry = { n: entry.filter.name, i: entry.id };
-    if (entry.displayName !== entry.filter.name) {
-      result.d = entry.displayName;
-    }
-    // Only what differs from the options that loading starts from. Those belong to
-    // the filter's name, which several entries can share with other defaults.
-    const opts = entry.filter.options;
-    const defaults = resolveRegisteredFilter(entry.filter.name)?.options ?? entry.filter.defaults;
-    if (opts && defaults) {
-      const delta: SerializableOptions = {};
-      for (const [k, v] of Object.entries(opts)) {
-        if (typeof v === "function") continue;
-        if (k === "palette") {
-          // Serialize palette with its options
-          const paletteOption = v as SerializedPaletteOption | undefined;
-          const pOpts = paletteOption?.options;
-          const defaultPalette = defaults.palette as SerializedPaletteOption | undefined;
-          const pDefaults = defaultPalette?.options;
-          if (
-            pOpts &&
-            (paletteOption?.name !== defaultPalette?.name ||
-              JSON.stringify(pOpts) !== JSON.stringify(pDefaults))
-          ) {
-            delta.palette = { name: paletteOption?.name, options: pOpts };
-          }
-        } else if (JSON.stringify(v) !== JSON.stringify(defaults[k])) {
-          delta[k] = v;
-        }
-      }
-      if (Object.keys(delta).length > 0) result.o = delta;
-    } else if (opts) {
-      // No defaults — serialize all non-function options
-      const cleaned: SerializableOptions = {};
-      for (const [k, v] of Object.entries(opts)) {
-        if (typeof v !== "function") cleaned[k] = v;
-      }
-      result.o = cleaned;
-    }
-    if (!entry.enabled) result.e = false;
-    if (entry.resolution !== undefined) result.s = entry.resolution;
-    if (entry.mix) result.x = entry.mix;
-    if (entry.keys) result.k = entry.keys;
-    const audioMod = serializeAudioModulation(entry.audioMod);
-    if (audioMod) result.m = audioMod;
-    return result;
-  });
-
-  const v2State: ShareStateV2 = {
-    v: 2,
-    chain: serializedChain,
-    g: state.convertGrayscale,
-    l: state.linearize,
-    w: state.wasmAcceleration,
-    ...(state.randomCycleSeconds != null ? { r: state.randomCycleSeconds } : {}),
-  };
-  const av: ShareStateV2["av"] = {};
-  if (chainGlobal) av.chain = { m: chainGlobal };
-  if (screensaverGlobal) av.screensaver = { m: screensaverGlobal };
-  if (av.chain || av.screensaver) v2State.av = av;
-  return v2State;
-};
-
-const deserializeAudioModulation = (data: unknown): EntryAudioModulation | null => {
-  if (typeof data !== "object" || data === null) return null;
-  const serialized = data as Record<string, unknown>;
-  if (!Array.isArray(serialized.c)) return null;
-  const connections = serialized.c.flatMap((connection) => {
-    if (typeof connection !== "object" || connection === null) return [];
-    const candidate = connection as Record<string, unknown>;
-    if (
-      typeof candidate.k !== "string" ||
-      typeof candidate.o !== "string" ||
-      typeof candidate.w !== "number" ||
-      !Number.isFinite(candidate.w)
-    )
-      return [];
-    return [
-      {
-        metric: candidate.k as AudioVizMetric,
-        target: candidate.o,
-        weight: candidate.w,
-        ...(candidate.x ? { muted: true } : {}),
-      },
-    ];
-  });
-  if (connections.length === 0) return null;
-  return {
-    connections,
-    normalizedMetrics: Array.isArray(serialized.z)
-      ? serialized.z.filter((metric): metric is AudioVizMetric => typeof metric === "string")
-      : [],
-  };
-};
-
-const hasResolvableSerializedFilter = (data: unknown): data is SerializedFilterState => {
-  if (isShareStateV2(data)) {
-    return data.chain.some(
-      (entry) =>
-        typeof entry === "object" &&
-        entry !== null &&
-        typeof entry.n === "string" &&
-        resolveRegisteredFilter(entry.n) !== undefined,
-    );
-  }
-  return (
-    hasV1SelectedState(data) && resolveRegisteredFilter(data.selected.filter.name) !== undefined
-  );
-};
-
-const restoreAudioVizFromShareState = (data: unknown) => {
-  if (!hasResolvableSerializedFilter(data)) return;
-  const av = isShareStateV2(data) ? data.av : undefined;
-  setGlobalAudioVizModulation("chain", deserializeAudioModulation(av?.chain?.m));
-  setGlobalAudioVizModulation("screensaver", deserializeAudioModulation(av?.screensaver?.m));
-};
-
-// Produce JSON string for export
-const serializeStateJson = (state: typeof initialState, pretty = false, forUndo = false) => {
-  const data = serializeState(state, forUndo);
-  const replacer = (k: string, v: unknown) => {
-    if (k === "defaults" || k === "optionTypes" || typeof v === "function") return undefined;
-    return v;
-  };
-  return pretty ? JSON.stringify(data, replacer, 2) : JSON.stringify(data, replacer);
-};
-
-const DEFAULT_SHARE_STATE_JSON = serializeStateJson(initialState);
-
 export const FilterProvider = ({ children }: { children: ReactNode }) => {
   const [state, dispatch] = useReducer(
     filterReducer as React.Reducer<FilterReducerState, FilterReducerAction>,
@@ -326,9 +129,6 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
   const prevOutputMapRef = useRef<Map<string, Uint8ClampedArray>>(new Map());
   const prevInputMapRef = useRef<Map<string, Uint8ClampedArray>>(new Map());
   const emaMapRef = useRef<Map<string, Float32Array>>(new Map());
-  const cachedOutputsRef = useRef<Map<string, HTMLCanvasElement>>(new Map());
-  const deferredCanvasReleasesRef = useRef<Set<HTMLCanvasElement>>(new Set());
-  const pinnedCanvasCountsRef = useRef<Map<HTMLCanvasElement, number>>(new Map());
   const providerUnmountedRef = useRef(false);
   const cachedChainOrderRef = useRef<string>("");
   const sourceCanvasIdsRef = useRef<WeakMap<object, number>>(new WeakMap());
@@ -371,116 +171,17 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
   stateRef.current = state;
   const filterImageAsyncRef = useRef<FilterRunner | null>(null);
 
-  const canvasIsCached = useCallback(
-    (canvas: HTMLCanvasElement) => Array.from(cachedOutputsRef.current.values()).includes(canvas),
-    [],
-  );
-
-  const canvasIsPinned = useCallback(
-    (canvas: HTMLCanvasElement) => (pinnedCanvasCountsRef.current.get(canvas) ?? 0) > 0,
-    [],
-  );
-
-  const releaseOrDeferCanvas = useCallback(
-    (canvas: HTMLCanvasElement) => {
-      if (canvasIsCached(canvas)) return;
-      if (
-        canvasIsPinned(canvas) ||
-        (!providerUnmountedRef.current && canvas === stateRef.current.outputImage)
-      ) {
-        deferredCanvasReleasesRef.current.add(canvas);
-        return;
-      }
-      deferredCanvasReleasesRef.current.delete(canvas);
-      releasePooledCanvas(canvas);
-    },
-    [canvasIsCached, canvasIsPinned],
-  );
-
-  const flushDeferredCanvasReleases = useCallback(
-    (
-      displayedCanvas: HTMLCanvasElement | OffscreenCanvas | null = providerUnmountedRef.current
-        ? null
-        : stateRef.current.outputImage,
-    ) => {
-      for (const canvas of deferredCanvasReleasesRef.current) {
-        if (canvas === displayedCanvas || canvasIsCached(canvas) || canvasIsPinned(canvas))
-          continue;
-        deferredCanvasReleasesRef.current.delete(canvas);
-        releasePooledCanvas(canvas);
-      }
-    },
-    [canvasIsCached, canvasIsPinned],
-  );
-
-  const pinCachedCanvas = useCallback((canvas: HTMLCanvasElement) => {
-    pinnedCanvasCountsRef.current.set(canvas, (pinnedCanvasCountsRef.current.get(canvas) ?? 0) + 1);
-  }, []);
-
-  const unpinCachedCanvas = useCallback(
-    (canvas: HTMLCanvasElement) => {
-      const count = pinnedCanvasCountsRef.current.get(canvas) ?? 0;
-      if (count <= 1) pinnedCanvasCountsRef.current.delete(canvas);
-      else pinnedCanvasCountsRef.current.set(canvas, count - 1);
-      flushDeferredCanvasReleases();
-    },
-    [flushDeferredCanvasReleases],
-  );
-
-  const clearCachedOutputs = useCallback(() => {
-    const canvases = new Set(cachedOutputsRef.current.values());
-    cachedOutputsRef.current.clear();
-    for (const canvas of canvases) releaseOrDeferCanvas(canvas);
-  }, [releaseOrDeferCanvas]);
-
-  // A cached step depends on every enabled stage before it. Semantic changes
-  // at one chain position therefore invalidate that entry and the complete
-  // downstream suffix, while preserving reusable upstream work.
-  const evictCachedOutputsFromChainIndex = useCallback(
-    (chainIndex: number, chain: readonly ChainEntry[] = stateRef.current.chain) => {
-      if (chainIndex < 0 || chainIndex >= chain.length) return;
-      const removedCanvases = new Set<HTMLCanvasElement>();
-      for (let index = chainIndex; index < chain.length; index += 1) {
-        const canvas = cachedOutputsRef.current.get(chain[index].id);
-        if (canvas) removedCanvases.add(canvas);
-        cachedOutputsRef.current.delete(chain[index].id);
-      }
-      const retainedCanvases = new Set(cachedOutputsRef.current.values());
-      for (const canvas of removedCanvases) {
-        if (!retainedCanvases.has(canvas)) releaseOrDeferCanvas(canvas);
-      }
-    },
-    [releaseOrDeferCanvas],
-  );
-
-  const commitCachedOutputs = useCallback(
-    (staged: Map<string, HTMLCanvasElement>) => {
-      const replacedCanvases = new Set<HTMLCanvasElement>();
-      for (const [id, canvas] of staged) {
-        const previous = cachedOutputsRef.current.get(id);
-        if (previous && previous !== canvas) replacedCanvases.add(previous);
-        cachedOutputsRef.current.set(id, canvas);
-      }
-      staged.clear();
-      for (const canvas of replacedCanvases) releaseOrDeferCanvas(canvas);
-      flushDeferredCanvasReleases();
-    },
-    [flushDeferredCanvasReleases, releaseOrDeferCanvas],
-  );
-
-  const discardStagedOutputs = useCallback(
-    (
-      staged: Map<string, HTMLCanvasElement>,
-      originalInput: HTMLCanvasElement | OffscreenCanvas,
-    ) => {
-      const canvases = new Set(staged.values());
-      staged.clear();
-      for (const canvas of canvases) {
-        if (canvas !== originalInput) releaseOrDeferCanvas(canvas);
-      }
-    },
-    [releaseOrDeferCanvas],
-  );
+  const {
+    cachedOutputsRef,
+    releaseOrDeferCanvas,
+    flushDeferredCanvasReleases,
+    pinCachedCanvas,
+    unpinCachedCanvas,
+    clearCachedOutputs,
+    evictCachedOutputsFromChainIndex,
+    commitCachedOutputs,
+    discardStagedOutputs,
+  } = useOutputCache(stateRef, providerUnmountedRef);
 
   const invalidateProcessingGeneration = useCallback(() => {
     processingGenerationRef.current += 1;
@@ -1506,112 +1207,6 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     }
   };
   filterImageAsyncRef.current = filterImageAsync;
-
-  const playDegaussSound = () => {
-    try {
-      const ctx = new AudioContext();
-      const duration = 2.2;
-      const now = ctx.currentTime;
-
-      // Master gain — overall envelope
-      const master = ctx.createGain();
-      master.gain.setValueAtTime(0, now);
-      // Sharp attack from relay thunk
-      master.gain.linearRampToValueAtTime(0.35, now + 0.02);
-      // Sustain then decay like a thermistor reducing current
-      master.gain.setValueAtTime(0.3, now + 0.1);
-      master.gain.exponentialRampToValueAtTime(0.15, now + 0.5);
-      master.gain.exponentialRampToValueAtTime(0.03, now + 1.5);
-      master.gain.exponentialRampToValueAtTime(0.001, now + duration);
-      master.connect(ctx.destination);
-
-      // Low resonant filter — the degauss coil acts as a resonant cavity
-      const filter = ctx.createBiquadFilter();
-      filter.type = "lowpass";
-      filter.frequency.setValueAtTime(300, now);
-      filter.frequency.exponentialRampToValueAtTime(120, now + duration);
-      filter.Q.setValueAtTime(3, now);
-      filter.connect(master);
-
-      // 50Hz mains hum — core degauss frequency with wobble
-      const hum = ctx.createOscillator();
-      hum.type = "sawtooth";
-      hum.frequency.setValueAtTime(55, now);
-      hum.frequency.linearRampToValueAtTime(48, now + duration);
-      // LFO to wobble the hum frequency (warbling quality)
-      const lfo = ctx.createOscillator();
-      lfo.frequency.setValueAtTime(8, now);
-      lfo.frequency.linearRampToValueAtTime(3, now + duration);
-      const lfoGain = ctx.createGain();
-      lfoGain.gain.setValueAtTime(4, now);
-      lfoGain.gain.linearRampToValueAtTime(1, now + duration);
-      lfo.connect(lfoGain).connect(hum.frequency);
-      lfo.start(now);
-      lfo.stop(now + duration);
-      const humGain = ctx.createGain();
-      humGain.gain.setValueAtTime(0.7, now);
-      hum.connect(humGain).connect(filter);
-      hum.start(now);
-      hum.stop(now + duration);
-
-      // 100Hz second harmonic
-      const harm2 = ctx.createOscillator();
-      harm2.type = "sawtooth";
-      harm2.frequency.setValueAtTime(110, now);
-      harm2.frequency.linearRampToValueAtTime(96, now + duration);
-      const harm2Gain = ctx.createGain();
-      harm2Gain.gain.setValueAtTime(0.35, now);
-      harm2.connect(harm2Gain).connect(filter);
-      harm2.start(now);
-      harm2.stop(now + duration);
-
-      // 150Hz metallic buzz
-      const harm3 = ctx.createOscillator();
-      harm3.type = "square";
-      harm3.frequency.setValueAtTime(165, now);
-      harm3.frequency.linearRampToValueAtTime(144, now + duration);
-      const harm3Gain = ctx.createGain();
-      harm3Gain.gain.setValueAtTime(0.12, now);
-      harm3.connect(harm3Gain).connect(filter);
-      harm3.start(now);
-      harm3.stop(now + duration);
-
-      // Sub-bass body — the physical vibration of the coil/chassis
-      const sub = ctx.createOscillator();
-      sub.type = "sine";
-      sub.frequency.setValueAtTime(30, now);
-      const subGain = ctx.createGain();
-      subGain.gain.setValueAtTime(0.25, now);
-      subGain.gain.exponentialRampToValueAtTime(0.01, now + 1.0);
-      sub.connect(subGain).connect(master);
-      sub.start(now);
-      sub.stop(now + duration);
-
-      // Initial relay thunk — filtered noise burst
-      const thunkLen = Math.round(ctx.sampleRate * 0.06);
-      const thunkBuf = ctx.createBuffer(1, thunkLen, ctx.sampleRate);
-      const thunkData = thunkBuf.getChannelData(0);
-      for (let i = 0; i < thunkLen; i++) {
-        const env = Math.exp(-i / (ctx.sampleRate * 0.012));
-        thunkData[i] = (Math.random() * 2 - 1) * env;
-      }
-      const thunk = ctx.createBufferSource();
-      thunk.buffer = thunkBuf;
-      const thunkGain = ctx.createGain();
-      thunkGain.gain.setValueAtTime(0.5, now);
-      const thunkFilter = ctx.createBiquadFilter();
-      thunkFilter.type = "bandpass";
-      thunkFilter.frequency.setValueAtTime(800, now);
-      thunkFilter.Q.setValueAtTime(1.5, now);
-      thunk.connect(thunkFilter).connect(thunkGain).connect(master);
-      thunk.start(now);
-
-      // Clean up
-      setTimeout(() => ctx.close(), (duration + 0.2) * 1000);
-    } catch {
-      // Audio not available — degauss visually only
-    }
-  };
 
   const triggerDegauss = (inputCanvas: HTMLCanvasElement | null) => {
     if (degaussAnimRef.current != null) return; // already running

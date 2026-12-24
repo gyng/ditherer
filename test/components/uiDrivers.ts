@@ -22,7 +22,7 @@ const press = (element: Element, key: string) =>
     element.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
   });
 
-const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
+const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
 
 /** A choice's name, without its explanation. */
 const optionName = (element: HTMLElement) =>

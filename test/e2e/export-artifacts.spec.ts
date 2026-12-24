@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { unzipSync } from "fflate";
 import { expect, type Download, type Locator, type Page } from "@playwright/test";
-import { choose, openApp, playback, runCommand, setSlider, test } from "./app";
+import { choose, openApp, playback, runCommand, setSlider, test, watchErrors } from "./app";
 
 test.setTimeout(120_000);
 
@@ -24,14 +24,6 @@ const save = async (page: Page, dialog: Locator) => {
 };
 
 /** Collects console errors, so a failed export reports its cause at once. */
-const watchErrors = (page: Page) => {
-  const errors: string[] = [];
-  page.on("console", (message) => {
-    if (message.type() === "error") errors.push(message.text());
-  });
-  return errors;
-};
-
 const expectReady = (locator: Locator, errors: string[], timeout = 60_000) =>
   expect
     .poll(async () => ((await locator.isVisible()) ? "ready" : (errors[0] ?? "pending")), {

@@ -42,8 +42,19 @@ three times longer, so compare runs made side by side.
   17 s and a repeat run 0.6 s.
 - **Faster type check, lint or build.** Each already takes 1 to 6 s.
 - **Turning WebGL off for interface specs.** Not measured.
-- **Removing skipped tests.** 17 pixel tests for GL-only filters never run. The GL
-  sweep has no matching check for some of them, so they stay.
+
+## Second pass
+
+- **No dormant tests.** 17 pixel tests of filters over time could not run in jsdom.
+  They are WebGL checks now (`src/gl-smoke/contracts/temporal.ts`), and showed at
+  once that Camera Shake moved the picture by a pixel. The 187 empty placeholders
+  in the smoke test are gone, so a skipped unit test means something again.
+- **Vitest 5, Vite 8.4, TypeScript 7.1, Biome 2.6.** `useBaseline` is off, because
+  it rejects properties that the interface uses on purpose.
+- **`FilterContext` split.** 2,128 lines became 1,736. Saving and loading state is in
+  `serializeState.ts`, and each filter's kept picture in `useOutputCache.ts`.
+- **Tried and dropped:** a canvas-only page in place of jsdom for 59 filter test
+  files. They all passed, but took as much CPU time as before (about 250 s).
 
 ## Left
 

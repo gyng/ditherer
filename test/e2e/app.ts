@@ -287,3 +287,12 @@ export const expectResultFullscreen = (page: Page) =>
       result(page).evaluate((canvas) => Boolean(document.fullscreenElement?.contains(canvas))),
     )
     .toBe(true);
+
+/** Collects what the page logs as an error, from now on. */
+export const watchErrors = (page: Page) => {
+  const errors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  return errors;
+};
