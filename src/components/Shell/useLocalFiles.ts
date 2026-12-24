@@ -79,12 +79,14 @@ export const useLocalFiles = ({ drawings, open, pickOtherwise, say }: Options) =
     /** Questions and large files take time, in which people can go on to something else. */
     const isGone = () => {
       if (drawings.isPaused()) say("End the slideshow first to save the project");
-      else if (drawings.session() !== session)
+      else if (drawings.session() !== session || drawings.isOpening())
         say("Something else was opened, so the project was not saved to its file");
       else return false;
       return true;
     };
-    if (isGone()) {
+    const isBusy = !drawings.isPaused() && drawings.isOpening();
+    if (isBusy) say("Something is still opening. Save again in a moment");
+    if (isBusy || isGone()) {
       savingRef.current = false;
       return;
     }

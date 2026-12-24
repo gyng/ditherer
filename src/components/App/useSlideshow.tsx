@@ -36,7 +36,7 @@ import {
 } from "./bundledMedia";
 import { buildGlobalModulation, type AudioMapping } from "./useAudioMapping";
 import type { useOutputFullscreen } from "./useOutputFullscreen";
-import type { OpenCamera, SourceMedia } from "./useSourceMedia";
+import type { OpenCamera, Opening, SourceMedia } from "./useSourceMedia";
 
 const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
@@ -79,6 +79,7 @@ type SlideshowInputs = {
   media: SourceMedia;
   audio: AudioMapping;
   fullscreen: ReturnType<typeof useOutputFullscreen>;
+  openingRef: RefObject<Opening>;
 };
 
 /** Swaps looks, and videos if asked, in fullscreen, then puts the project back. */
@@ -112,7 +113,10 @@ export const useSlideshow = ({
     fullscreenCursorHidden,
     requestFullscreen,
   },
+  openingRef,
 }: SlideshowInputs) => {
+  /** After it ends, until the picture from before is back. */
+  const [isPuttingBack, setIsPuttingBack] = useState(false);
   const [screensaverActive, setScreensaverActive] = useState(false);
 
   const [showScreensaverDialog, setShowScreensaverDialog] = useState(false);
@@ -268,12 +272,16 @@ export const useSlideshow = ({
     dispatchScreensaverCycleSeconds(null);
     setOutputFullscreenMode(restore.fullscreenMode);
     screensaverRestoreRef.current = null;
-    void (async () => {
+    setIsPuttingBack(true);
+    const { turn } = openingRef.current;
+    const putBack = async () => {
       if (pendingVideoSwap) await pendingVideoSwap.catch(() => undefined);
       const media = await restore.media.catch((error) => {
         console.error("Failed to preserve the pre-screensaver input:", error);
         return null;
       });
+      // Something else was opened, which stays.
+      if (openingRef.current.turn !== turn) return;
 
       if (media?.kind === "image") {
         actions.loadImage(media.image);
@@ -299,7 +307,7 @@ export const useSlideshow = ({
           });
         }
         const restoredVideo = await playingVideo(slideshowVideo);
-        if (!restoredVideo) return;
+        if (!restoredVideo || openingRef.current.turn !== turn) return;
         if (Number.isFinite(media.time) && media.time > 0) {
           try {
             restoredVideo.currentTime = media.time;
@@ -329,7 +337,13 @@ export const useSlideshow = ({
       }
       actions.setScale(restore.scale);
       actions.setScalingAlgorithm(restore.scalingAlgorithm);
-    })();
+    };
+    void putBack()
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        console.error("Failed to put back what was open before the slideshow:", error);
+      })
+      .finally(() => setIsPuttingBack(false));
   }, [
     actions,
     clearWarmedTestVideo,
@@ -869,6 +883,7 @@ export const useSlideshow = ({
 
   return {
     screensaverActive,
+    isPuttingBack,
     screensaverBpmSwapEnabled,
     screensaverOverlay,
     shell,

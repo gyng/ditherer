@@ -20,7 +20,7 @@ import { withViewTransition } from "@src/ui/viewTransition";
 import { useAdaptiveQuality } from "./useAdaptiveQuality";
 import useSlowFrameWarning from "./useSlowFrameWarning";
 import { useAutosave } from "./useAutosave";
-import { useSourceMedia, type SourceMedia } from "./useSourceMedia";
+import { type Opening, useSourceMedia, type SourceMedia } from "./useSourceMedia";
 import { useVideoTransport } from "./useVideoTransport";
 
 import { GLINTS, glintAt } from "utils/bling";
@@ -421,6 +421,8 @@ const App = () => {
   const mediaRef = useRef<SourceMedia | null>(null);
   const [filename, setFilename] = useState<string | null>(null);
   const slideshowRunsRef = useRef(false);
+  const pausedRef = useRef(false);
+  const openingRef = useRef<Opening>({ turn: 0, busy: 0 });
   const autosave = useAutosave({
     state,
     actionsRef,
@@ -431,7 +433,9 @@ const App = () => {
       [],
     ),
     forgetHistory,
-    pausedRef: slideshowRunsRef,
+    pausedRef,
+    slideshowRunsRef,
+    openingRef,
   });
   const autosaveRef = useRef(autosave);
   autosaveRef.current = autosave;
@@ -446,15 +450,31 @@ const App = () => {
     forgetLayers,
     restoreAtStart: autosave.restoreAtStart,
     startAnother: autosave.startAnother,
+    openingRef,
   });
   mediaRef.current = media;
   useEffect(() => setFilename(media.inputFilename), [media.inputFilename]);
   const audio = useAudioMapping({ state, actions, actionsRef, mixFollowsChainRef, restoredRef });
-  const slideshow = useSlideshow({ state, actions, latestRef, media, audio, fullscreen });
+  const slideshow = useSlideshow({
+    state,
+    actions,
+    latestRef,
+    media,
+    audio,
+    fullscreen,
+    openingRef,
+  });
 
   const { chainAudioBpmSwapEnabled } = audio;
   const { screensaverActive, screensaverBpmSwapEnabled } = slideshow;
   slideshowRunsRef.current = screensaverActive;
+  // Until the picture from before is back as well.
+  const isPaused = screensaverActive || slideshow.isPuttingBack;
+  pausedRef.current = isPaused;
+  const { noteChange } = autosave;
+  useEffect(() => {
+    if (!isPaused) noteChange();
+  }, [isPaused, noteChange]);
   useStayAwake(screensaverActive);
   useEffect(() => {
     // The slideshow keeps its own time, so it goes first while its switch is on.

@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import {
+  choose as chooseOption,
   expectAccessible,
   expectNoSidewaysScroll,
   expectSteps,
@@ -201,7 +202,7 @@ test("a project keeps its file through other files, broken ones, and being opene
 
   for (let round = 0; round < 2; round += 1) {
     await choose(page, "Night.ditherer");
-    await status(page, "Opened with your changes");
+    await expect(page.getByText("Opened with your later changes")).toBeVisible();
     await expect(source(page)).toHaveText("pepper.png");
     await expectSteps(page, AMBER.slice(0, 2));
   }
@@ -210,4 +211,132 @@ test("a project keeps its file through other files, broken ones, and being opene
   await page.keyboard.press("Escape");
   await saveShortcut(page);
   await status(page, "Saved to Night.ditherer");
+});
+
+/** Holds back the decoding of every picture until it is let go. */
+const holdPictures = (page: Page) =>
+  page.evaluate(() => {
+    const own = HTMLImageElement.prototype;
+    const src = Object.getOwnPropertyDescriptor(own, "src")!;
+    const { decode } = own;
+    const held: (() => void)[] = [];
+    let go = () => {};
+    const isLetGo = new Promise<void>((resolve) => (go = resolve));
+    Object.defineProperty(own, "src", {
+      ...src,
+      set(this: HTMLImageElement, url: string) {
+        if (url.startsWith("blob:")) held.push(() => src.set!.call(this, url));
+        else src.set!.call(this, url);
+      },
+    });
+    own.decode = async function wait(this: HTMLImageElement) {
+      await isLetGo;
+      return decode.call(this);
+    };
+    Object.assign(window, {
+      heldPictures: held,
+      letPicturesGo: () => {
+        Object.defineProperty(own, "src", src);
+        own.decode = decode;
+        for (const load of held.splice(0)) load();
+        go();
+      },
+    });
+  });
+const heldPictures = (page: Page) =>
+  page.evaluate(() => (window as unknown as { heldPictures: unknown[] }).heldPictures.length);
+const letPicturesGo = (page: Page) =>
+  page.evaluate(() => (window as unknown as { letPicturesGo: () => void }).letPicturesGo());
+
+test("the file chosen last is the one that stays open", async ({ page }) => {
+  await openApp(page);
+  await holdPictures(page);
+  await fileInput(page).setInputFiles("public/test-assets/image/lenna.png");
+  await expect.poll(() => heldPictures(page)).toBeGreaterThan(0);
+  const slow = await heldPictures(page);
+  await fileInput(page).setInputFiles("public/test-assets/image/airplane.png");
+  await expect.poll(() => heldPictures(page)).toBeGreaterThan(slow);
+  // The later one is decoded first.
+  await page.evaluate(() => {
+    const { heldPictures: held } = window as unknown as { heldPictures: (() => void)[] };
+    held.reverse();
+  });
+  await letPicturesGo(page);
+  await expect(source(page)).toHaveText("airplane.png");
+  await expect(page.getByText("LOADING", { exact: false })).toHaveCount(0);
+  await expect(source(page)).toHaveText("airplane.png");
+});
+
+test("nothing is saved while another project opens, and the file can be opened as it was saved", async ({
+  page,
+}) => {
+  await answerPickers(page);
+  await openApp(page);
+  await loadLook(page, "Amber Terminal");
+  await saveShortcut(page);
+  await status(page, `Saved to ${FILE}`);
+  const size = await sizeOf(page, FILE);
+  await runCommand(page, "Projects");
+  const projects = page.getByRole("dialog", { name: "Projects" });
+  await projects.getByRole("textbox", { name: "Name of the project" }).fill("Night");
+  await projects.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(projects.getByRole("status")).toHaveText("Saved “Night”.");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Remove Bloom" }).click();
+  await expectSteps(page, AMBER.slice(0, 2));
+
+  await holdPictures(page);
+  await choose(page, FILE);
+  await expect.poll(() => heldPictures(page)).toBeGreaterThan(0);
+  await letPicturesGo(page);
+  await expect(page.getByText("Opened with your later changes")).toBeVisible();
+  await expectSteps(page, AMBER.slice(0, 2));
+
+  await holdPictures(page);
+  await page.getByRole("button", { name: "Open as saved" }).click();
+  await expect.poll(() => heldPictures(page)).toBeGreaterThan(0);
+  await letPicturesGo(page);
+  await expectSteps(page, AMBER);
+  expect(await sizeOf(page, FILE)).toBe(size);
+
+  // While a picture opens.
+  await holdPictures(page);
+  await fileInput(page).setInputFiles("public/test-assets/image/lenna.png");
+  await expect.poll(() => heldPictures(page)).toBeGreaterThan(0);
+  await saveShortcut(page);
+  await status(page, "Something is still opening. Save again in a moment");
+  await letPicturesGo(page);
+  await expect(source(page)).toHaveText("lenna.png");
+  expect(await sizeOf(page, FILE)).toBe(size);
+});
+
+test("a save right after a slideshow does not take its video", async ({ page }) => {
+  await answerPickers(page);
+  await openApp(page, "video:akiyo.mp4");
+  await saveShortcut(page);
+  await status(page, "Saved to akiyo.mp4.ditherer");
+  const size = await sizeOf(page, "akiyo.mp4.ditherer");
+  await runCommand(page, "Slideshow");
+  const dialog = page.getByRole("dialog", { name: "Slideshow" });
+  await chooseOption(dialog, "Show", "Random videos");
+  await dialog.getByRole("textbox", { name: "New video every" }).fill("0.35");
+  await dialog.getByRole("button", { name: "Start" }).click();
+  await expect(page).not.toHaveURL(/akiyo/);
+  await saveShortcut(page);
+  await status(page, "End the slideshow first to save the project");
+
+  // The video from before takes its time to come back.
+  let letGo = () => {};
+  const held = new Promise<void>((resolve) => (letGo = resolve));
+  await page.route(/akiyo/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.evaluate(() => document.exitFullscreen());
+  await expect(page.getByRole("button", { name: "Slideshow" })).toBeVisible();
+  await saveShortcut(page);
+  await status(page, "Something is still opening. Save again in a moment");
+  expect(await sizeOf(page, "akiyo.mp4.ditherer")).toBe(size);
+  letGo();
+  await expect(source(page)).toHaveText("akiyo.mp4");
 });

@@ -108,9 +108,9 @@ export const drawingOfFile = async (handle: LinkedFile["handle"], modified: numb
   try {
     const all = await settle<Drawing[]>((await store("readonly")).getAll());
     all.sort((one, other) => other.saved - one.saved);
-    for (const { id, file, project } of all)
-      if (file?.modified === modified && (await file.handle.isSameEntry(handle)))
-        return { id, project };
+    for (const drawing of all)
+      if (drawing.file?.modified === modified && (await drawing.file.handle.isSameEntry(handle)))
+        return drawing;
   } catch {
     // It opens as another one.
   }

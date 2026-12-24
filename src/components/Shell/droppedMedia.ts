@@ -43,7 +43,7 @@ const fetchMedia = async (url: string) => {
 type Handlers = {
   loadFile: (file: File) => void;
   importState: (json: string) => void;
-  openProject: (file: File, handle: LocalFile | null) => Promise<string | null>;
+  openProject: (file: File, handle: LocalFile | null) => Promise<void>;
   say: (message: string) => void;
 };
 
@@ -61,8 +61,7 @@ export const openDropped = async (
   }
   if (isProjectFile(dropped.file)) {
     try {
-      const message = await openProject(dropped.file, dropped.handle ?? null);
-      if (message) say(message);
+      await openProject(dropped.file, dropped.handle ?? null);
     } catch (cause) {
       console.warn("Could not open the project:", cause);
       say(cause instanceof Error ? cause.message : "That project could not be opened");

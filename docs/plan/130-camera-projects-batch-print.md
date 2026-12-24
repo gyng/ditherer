@@ -27,6 +27,9 @@ it elsewhere.
   and dropped when a second tab goes on with a copy, so that two tabs never write to one file.
   Questions and writing take time, so each opening has a session number, and a save that finds
   another one stops. Opening a file whose project this browser has goes on with that project.
+  Everything that opens a picture takes a number from `openingRef`, and only the newest may show
+  its result. Nothing is saved to a file while something opens, or until a slideshow has put the
+  picture back. A project with later changes than its file offers to open the file as it was saved.
 - **Installed app.** Several pictures opened together go to the export of many. The icon's menu has the
   camera and the projects. The screen stays on during exports and slideshows, and the icon gets a dot
   when an export ends in the background.

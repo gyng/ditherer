@@ -594,7 +594,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
           }}
         />
         <span className={s.notice} role="status">
-          {media.loading ? "Loading…" : notice}
+          {notice ?? (media.loading ? "Loading…" : null)}
         </span>
         {media.error ? (
           <>

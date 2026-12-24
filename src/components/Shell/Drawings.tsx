@@ -29,7 +29,7 @@ const Picture = ({ blob }: { blob: Blob | null }) => {
 
 /** On a later visit, what was drawn last. It does not stand in the way of anything. */
 export const DrawingOffer = ({ drawings }: { drawings: Drawings }) => {
-  const { offer } = drawings;
+  const { offer, olderFile } = drawings;
   const [hidden, setHidden] = useState(false);
   if (drawings.failed && !hidden)
     return (
@@ -38,6 +38,26 @@ export const DrawingOffer = ({ drawings }: { drawings: Drawings }) => {
           This browser has no room to keep the drawing. Export the project so as not to lose it.
         </span>
         <IconButton icon="close" label="Dismiss" tip="" onClick={() => setHidden(true)} />
+      </aside>
+    );
+  if (olderFile)
+    return (
+      <aside className={s.offer} data-part="surface" role="status">
+        <span className={s.what}>
+          <span>Opened with your later changes</span>
+          <small>{olderFile.file.name} does not have them</small>
+        </span>
+        <Button
+          variant="outline"
+          onClick={() =>
+            void drawings
+              .openProjectFile(olderFile.file, olderFile.handle, true)
+              .catch((error: unknown) => console.warn("Could not open the project:", error))
+          }
+        >
+          Open as saved
+        </Button>
+        <IconButton icon="close" label="Dismiss" tip="" onClick={drawings.dismissOlderFile} />
       </aside>
     );
   if (!offer) return null;

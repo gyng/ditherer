@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import type { Opening } from "./useSourceMedia";
 import type { FilterActions, FilterState } from "context/filterContextValue";
 import {
   deleteDrawing,
@@ -73,7 +74,18 @@ type AutosaveInputs = {
   forgetHistory: () => void;
   /** A slideshow changes the filters and the picture, and puts them back. */
   pausedRef: RefObject<boolean>;
+  /** While it runs, what it opens is not another project. */
+  slideshowRunsRef: RefObject<boolean>;
+  openingRef: RefObject<Opening>;
 };
+
+/** Whether two of them would open as the same. */
+const isSameWork = (one: Drawing, other: Drawing) =>
+  one.scale === other.scale &&
+  one.outputScale === other.outputScale &&
+  one.source.size === other.source.size &&
+  Object.keys(one.images).length === Object.keys(other.images).length &&
+  JSON.stringify(JSON.parse(one.project)) === JSON.stringify(JSON.parse(other.project));
 
 /**
  * Keeps what is drawn, a moment after each change. A reload brings it back, and later visits
@@ -87,9 +99,15 @@ export const useAutosave = ({
   openFile,
   forgetHistory,
   pausedRef,
+  slideshowRunsRef,
+  openingRef,
 }: AutosaveInputs) => {
   const [offer, setOffer] = useState<DrawingEntry | null>(null);
   const [failed, setFailed] = useState(false);
+  /** A project file that was opened as this browser has it, with later changes. */
+  const [olderFile, setOlderFile] = useState<{ file: File; handle: FileSystemFileHandle } | null>(
+    null,
+  );
   /** The name of the project that is open, if it is one. */
   const [title, setTitle] = useState<string | null>(null);
   const titleRef = useRef(title);
@@ -244,15 +262,18 @@ export const useAutosave = ({
   }, [save, actionsRef, pausedRef, isPending]);
 
   const restore = useCallback(
-    async (drawing: Drawing) => {
+    async (drawing: Drawing, turn: number) => {
       restoringRef.current = true;
       sessionRef.current += 1;
       setOffer(null);
+      setOlderFile(null);
       try {
         await savingRef.current;
         await Promise.all(
           Object.entries(drawing.images).map(([id, blob]) => keepLayerImage(id, blob)),
         );
+        // Something else was chosen meanwhile.
+        if (openingRef.current.turn !== turn) return;
         await openFile(
           new File([drawing.source], drawing.name, { type: drawing.source.type }),
           drawing.href,
@@ -271,16 +292,17 @@ export const useAutosave = ({
         restoringRef.current = false;
       }
     },
-    [actionsRef, forgetHistory, openFile, nameProject, link],
+    [actionsRef, forgetHistory, openFile, nameProject, link, openingRef],
   );
 
   /** After a reload. False if there is nothing of this tab to go on with. */
   const restoreAtStart = useCallback(async () => {
+    const { turn } = openingRef.current;
     const id = drawingOfTab();
     const drawing = id ? await readDrawing(id) : null;
     // Settings that are in the address may have changed since.
     if (drawing && (drawing.href === START_HREF || isReload())) {
-      await restore(withUnsaved(drawing));
+      await restore(withUnsaved(drawing), turn);
       return true;
     }
     // This is another page now, and reloading it must not bring the drawing over it.
@@ -288,13 +310,14 @@ export const useAutosave = ({
     const [last] = await listDrawings();
     if (last && Date.now() - last.saved < OFFER_MS) setOffer(last);
     return false;
-  }, [restore]);
+  }, [restore, openingRef]);
 
   /** Leaves the last one in the list, and keeps what comes as another. */
   const startAnother = useCallback(() => {
     // The first picture, or one after another without a drawing.
-    if (pausedRef.current) return;
+    if (slideshowRunsRef.current) return;
     sessionRef.current += 1;
+    setOlderFile(null);
     if (idRef.current === null && !isPending()) {
       link(null);
       return;
@@ -311,10 +334,11 @@ export const useAutosave = ({
     nameProject(null);
     setOffer(null);
     setDrawingOfTab(null);
-  }, [save, pausedRef, isPending, nameProject, link]);
+  }, [save, slideshowRunsRef, isPending, nameProject, link]);
 
   const open = useCallback(
     async (id: string) => {
+      const turn = ++openingRef.current.turn;
       // It may be the one that is open.
       if (isPending()) await save();
       else await savingRef.current;
@@ -325,10 +349,10 @@ export const useAutosave = ({
       } catch {
         return false;
       }
-      await restore(drawing);
+      if (openingRef.current.turn === turn) await restore(drawing, turn);
       return true;
     },
-    [restore, save, isPending],
+    [restore, save, isPending, openingRef],
   );
 
   /** Gives what is open a name, which keeps it. Or keeps a copy under another name, and goes on
@@ -385,7 +409,8 @@ export const useAutosave = ({
     [collect, save, isPending],
   );
   const openProjectFile = useCallback(
-    async (file: File, handle: FileSystemFileHandle | null = null): Promise<string | null> => {
+    async (file: File, handle: FileSystemFileHandle | null = null, asSaved = false) => {
+      const turn = ++openingRef.current.turn;
       const drawing = await readProjectFile(file);
       // Before anything that is open is let go of.
       const size = await mediaSize(drawing.source).catch(() => {
@@ -393,12 +418,18 @@ export const useAutosave = ({
       });
       Object.assign(drawing, fitScales(size, drawing));
       // This browser has the project of that file, maybe with changes since it was saved there.
-      const known = handle && (await drawingOfFile(handle, file.lastModified));
-      if (known && (await open(known.id)))
-        return JSON.stringify(JSON.parse(known.project)) ===
-          JSON.stringify(JSON.parse(drawing.project))
-          ? null
-          : "Opened with your changes since it was saved to that file";
+      const known = handle && !asSaved ? await drawingOfFile(handle, file.lastModified) : null;
+      if (openingRef.current.turn !== turn) return;
+      // It keeps only a frame of a video that is too long for it.
+      const hasAll = known && known.source.type === drawing.source.type;
+      if (hasAll && (await open(known.id))) {
+        // Read again, as opening it saves what was changed last.
+        const now = await readDrawing(known.id);
+        if (now && idRef.current === known.id && !isSameWork(now, drawing))
+          setOlderFile({ file, handle: handle! });
+        return;
+      }
+      if (openingRef.current.turn !== turn + (hasAll ? 1 : 0)) return;
       if (handle) drawing.file = { handle, modified: file.lastModified };
       startAnother();
       // Without room for it, it still opens.
@@ -406,11 +437,10 @@ export const useAutosave = ({
         () => true,
         () => false,
       );
-      await restore(drawing);
+      await restore(drawing, openingRef.current.turn);
       if (!isKept) knownRef.current = null;
-      return null;
     },
-    [open, restore, startAnother],
+    [open, restore, startAnother, openingRef],
   );
   /** One that is deleted while it is open goes on without a name. */
   const forget = useCallback(
@@ -458,7 +488,20 @@ export const useAutosave = ({
     /** Changes when something else is opened. */
     session: useCallback(() => sessionRef.current, []),
     /** A slideshow shows other pictures and filters than those of the project. */
-    isPaused: useCallback(() => pausedRef.current, [pausedRef]),
+    isPaused: useCallback(() => slideshowRunsRef.current, [slideshowRunsRef]),
+    /** Until then what is on the screen and what it is called may not go together. */
+    isOpening: useCallback(
+      () => restoringRef.current || pausedRef.current || openingRef.current.busy > 0,
+      [openingRef, pausedRef],
+    ),
+    /** After a pause, in which no change was noticed. */
+    noteChange: useCallback(() => {
+      if (idRef.current === null) return;
+      changesRef.current += 1;
+      void save();
+    }, [save]),
+    olderFile,
+    dismissOlderFile: useCallback(() => setOlderFile(null), []),
     nameNow: useCallback(() => latestRef.current.filename ?? "Drawing", []),
     saveProject,
     renameProject,

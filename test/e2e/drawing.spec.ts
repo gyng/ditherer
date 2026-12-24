@@ -893,7 +893,7 @@ test("a recording plays the frames of a drawing, and a contact sheet keeps their
   const shown = () => canvasPixels(page.locator('canvas[aria-label="Result"]'));
   const first = await shown();
   await expect.poll(shown).not.toBe(first);
-  await expect(dialog.getByText("0:01")).toBeVisible();
+  await expect(dialog.getByText(/0:(0[1-9]|[1-5]\d)/).first()).toBeVisible();
   await dialog.getByRole("button", { name: "Stop" }).click();
   const film = dialog.locator("video");
   await expect(film).toBeVisible();

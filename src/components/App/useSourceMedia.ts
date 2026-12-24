@@ -24,6 +24,9 @@ import {
   testAssetUrl,
 } from "./bundledMedia";
 
+/** What is being opened: a number for each choice, and how many are not done yet. */
+export type Opening = { turn: number; busy: number };
+
 type SourceMediaInputs = {
   state: FilterState;
   actions: FilterActions;
@@ -41,6 +44,7 @@ type SourceMediaInputs = {
   restoreAtStart: () => Promise<boolean>;
   /** Another drawing begins. */
   startAnother: () => void;
+  openingRef: RefObject<Opening>;
 };
 
 /** Opens files, pasted images, bundled examples and the current result. */
@@ -67,6 +71,7 @@ export const useSourceMedia = ({
   notePicture,
   restoreAtStart,
   startAnother,
+  openingRef,
 }: SourceMediaInputs) => {
   const [preserveInputWidthOnNewMedia, setPreserveInputWidthOnNewMedia] = useState(false);
 
@@ -103,24 +108,33 @@ export const useSourceMedia = ({
   const withInputLoading = useCallback(
     async (
       label: string,
-      loader: () => Promise<void> | void,
+      loader: (isLatest: () => boolean) => Promise<void> | void,
       message: string | null = "Could not open that file",
+      /** One that a slideshow opens, which is not a choice of a person. */
+      isSwap = false,
     ) => {
+      const opening = openingRef.current;
+      if (!isSwap) opening.turn += 1;
+      const { turn } = opening;
+      // Files take different times to open, and the one chosen last has to win.
+      const isLatest = () => opening.turn === turn;
+      opening.busy += 1;
       setInputLoadError(null);
       setInputLoadingLabel(label);
       try {
-        await loader();
+        await loader(isLatest);
       } catch (error) {
-        if (error instanceof DOMException && error.name === "AbortError") return;
+        if (!isLatest() || (error instanceof DOMException && error.name === "AbortError")) return;
         console.error("Failed to load input asset:", error);
         const detail =
           error instanceof Error ? error.message : "Failed to load the selected media.";
         setInputLoadError({ message: message ?? detail, detail });
       } finally {
-        setInputLoadingLabel(null);
+        opening.busy -= 1;
+        if (isLatest()) setInputLoadingLabel(null);
       }
     },
-    [],
+    [openingRef],
   );
 
   const queueLoadedMediaFilter = useCallback(() => {
@@ -174,9 +188,10 @@ export const useSourceMedia = ({
       const label = file.type.startsWith("video/") ? "LOADING VIDEO" : "LOADING IMAGE";
       pendingLoadedMediaFilterRef.current = true;
       currentInputIsRandomTestVideoRef.current = false;
-      void withInputLoading(label, async () => {
+      void withInputLoading(label, async (isLatest) => {
         // One that does not open must not close the project that is open.
         if (latestRef.current.state.inputImage) await mediaSize(file);
+        if (!isLatest()) return;
         // What was drawn on the last one stays in the list as it was.
         startAnother();
         await actions.loadMediaAsync(file, state.videoVolume, state.videoPlaybackRate, {
@@ -209,7 +224,9 @@ export const useSourceMedia = ({
         context.fillStyle = color;
         context.fillRect(0, 0, width, height);
       }
+      openingRef.current.turn += 1;
       startAnother();
+      setInputLoadingLabel(null);
       setInputLoadError(null);
       pendingLoadedMediaFilterRef.current = true;
       currentInputIsRandomTestVideoRef.current = false;
@@ -219,7 +236,7 @@ export const useSourceMedia = ({
       setInputFilename("Canvas");
       syncSharedTestMediaUrl(null);
     },
-    [actions, forgetLayers, startAnother],
+    [actions, forgetLayers, startAnother, openingRef],
   );
 
   /** Another picture in place of the open one, with the same drawing on it. */
@@ -302,7 +319,7 @@ export const useSourceMedia = ({
       lastTestImageAssetRef.current = src;
       pendingLoadedMediaFilterRef.current = true;
       currentInputIsRandomTestVideoRef.current = false;
-      void withInputLoading("LOADING IMAGE", async () => {
+      void withInputLoading("LOADING IMAGE", async (isLatest) => {
         const perfStart = performance.now();
         const hadCache = imageAssetPromiseCacheRef.current.has(src);
         const logPerf = (stage: string, extra: Record<string, unknown> = {}) => {
@@ -312,6 +329,7 @@ export const useSourceMedia = ({
         logPerf("click", { cache: hadCache ? "hit" : "miss" });
         const img = await loadImageAsset(src);
         logPerf("image-ready", { width: img.naturalWidth, height: img.naturalHeight });
+        if (!isLatest()) return;
         startAnother();
         actions.loadImage(cloneImageToCanvas(img));
         setInputFilename(basename(src));
@@ -345,9 +363,13 @@ export const useSourceMedia = ({
       lastTestVideoAssetRef.current = src;
       pendingLoadedMediaFilterRef.current = true;
       currentInputIsRandomTestVideoRef.current = Boolean(options?.isRandomPick);
-      return withInputLoading("LOADING VIDEO", async () => {
-        if (latestRef.current.state.inputImage && !options?.getMaxWidth) await videoSize(src);
-        startAnother();
+      const isSwap = Boolean(options?.getMaxWidth);
+      const load = async (isLatest: () => boolean) => {
+        if (!isSwap) {
+          if (latestRef.current.state.inputImage) await videoSize(src);
+          if (!isLatest()) return;
+          startAnother();
+        }
         const perfStart = performance.now();
         const logPerf = (stage: string, extra: Record<string, unknown> = {}) => {
           const elapsedMs = Math.round(performance.now() - perfStart);
@@ -369,7 +391,8 @@ export const useSourceMedia = ({
         }
         logPerf("loadVideoFromUrlAsync-resolved");
         queueLoadedMediaFilter();
-      });
+      };
+      return withInputLoading("LOADING VIDEO", load, undefined, isSwap);
     },
     [
       actions,
@@ -398,10 +421,14 @@ export const useSourceMedia = ({
           : DEFAULT_TEST_VIDEO_ASSET;
       void loadTestVideoFromSrc(src);
     };
+    const { turn } = openingRef.current;
+    const loadUnlessOpened = () => {
+      if (openingRef.current.turn === turn) loadFirst();
+    };
     void restoreAtStartRef.current().then((restored) => {
-      if (!restored) loadFirst();
-    }, loadFirst);
-  }, [loadTestImageFromSrc, loadTestVideoFromSrc, state.inputImage, state.video]);
+      if (!restored) loadUnlessOpened();
+    }, loadUnlessOpened);
+  }, [loadTestImageFromSrc, loadTestVideoFromSrc, openingRef, state.inputImage, state.video]);
 
   const loadRandomTestVideo = useCallback(() => {
     const src = hasLoadedTestVideoRef.current
@@ -450,9 +477,13 @@ export const useSourceMedia = ({
   const captureLive = () =>
     withInputLoading(
       "WAITING FOR A SCREEN",
-      async () => {
+      async (isLatest) => {
         const shared = await captureScreen();
         if (!shared) return;
+        if (!isLatest()) {
+          for (const track of shared.stream.getTracks()) track.stop();
+          return;
+        }
         startAnother();
         await showLive(shared.stream, shared.name, { preserveScale: preserveInputWidthOnNewMedia });
       },
@@ -469,8 +500,16 @@ export const useSourceMedia = ({
 
   /** Null once something else is open. */
   const camera = cameraInUse && cameraInUse.stream === state.video?.srcObject ? cameraInUse : null;
-  const showCamera = async (which: Facing | { deviceId: string }, isAnother = false) => {
+  const showCamera = async (
+    which: Facing | { deviceId: string },
+    isAnother = false,
+    isLatest = () => true,
+  ) => {
     const opened = await openCamera(which);
+    if (!isLatest()) {
+      for (const track of opened.stream.getTracks()) track.stop();
+      return;
+    }
     if (isAnother) startAnother();
     // As in a mirror, which people expect of a camera that looks at them.
     const mirrored = opened.facing === "user";
@@ -487,7 +526,11 @@ export const useSourceMedia = ({
     });
   };
   const startCamera = () =>
-    withInputLoading("WAITING FOR THE CAMERA", () => showCamera("user", true), null);
+    withInputLoading(
+      "WAITING FOR THE CAMERA",
+      (isLatest) => showCamera("user", true, isLatest),
+      null,
+    );
   const switchCamera = () =>
     withInputLoading(
       "WAITING FOR THE CAMERA",

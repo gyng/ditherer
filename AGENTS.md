@@ -95,6 +95,8 @@ into controls, including palettes, colours, curves and threshold previews.
   `src/utils/localFiles.ts` hold handles of files on the device, where the browser has them: they open again from the
   menu, and a project saves back to its file. Always leave a way without them, as Safari, Firefox and phones have none
 - Whatever opens another picture must call `startAnother` of `useAutosave` first, or it is saved into the open project
+- Open media only through `withInputLoading` (`useSourceMedia`), and check `isLatest` after each wait, so that the file
+  chosen last wins
 - The camera is a live source, like a shared screen (`src/utils/liveVideo.ts`, `useSourceMedia`)
 - Projects: a kept drawing with a `title` stays until it is deleted, others make room for new ones.
   `src/utils/projectFile.ts` packs one with its picture into a `.ditherer` file. Check what comes out of such a file
