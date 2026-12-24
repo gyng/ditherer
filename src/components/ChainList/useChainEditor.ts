@@ -1,0 +1,480 @@
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useFilter } from "context/useFilter";
+import { MAX_CHAIN_LENGTH, type ChainEntry } from "reducers/filters";
+import { filterIndex } from "@gyng/ditherer-filters";
+import { buildPresetSignatureMap, getChainSignature, type ChainPreset } from "./presets";
+import {
+  findFilter,
+  pickPreset,
+  pickRandomChain,
+  picksPreset,
+  resolvePresetFilter,
+  type FilterChoice,
+} from "./randomLook";
+import { randomizeOptions } from "./randomize";
+import {
+  dispatchRandomCycleSeconds,
+  getCurrentScreensaverCycleSeconds,
+  getLastRandomCycleSeconds,
+  getCycleBeatChannel,
+  notifyScreensaverChainSwap,
+  setRememberedRandomCycleSeconds,
+  subscribeRandomCycleSeconds,
+  subscribeScreensaverCycleSeconds,
+} from "utils/randomCycleBridge";
+import { getAudioVizSnapshot, subscribeAudioViz } from "utils/audioVizBridge";
+import { isFlatImage } from "utils/flatImage";
+
+const BLANK_CHECK_MS = 300;
+const MAX_BLANK_RETRIES = 3;
+const USER_CHAIN_PREFIX = "_chain_";
+const SAVED_CHAINS_EVENT = "ditherer-saved-chains-change";
+const DEFAULT_CYCLE_SECONDS = 2;
+
+export interface SavedChain {
+  name: string;
+  desc: string;
+  filters: string[];
+  stateJson: string; // full serialized state with options
+}
+
+export type { FilterChoice };
+
+export interface ChainEditor {
+  chain: ChainEntry[];
+  activeIndex: number;
+  activeEntry: ChainEntry | null;
+  /** Only the "None" placeholder is left. */
+  isEmpty: boolean;
+  isFull: boolean;
+  maxLength: number;
+  inputCanvas: HTMLCanvasElement | null;
+
+  setActive: (index: number) => void;
+  /** Appends a filter, taking the placeholder's place in an empty chain. */
+  add: (choice: FilterChoice) => void;
+  replace: (id: string, choice: FilterChoice) => void;
+  toggle: (id: string) => void;
+  setResolution: (id: string, resolution: number | null) => void;
+  duplicate: (id: string) => void;
+  reset: (id: string) => void;
+  reroll: (id: string) => void;
+  /** Removing the last entry leaves the "None" placeholder. */
+  remove: (id: string) => void;
+  move: (from: number, to: number) => void;
+  clear: () => void;
+
+  randomLook: () => void;
+  randomChain: () => void;
+  loadPreset: (preset: ChainPreset) => void;
+  /** The curated look the chain currently equals. */
+  matchedPreset: ChainPreset | null;
+
+  /** Seconds between random chains, or null when not cycling. */
+  cycleSeconds: number | null;
+  /** The value to offer when cycling is off. */
+  suggestedCycleSeconds: number;
+  /** Null or 0 stops. Returns false, changing nothing, for an invalid number. */
+  setCycleSeconds: (seconds: number | null) => boolean;
+
+  savedChains: SavedChain[];
+  /** The saved chain loaded last, until another look is loaded. */
+  loadedSavedChain: SavedChain | null;
+  /** Saves under a trimmed name, replacing any chain of that name. */
+  saveChain: (name: string) => boolean;
+  loadSavedChain: (name: string) => void;
+  deleteSavedChain: (name: string) => void;
+
+  preview: {
+    pinned: ReadonlySet<string>;
+    togglePin: (id: string) => void;
+    /** The entry's output, or its last good one while the cache is refilling. */
+    getCanvas: (id: string, once?: boolean) => HTMLCanvasElement | null;
+  };
+
+  /** Alt+arrows reorder, arrows select, Space toggles, Delete removes. */
+  handleKeyDown: (event: KeyboardEvent, index?: number) => void;
+}
+
+const loadUserChains = (): SavedChain[] => {
+  const chains: SavedChain[] = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (key?.startsWith(USER_CHAIN_PREFIX)) {
+      try {
+        chains.push(JSON.parse(localStorage.getItem(key) || ""));
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+  return chains;
+};
+
+const resolveDefaults = (name: string) => {
+  const match = findFilter(name);
+  return (match?.filter.defaults || match?.filter.options || {}) as Record<string, unknown>;
+};
+
+const logGeneratedChain = (reason: string, names: string[]) =>
+  console.info(`[random-chain:${reason}]`, names.join(" -> "));
+
+/**
+ * All chain editing. Mount it exactly once: it owns the random-cycle ticker that
+ * slideshow relies on.
+ */
+export const useChainEditor = (): ChainEditor => {
+  const { state, actions } = useFilter();
+  const { chain, activeIndex, randomCycleSeconds } = state;
+  const activeEntry = chain[activeIndex] ?? null;
+  const isFull = chain.length >= MAX_CHAIN_LENGTH;
+  const isEmpty = chain.length === 0 || (chain.length === 1 && chain[0].displayName === "None");
+  const findEntry = (id: string) => chain.find((entry) => entry.id === id);
+
+  // Entries
+
+  const clear = () => actions.selectFilter("None", filterIndex.None);
+
+  const add = ({ displayName, filter }: FilterChoice) => {
+    const placeholder = isEmpty ? chain[0] : undefined;
+    if (!placeholder) {
+      actions.chainAdd(displayName, filter);
+      return;
+    }
+    if (!placeholder.enabled) actions.chainToggle(placeholder.id);
+    actions.chainReplace(placeholder.id, displayName, filter);
+  };
+
+  const reset = (id: string) => {
+    const entry = findEntry(id);
+    const match = entry && findFilter(entry.displayName);
+    if (match) actions.chainReplace(id, entry.displayName, match.filter);
+  };
+
+  const reroll = (id: string) => {
+    const entry = findEntry(id);
+    if (!entry) return;
+    actions.chainReplace(id, entry.displayName, {
+      ...entry.filter,
+      options: randomizeOptions(entry.filter),
+    });
+  };
+
+  const remove = (id: string) => {
+    if (chain.length <= 1) clear();
+    else actions.chainRemove(id);
+  };
+
+  const handleKeyDown = (event: KeyboardEvent, index = activeIndex) => {
+    const entry = chain[index];
+    switch (event.key) {
+      case "ArrowDown":
+        event.preventDefault();
+        if (index >= chain.length - 1) break;
+        if (event.altKey) actions.chainReorder(index, index + 1);
+        else actions.chainSetActive(index + 1);
+        break;
+      case "ArrowUp":
+        event.preventDefault();
+        if (index <= 0) break;
+        if (event.altKey) actions.chainReorder(index, index - 1);
+        else actions.chainSetActive(index - 1);
+        break;
+      case " ":
+        event.preventDefault();
+        if (entry) actions.chainToggle(entry.id);
+        break;
+      case "Delete":
+      case "Backspace":
+        event.preventDefault();
+        if (entry) remove(entry.id);
+        break;
+    }
+  };
+
+  // Pinned previews
+
+  const [pinned, setPinned] = useState<ReadonlySet<string>>(new Set());
+  // The intermediate-output cache can momentarily return null between realtime
+  // frames; keep the last good canvas so previews don't unmount and flicker.
+  const lastPreviewCanvasRef = useRef<Map<string, HTMLCanvasElement>>(new Map());
+
+  const togglePin = (id: string) =>
+    setPinned((current) => {
+      const next = new Set(current);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+
+  const getPreviewCanvas = (id: string, once?: boolean): HTMLCanvasElement | null => {
+    const canvas = actions.getIntermediatePreview(id, once);
+    if (canvas) {
+      lastPreviewCanvasRef.current.set(id, canvas);
+      return canvas;
+    }
+    return lastPreviewCanvasRef.current.get(id) ?? null;
+  };
+
+  useEffect(() => {
+    const liveIds = new Set(chain.map((entry) => entry.id));
+    for (const id of lastPreviewCanvasRef.current.keys()) {
+      if (!liveIds.has(id)) lastPreviewCanvasRef.current.delete(id);
+    }
+    setPinned((current) => {
+      const next = new Set([...current].filter((id) => liveIds.has(id)));
+      return next.size === current.size ? current : next;
+    });
+  }, [chain]);
+
+  // Looks and saved chains
+
+  const [savedChains, setSavedChains] = useState<SavedChain[]>(loadUserChains);
+  const [loadedSavedName, setLoadedSavedName] = useState<string | null>(null);
+
+  useEffect(() => {
+    const syncSavedChains = () => setSavedChains(loadUserChains());
+    window.addEventListener(SAVED_CHAINS_EVENT, syncSavedChains);
+    return () => window.removeEventListener(SAVED_CHAINS_EVENT, syncSavedChains);
+  }, []);
+
+  const saveChain = (rawName: string) => {
+    const name = rawName.trim();
+    if (!name) return false;
+    const filters = chain.map((entry) => entry.displayName);
+    const saved: SavedChain = {
+      name,
+      desc: filters.join(" -> "),
+      filters,
+      stateJson: actions.exportState(state),
+    };
+    try {
+      localStorage.setItem(USER_CHAIN_PREFIX + name, JSON.stringify(saved));
+    } catch {
+      return false;
+    }
+    window.dispatchEvent(new Event(SAVED_CHAINS_EVENT));
+    return true;
+  };
+
+  const loadSavedChain = (name: string) => {
+    const saved = savedChains.find((candidate) => candidate.name === name);
+    if (!saved) return;
+    actions.importState(saved.stateJson);
+    setLoadedSavedName(saved.name);
+  };
+
+  const deleteSavedChain = (name: string) => {
+    localStorage.removeItem(USER_CHAIN_PREFIX + name);
+    setSavedChains(loadUserChains());
+    if (loadedSavedName === name) setLoadedSavedName(null);
+  };
+
+  const replaceChain = (choices: FilterChoice[]) => {
+    const [first, ...rest] = choices;
+    if (!first) return;
+    // selectFilter resets the chain to one entry.
+    actions.selectFilter(first.displayName, first.filter);
+    for (const choice of rest) actions.chainAdd(choice.displayName, choice.filter);
+  };
+
+  const loadPreset = (preset: ChainPreset) => {
+    setLoadedSavedName(null);
+    const choices = preset.filters.map(resolvePresetFilter);
+    if (choices[0]) replaceChain(choices.filter((choice) => choice !== null));
+  };
+
+  const lastLookRef = useRef<ChainPreset | null>(null);
+  const generateLook = (reason: string) => {
+    const preset = pickPreset(lastLookRef.current);
+    if (!preset) return;
+    logGeneratedChain(
+      reason,
+      preset.filters.map((entry) => entry.name),
+    );
+    lastLookRef.current = preset;
+    loadPreset(preset);
+  };
+
+  const generateChain = (reason: string) => {
+    const choices = pickRandomChain();
+    if (choices.length === 0) return;
+    logGeneratedChain(
+      reason,
+      choices.map((choice) => choice.displayName),
+    );
+    replaceChain(choices);
+  };
+
+  const presetBySignature = useMemo(() => buildPresetSignatureMap(resolveDefaults), []);
+  const matchedPreset = useMemo(
+    () => presetBySignature.get(getChainSignature(chain, resolveDefaults)) ?? null,
+    [chain, presetBySignature],
+  );
+
+  // Random cycling
+
+  const [screensaverCycleSeconds, setScreensaverCycleSeconds] = useState<number | null>(
+    getCurrentScreensaverCycleSeconds(),
+  );
+  const generatorsRef = useRef({ generateChain, generateLook });
+  useEffect(() => {
+    generatorsRef.current = { generateChain, generateLook };
+  });
+
+  useEffect(() => {
+    if (randomCycleSeconds != null && randomCycleSeconds > 0) {
+      setRememberedRandomCycleSeconds(randomCycleSeconds);
+    }
+  }, [randomCycleSeconds]);
+
+  // BPM-synced cycling updates the target period on every detected-tempo
+  // frame. Driving the swap with setInterval(activeCycleSeconds) would
+  // reset elapsed=0 on each tempo update, so the swap never fires for the
+  // fast-drifting case the sync is meant to power. Instead, run a fixed-
+  // cadence tick that checks accumulated elapsed against a live target
+  // pulled from refs — tempo drift only updates the target, not the
+  // running clock.
+  const cycleTickStateRef = useRef<{ seconds: number | null; inScreensaver: boolean }>({
+    seconds: null,
+    inScreensaver: false,
+  });
+  const cycleLastSwapAtRef = useRef<number>(0);
+
+  useEffect(() => {
+    const inScreensaver = screensaverCycleSeconds != null && screensaverCycleSeconds > 0;
+    const activeCycleSeconds = inScreensaver ? screensaverCycleSeconds : randomCycleSeconds;
+    const seconds =
+      activeCycleSeconds != null && activeCycleSeconds > 0 ? activeCycleSeconds : null;
+    const wasInactive = cycleTickStateRef.current.seconds == null;
+    cycleTickStateRef.current = { seconds, inScreensaver };
+    // Re-anchor when transitioning from inactive → active so the first
+    // swap fires a full period from now rather than immediately.
+    if (seconds != null && wasInactive) cycleLastSwapAtRef.current = performance.now();
+    if (seconds == null) cycleLastSwapAtRef.current = 0;
+  }, [randomCycleSeconds, screensaverCycleSeconds]);
+
+  // Some random chains leave nothing to see. They are replaced as soon as that
+  // shows, a few times at most, without moving the next swap.
+  const blankRetriesRef = useRef(0);
+  const outputRef = useRef({ input: state.inputImage, output: state.outputImage });
+  outputRef.current = { input: state.inputImage, output: state.outputImage };
+  const shownChainRef = useRef({ at: 0, before: state.outputImage });
+
+  useEffect(() => {
+    /** Swaps if the period is over, give or take some milliseconds. */
+    const showNext = (inScreensaver: boolean) => {
+      shownChainRef.current = { at: performance.now(), before: outputRef.current.output };
+      if (inScreensaver && picksPreset()) {
+        generatorsRef.current.generateLook("screensaver-preset");
+      } else {
+        generatorsRef.current.generateChain(inScreensaver ? "screensaver-chain" : "timer-chain");
+      }
+    };
+    const replaceBlank = () => {
+      const { seconds, inScreensaver } = cycleTickStateRef.current;
+      const { at, before } = shownChainRef.current;
+      const { input, output } = outputRef.current;
+      if (seconds == null || at === 0 || !input || !output || output === before) return;
+      // Effects that build up over time get a moment to do so.
+      if (performance.now() - at < BLANK_CHECK_MS) return;
+      shownChainRef.current.at = 0;
+      if (blankRetriesRef.current >= MAX_BLANK_RETRIES) return;
+      if (!isFlatImage(output) || isFlatImage(input)) return;
+      blankRetriesRef.current += 1;
+      showNext(inScreensaver);
+    };
+    const swapWhenDue = (allowance: number) => {
+      const { seconds, inScreensaver } = cycleTickStateRef.current;
+      if (seconds == null) return;
+      const now = performance.now();
+      if (now - cycleLastSwapAtRef.current < seconds * 1000 + allowance) return;
+      cycleLastSwapAtRef.current = now;
+      if (inScreensaver) notifyScreensaverChainSwap();
+      blankRetriesRef.current = 0;
+      showNext(inScreensaver);
+    };
+    // Beat-synced swaps land on a beat, up to half a beat early or late. The
+    // timer covers the rest, and steps in when the beats stop.
+    const id = setInterval(() => {
+      swapWhenDue(getCycleBeatChannel() ? 1000 : 0);
+      replaceBlank();
+    }, 100);
+    const unsubscribe = subscribeAudioViz((channel) => {
+      if (channel !== getCycleBeatChannel()) return;
+      const { detectedBpm, rawMetrics } = getAudioVizSnapshot(channel);
+      if (detectedBpm && rawMetrics.beat === 1) swapWhenDue(-30000 / detectedBpm);
+    });
+    return () => {
+      clearInterval(id);
+      unsubscribe();
+    };
+  }, []);
+
+  useEffect(
+    () =>
+      subscribeRandomCycleSeconds((seconds) => {
+        actions.setRandomCycleSeconds(seconds == null || seconds <= 0 ? null : seconds);
+      }),
+    [],
+  );
+
+  useEffect(
+    () =>
+      subscribeScreensaverCycleSeconds((seconds) => {
+        setScreensaverCycleSeconds(seconds == null || seconds <= 0 ? null : seconds);
+      }),
+    [],
+  );
+
+  const setCycleSeconds = (seconds: number | null) => {
+    if (seconds !== null && (!Number.isFinite(seconds) || seconds < 0)) return false;
+    dispatchRandomCycleSeconds(seconds === 0 ? null : seconds);
+    return true;
+  };
+
+  return {
+    chain,
+    activeIndex,
+    activeEntry,
+    isEmpty,
+    isFull,
+    maxLength: MAX_CHAIN_LENGTH,
+    inputCanvas: state.inputCanvas instanceof HTMLCanvasElement ? state.inputCanvas : null,
+
+    setActive: (index) => actions.chainSetActive(index),
+    add,
+    replace: (id, choice) => actions.chainReplace(id, choice.displayName, choice.filter),
+    toggle: (id) => actions.chainToggle(id),
+    setResolution: (id, resolution) => actions.chainSetResolution(id, resolution),
+    duplicate: (id) => actions.chainDuplicate(id),
+    reset,
+    reroll,
+    remove,
+    move: (from, to) => actions.chainReorder(from, to),
+    clear,
+
+    randomLook: () => generateLook("manual-preset"),
+    randomChain: () => generateChain("manual"),
+    loadPreset,
+    matchedPreset,
+
+    cycleSeconds: randomCycleSeconds ?? null,
+    suggestedCycleSeconds:
+      randomCycleSeconds ?? getLastRandomCycleSeconds() ?? DEFAULT_CYCLE_SECONDS,
+    setCycleSeconds,
+
+    savedChains,
+    loadedSavedChain: savedChains.find((saved) => saved.name === loadedSavedName) ?? null,
+    saveChain,
+    loadSavedChain,
+    deleteSavedChain,
+
+    preview: {
+      pinned,
+      togglePin,
+      getCanvas: getPreviewCanvas,
+    },
+
+    handleKeyDown,
+  };
+};

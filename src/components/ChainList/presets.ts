@@ -346,7 +346,7 @@ export const CHAIN_PRESETS: ChainPreset[] = [
         mix: 0.8,
       }),
       f("Atmospheric Haze", { strength: 0.5, highlightBloom: 0.32 }),
-      f("Bloom", { amount: 0.18 }),
+      f("Bloom", { strength: 0.18 }),
     ],
     category: "Anime & Paint-over",
   },
@@ -385,7 +385,7 @@ export const CHAIN_PRESETS: ChainPreset[] = [
         mix: 0.9,
       }),
       f("Anime Rim Light", { angle: -42, color: [104, 222, 255], intensity: 0.68, halo: 0.36 }),
-      f("Bloom", { amount: 0.12 }),
+      f("Bloom", { strength: 0.12 }),
     ],
     category: "Anime & Paint-over",
   },
@@ -431,28 +431,6 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     name: "Spectral Ghost",
     desc: "Full-strength FFT phase scramble — same frequency signature, scrambled geometry becomes textural noise clouds",
     filters: [f("FFT Phase Scramble", { amount: 1 }), f("Bloom")],
-    category: "Advanced",
-  },
-  {
-    name: "Phase Drift",
-    desc: "Animated phase scramble with motion trails — structure melts continuously into itself",
-    filters: [
-      f("FFT Phase Scramble", { amount: 0.85 }),
-      f("After-image"),
-      f("Chromatic aberration"),
-    ],
-    category: "Advanced",
-  },
-  {
-    name: "Phase Painter",
-    desc: "Hue-mapped FFT phase plot with soft bloom — turns any input into a directional frequency-orientation painting",
-    filters: [f("FFT Phase Plot"), f("Bloom")],
-    category: "Advanced",
-  },
-  {
-    name: "Spectral X-Ray",
-    desc: "Dual-view FFT: phase-plot overlay reveals structure orientations the magnitude alone misses",
-    filters: [f("FFT Phase Plot", { weightByMagnitude: true }), f("Posterize"), f("Sharpen")],
     category: "Advanced",
   },
   {
@@ -507,12 +485,6 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     name: "Turing Spots",
     desc: "Gray-Scott leopard-spot Turing pattern seeded from the image",
     filters: [f("Reaction-Diffusion", { preset: "SPOTS", mode: "OVERLAY" })],
-    category: "Advanced",
-  },
-  {
-    name: "Turing Mitosis",
-    desc: "Mitosis regime — cell-like bubbles divide and bud continuously",
-    filters: [f("Reaction-Diffusion", { preset: "MITOSIS", mode: "B" }), f("Bloom")],
     category: "Advanced",
   },
   {
@@ -645,7 +617,7 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   {
     name: "Iso Stack",
     desc: "Poster-like isometric slab extrusion with bold depth and arcade shading",
-    filters: [f("Isometric Extrude"), f("Sharpen")],
+    filters: [f("Isometric Extrude", { depth: 14 }), f("Sharpen")],
     category: "Distort",
   },
   {
@@ -714,7 +686,7 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     desc: "Severe digital decay — crushed bits, channel corruption, scattered pixels, heavy compression",
     filters: [
       f("Bit crush"),
-      f("Channel shift"),
+      f("Channel separation"),
       f("Pixel scatter"),
       f("JPEG artifact"),
       f("JPEG artifact"),
@@ -807,7 +779,7 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   {
     name: "Embroidery Hoop",
     desc: "Threaded X-stitches on warm fabric with a handmade feel",
-    filters: [f("Cross-stitch"), f("Vignette")],
+    filters: [f("Cross-stitch", { stitchSize: 6, gapBetween: 0 }), f("Vignette")],
     category: "Stylize",
   },
   {
@@ -819,13 +791,16 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   {
     name: "Dot Matrix Printer",
     desc: "Fixed-pitch impact dots on warm aged paper",
-    filters: [f("Dot matrix"), f("Sepia"), f("Film grain")],
+    filters: [
+      f("Dot matrix", { dotSize: 2, spacing: 1, inkDensity: 1 }),
+      f("Sepia", { intensity: 0.4 }),
+    ],
     category: "Stylize",
   },
   {
     name: "Etching",
     desc: "Short ink marks build tone like a coarse engraved print",
-    filters: [f("Halftone Line"), f("Sepia"), f("Vignette")],
+    filters: [f("Halftone Line", { cellSize: 8 }), f("Sepia"), f("Vignette")],
     category: "Stylize",
   },
   {
@@ -918,7 +893,10 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   {
     name: "Stained Glass",
     desc: "Voronoi cells with dark leading and glowing colored glass",
-    filters: [f("Stained glass"), f("Edge glow"), f("Bloom")],
+    filters: [
+      f("Stained glass", { cellSize: 14, leadingWidth: 1 }),
+      f("Bloom", { threshold: 130 }),
+    ],
     category: "Stylize",
   },
   {
@@ -982,15 +960,13 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     category: "Stylize",
   },
   {
-    name: "Wallpaper (Hex)",
-    desc: "P6M hexagonal symmetry tiling — six-fold kaleidoscope",
-    filters: [f("Wallpaper Tiling", { group: "P6M", cellSize: 220 })],
-    category: "Stylize",
-  },
-  {
     name: "Woodblock Print",
     desc: "Japanese woodblock style — sumi ink carved lines on cream",
-    filters: [f("Woodcut (Ukiyo-e)"), f("Sharpen"), f("Vignette")],
+    filters: [
+      f("Woodcut", { inkColor: [20, 16, 12], paperColor: [240, 230, 210] }),
+      f("Sharpen"),
+      f("Vignette"),
+    ],
     category: "Stylize",
   },
 
@@ -1060,20 +1036,6 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     category: "Simulate",
   },
   {
-    name: "Aperture Grille Monitor",
-    desc: "Sharper progressive monitor raster with vertical RGB stripes and two stabilizing wires",
-    filters: [
-      f("CRT emulation", {
-        tubeProfile: "APERTURE_GRILLE",
-        phosphorScale: 1,
-        strength: 0.32,
-        curvature: 0.025,
-        overscan: 0.01,
-      }),
-    ],
-    category: "Simulate",
-  },
-  {
     name: "Broadcast CRT",
     desc: "Controlled studio monitor geometry with broadcast overscan, restrained convergence error, and P22 timing",
     filters: [
@@ -1137,7 +1099,7 @@ export const CHAIN_PRESETS: ChainPreset[] = [
         dispersion: 0.5,
         highlight: 0.35,
       }),
-      f("Chromatic aberration", { amount: 2 }),
+      f("Chromatic aberration", { strength: 2 }),
       f("Bloom"),
     ],
     category: "Simulate",
@@ -1443,7 +1405,131 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     filters: [f("LUT", { preset: "AMBER_NOIR" }), f("Bloom"), f("Halation")],
     category: "Photo",
   },
+  {
+    name: "Asteroids Cabinet",
+    desc: "A vector arcade screen: white beam strokes, bright corners and fading trails",
+    filters: [
+      f("Vector Display", { levels: 3, straightness: 2, corners: 1, trail: 0.75 }),
+      f("CRT emulation", { includeScanline: false, strength: 0.15 }),
+    ],
+    category: "Simulate",
+  },
+  {
+    name: "Tempest Tubes",
+    desc: "Color vector lines from the picture itself, glowing on black",
+    filters: [
+      f("Vector Display", { beam: "IMAGE", levels: 7, width: 1.6, glow: 1.2 }),
+      f("Bloom", { threshold: 120, strength: 0.7, radius: 10 }),
+    ],
+    category: "Simulate",
+  },
+  {
+    name: "Radar Room",
+    desc: "Green beam outlines with long phosphor trails",
+    filters: [
+      f("Vector Display", { beam: "GREEN", levels: 5, trail: 0.9, glow: 1.1 }),
+      f("Vignette"),
+    ],
+    category: "Simulate",
+  },
+  {
+    name: "Liquid Droplets",
+    desc: "Bright areas swell into clear glass that bends what is under it",
+    filters: [f("Liquid Glass", { shape: "IMAGE", refraction: 1.8, smoothness: 0.7, fringe: 0.6 })],
+    category: "Distort",
+  },
+  {
+    name: "Glass Tiles",
+    desc: "The picture behind a wall of thick, polished glass blocks",
+    filters: [
+      f("Liquid Glass", { shape: "TILES", size: 0.5, refraction: 1.6, fringe: 0.8, shine: 1.3 }),
+    ],
+    category: "Distort",
+  },
+  {
+    name: "Frosted Dock Print",
+    desc: "A pane of frosted glass over a one-bit dither",
+    filters: [f("Atkinson (Mac)"), f("Liquid Glass", { shape: "DOCK", frost: 0.5, size: 1 })],
+    category: "Distort",
+  },
+  {
+    name: "Colorist Bay",
+    desc: "The picture with a black-glass vectorscope in the corner",
+    filters: [f("Vectorscope (Black Glass)", { layout: "CORNER", size: 0.45 })],
+    category: "Simulate",
+  },
+  {
+    name: "Torn Bitmap",
+    desc: "Clean horizontal slices and swapped channels, as from a damaged BMP",
+    filters: [
+      f("Glitch", {
+        format: "IMAGE_BMP",
+        errors: 14,
+        hitSize: 45,
+        errTranspose: false,
+        errSubstitute: false,
+        errShift: true,
+        errSwap: true,
+        hold: true,
+        seed: 7,
+      }),
+    ],
+    category: "Glitch",
+  },
+  {
+    name: "Dropped Packets",
+    desc: "A JPEG with pieces missing from one burst of errors",
+    filters: [
+      f("Glitch", {
+        errors: 6,
+        area: "BURST",
+        errDrop: true,
+        errSubstitute: false,
+        hold: true,
+        seed: 12,
+      }),
+      f("Chromatic aberration"),
+    ],
+    category: "Glitch",
+  },
+  {
+    name: "Zine Page",
+    desc: "Two ink colors, slipped plates and paper grain",
+    filters: [f("Risograph", { misregX: 6, misregY: 3, grain: 0.4 }), f("Paper Texture")],
+    category: "Stylize",
+  },
+  {
+    name: "Midnight Halftone",
+    desc: "Neon dots on black with a soft glow",
+    filters: [f("Halftone", { size: 5 }), f("Bloom", { threshold: 110, strength: 0.8, radius: 8 })],
+    category: "Stylize",
+  },
+  {
+    name: "Blue Hour Dither",
+    desc: "Fine blue-noise dots in deep blue and warm cream",
+    filters: [
+      f("Ordered (Blue Noise 1-bit)"),
+      f("Duotone", {
+        shadowColor: [14, 24, 74],
+        highlightColor: [255, 214, 170],
+        paperColor: [255, 236, 214],
+      }),
+    ],
+    category: "Dithering",
+  },
 ];
+
+/** Shown first, where there is room for only a few. Varied, and good on most pictures. */
+export const FEATURED_PRESETS = [
+  "Amber Terminal",
+  "Tempest Tubes",
+  "Risograph",
+  "Liquid Droplets",
+  "Vaporwave Dither",
+  "Torn Bitmap",
+  "Retro TV",
+  "Cyanotype",
+].map((name) => CHAIN_PRESETS.find((preset) => preset.name === name)!);
 
 export const PRESET_CATEGORIES = [...new Set(CHAIN_PRESETS.map((preset) => preset.category))];
 

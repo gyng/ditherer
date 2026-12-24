@@ -1,0 +1,9 @@
+.tile[data-moving="true"] {
+  animation: play calc(var(--frames) * 160ms) steps(var(--frames)) infinite;
+}
+
+@keyframes play {
+  to {
+    background-position-x: var(--to);
+  }
+}

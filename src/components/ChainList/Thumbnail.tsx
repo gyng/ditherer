@@ -1,18 +1,28 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { renderPreview } from "utils/renderPreview";
 import type { FilterDefinition, FilterOptionValues } from "@gyng/ditherer-filters";
-import s from "./libraryBrowser.module.css";
 
 type FilterEntry = { displayName: string; filter: FilterDefinition; category: string };
-type FilterFunc = (
-  input: HTMLCanvasElement,
-  options?: Record<string, unknown>,
-  dispatch?: unknown,
-) => HTMLCanvasElement | OffscreenCanvas | undefined;
 
 export type ThumbChainStep = { name: string; options?: Record<string, unknown> | undefined };
 
-const THUMB_W = 64;
-const THUMB_H = 40;
+type ThumbSource = HTMLImageElement | HTMLCanvasElement;
+export type ThumbSize = { width: number; height: number };
+
+// Crops to fill, so the picture keeps its proportions.
+const drawThumbSource = (
+  ctx: CanvasRenderingContext2D,
+  source: ThumbSource,
+  { width, height }: ThumbSize,
+) => {
+  const sourceWidth = source instanceof HTMLImageElement ? source.naturalWidth : source.width;
+  const sourceHeight = source instanceof HTMLImageElement ? source.naturalHeight : source.height;
+  if (!sourceWidth || !sourceHeight) return;
+  const scale = Math.max(width / sourceWidth, height / sourceHeight);
+  const drawWidth = sourceWidth * scale;
+  const drawHeight = sourceHeight * scale;
+  ctx.drawImage(source, (width - drawWidth) / 2, (height - drawHeight) / 2, drawWidth, drawHeight);
+};
 
 // Cache: Source → cacheKey → canvas. Invalidated automatically when the
 // source is garbage-collected (WeakMap key).
@@ -20,30 +30,32 @@ const thumbCache = new WeakMap<object, Map<string, HTMLCanvasElement>>();
 
 // Unfiltered, thumbnail-sized copy of each source, shown dimmed while a
 // thumbnail waits in the render queue so the list never shows empty boxes.
-const placeholderCache = new WeakMap<object, string>();
-const placeholderUrl = (source: HTMLImageElement | HTMLCanvasElement): string => {
-  const cached = placeholderCache.get(source);
+const placeholderCache = new WeakMap<object, Map<number, string>>();
+const placeholderUrl = (source: ThumbSource, size: ThumbSize): string => {
+  const urls = placeholderCache.get(source) ?? new Map<number, string>();
+  placeholderCache.set(source, urls);
+  const cached = urls.get(size.width);
   if (cached !== undefined) return cached;
   const canvas = document.createElement("canvas");
-  canvas.width = THUMB_W;
-  canvas.height = THUMB_H;
+  canvas.width = size.width;
+  canvas.height = size.height;
   let url = "";
   try {
     const ctx = canvas.getContext("2d");
     if (ctx) {
-      ctx.drawImage(source, 0, 0, THUMB_W, THUMB_H);
+      drawThumbSource(ctx, source, size);
       url = canvas.toDataURL();
     }
   } catch {
-    // A tainted or unloaded source keeps the plain loading shimmer.
+    // A tainted source keeps the plain background.
   }
-  placeholderCache.set(source, url);
+  urls.set(size.width, url);
   return url;
 };
 
 // Shared render queue: render one thumbnail at a time, yielding to the
 // browser between each so the live preview and paint stay responsive.
-type Task = { run: () => void; cancelled: boolean };
+type Task = { run: () => Promise<void>; cancelled: boolean };
 const queue: Task[] = [];
 let processing = false;
 
@@ -51,22 +63,19 @@ const scheduleNext = () => {
   const rIC = (
     window as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => void }
   ).requestIdleCallback;
-  if (rIC) rIC(processNext, { timeout: 200 });
+  if (rIC) rIC(() => void processNext(), { timeout: 200 });
   else window.setTimeout(processNext, 0);
 };
 
-const processNext = () => {
-  const task = queue.shift();
+const processNext = async () => {
+  let task = queue.shift();
+  while (task?.cancelled) task = queue.shift();
   if (!task) {
     processing = false;
     return;
   }
-  if (task.cancelled) {
-    scheduleNext();
-    return;
-  }
   try {
-    task.run();
+    await task.run();
   } catch (err) {
     console.warn("Thumbnail render task threw:", err);
   }
@@ -74,7 +83,7 @@ const processNext = () => {
   else processing = false;
 };
 
-const enqueue = (run: () => void) => {
+const enqueue = (run: () => Promise<void>) => {
   const task: Task = { run, cancelled: false };
   queue.push(task);
   if (!processing) {
@@ -95,48 +104,55 @@ const resolveFilterOptions = (
   ...(overrideOptions || {}),
 });
 
-const renderThumbnail = (
+const renderThumbnail = async (
   chain: ThumbChainStep[],
   filterByName: Map<string, FilterEntry>,
-  source: HTMLImageElement | HTMLCanvasElement,
-): HTMLCanvasElement | null => {
+  source: ThumbSource,
+  size: ThumbSize,
+): Promise<HTMLCanvasElement | null> => {
   const work = document.createElement("canvas");
-  work.width = THUMB_W;
-  work.height = THUMB_H;
-  const ctx = work.getContext("2d");
+  work.width = size.width;
+  work.height = size.height;
+  const ctx = work.getContext("2d", { willReadFrequently: true });
   if (!ctx) return null;
   ctx.imageSmoothingEnabled = true;
-  ctx.drawImage(source, 0, 0, THUMB_W, THUMB_H);
+  drawThumbSource(ctx, source, size);
 
-  let pipeline: HTMLCanvasElement = work;
-  for (const step of chain) {
-    const match = filterByName.get(step.name);
-    if (!match) continue;
-    try {
-      const opts = {
-        ...resolveFilterOptions(match.filter, step.options as FilterOptionValues | undefined),
-        _frameIndex: 0,
-        _isAnimating: false,
-        _hasVideoInput: false,
-        _prevInput: null,
-        _prevOutput: null,
-        _ema: null,
-      };
-      const out = (match.filter.func as FilterFunc)(pipeline, opts, undefined);
-      if (out instanceof HTMLCanvasElement) pipeline = out;
-    } catch (err) {
-      console.warn(`Thumbnail render failed at step "${step.name}":`, err);
-      return null;
-    }
+  let pipeline: HTMLCanvasElement;
+  try {
+    const drawing = renderPreview({
+      input: work,
+      steps: chain.flatMap(({ name, options }) => {
+        const match = filterByName.get(name);
+        return match
+          ? {
+              name,
+              filter: match.filter,
+              options: resolveFilterOptions(
+                match.filter,
+                options as FilterOptionValues | undefined,
+              ),
+            }
+          : [];
+      }),
+      history: new Map(),
+      frameIndex: 0,
+      isAnimating: false,
+      hasVideoInput: false,
+    });
+    pipeline = drawing instanceof Promise ? await drawing : drawing;
+  } catch (err) {
+    console.warn("Thumbnail render failed:", err);
+    return null;
   }
 
   const out = document.createElement("canvas");
-  out.width = THUMB_W;
-  out.height = THUMB_H;
+  out.width = size.width;
+  out.height = size.height;
   const outCtx = out.getContext("2d");
   if (!outCtx) return null;
   outCtx.imageSmoothingEnabled = true;
-  outCtx.drawImage(pipeline, 0, 0, THUMB_W, THUMB_H);
+  outCtx.drawImage(pipeline, 0, 0, size.width, size.height);
   return out;
 };
 
@@ -144,13 +160,25 @@ type Props = {
   cacheKey: string;
   chain: ThumbChainStep[];
   filterByName: Map<string, FilterEntry>;
-  source: HTMLImageElement | HTMLCanvasElement | null;
+  source: ThumbSource | null;
+  /** Rendered size. Keep the reference stable. */
+  size: ThumbSize;
+  className?: string | undefined;
+  /** Shown until the picture is drawn. Defaults to the source, dimmed. */
+  pending?: ReactNode;
 };
 
-// Shared visual thumbnail — used for both preset chains and single
-// filters. Lazy via IntersectionObserver, enqueued on the shared render
-// queue, cached by (source, cacheKey).
-export const Thumbnail = ({ cacheKey, chain, filterByName, source }: Props) => {
+// Lazy via IntersectionObserver, enqueued on the shared render queue, cached
+// by (source, size, cacheKey).
+export const Thumbnail = ({
+  cacheKey,
+  chain,
+  filterByName,
+  source,
+  size,
+  className,
+  pending,
+}: Props) => {
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const [rendered, setRendered] = useState<HTMLCanvasElement | null>(null);
 
@@ -160,7 +188,8 @@ export const Thumbnail = ({ cacheKey, chain, filterByName, source }: Props) => {
       return;
     }
     const cache = thumbCache.get(source) || new Map<string, HTMLCanvasElement>();
-    const cached = cache.get(cacheKey);
+    const sizedKey = `${size.width}:${cacheKey}`;
+    const cached = cache.get(sizedKey);
     if (cached) {
       setRendered(cached);
       return;
@@ -170,21 +199,25 @@ export const Thumbnail = ({ cacheKey, chain, filterByName, source }: Props) => {
     let cancelled = false;
     let dequeue: (() => void) | null = null;
 
-    const doRender = () => {
+    const doRender = async () => {
       if (cancelled) return;
-      const canvas = renderThumbnail(chain, filterByName, source);
+      obs.disconnect();
+      const render = () => renderThumbnail(chain, filterByName, source, size);
+      // Once more, as one that hangs takes the worker down for the next.
+      const canvas = (await render()) ?? (cancelled ? null : await render());
       if (!canvas) return;
       const existing = thumbCache.get(source) || new Map<string, HTMLCanvasElement>();
-      existing.set(cacheKey, canvas);
+      existing.set(sizedKey, canvas);
       thumbCache.set(source, existing);
       if (!cancelled) setRendered(canvas);
     };
 
     const obs = new IntersectionObserver(
       ([entry]) => {
-        if (!entry.isIntersecting) return;
-        obs.disconnect();
-        dequeue = enqueue(doRender);
+        // Leaving the view gives up the place in the queue, so scrolling far
+        // renders what is on screen first.
+        dequeue?.();
+        dequeue = entry.isIntersecting ? enqueue(doRender) : null;
       },
       { rootMargin: "100px" },
     );
@@ -195,22 +228,37 @@ export const Thumbnail = ({ cacheKey, chain, filterByName, source }: Props) => {
       obs.disconnect();
       dequeue?.();
     };
-  }, [cacheKey, chain, filterByName, source]);
+  }, [cacheKey, chain, filterByName, source, size]);
 
   const dataUrl = useMemo(() => rendered?.toDataURL() ?? "", [rendered]);
-  const pendingUrl = useMemo(() => (source ? placeholderUrl(source) : ""), [source]);
+  const hasPending = Boolean(pending);
+  const pendingUrl = useMemo(
+    () => (source && !hasPending ? placeholderUrl(source, size) : ""),
+    [source, size, hasPending],
+  );
 
   return (
-    <div ref={wrapperRef} className={s.thumbnail} data-loaded={rendered ? "true" : "false"}>
+    <div ref={wrapperRef} className={className} data-loaded={rendered ? "true" : "false"}>
       {rendered ? (
-        <img src={dataUrl} width={THUMB_W} height={THUMB_H} alt="" draggable={false} />
+        // Its own element: reusing the placeholder's can leave Chrome showing the
+        // old, dimmed picture.
+        <img
+          key="rendered"
+          src={dataUrl}
+          width={size.width}
+          height={size.height}
+          alt=""
+          draggable={false}
+        />
+      ) : pending ? (
+        pending
       ) : pendingUrl ? (
         <img
-          className={s.thumbnailPending}
+          key="placeholder"
           data-placeholder="true"
           src={pendingUrl}
-          width={THUMB_W}
-          height={THUMB_H}
+          width={size.width}
+          height={size.height}
           alt=""
           draggable={false}
         />

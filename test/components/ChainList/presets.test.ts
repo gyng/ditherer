@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { filterList } from "@gyng/ditherer-filters";
 import {
   CHAIN_PRESETS,
+  FEATURED_PRESETS,
   findDuplicatePresetGroups,
   getChainSignature,
   getPresetSignature,
@@ -55,6 +56,23 @@ describe("ChainList presets", () => {
     );
 
     expect(changed).not.toBe(base);
+  });
+
+  it("uses only filters and options that exist", () => {
+    const unknown = CHAIN_PRESETS.flatMap((preset) =>
+      preset.filters.flatMap(({ name, options = {} }) => {
+        const filter = filterList.find((entry) => entry.displayName === name)?.filter;
+        if (!filter) return [`${preset.name}: ${name}`];
+        return Object.keys(options)
+          .filter((key) => !(key in (filter.optionTypes ?? {})))
+          .map((key) => `${preset.name}: ${name}.${key}`);
+      }),
+    );
+    expect(unknown).toEqual([]);
+  });
+
+  it("features only presets that exist", () => {
+    expect(FEATURED_PRESETS.map((preset) => preset?.name)).not.toContain(undefined);
   });
 
   it("has no duplicate built-in preset signatures", () => {
