@@ -1,0 +1,105 @@
+.groups {
+  columns: 2 220px;
+  column-gap: 32px;
+}
+
+.groups section {
+  margin-bottom: 20px;
+  break-inside: avoid;
+}
+
+.group {
+  margin: 0 0 4px;
+  color: var(--ui-mute);
+  font: inherit;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+}
+
+.label {
+  flex: 1;
+  min-width: 0;
+}
+
+.clear {
+  opacity: 0;
+}
+
+.row:hover .clear,
+.clear:focus-visible {
+  opacity: 1;
+}
+
+.keys {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 52px;
+  min-height: 32px;
+  align-items: center;
+}
+
+.keys kbd {
+  min-width: 26px;
+  padding: 3px 7px;
+  border-radius: var(--ui-radius);
+  background: var(--ui-fill);
+  box-shadow: inset 0 0 0 1px var(--ui-line);
+  font: inherit;
+  text-align: center;
+  transition: translate var(--ui-bounce);
+}
+
+/* Like the key itself. */
+.keys:hover kbd {
+  translate: 0 -1px;
+}
+
+.keys:active kbd {
+  translate: 0 1px;
+}
+
+.waiting kbd {
+  box-shadow: inset 0 0 0 2px var(--ui-fg);
+  animation: wait 900ms ease-in-out infinite alternate;
+}
+
+@keyframes wait {
+  to {
+    background: transparent;
+  }
+}
+
+.none,
+.fixed,
+.message {
+  color: var(--ui-mute);
+}
+
+.message {
+  margin-right: auto;
+}
+
+@media (hover: none) {
+  .clear {
+    opacity: 1;
+  }
+}
+
+@media (max-width: 960px), (pointer: coarse) {
+  .row,
+  .keys {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .waiting kbd {
+    animation: none;
+  }
+}

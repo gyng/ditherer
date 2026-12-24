@@ -1,3 +1,4 @@
+import { ariaKeys } from "utils/shortcuts";
 import { useRef, useState, type RefObject } from "react";
 import { Command as Cmdk } from "cmdk";
 import { Button, Popover } from "@src/ui";
@@ -284,7 +285,7 @@ export const CommandMenu = ({
             className={cx(s.trigger, s.menuButton)}
             aria-label="Menu"
             data-tip={wide ? "Search everything" : undefined}
-            aria-keyshortcuts="/ Control+K Meta+K"
+            aria-keyshortcuts={ariaKeys("menu")}
           >
             <Icon name="menu" />
             {wide ? null : <span className={s.menuLabel}>Menu</span>}

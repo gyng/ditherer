@@ -1,0 +1,50 @@
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  comboOf,
+  findShortcut,
+  keysOf,
+  refusalOf,
+  resetShortcuts,
+  setShortcut,
+  SHORTCUT_GROUPS,
+} from "utils/shortcuts";
+
+const press = (key: string, held: Partial<KeyboardEvent> = {}, code = "") =>
+  comboOf({ key, code, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...held });
+
+describe("shortcuts", () => {
+  afterEach(resetShortcuts);
+
+  it("reads the keys that are pressed", () => {
+    expect(press("s", { ctrlKey: true })).toBe("Mod+S");
+    expect(press("s", { metaKey: true })).toBe("Mod+S");
+    expect(press("Z", { metaKey: true, shiftKey: true })).toBe("Mod+Shift+Z");
+    // The sign tells of Shift already, and a Mac gives another letter with Alt.
+    expect(press("?", { shiftKey: true })).toBe("?");
+    expect(press("ß", { altKey: true }, "KeyS")).toBe("Alt+S");
+    expect(press("Shift", { shiftKey: true })).toBeNull();
+  });
+
+  it("has no combination twice, and none that cannot be used", () => {
+    const keys = SHORTCUT_GROUPS.flatMap(({ shortcuts }) => shortcuts.flatMap((one) => one.keys));
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(keys.filter((key) => refusalOf(key))).toEqual([]);
+  });
+
+  it("takes a combination from the command that had it, and gives all back on reset", () => {
+    expect(setShortcut("tool-brush", "E")?.id).toBe("tool-eraser");
+    expect(findShortcut("E")?.id).toBe("tool-brush");
+    expect(keysOf("tool-eraser")).toEqual([]);
+    expect(findShortcut("B")).toBeUndefined();
+    expect(localStorage.getItem("ditherer-shortcuts")).toContain("tool-brush");
+    resetShortcuts();
+    expect(findShortcut("E")?.id).toBe("tool-eraser");
+    expect(localStorage.getItem("ditherer-shortcuts")).toBeNull();
+  });
+
+  it("refuses what the browser or the page needs", () => {
+    for (const combo of ["Mod+W", "Tab", "Shift+Tab", "Space", "Mod+V"])
+      expect(refusalOf(combo)).toBeTruthy();
+    expect(refusalOf("Mod+S")).toBeNull();
+  });
+});

@@ -1,0 +1,41 @@
+import { useEffect, useRef } from "react";
+import { comboOf, findShortcut } from "utils/shortcuts";
+import type { Command } from "./commands";
+
+const TEXT_INPUTS = /^(text|search|number|email|url|tel|password|date|time)$/;
+const isTyping = (target: HTMLElement | null) =>
+  target instanceof HTMLTextAreaElement ||
+  target instanceof HTMLSelectElement ||
+  (target instanceof HTMLInputElement && TEXT_INPUTS.test(target.type)) ||
+  Boolean(target?.isContentEditable);
+
+/** Lists use letters to find an item. */
+const LISTS = '[role="menu"], [role="listbox"], [role="combobox"], [cmdk-root]';
+
+/** The one place that listens for shortcuts. Each runs the command with its id. */
+export const useShortcutKeys = (commands: Command[]) => {
+  const latestRef = useRef(commands);
+  latestRef.current = commands;
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const combo = event.defaultPrevented ? null : comboOf(event);
+      const shortcut = combo ? findShortcut(combo) : undefined;
+      if (!combo || !shortcut) return;
+      const held = /^(Mod|Alt)\+/.test(combo);
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (isTyping(target) && !(held && shortcut.typing)) return;
+      if (!held && target?.closest(LISTS)) return;
+      // Copying text comes before copying the picture.
+      if (combo === "Mod+C" && window.getSelection()?.toString()) return;
+      const inDialog = Boolean(document.querySelector('[data-part="dialog"][aria-modal="true"]'));
+      const command = latestRef.current.find(({ id }) => id === shortcut.id);
+      // Even when it cannot run, the browser must not save or open the page instead.
+      if (held && combo !== "Mod+C") event.preventDefault();
+      if (inDialog || !command?.run || command.disabled) return;
+      event.preventDefault();
+      command.run();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+};

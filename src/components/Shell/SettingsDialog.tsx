@@ -60,10 +60,12 @@ export const ThemePicker = ({
 export const SettingsDialog = ({
   app,
   onAbout,
+  onShortcuts,
   onClose,
 }: {
   app: ShellApp;
   onAbout: () => void;
+  onShortcuts: () => void;
   onClose: () => void;
 }) => {
   const { state, actions } = useFilter();
@@ -80,6 +82,11 @@ export const SettingsDialog = ({
         {toggle("Apply automatically", state.realtimeFiltering, actions.setRealtimeFiltering)}
         {toggle("WASM acceleration", state.wasmAcceleration, actions.setWasmAcceleration)}
         {toggle("WebGL acceleration", state.webglAcceleration, actions.setWebglAcceleration)}
+        <Field label="Keyboard shortcuts">
+          <Button onClick={onShortcuts} aria-label="Change keyboard shortcuts">
+            Change
+          </Button>
+        </Field>
         <Field label="WebMCP">
           <Button onClick={onAbout} aria-label={`WebMCP, ${webMCPLabel(app.webMCPStatus)}`}>
             {webMCPLabel(app.webMCPStatus)}

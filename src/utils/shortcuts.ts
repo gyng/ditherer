@@ -1,0 +1,198 @@
+import { useSyncExternalStore } from "react";
+
+/**
+ * Every shortcut there is, by the id of the command in `Shell/commands.ts` it runs. A combination is
+ * written as "Mod+Shift+Z", where Mod is Command on a Mac and Ctrl elsewhere.
+ */
+type Shortcut = {
+  id: string;
+  label: string;
+  keys: string[];
+  /** Also while something is typed. */
+  typing?: boolean;
+};
+export const SHORTCUT_GROUPS: { label: string; shortcuts: Shortcut[] }[] = [
+  {
+    label: "File",
+    shortcuts: [
+      { id: "new-canvas", label: "New canvas", keys: ["Shift+N"] },
+      { id: "open", label: "Open file", keys: ["Mod+O"], typing: true },
+      { id: "export", label: "Export", keys: ["Mod+S"], typing: true },
+      { id: "copy-image", label: "Copy image", keys: ["Mod+C"] },
+      { id: "export-json", label: "Export project", keys: ["Mod+Shift+S"], typing: true },
+    ],
+  },
+  {
+    label: "Edit",
+    shortcuts: [
+      { id: "undo", label: "Undo", keys: ["Mod+Z"] },
+      { id: "redo", label: "Redo", keys: ["Mod+Shift+Z", "Mod+Y"] },
+      { id: "menu", label: "Menu", keys: ["/", "Mod+K"] },
+      { id: "looks", label: "Browse looks", keys: [] },
+      { id: "random-look", label: "Random look", keys: [] },
+      { id: "theme", label: "Settings", keys: ["Mod+,"] },
+      { id: "shortcuts", label: "Keyboard shortcuts", keys: ["?"] },
+    ],
+  },
+  {
+    label: "View",
+    shortcuts: [
+      { id: "zoom-in", label: "Zoom in", keys: ["=", "+"] },
+      { id: "zoom-out", label: "Zoom out", keys: ["-"] },
+      { id: "zoom-fit", label: "Fit", keys: ["0"] },
+      { id: "fullscreen", label: "Fullscreen", keys: [] },
+      { id: "compare", label: "Compare", keys: [] },
+      { id: "slideshow", label: "Slideshow", keys: [] },
+    ],
+  },
+  {
+    label: "Video",
+    shortcuts: [
+      { id: "mark-start", label: "Set start here", keys: ["I"] },
+      { id: "mark-end", label: "Set end here", keys: ["O"] },
+    ],
+  },
+  {
+    label: "Drawing",
+    shortcuts: [
+      { id: "draw", label: "Paint and text", keys: ["D"] },
+      { id: "tool-move", label: "Move", keys: ["V"] },
+      { id: "tool-brush", label: "Brush", keys: ["B"] },
+      { id: "tool-pencil", label: "Pencil", keys: ["P"] },
+      { id: "tool-area", label: "Filter brush", keys: ["F"] },
+      { id: "tool-eraser", label: "Eraser", keys: ["E"] },
+      { id: "tool-fill", label: "Fill", keys: ["G"] },
+      { id: "tool-line", label: "Line", keys: ["L"] },
+      { id: "tool-box", label: "Rectangle", keys: ["R"] },
+      { id: "tool-text", label: "Text", keys: ["T"] },
+      { id: "tool-sticker", label: "Stickers", keys: ["S"] },
+      { id: "brush-smaller", label: "Smaller brush", keys: ["["] },
+      { id: "brush-larger", label: "Larger brush", keys: ["]"] },
+      { id: "mirror", label: "Mirror", keys: ["M"] },
+    ],
+  },
+];
+const ALL = SHORTCUT_GROUPS.flatMap(({ shortcuts }) => shortcuts);
+const byId = new Map(ALL.map((shortcut) => [shortcut.id, shortcut]));
+
+/** The browser or the system takes these before a page can. */
+const TAKEN = ["Mod+N", "Mod+T", "Mod+W", "Mod+Q", "Mod+Shift+N", "Mod+Shift+T", "Mod+Shift+W"];
+/** They belong to what has the focus. */
+const FOCUS_KEYS = /^(Shift\+)?(Tab|Enter|Escape| |Space|Arrow\w+|Backspace|Delete)$/;
+/** The browser needs them for text and for the page itself. */
+const TEXT_KEYS = ["Mod+V", "Mod+X", "Mod+A"];
+
+const STORAGE_KEY = "ditherer-shortcuts";
+export const IS_MAC =
+  typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+
+const read = (): Record<string, string[]> => {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
+    if (typeof saved !== "object" || saved === null) return {};
+    return Object.fromEntries(
+      Object.entries(saved).filter(
+        (entry): entry is [string, string[]] =>
+          byId.has(entry[0]) &&
+          Array.isArray(entry[1]) &&
+          entry[1].every((key) => typeof key === "string"),
+      ),
+    );
+  } catch {
+    return {};
+  }
+};
+
+let changed: Record<string, string[]> | null = null;
+const listeners = new Set<() => void>();
+const current = () => (changed ??= read());
+const store = (next: Record<string, string[]>) => {
+  changed = next;
+  try {
+    if (Object.keys(next).length === 0) localStorage.removeItem(STORAGE_KEY);
+    else localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Without storage the change lasts until the page closes.
+  }
+  for (const listener of listeners) listener();
+};
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+};
+
+export const keysOf = (id: string) => current()[id] ?? byId.get(id)?.keys ?? [];
+export const isChanged = (id: string) => id in current();
+/** Draws again when a shortcut changes. */
+export const useShortcuts = () => useSyncExternalStore(subscribe, current, current);
+
+type Press = Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">;
+
+/** The combination of a key press, or null while only Shift and the like are held. */
+export const comboOf = ({ key, code, ctrlKey, metaKey, altKey, shiftKey }: Press) => {
+  if (
+    ["Shift", "Control", "Alt", "Meta", "Dead", "Process", "CapsLock", "Unidentified"].includes(key)
+  )
+    return null;
+  // With Alt, a Mac gives another character than the one on the key.
+  const letter = altKey ? /^(?:Key|Digit)(.)$/.exec(code)?.[1] : undefined;
+  const name = letter ?? (key.length === 1 ? key.toUpperCase() : key);
+  // Shift is already in a sign such as "?".
+  const showsShift = shiftKey && (name.length > 1 || /[A-Z]/.test(name) || Boolean(letter));
+  return [
+    ctrlKey || metaKey ? "Mod" : "",
+    altKey ? "Alt" : "",
+    showsShift ? "Shift" : "",
+    name === " " ? "Space" : name,
+  ]
+    .filter(Boolean)
+    .join("+");
+};
+
+const NAMES: Record<string, string> = IS_MAC
+  ? { Mod: "⌘", Alt: "⌥", Shift: "⇧" }
+  : { Mod: "Ctrl", Alt: "Alt", Shift: "Shift" };
+export const comboLabel = (combo: string) => {
+  const held = combo.match(/^(?:(?:Mod|Alt|Shift)\+)*/)?.[0] ?? "";
+  const names = held.split("+").filter(Boolean);
+  const key = combo.slice(held.length);
+  return IS_MAC
+    ? [...names.map((name) => NAMES[name]), key].join("")
+    : [...names.map((name) => NAMES[name]), key].join("+");
+};
+/** The first key of a command, as menus show it. */
+export const shortcutLabel = (id: string) => {
+  const [first] = keysOf(id);
+  return first ? comboLabel(first) : undefined;
+};
+/** For `aria-keyshortcuts`. */
+export const ariaKeys = (id: string) =>
+  keysOf(id)
+    .flatMap((combo) =>
+      combo.startsWith("Mod+")
+        ? [combo.replace("Mod", "Control"), combo.replace("Mod", "Meta")]
+        : [combo],
+    )
+    .join(" ") || undefined;
+
+export const findShortcut = (combo: string) => ALL.find(({ id }) => keysOf(id).includes(combo));
+
+/** Why a combination cannot be used, or null if it can. */
+export const refusalOf = (combo: string) => {
+  if (FOCUS_KEYS.test(combo)) return "That key is needed to move around the page";
+  if (TAKEN.includes(combo)) return "The browser keeps that one for itself";
+  if (TEXT_KEYS.includes(combo)) return "That one is needed for text";
+  return null;
+};
+
+/** Gives a command one combination, and takes it from the command that had it, which is returned. */
+export const setShortcut = (id: string, combo: string | null) => {
+  const next = { ...current(), [id]: combo ? [combo] : [] };
+  const before = combo ? findShortcut(combo) : undefined;
+  if (before && before.id !== id)
+    next[before.id] = keysOf(before.id).filter((key) => key !== combo);
+  store(next);
+  return before && before.id !== id ? before : null;
+};
+
+export const resetShortcuts = () => store({});
