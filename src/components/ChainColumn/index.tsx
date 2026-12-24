@@ -32,6 +32,7 @@ import { randomFilter } from "components/filterCatalog";
 import { glAvailable } from "@gyng/ditherer-filters";
 import { FilterControls } from "@src/ui/controls";
 import { resolutionChoices } from "./resolutionChoices";
+import { MixControls } from "./MixControls";
 import { StepPreview } from "./StepPreview";
 import type { Resolutions } from "utils/adaptiveResolution";
 import { useSettle } from "./useSettle";
@@ -438,6 +439,7 @@ export const ChainColumn = memo(function ChainColumn({
                       <p className={s.description}>{entry.filter.description}</p>
                     ) : null}
                     <FilterControls key={name} inputCanvas={editor.inputCanvas} />
+                    <MixControls mix={entry.mix} onChange={(mix) => editor.setMix(entryId, mix)} />
                   </div>
                 ) : null}
               </li>

@@ -72,6 +72,7 @@ export const getChainSignature = (
   chain: Array<{
     displayName: string;
     filter: { options?: Record<string, unknown>; defaults?: Record<string, unknown> };
+    mix?: unknown;
   }>,
   resolveDefaults?: DefaultsResolver,
 ) =>
@@ -83,6 +84,7 @@ export const getChainSignature = (
         entry.filter.options || entry.filter.defaults,
         resolveDefaults,
       ),
+      ...(entry.mix ? { mix: entry.mix } : {}),
     })),
   );
 

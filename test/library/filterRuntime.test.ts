@@ -90,6 +90,27 @@ describe("browser filter library runtime", () => {
     ]);
   });
 
+  it("hands on a mix of a filter and its input, but shows the filter its own output", async () => {
+    const seen: Array<Uint8ClampedArray | null> = [];
+    const drawn = canvas(4, 4);
+    const definition: FilterDefinition = {
+      name: "Mixed",
+      temporal: true,
+      func: (_input, options = {}) => {
+        seen.push((options as { _prevOutput: Uint8ClampedArray | null })._prevOutput);
+        return drawn;
+      },
+    };
+    const input = canvas(4, 4);
+    const session = createFilterSession([{ id: "a", filter: definition, mix: { strength: 0.5 } }]);
+    const { canvas: mixed } = await session.process(input);
+    expect(mixed).not.toBe(input);
+    expect(mixed).not.toBe(drawn);
+    session.setChain([{ id: "a", filter: definition, mix: { strength: 1 } }]);
+    expect((await session.process(input)).canvas).toBe(drawn);
+    expect(seen[1]).not.toBeNull();
+  });
+
   it("owns previous-frame input, output, EMA, and frame indexes in a session", async () => {
     const observed: Array<{
       frame: unknown;

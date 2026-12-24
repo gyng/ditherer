@@ -229,6 +229,20 @@ describe("FilterProvider action contract", () => {
     expect(latest.state.chain[0]).not.toHaveProperty("resolution");
   });
 
+  it("keeps the strength and mask of a filter, and drops ones that do nothing", async () => {
+    const entryId = latest.state.chain[0].id;
+    const mix = { strength: 0.4, mask: { by: "dark" as const, at: 0.3, soft: 0.1 } };
+    await flush(() => latest.actions.chainSetMix(entryId, mix));
+    const json = latest.actions.exportState(latest.state);
+    await flush(() => latest.actions.chainSetMix(entryId, { strength: 1 }));
+    expect(latest.state.chain[0]).not.toHaveProperty("mix");
+
+    await flush(() => latest.actions.importState(json));
+    expect(latest.state.chain[0].mix).toEqual(mix);
+    await flush(() => latest.actions.chainDuplicate(entryId));
+    expect(latest.state.chain[1].mix).toEqual(mix);
+  });
+
   it("brings back entries that share a filter but start from other settings", async () => {
     const entry = filterList.find(({ displayName }) => displayName === "E-ink (grayscale)")!;
     await flush(() => latest.actions.selectFilter(entry.displayName, entry));

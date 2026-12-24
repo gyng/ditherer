@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useFilter } from "context/useFilter";
 import { MAX_CHAIN_LENGTH, type ChainEntry } from "reducers/filters";
-import { filterIndex } from "@gyng/ditherer-filters";
+import { filterIndex, type FilterMix } from "@gyng/ditherer-filters";
 import { buildPresetSignatureMap, getChainSignature, type ChainPreset } from "./presets";
 import {
   findFilter,
@@ -56,6 +56,7 @@ export interface ChainEditor {
   replace: (id: string, choice: FilterChoice) => void;
   toggle: (id: string) => void;
   setResolution: (id: string, resolution: number | null) => void;
+  setMix: (id: string, mix: FilterMix | null) => void;
   duplicate: (id: string) => void;
   reset: (id: string) => void;
   reroll: (id: string) => void;
@@ -446,6 +447,7 @@ export const useChainEditor = (): ChainEditor => {
     replace: (id, choice) => actions.chainReplace(id, choice.displayName, choice.filter),
     toggle: (id) => actions.chainToggle(id),
     setResolution: (id, resolution) => actions.chainSetResolution(id, resolution),
+    setMix: (id, mix) => actions.chainSetMix(id, mix),
     duplicate: (id) => actions.chainDuplicate(id),
     reset,
     reroll,

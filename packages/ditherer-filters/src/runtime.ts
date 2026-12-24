@@ -10,6 +10,7 @@ import {
   releasePooledCanvas,
 } from "./utils/index";
 import { ofSize, restoreFromFilter, shrinkForFilter, validResolution } from "./utils/resolution";
+import { mixWithInput, validMix, type FilterMix } from "./utils/mix";
 import { clearMotionVectorsState } from "./filters/motionVectors";
 import { releaseJpegArtifactFloatTextures } from "./filters/jpegArtifactGL";
 
@@ -21,6 +22,8 @@ export interface FilterChainEntry {
   enabled?: boolean;
   /** The share of the full size to work at, from 0 to 1. The result comes back at full size. */
   resolution?: number;
+  /** How much of the filter shows, and where. All of it if left out. */
+  mix?: FilterMix;
 }
 
 export interface TemporalFilterState {
@@ -226,6 +229,8 @@ export const runFilterChain = async (
       let errorMessage: string | undefined;
       let caughtError: Error | undefined;
       let drawn: FilterCanvas = work;
+      /** At full size, before it is mixed with the picture it started from. */
+      let restored: FilterCanvas = canvas;
       let output: FilterCanvas = canvas;
       try {
         if (filter.requiresGL && !glAvailable()) {
@@ -237,16 +242,16 @@ export const runFilterChain = async (
             drawn = candidate;
           }
         }
-        output = restoreFromFilter(drawn, work, canvas, options);
+        restored = restoreFromFilter(drawn, work, canvas, options);
+        output = mixWithInput(canvas, restored, validMix(entry.mix), webglAcceleration);
       } catch (cause) {
         caughtError = cause instanceof Error ? cause : new Error(String(cause));
         errorMessage = caughtError.message;
       }
       if (output !== canvas) uncommittedOutput = output;
       const release = () => {
-        if (work === canvas) return;
-        if (drawn !== work) releasePooledCanvas(drawn);
-        releasePooledCanvas(work);
+        for (const spent of new Set([restored, drawn, work]))
+          if (spent !== canvas && spent !== output) releasePooledCanvas(spent);
         shrunk = null;
       };
       if (frame.shouldAbort?.()) {

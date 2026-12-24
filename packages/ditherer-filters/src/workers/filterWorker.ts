@@ -11,6 +11,7 @@ import {
 } from "../utils/index";
 import { glAvailable, glUnavailableStub } from "../gl/index";
 import { ofSize, restoreFromFilter, shrinkForFilter, validResolution } from "../utils/resolution";
+import { mixWithInput, validMix } from "../utils/mix";
 import type {
   SerializedOptionMap,
   WorkerFilterRequest,
@@ -182,7 +183,10 @@ export const runWorkerFilterRequest = async (
       }
       logFilterDispatched(filter.name, { noGL: filter.noGL, noWASM: filter.noWASM });
       const drawn = has2dContext(output) ? output : null;
-      const restored = drawn && (restoreFromFilter(drawn, work, canvas, opts) as WorkerCanvasLike);
+      const unmixed = drawn && restoreFromFilter(drawn, work, canvas, opts);
+      const restored =
+        unmixed &&
+        (mixWithInput(canvas, unmixed, validMix(entry.mix), webglAcceleration) as WorkerCanvasLike);
       const stepMs = performance.now() - t0 + shrinkMs;
       const backend = getFilterWasmStatuses().get(filter.name)?.label;
       stepTimes.push(
@@ -206,7 +210,7 @@ export const runWorkerFilterRequest = async (
             width: restored.width,
             height: restored.height,
           };
-          if (work !== canvas && history.prevOutput) {
+          if (drawn !== restored && history.prevOutput) {
             const pixels = drawn.getContext("2d")?.getImageData(0, 0, drawn.width, drawn.height);
             if (pixels) newPrevOutputs[entry.id].worked = pixels.data.buffer as ArrayBuffer;
           }
@@ -214,8 +218,8 @@ export const runWorkerFilterRequest = async (
         // The worker has no step cache, so the previous canvas becomes
         // garbage the moment `canvas = output` lands. Return it to the
         // pool first; the next filter's `cloneCanvas` picks it up.
-        for (const spent of new Set([canvas, work, drawn]))
-          if (spent !== restored) releasePooledCanvas(spent);
+        for (const spent of new Set([canvas, work, drawn, unmixed]))
+          if (spent && spent !== restored) releasePooledCanvas(spent);
         canvas = restored;
       } else if (work !== canvas) {
         releasePooledCanvas(work);

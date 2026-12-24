@@ -35,6 +35,14 @@ export {
   releaseJpegArtifactFloatTextures,
 } from "./filters/jpegArtifactGL";
 export * from "./utils/index";
+export {
+  MASK_KINDS,
+  mixWithInput,
+  validMix,
+  type FilterMask,
+  type FilterMix,
+  type MaskKind,
+} from "./utils/mix";
 export { clearMotionVectorsState } from "./filters/motionVectors";
 export { getOrderedThresholdMapPreview } from "./filters/ordered";
 export { vhsNtscGLUsingFloatPath } from "./filters/vhsNtscGL";

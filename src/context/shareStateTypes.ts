@@ -42,6 +42,8 @@ export interface SerializedChainEntry {
   m?: SerializedAudioVizModulation;
   /** Resolution, where it is not left to be chosen. */
   s?: number;
+  /** Strength and mask, where not all of the filter shows. */
+  x?: unknown;
 }
 
 export interface ShareStateV1 {

@@ -23,6 +23,7 @@ import {
   takePooledCanvas,
   THEMES,
   type FilterChainEntry,
+  type FilterMix,
   type TemporalFilterState,
   type WorkerPrevOutputPayload,
 } from "@gyng/ditherer-filters";
@@ -160,6 +161,7 @@ const serializeState = (state: typeof initialState, forUndo = false): Serialized
     chain.length === 1 &&
     chain[0].enabled === true &&
     chain[0].resolution === undefined &&
+    !chain[0].mix &&
     !singleEntryAudioMod &&
     !chainGlobal &&
     !screensaverGlobal
@@ -215,6 +217,7 @@ const serializeState = (state: typeof initialState, forUndo = false): Serialized
     }
     if (!entry.enabled) result.e = false;
     if (entry.resolution !== undefined) result.s = entry.resolution;
+    if (entry.mix) result.x = entry.mix;
     const audioMod = serializeAudioModulation(entry.audioMod);
     if (audioMod) result.m = audioMod;
     return result;
@@ -995,6 +998,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       filter: entry.filter,
       displayName: entry.displayName,
       resolution: resolutionOf(entry),
+      ...(entry.mix ? { mix: entry.mix } : {}),
       ...(entry.filter.options ? { options: entry.filter.options } : {}),
     }));
     const libraryTemporalState: TemporalFilterState = {
@@ -1218,6 +1222,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
           displayName: e.displayName,
           options: serializeOptions(withAudioModulatedOptions(e)),
           resolution: resolutionOf(e),
+          ...(e.mix ? { mix: e.mix } : {}),
         }));
 
         const serializedPrevOutputs: Record<string, ArrayBuffer> = {};
@@ -1986,6 +1991,13 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
         stateRef.current.chain.findIndex((entry) => entry.id === id),
       );
       dispatch({ type: "CHAIN_SET_RESOLUTION", id, resolution });
+    },
+    chainSetMix: (id: string, mix: FilterMix | null) => {
+      invalidateProcessingGeneration();
+      evictCachedOutputsFromChainIndex(
+        stateRef.current.chain.findIndex((entry) => entry.id === id),
+      );
+      dispatch({ type: "CHAIN_SET_MIX", id, mix });
     },
     setAutoResolutions,
     chainReplace: (id: string, displayName: string, filter) => {

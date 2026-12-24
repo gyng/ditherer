@@ -24,6 +24,7 @@ const CHAIN_REORDER = "CHAIN_REORDER";
 const CHAIN_SET_ACTIVE = "CHAIN_SET_ACTIVE";
 const CHAIN_TOGGLE = "CHAIN_TOGGLE";
 const CHAIN_SET_RESOLUTION = "CHAIN_SET_RESOLUTION";
+const CHAIN_SET_MIX = "CHAIN_SET_MIX";
 const CHAIN_REPLACE = "CHAIN_REPLACE";
 const CHAIN_DUPLICATE = "CHAIN_DUPLICATE";
 
@@ -33,7 +34,9 @@ import {
   paletteList,
   SCALING_ALGORITHM,
   THEMES,
+  validMix,
   type FilterDefinition,
+  type FilterMix,
   type FilterOptionValues,
 } from "@gyng/ditherer-filters";
 import {
@@ -64,6 +67,8 @@ export type ChainEntry = {
   audioMod: EntryAudioModulation | null;
   /** The share of the full size it works at. Left out, it is chosen for it. */
   resolution?: number;
+  /** How much of it shows, and where. Left out, all of it. */
+  mix?: FilterMix;
 };
 
 export type SelectedFilterState = {
@@ -79,6 +84,12 @@ const MAX_SERIALIZED_DISPLAY_NAME_LENGTH = 256;
 /** 1 is a choice too: always at full size. */
 const isResolution = (value: unknown): value is number =>
   typeof value === "number" && RESOLUTIONS.includes(value);
+
+/** Only one that does something is kept. */
+const withMix = (value: unknown) => {
+  const mix = validMix(value);
+  return mix ? { mix } : {};
+};
 
 const makeChainEntry = (displayName: string, filter: FilterDefinition): ChainEntry => ({
   id: crypto.randomUUID(),
@@ -460,6 +471,11 @@ type ScalarStateAction =
       resolution: number | null;
     }
   | {
+      type: typeof CHAIN_SET_MIX;
+      id: string;
+      mix: FilterMix | null;
+    }
+  | {
       type: typeof SET_REAL_TIME_FILTERING;
       enabled: boolean;
     }
@@ -566,6 +582,7 @@ const filterReducer = (
             enabled: entry.e !== false,
             audioMod: deserializeAudioMod(entry.m),
             ...(isResolution(entry.s) ? { resolution: entry.s } : {}),
+            ...withMix(entry.x),
           });
         }
         if (chain.length === 0) return state;
@@ -672,6 +689,15 @@ const filterReducer = (
       });
       return withSelected({ ...state, chain });
     }
+    case CHAIN_SET_MIX: {
+      const chain = state.chain.map((entry: ChainEntry) => {
+        if (entry.id !== action.id) return entry;
+        const next = { ...entry, ...withMix(action.mix) };
+        if (!validMix(action.mix)) delete next.mix;
+        return next;
+      });
+      return withSelected({ ...state, chain });
+    }
     case CHAIN_REPLACE: {
       const idx = state.chain.findIndex((e: ChainEntry) => e.id === action.id);
       if (idx === -1) return state;
@@ -691,6 +717,7 @@ const filterReducer = (
         filter: { ...source.filter, options: { ...source.filter.options } },
         enabled: source.enabled,
         ...(source.resolution === undefined ? {} : { resolution: source.resolution }),
+        ...withMix(source.mix),
         audioMod: source.audioMod
           ? {
               connections: source.audioMod.connections.map((connection) => ({ ...connection })),

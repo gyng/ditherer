@@ -7,7 +7,16 @@ const OPEN = springEasing({ stiffness: 520, damping: 34 });
 const CLOSE = { duration: 120, easing: "ease-out" };
 
 /** Settings most people can leave alone, opened in place. */
-export const Disclosure = ({ label, children }: { label: string; children: ReactNode }) => {
+export const Disclosure = ({
+  label,
+  summary,
+  children,
+}: {
+  label: string;
+  /** What is set in it, shown while it is closed. */
+  summary?: string | undefined;
+  children: ReactNode;
+}) => {
   const [open, setOpen] = useState(false);
   /** Stays a moment longer than `open`, to close in sight. */
   const [present, setPresent] = useState(false);
@@ -52,6 +61,7 @@ export const Disclosure = ({ label, children }: { label: string; children: React
       >
         {label}
         <Caret />
+        {summary && !open ? <span className={s.summary}>{summary}</span> : null}
       </button>
       {present ? (
         <div ref={clipRef} className={s.clip} inert={!open}>

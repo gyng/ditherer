@@ -1,3 +1,5 @@
+import type { FilterMix } from "../utils/mix";
+
 export type SerializedOptionMap = Record<string, unknown>;
 
 export interface WorkerChainEntry {
@@ -7,6 +9,7 @@ export interface WorkerChainEntry {
   options: SerializedOptionMap | undefined;
   /** The share of the full size to work at, 1 if left out. */
   resolution?: number;
+  mix?: FilterMix;
 }
 
 export interface WorkerFilterRequest {
@@ -41,7 +44,7 @@ export interface WorkerFilterRequest {
 
 export interface WorkerPrevOutputFrame {
   imageData: ArrayBuffer;
-  /** What the filter itself drew, where it worked at a lower resolution. */
+  /** What the filter itself drew, where that is not what the next one gets. */
   worked?: ArrayBuffer;
   width: number;
   height: number;

@@ -1,4 +1,10 @@
-import { filterIndex, getFilterHistory, serializePalette } from "@gyng/ditherer-filters";
+import {
+  filterIndex,
+  getFilterHistory,
+  mixWithInput,
+  serializePalette,
+  type FilterMask,
+} from "@gyng/ditherer-filters";
 import { workerRPC } from "@gyng/ditherer-filters/client";
 import { makeGradientCanvas, makeSmoothRamp } from "../fixtures";
 import { shaderValidationOverrides } from "../profiles";
@@ -297,6 +303,36 @@ export const runCmykAngles = (): { ok: true } | { ok: false; reason: string } =>
 //
 // (The MAX_PALETTE=32 gate can't actually be crossed — the levels RANGE also
 // tops out at 32 — so the backend split is driven by GL availability alone.)
+/** A masked filter must look the same with and without WebGL. */
+export const runMaskBackendAgreement = (): { ok: true } | { ok: false; reason: string } => {
+  const before = makeGradientCanvas(24, 24);
+  const after = filterIndex.Invert.func(before, {
+    ...(filterIndex.Invert.defaults ?? {}),
+    _webglAcceleration: false,
+  }) as HTMLCanvasElement;
+  const masks: FilterMask[] = [
+    { by: "dark", at: 0.4, soft: 0.2 },
+    { by: "light", at: 0.6, soft: 0 },
+    { by: "color", at: 0.2, soft: 0.1, color: [255, 0, 0] },
+    { by: "color", at: 0.2, soft: 0.1, color: [255, 0, 0], invert: true },
+  ];
+  for (const mask of masks) {
+    const [gpu, cpu] = [true, false].map((webgl) =>
+      mixWithInput(before, after, { strength: 0.7, mask }, webgl)
+        .getContext("2d")
+        ?.getImageData(0, 0, 24, 24),
+    );
+    if (!gpu || !cpu) return { ok: false, reason: `No picture for the ${mask.by} mask` };
+    const off = gpu.data.findIndex((value, index) => Math.abs(value - cpu.data[index]) > 2);
+    if (off >= 0)
+      return {
+        ok: false,
+        reason: `${JSON.stringify(mask)} differs at ${off}: gl=${gpu.data[off]} cpu=${cpu.data[off]}`,
+      };
+  }
+  return { ok: true };
+};
+
 export const runMedianCutBackendAgreement = (): { ok: true } | { ok: false; reason: string } => {
   const filter = filterIndex["Median Cut"];
   if (!filter) return { ok: false, reason: "Median Cut not in registry" };
