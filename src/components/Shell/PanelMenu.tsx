@@ -1,0 +1,40 @@
+import { memo, type Ref } from "react";
+import { IconButton, type IconName } from "@src/ui";
+import s from "./styles.module.css";
+
+export type Panel = "filters" | "layers" | "mixer";
+const PANELS: { panel: Panel; icon: IconName; label: string }[] = [
+  { panel: "filters", icon: "filters", label: "Filters" },
+  { panel: "layers", icon: "layers", label: "Layers" },
+  { panel: "mixer", icon: "mixer", label: "Mixer" },
+];
+
+/** At the right edge: what the column beside the picture shows. */
+export const PanelMenu = memo(function PanelMenu({
+  open,
+  onOpen,
+  canMix,
+  rootRef,
+}: {
+  open: Panel | null;
+  onOpen: (panel: Panel) => void;
+  canMix: boolean;
+  rootRef: Ref<HTMLElement>;
+}) {
+  return (
+    <nav ref={rootRef} className={s.panels} data-part="panels" aria-label="Panels">
+      {PANELS.map(({ panel, icon, label }) => (
+        <IconButton
+          key={panel}
+          icon={icon}
+          label={label}
+          className={s.panelButton}
+          data-tip-side="left"
+          disabled={panel === "mixer" && !canMix}
+          aria-expanded={open === panel}
+          onClick={() => onOpen(panel)}
+        />
+      ))}
+    </nav>
+  );
+});

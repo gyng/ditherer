@@ -11,6 +11,7 @@ import {
 } from "./utils/index";
 import { ofSize, restoreFromFilter, shrinkForFilter, validResolution } from "./utils/resolution";
 import { mixWithInput, validMix, type FilterMix } from "./utils/mix";
+import { trackAreas, type FilterArea } from "./utils/area";
 import { clearMotionVectorsState } from "./filters/motionVectors";
 import { releaseJpegArtifactFloatTextures } from "./filters/jpegArtifactGL";
 
@@ -24,6 +25,11 @@ export interface FilterChainEntry {
   resolution?: number;
   /** How much of the filter shows, and where. All of it if left out. */
   mix?: FilterMix;
+  /**
+   * The painted part of the picture it is for. The filters of an area have to be next to each
+   * other. They start from the original picture, and the result is laid over what is below.
+   */
+  area?: FilterArea;
 }
 
 export interface TemporalFilterState {
@@ -60,6 +66,8 @@ export interface ProcessFrameOptions {
   hasVideoInput?: boolean;
   degaussFrame?: number;
   startIndex?: number;
+  /** The original picture, where the input is what earlier filters made of it. */
+  source?: FilterCanvas;
   dispatch?: unknown;
   temporalState?: TemporalFilterState;
   resolveOptions?: (
@@ -155,6 +163,10 @@ export const runFilterChain = async (
   const webglAcceleration = frame.webglAcceleration ?? runtime.webglAcceleration ?? true;
   const isAnimating = frame.isAnimating ?? false;
   const retainStepCanvases = frame.retainStepCanvases ?? true;
+  const source = frame.source ?? input;
+  const areas = trackAreas(enabled, source);
+  /** Belongs to the caller, or is still needed. */
+  const isKept = (one: FilterCanvas) => one === input || one === source || one === areas.below();
   let canvas = input;
   let totalTime = 0;
   const steps: FilterStepResult[] = [];
@@ -171,9 +183,11 @@ export const runFilterChain = async (
       }
       const entry = enabled[index];
       const filter = resolveEntry(entry);
+      canvas = areas.enter(index, canvas);
       if (!filter) {
         const error = new Error(`Unknown filter: ${String(entry.filter)}`);
         runtime.onError?.(error, entry);
+        canvas = areas.leave(index, canvas)?.canvas ?? canvas;
         steps.push({
           id: entry.id,
           name: entry.displayName ?? String(entry.filter),
@@ -296,6 +310,13 @@ export const runFilterChain = async (
       const previousCanvas = canvas;
       canvas = output;
       uncommittedOutput = null;
+      const left = areas.leave(index, output);
+      if (left) {
+        canvas = left.canvas;
+        // No step shows the area on its own.
+        if (output !== previousCanvas) releasePooledCanvas(output);
+        if (!retainStepCanvases && !isKept(left.before)) releasePooledCanvas(left.before);
+      }
 
       const backend = getFilterWasmStatuses().get(filter.name)?.label;
       const step: FilterStepResult = {
@@ -308,14 +329,16 @@ export const runFilterChain = async (
         ...(errorMessage ? { error: errorMessage } : {}),
       };
       steps.push(step);
-      if (!retainStepCanvases && previousCanvas !== input && previousCanvas !== canvas) {
+      if (!retainStepCanvases && !isKept(previousCanvas) && previousCanvas !== canvas) {
         releasePooledCanvas(previousCanvas);
       }
       frame.onStep?.(step, index);
     }
 
-    if (aborted && !retainStepCanvases && canvas !== input) {
-      releasePooledCanvas(canvas);
+    if (aborted && !retainStepCanvases) {
+      const below = areas.below();
+      if (canvas !== input && canvas !== source) releasePooledCanvas(canvas);
+      if (below && below !== canvas && below !== input) releasePooledCanvas(below);
       canvas = input;
     }
     if (!aborted) temporal.frameIndex = frameIndex + 1;
@@ -325,7 +348,11 @@ export const runFilterChain = async (
     if (uncommittedOutput && uncommittedOutput !== input) {
       releasePooledCanvas(uncommittedOutput);
     }
-    if (!retainStepCanvases && canvas !== input) releasePooledCanvas(canvas);
+    const below = areas.below();
+    if (!retainStepCanvases) {
+      if (canvas !== input && canvas !== source) releasePooledCanvas(canvas);
+      if (below && below !== canvas && below !== input) releasePooledCanvas(below);
+    }
     throw cause;
   }
 };

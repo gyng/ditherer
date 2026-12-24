@@ -1,3 +1,4 @@
+import type { FilterArea } from "../utils/area";
 import type { FilterMix } from "../utils/mix";
 
 export type SerializedOptionMap = Record<string, unknown>;
@@ -10,10 +11,13 @@ export interface WorkerChainEntry {
   /** The share of the full size to work at, 1 if left out. */
   resolution?: number;
   mix?: FilterMix;
+  area?: FilterArea;
 }
 
 export interface WorkerFilterRequest {
   imageData: ArrayBuffer;
+  /** The original picture for areas, where `imageData` is what earlier filters made of it. */
+  sourceData?: ArrayBuffer;
   width: number;
   height: number;
   chain: WorkerChainEntry[];

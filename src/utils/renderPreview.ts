@@ -2,6 +2,8 @@ import {
   getFilterHistory,
   hasTemporalBehavior,
   mixWithInput,
+  trackAreas,
+  type FilterArea,
   type FilterMix,
 } from "@gyng/ditherer-filters";
 import type { FilterDefinition, FilterFunction, FilterOptionValues } from "@gyng/ditherer-filters";
@@ -17,6 +19,7 @@ export type PreviewRunStep = {
   filter: FilterDefinition;
   options: FilterOptionValues;
   mix?: FilterMix | null;
+  area?: FilterArea;
 };
 
 type StepHistory = {
@@ -49,8 +52,19 @@ const updateEma = (previous: Float32Array | undefined, pixels: Uint8ClampedArray
   return previous;
 };
 
-const runHere = ({ input, steps, history, frameIndex, isAnimating, hasVideoInput }: PreviewFrame) =>
-  steps.reduce((current, { filter, options, mix }, index) => {
+const runHere = ({
+  input,
+  steps,
+  history,
+  frameIndex,
+  isAnimating,
+  hasVideoInput,
+}: PreviewFrame) => {
+  const areas = trackAreas(steps, input);
+  return steps.reduce((before, { filter, options, mix }, index) => {
+    const current = areas.enter(index, before) as HTMLCanvasElement;
+    const finish = (canvas: HTMLCanvasElement) =>
+      (areas.leave(index, canvas)?.canvas ?? canvas) as HTMLCanvasElement;
     const pixels = hasTemporalBehavior({ filter } as never) ? readPixels(current) : undefined;
     const previous = history.get(index);
     const output = (filter.func as FilterFunction)(
@@ -66,7 +80,7 @@ const runHere = ({ input, steps, history, frameIndex, isAnimating, hasVideoInput
       },
       undefined,
     );
-    if (!(output instanceof HTMLCanvasElement)) return current;
+    if (!(output instanceof HTMLCanvasElement)) return finish(current);
     const outputPixels = pixels && readPixels(output);
     if (outputPixels) {
       history.set(index, {
@@ -75,8 +89,9 @@ const runHere = ({ input, steps, history, frameIndex, isAnimating, hasVideoInput
         ema: updateEma(previous?.ema, pixels),
       });
     }
-    return mixWithInput(current, output, mix ?? null) as HTMLCanvasElement;
+    return finish(mixWithInput(current, output, mix ?? null) as HTMLCanvasElement);
   }, input);
+};
 
 // Apart from the worker that draws the picture, which previews must not hold up.
 // The limit also covers starting it and compiling, which a slow machine takes long over,
@@ -116,12 +131,13 @@ const runInWorker = async ({
       imageData,
       width: input.width,
       height: input.height,
-      chain: steps.map(({ name, filter, options, mix }, index) => ({
+      chain: steps.map(({ name, filter, options, mix, area }, index) => ({
         id: String(index),
         filterName: filter.name,
         displayName: name,
         options: serializeOptions(options),
         ...(mix && { mix }),
+        ...(area && { area }),
       })),
       frameIndex,
       isAnimating,

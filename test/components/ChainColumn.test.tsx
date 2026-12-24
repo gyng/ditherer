@@ -26,7 +26,7 @@ const Harness = () => {
       onFindLooks={onFindLooks}
       stepTimes={timings}
       showTimings={timings !== null}
-      slowStep={{ place: null, ms: 0 }}
+      slowStep={{ id: null, ms: 0 }}
       autoResolutions={{}}
     />
   );

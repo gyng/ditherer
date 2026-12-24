@@ -48,8 +48,8 @@ type ChainColumnProps = {
   stepTimes: StepTime[] | null;
   /** Puts those times beside the names. */
   showTimings: boolean;
-  /** The one that slows the video, by its place among the filters that are on. */
-  slowStep: { place: number | null; ms: number };
+  /** The one that slows the video. */
+  slowStep: { id: string | null; ms: number };
   /** What filters that are on Auto work at. */
   autoResolutions: Resolutions;
 };
@@ -280,10 +280,9 @@ export const ChainColumn = memo(function ChainColumn({
             const isActive = index === activeIndex;
             const isOpen = isActive && collapsedId !== entryId;
             const isPinned = preview.pinned.has(entryId);
-            const place = chain.slice(0, index).filter((other) => other.enabled).length;
-            const last = enabled ? stepTimes?.[place] : undefined;
+            const last = enabled ? stepTimes?.find((step) => step.id === entryId) : undefined;
             const step = last?.name === name ? last : undefined;
-            const isSlow = enabled && place === slowStep.place;
+            const isSlow = enabled && entryId === slowStep.id;
             const timing = showTimings && step ? <StepTiming {...step} /> : null;
             return (
               <li

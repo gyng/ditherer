@@ -1,5 +1,11 @@
+import { areasOf, layerName } from "utils/layers";
 import { getFilterHistory, hasTemporalBehavior, validMix } from "@gyng/ditherer-filters";
-import type { FilterDefinition, FilterListEntry, FilterMix } from "@gyng/ditherer-filters";
+import type {
+  FilterArea,
+  FilterDefinition,
+  FilterListEntry,
+  FilterMix,
+} from "@gyng/ditherer-filters";
 import { CHAIN_PRESETS } from "components/ChainList/presets";
 import type { FilterActions, FilterState } from "context/filterContextValue";
 import { MAX_CHAIN_LENGTH } from "reducers/filters";
@@ -48,6 +54,7 @@ type Step = {
   filter: FilterDefinition;
   enabled: boolean;
   mix: FilterMix | null;
+  area?: FilterArea;
 };
 
 const STEPS_SCHEMA = {
@@ -202,7 +209,8 @@ const drawPreview = async (source: CanvasImageSource, steps: Step[], size: numbe
   for (let frameIndex = 0; frameIndex < (moves ? PREVIEW_FRAMES : 1); frameIndex += 1) {
     output = await renderPreview({
       input,
-      steps: shown.map(({ name, filter, mix }) => ({
+      steps: shown.map(({ name, filter, mix, area }) => ({
+        ...(area && { area }),
         name,
         filter,
         options: (filter.options ?? {}) as never,
@@ -223,10 +231,12 @@ const describeChain = (state: FilterState) =>
     const time = videoTimeOf(state);
     const mix = mixAt(entry, time);
     const definitions = entry.filter?.optionTypes ?? {};
+    const area = state.layers.find(({ id }) => id === entry.area);
     return {
       index,
       name: entry.displayName,
       enabled: entry.enabled !== false,
+      ...(area && { area: layerName(area, state.layers) }),
       strength: Math.round((mix?.strength ?? 1) * 100),
       ...(mix?.mask && { mask: mix.mask }),
       options: Object.fromEntries(
@@ -382,15 +392,22 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
       if (!(size >= 64 && size <= 1024)) throw new Error("size must be between 64 and 1024");
       const isCurrent = args.preset === undefined && args.filters === undefined;
       const steps = isCurrent
-        ? bindings.getState().chain.map((entry) => ({
-            name: entry.displayName,
-            filter: {
-              ...entry.filter,
-              options: optionsAt(entry, videoTimeOf(bindings.getState())),
-            } as FilterDefinition,
-            enabled: entry.enabled !== false,
-            mix: mixAt(entry, videoTimeOf(bindings.getState())) ?? null,
-          }))
+        ? bindings
+            .getState()
+            .chain.flatMap((entry) => {
+              const area = entry.area && areasOf(bindings.getState().layers).get(entry.area);
+              return entry.area && !area ? [] : [{ entry, area }];
+            })
+            .map(({ entry, area }) => ({
+              ...(area ? { area } : {}),
+              name: entry.displayName,
+              filter: {
+                ...entry.filter,
+                options: optionsAt(entry, videoTimeOf(bindings.getState())),
+              } as FilterDefinition,
+              enabled: entry.enabled !== false,
+              mix: mixAt(entry, videoTimeOf(bindings.getState())) ?? null,
+            }))
         : readSteps(bindings.getFilterList(), args);
       const source = bindings.getSource();
       if (!source) throw new Error("No image or video is loaded. Use loadMedia first.");

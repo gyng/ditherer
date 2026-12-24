@@ -12,6 +12,7 @@ import {
 import { glAvailable, glUnavailableStub } from "../gl/index";
 import { ofSize, restoreFromFilter, shrinkForFilter, validResolution } from "../utils/resolution";
 import { mixWithInput, validMix } from "../utils/mix";
+import { trackAreas } from "../utils/area";
 import type {
   SerializedOptionMap,
   WorkerFilterRequest,
@@ -66,6 +67,7 @@ const has2dContext = (canvas: unknown): canvas is WorkerCanvasLike =>
 export const runWorkerFilterRequest = async (
   {
     imageData,
+    sourceData,
     width,
     height,
     chain,
@@ -85,6 +87,8 @@ export const runWorkerFilterRequest = async (
   createCanvas: WorkerCanvasFactory = defaultCanvasFactory,
 ): Promise<WorkerFilterResult> => {
   let canvas = createCanvas(width, height);
+  /** What areas start from. It stays until the end. */
+  let source: WorkerCanvasLike | null = null;
   try {
     const initCtx = canvas.getContext("2d", { willReadFrequently: true }) as
       | OffscreenCanvasRenderingContext2D
@@ -108,9 +112,34 @@ export const runWorkerFilterRequest = async (
     // Matches FilterContext's main-thread EMA alpha — ~10-frame window.
     const EMA_ALPHA = 0.1;
 
-    for (const entry of chain) {
-      const filter: FilterDefinition | undefined = filterIndex[entry.filterName];
-      if (!filter || typeof filter.func !== "function") continue;
+    const known = chain.filter(
+      (entry) => typeof filterIndex[entry.filterName]?.func === "function",
+    );
+    if (known.some((entry) => entry.area)) {
+      source = canvas;
+      if (sourceData) {
+        source = createCanvas(width, height);
+        source
+          .getContext("2d")
+          ?.putImageData(new ImageData(new Uint8ClampedArray(sourceData), width, height), 0, 0);
+      }
+    }
+    const areas = trackAreas(known, source ?? canvas);
+    const release = (spent: WorkerCanvasLike) => {
+      if (spent !== source && spent !== areas.below()) releasePooledCanvas(spent);
+    };
+    for (const [index, entry] of known.entries()) {
+      const filter: FilterDefinition = filterIndex[entry.filterName];
+      canvas = areas.enter(index, canvas) as WorkerCanvasLike;
+      /** Lays an area that ends here over what is below it. */
+      const leave = () => {
+        const left = areas.leave(index, canvas);
+        if (!left) return;
+        const part = canvas;
+        canvas = left.canvas as WorkerCanvasLike;
+        release(part);
+        release(left.before as WorkerCanvasLike);
+      };
 
       const history = getFilterHistory(filter);
       const shrinkStarted = performance.now();
@@ -178,6 +207,7 @@ export const runWorkerFilterRequest = async (
         } catch (err) {
           console.error(`Worker: filter "${entry.displayName}" threw:`, err);
           if (work !== canvas) releasePooledCanvas(work);
+          leave();
           continue;
         }
       }
@@ -195,34 +225,40 @@ export const runWorkerFilterRequest = async (
           : { id: entry.id, name: entry.displayName, filterName: filter.name, ms: stepMs },
       );
 
+      let worked: ArrayBuffer | null = null;
       if (drawn && restored) {
-        const outCtx =
-          stepOutputs || history.prevOutput
-            ? (restored.getContext("2d") as
-                | OffscreenCanvasRenderingContext2D
-                | CanvasRenderingContext2D
-                | null)
-            : null;
-        if (outCtx) {
-          const outData = outCtx.getImageData(0, 0, restored.width, restored.height).data;
-          newPrevOutputs[entry.id] = {
-            imageData: outData.buffer,
-            width: restored.width,
-            height: restored.height,
-          };
-          if (drawn !== restored && history.prevOutput) {
-            const pixels = drawn.getContext("2d")?.getImageData(0, 0, drawn.width, drawn.height);
-            if (pixels) newPrevOutputs[entry.id].worked = pixels.data.buffer as ArrayBuffer;
-          }
+        if (history.prevOutput && (drawn !== restored || entry.area)) {
+          const pixels = drawn.getContext("2d")?.getImageData(0, 0, drawn.width, drawn.height);
+          if (pixels) worked = pixels.data.buffer as ArrayBuffer;
         }
         // The worker has no step cache, so the previous canvas becomes
         // garbage the moment `canvas = output` lands. Return it to the
         // pool first; the next filter's `cloneCanvas` picks it up.
         for (const spent of new Set([canvas, work, drawn, unmixed]))
-          if (spent && spent !== restored) releasePooledCanvas(spent);
+          if (spent && spent !== restored) release(spent as WorkerCanvasLike);
         canvas = restored;
       } else if (work !== canvas) {
         releasePooledCanvas(work);
+      }
+      leave();
+
+      if (drawn && restored) {
+        const outCtx =
+          stepOutputs || history.prevOutput
+            ? (canvas.getContext("2d") as
+                | OffscreenCanvasRenderingContext2D
+                | CanvasRenderingContext2D
+                | null)
+            : null;
+        if (outCtx) {
+          const outData = outCtx.getImageData(0, 0, canvas.width, canvas.height).data;
+          newPrevOutputs[entry.id] = {
+            imageData: outData.buffer,
+            width: canvas.width,
+            height: canvas.height,
+            ...(worked ? { worked } : {}),
+          };
+        }
       }
 
       // Update per-entry temporal state after the filter finishes — this
@@ -266,6 +302,7 @@ export const runWorkerFilterRequest = async (
     };
   } finally {
     releasePooledCanvas(canvas);
+    if (source && source !== canvas) releasePooledCanvas(source);
   }
 };
 

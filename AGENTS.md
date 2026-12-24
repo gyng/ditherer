@@ -65,6 +65,10 @@ into controls, including palettes, colours, curves and threshold previews.
 - `Shell/QualityButton` — scale, frame rates and the resolution each filter works at,
   which `App/useAdaptiveQuality.ts` chooses while it is on Auto. Anything that saves the picture must first await
   `holdQuality`, or it may save a reduced one
+- `Shell/PanelMenu` — the icons at the right edge: Filters, Layers and the Mixer share the column
+- Areas painted with the filter brush are layers with filters of their own. `state.chain` stays one
+  flat list, in which an entry names its `area`; `useChainEditor` shows one group of it, and both
+  runners lay the areas with `trackAreas` (package, `utils/area.ts`)
 - `LayerTools` — paint, text and layers on the picture. They are drawn before the filters
   (`src/utils/layers.ts`), onto the input canvas and onto each frame of an export. Undo steps and
   project files have them, links and looks do not. Glitter, stickers and frames (`src/utils/bling.ts`)

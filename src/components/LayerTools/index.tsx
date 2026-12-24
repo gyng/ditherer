@@ -1,25 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  Button,
-  Field,
-  IconButton,
-  Popover,
-  Select,
-  SortGrip,
-  useSortable,
-  type IconName,
-} from "@src/ui";
+import { Button, Field, IconButton, Popover, Select, type IconName } from "@src/ui";
 import { PickColor } from "@src/ui/controls/ColorControl";
 import { RangeControl } from "@src/ui/controls/RangeControl";
-import { cx } from "@src/ui/cx";
 import { SHAPES, type Finish, type Shape } from "utils/bling";
-import { FONTS, layerName, type TextFont, type TextLayer } from "utils/layers";
+import { FONTS, type TextFont, type TextLayer } from "utils/layers";
 import type { LayerTools as Tools, Tool } from "./useLayerTools";
 import s from "./styles.module.css";
 
 const TOOLS: { tool: Tool; icon: IconName; label: string }[] = [
   { tool: "move", icon: "move", label: "Move" },
   { tool: "brush", icon: "brush", label: "Brush" },
+  { tool: "area", icon: "areaBrush", label: "Filter brush" },
   { tool: "eraser", icon: "eraser", label: "Eraser" },
   { tool: "line", icon: "line", label: "Line" },
   { tool: "box", icon: "box", label: "Rectangle" },
@@ -106,94 +97,6 @@ const StickerSettings = ({ tools }: { tools: Tools }) => (
   </div>
 );
 
-const LayerList = ({ tools }: { tools: Tools }) => {
-  const { layers, active } = tools;
-  const listRef = useRef<HTMLDivElement>(null);
-  // The one on top comes first, as in other editors.
-  const shown = [...layers].reverse();
-  const fromBottom = (index: number) => layers.length - 1 - index;
-  const move = (from: number, to: number) => tools.move(fromBottom(from), fromBottom(to));
-  const sortable = useSortable(
-    shown.map(({ id }) => id),
-    move,
-  );
-  return (
-    <div ref={listRef} className={s.panel} data-part="surface" role="group" aria-label="Layers">
-      {tools.tool === "sticker" ? <StickerSettings tools={tools} /> : null}
-      {active?.kind === "text" && tools.tool !== "sticker" ? (
-        <TextSettings key={active.id} layer={active} tools={tools} />
-      ) : null}
-      {shown.length === 0 ? (
-        <p className={s.note}>Paint on the picture, or add text. The filters go over it.</p>
-      ) : (
-        <ol ref={sortable.listRef} className={s.list} aria-label="Layers, from the top">
-          {shown.map((layer, index) => {
-            const name = layerName(layer, layers);
-            const chosen = layer.id === active?.id;
-            return (
-              <li key={layer.id} className={cx(sortable.itemClassName, s.row)} data-chosen={chosen}>
-                <div className={s.handle} {...sortable.handleProps(index)}>
-                  <SortGrip />
-                  <button
-                    type="button"
-                    className={s.name}
-                    aria-pressed={chosen}
-                    onClick={() => tools.setActiveId(layer.id)}
-                    onKeyDown={(event) => {
-                      const to = index + (event.key === "ArrowUp" ? -1 : 1);
-                      if (!event.altKey || !/^Arrow(Up|Down)$/.test(event.key) || !shown[to])
-                        return;
-                      event.preventDefault();
-                      move(index, to);
-                    }}
-                  >
-                    {name}
-                  </button>
-                </div>
-                <IconButton
-                  icon={layer.hidden ? "eyeOff" : "eye"}
-                  tip=""
-                  label={`${layer.hidden ? "Show" : "Hide"} ${name}`}
-                  onClick={() => tools.change(layer.id, { hidden: !layer.hidden })}
-                />
-                <IconButton
-                  icon="trash"
-                  tip=""
-                  data-danger
-                  label={`Remove ${name}`}
-                  onClick={() => {
-                    tools.remove(layer.id);
-                    listRef.current?.querySelector<HTMLElement>("[data-add]")?.focus();
-                  }}
-                />
-              </li>
-            );
-          })}
-        </ol>
-      )}
-      {active ? (
-        <Field label="Opacity">
-          <RangeControl
-            label="Opacity"
-            value={Math.round((active.opacity ?? 1) * 100)}
-            min={0}
-            max={100}
-            onChange={(opacity) => tools.change(active.id, { opacity: opacity / 100 })}
-          />
-        </Field>
-      ) : null}
-      <div className={s.adds}>
-        <Button data-add disabled={tools.isFull} onClick={tools.addPaint}>
-          Add layer
-        </Button>
-        <Button disabled={tools.isFull} onClick={() => tools.addText()}>
-          Add text
-        </Button>
-      </div>
-    </div>
-  );
-};
-
 /** Floats at the top left of the stage: one button until it is opened. */
 export const LayerTools = ({ tools }: { tools: Tools }) => {
   const { open, tool, color } = tools;
@@ -239,10 +142,8 @@ export const LayerTools = ({ tools }: { tools: Tools }) => {
                 label={label}
                 className={s.tool}
                 aria-pressed={tool === one}
-                onClick={() => {
-                  tools.setTool(one);
-                  if (one === "sticker") tools.setListOpen(true);
-                }}
+                disabled={one === "area" && !tools.canAddArea && !tools.areaId}
+                onClick={() => tools.setTool(one)}
               />
             ))}
             <Popover
@@ -305,17 +206,19 @@ export const LayerTools = ({ tools }: { tools: Tools }) => {
                 />
               </div>
             </Popover>
-            <IconButton
-              icon="layers"
-              label="Layers"
-              className={s.tool}
-              aria-expanded={tools.listOpen}
-              onClick={() => tools.setListOpen(!tools.listOpen)}
-            />
           </div>
         ) : null}
       </div>
-      {open && tools.listOpen ? <LayerList tools={tools} /> : null}
+      {open && tool === "sticker" ? (
+        <div className={s.panel} data-part="surface" role="group" aria-label="Stickers">
+          <StickerSettings tools={tools} />
+        </div>
+      ) : null}
+      {open && (tool === "text" || tool === "move") && tools.active?.kind === "text" ? (
+        <div className={s.panel} data-part="surface" role="group" aria-label="Text settings">
+          <TextSettings key={tools.active.id} layer={tools.active} tools={tools} />
+        </div>
+      ) : null}
     </div>
   );
 };

@@ -1,17 +1,27 @@
 import { useCallback, useMemo, useState } from "react";
 import { useCalmFilter } from "context/useFilter";
 import type { Finish, Shape } from "utils/bling";
+import { findFilter } from "components/ChainList/randomLook";
+import { MAX_CHAIN_LENGTH } from "reducers/filters";
 import { makeBling } from "./makeBling";
 import {
   BLING_ID,
   MAX_LAYERS,
+  onPicture,
+  type AreaLayer,
   type Layer,
   type PaintLayer,
   type Stroke,
   type TextLayer,
 } from "utils/layers";
 
-export type Tool = "move" | Exclude<Stroke["kind"], "frame"> | "text";
+/** `area` paints where filters of their own apply. */
+export type Tool = "move" | Exclude<Stroke["kind"], "frame"> | "text" | "area";
+/** What strokes go to. */
+type Target = PaintLayer | AreaLayer;
+
+/** Easy to see on most pictures. It is there to be replaced. */
+const FIRST_FILTER = "Pixelate";
 
 const newPaint = (strokes: Stroke[]): PaintLayer => ({
   id: crypto.randomUUID(),
@@ -24,9 +34,9 @@ const newPaint = (strokes: Stroke[]): PaintLayer => ({
 /** Painting and writing on the picture: the tool in hand, and changes to the layers. */
 export const useLayerTools = () => {
   const { state, actions } = useCalmFilter();
-  const { layers } = state;
+  const { layers, chain, activeIndex } = state;
+  const areaId = chain[activeIndex]?.area;
   const [open, setOpen] = useState(false);
-  const [listOpen, setListOpen] = useState(false);
   const [tool, setTool] = useState<Tool>("brush");
   const [color, setColor] = useState("#ff3b30");
   const [brushSize, setBrushSize] = useState(0.02);
@@ -38,10 +48,42 @@ export const useLayerTools = () => {
   const [activeId, setActiveId] = useState<string | null>(null);
   /** Counts the texts begun, as each moves focus to its field. */
   const [writing, setWriting] = useState(0);
-  const active = layers.find(({ id }) => id === activeId) ?? null;
+  // An area is chosen while its filters are, so that both always agree.
+  const active =
+    layers.find(({ id, kind }) => (areaId ? id === areaId : id === activeId && kind !== "area")) ??
+    null;
+  const canAddArea = layers.length < MAX_LAYERS && chain.length < MAX_CHAIN_LENGTH;
   const isFull = layers.length >= MAX_LAYERS;
   const canBling = !isFull || layers.some(({ id }) => id === BLING_ID);
-  const { setLayers } = actions;
+  const { chainSetActive } = actions;
+  const setLayers = useCallback(
+    (next: Layer[], draft = false) => {
+      // They are laid over the result, so they are above the rest.
+      const sorted = [...onPicture(next), ...next.filter(({ kind }) => kind === "area")];
+      const added = next.find(
+        ({ id, kind }) => kind === "area" && !layers.some((l) => l.id === id),
+      );
+      const first = added && findFilter(FIRST_FILTER);
+      actions.setLayers(
+        sorted,
+        draft,
+        first ? { id: added.id, displayName: FIRST_FILTER, filter: first.filter } : undefined,
+      );
+    },
+    [layers, actions.setLayers],
+  );
+  const choose = useCallback(
+    (id: string | null) => {
+      const first = id ? chain.findIndex(({ area }) => area === id) : -1;
+      if (first >= 0) {
+        if (areaId !== id) chainSetActive(first);
+        return;
+      }
+      setActiveId(id);
+      if (areaId) chainSetActive(0);
+    },
+    [chain, areaId, chainSetActive],
+  );
 
   const change = useCallback(
     (id: string, next: Partial<Omit<TextLayer, "kind">> | Partial<Omit<PaintLayer, "kind">>) =>
@@ -55,10 +97,15 @@ export const useLayerTools = () => {
     const recolors = active?.kind === "text" && (tool === "text" || tool === "move");
     const add = (layer: Layer) => {
       setLayers([...layers, layer]);
-      setActiveId(layer.id);
+      choose(layer.id);
     };
     /** Where a stroke goes: the chosen layer, or a new one if that takes no paint. */
-    const paintTarget = (kind: Stroke["kind"]) => {
+    const paintTarget = (kind: Tool): Target | null => {
+      if (kind === "area") {
+        if (active?.kind === "area") return active;
+        return canAddArea ? { ...newPaint([]), kind: "area" } : null;
+      }
+      if (active?.kind === "area" && kind === "eraser") return active;
       // The next bling would take away what is painted on the last.
       if (active?.kind === "paint" && (active.id !== BLING_ID || kind === "eraser")) return active;
       const top = [...layers]
@@ -71,7 +118,7 @@ export const useLayerTools = () => {
       if (kind === "eraser" || isFull) return top ?? null;
       return newPaint([]);
     };
-    const withStroke = (target: PaintLayer, stroke: Stroke): Layer[] => {
+    const withStroke = (target: Target, stroke: Stroke): Layer[] => {
       const next = { ...target, hidden: false, strokes: [...target.strokes, stroke] };
       return layers.some(({ id }) => id === target.id)
         ? layers.map((layer) => (layer.id === target.id ? next : layer))
@@ -81,15 +128,15 @@ export const useLayerTools = () => {
       layers,
       open,
       setOpen,
-      listOpen,
-      setListOpen,
       tool,
       setTool,
+      areaId,
+      canAddArea,
       color,
       size,
       setSize,
       active,
-      setActiveId,
+      choose,
       isFull,
       canBling,
       writing,
@@ -99,7 +146,9 @@ export const useLayerTools = () => {
       preview: (next: Layer[] | null) => setLayers(next ?? layers, next !== null),
       commit: (next: Layer[], id?: string) => {
         setLayers(next);
-        if (id) setActiveId(id);
+        // A new area is chosen as it is added.
+        if (id && layers.some((layer) => layer.id === id)) choose(id);
+        else if (id && next.some((layer) => layer.id === id && layer.kind !== "area")) choose(id);
       },
       /** Also recolors the chosen text. */
       setColor: (next: string) => {
@@ -145,7 +194,7 @@ export const useLayerTools = () => {
       },
       addPaint: () => {
         add(newPaint([]));
-        if (tool === "text" || tool === "move") setTool("brush");
+        if (tool === "text" || tool === "move" || tool === "area") setTool("brush");
       },
       addText: (x = 0.1, y = 0.1) => {
         if (isFull) return;
@@ -162,7 +211,6 @@ export const useLayerTools = () => {
         };
         add(layer);
         setTool("text");
-        setListOpen(true);
         setWriting((count) => count + 1);
       },
       remove: (id: string) => setLayers(layers.filter((layer) => layer.id !== id)),
@@ -176,8 +224,10 @@ export const useLayerTools = () => {
   }, [
     layers,
     open,
-    listOpen,
     tool,
+    areaId,
+    canAddArea,
+    choose,
     color,
     size,
     setSize,

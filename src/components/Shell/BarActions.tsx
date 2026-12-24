@@ -9,10 +9,6 @@ import s from "./styles.module.css";
 type BarActionsProps = {
   commands: Command[];
   onSlideshow: () => void;
-  /** Opens or closes the mixer for the whole chain. */
-  onMixer: () => void;
-  mixerOpen: boolean;
-  hasFilters: boolean;
   onExport: () => void;
   canExport: boolean;
   /** For what is not applied by itself. */
@@ -28,9 +24,6 @@ type BarActionsProps = {
 export const BarActions = memo(function BarActions({
   commands,
   onSlideshow,
-  onMixer,
-  mixerOpen,
-  hasFilters,
   onExport,
   canExport,
   apply,
@@ -45,14 +38,6 @@ export const BarActions = memo(function BarActions({
       <div className={s.tools}>
         <Button className={s.quiet} onClick={() => onSlideshow()}>
           Slideshow
-        </Button>
-        <Button
-          className={s.quiet}
-          disabled={!hasFilters}
-          aria-expanded={mixerOpen}
-          onClick={() => onMixer()}
-        >
-          Mixer
         </Button>
         <ShareMenu commands={commands} className={cx(s.quiet, s.share, s.withIcon)} />
       </div>

@@ -140,7 +140,12 @@ export const useHistory = (state: FilterState, actionsRef: RefObject<FilterActio
   const forgetLayers = useCallback(() => {
     const without = (snapshot: string) =>
       // As `exportState` writes it, or the present state would not match its own step.
-      JSON.stringify({ ...JSON.parse(snapshot), y: [] }, null, 2);
+      {
+        const saved = JSON.parse(snapshot) as { chain?: { a?: string }[] };
+        // The areas are layers too, and their filters go with them.
+        const chain = saved.chain?.filter((entry) => !entry.a);
+        return JSON.stringify({ ...saved, ...(chain ? { chain } : {}), y: [] }, null, 2);
+      };
     const kept: string[] = [];
     let index = -1;
     historyRef.current.forEach((snapshot, at) => {

@@ -46,6 +46,8 @@ export interface SerializedChainEntry {
   x?: unknown;
   /** Keyframes. */
   k?: unknown;
+  /** The id of the layer it is an area of. */
+  a?: string;
 }
 
 export interface ShareStateV1 {

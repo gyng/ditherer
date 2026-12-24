@@ -1,4 +1,4 @@
-import { initialState, type ChainEntry } from "reducers/filters";
+import { deriveSelected, initialState, type ChainEntry } from "reducers/filters";
 import {
   getGlobalAudioVizModulation,
   hasTarget,
@@ -45,8 +45,10 @@ const serializeState = (
   state: typeof initialState,
   forUndo = false,
   withLayers = forUndo,
+  area?: string,
 ): SerializedFilterState => {
-  const chain = state.chain;
+  // A link or a look has the filters of one area, or of the whole picture.
+  const chain = withLayers ? state.chain : state.chain.filter((entry) => entry.area === area);
   // Without the connections of filters that have since left the chain.
   const serializeGlobal = (channel: "chain" | "screensaver") => {
     const mix = getGlobalAudioVizModulation(channel);
@@ -76,7 +78,7 @@ const serializeState = (
     !screensaverGlobal
   ) {
     const v1State: ShareStateV1 = {
-      selected: state.selected,
+      selected: deriveSelected(chain, 0),
       convertGrayscale: state.convertGrayscale,
       linearize: state.linearize,
       wasmAcceleration: state.wasmAcceleration,
@@ -128,6 +130,7 @@ const serializeState = (
     if (entry.resolution !== undefined) result.s = entry.resolution;
     if (entry.mix) result.x = entry.mix;
     if (entry.keys) result.k = entry.keys;
+    if (withLayers && entry.area) result.a = entry.area;
     const audioMod = serializeAudioModulation(entry.audioMod);
     if (audioMod) result.m = audioMod;
     return result;
@@ -209,8 +212,9 @@ export const serializeStateJson = (
   pretty = false,
   forUndo = false,
   withLayers = forUndo,
+  area?: string,
 ) => {
-  const data = serializeState(state, forUndo, withLayers);
+  const data = serializeState(state, forUndo, withLayers, area);
   const replacer = (k: string, v: unknown) => {
     if (k === "defaults" || k === "optionTypes" || typeof v === "function") return undefined;
     return v;

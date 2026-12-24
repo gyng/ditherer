@@ -1,3 +1,4 @@
+import type { FilterArea } from "@gyng/ditherer-filters";
 import { drawFrame, drawSticker, paintOf, SHAPES, type Finish, type Shape } from "./bling";
 
 /**
@@ -28,7 +29,9 @@ export type TextLayer = LayerBase & {
   size: number;
   font: TextFont;
 };
-export type Layer = PaintLayer | TextLayer;
+/** Where filters of its own apply. The chain has those, marked with the id of this layer. */
+export type AreaLayer = LayerBase & { kind: "area"; strokes: Stroke[] };
+export type Layer = PaintLayer | TextLayer | AreaLayer;
 
 export const MAX_LAYERS = 20;
 /** The layer that "Bling it" makes, and makes again. */
@@ -97,8 +100,8 @@ export const validLayers = (value: unknown): Layer[] => {
       ...(entry.hidden === true ? { hidden: true } : {}),
       ...(typeof entry.opacity === "number" ? { opacity: numberIn(entry.opacity, 0, 1, 1) } : {}),
     };
-    if (entry.kind === "paint" && Array.isArray(entry.strokes))
-      return [{ ...base, kind: "paint", strokes: entry.strokes.flatMap(validStroke) }];
+    if ((entry.kind === "paint" || entry.kind === "area") && Array.isArray(entry.strokes))
+      return [{ ...base, kind: entry.kind, strokes: entry.strokes.flatMap(validStroke) }];
     if (entry.kind === "text" && typeof entry.text === "string")
       return [
         {
@@ -177,7 +180,10 @@ const moves = ({ kind, finish }: Stroke) =>
 export const layersMove = (layers: Layer[]) =>
   layers.some(
     (layer) =>
-      !layer.hidden && (layer.kind === "text" ? Boolean(layer.finish) : layer.strokes.some(moves)),
+      !layer.hidden &&
+      (layer.kind === "text"
+        ? Boolean(layer.finish)
+        : layer.kind === "paint" && layer.strokes.some(moves)),
   );
 
 /** Strokes stay the same object until they are changed, so each is painted once. */
@@ -185,7 +191,7 @@ const painted = new WeakMap<Stroke[], Painted>();
 let scratch: HTMLCanvasElement | null = null;
 
 const paintLayer = (
-  { strokes, x, y }: PaintLayer,
+  { strokes, x, y }: PaintLayer | AreaLayer,
   width: number,
   height: number,
   keep: boolean,
@@ -211,17 +217,24 @@ const paintLayer = (
 const fontOf = ({ font, size }: TextLayer, width: number) =>
   FONTS[font].css.replace("1px", `${Math.max(1, size * width)}px`);
 
-/** Lays the layers over a picture. `changing` is for ones still being drawn. */
+/**
+ * Lays the layers over a picture. `changing` is for ones still being drawn, and `areas` shows
+ * where those lie.
+ */
 export const drawLayers = (
   ctx: Context,
   layers: Layer[],
-  { changing = false, glint = 0 }: { changing?: boolean; glint?: number } = {},
+  {
+    changing = false,
+    glint = 0,
+    areas = false,
+  }: { changing?: boolean; glint?: number; areas?: boolean } = {},
 ) => {
   const { width, height } = ctx.canvas;
   for (const layer of layers) {
-    if (layer.hidden) continue;
+    if (layer.hidden || (layer.kind === "area" && !areas)) continue;
     ctx.save();
-    ctx.globalAlpha = layer.opacity ?? 1;
+    ctx.globalAlpha = layer.kind === "area" ? 0.8 : (layer.opacity ?? 1);
     if (layer.kind === "text") {
       ctx.font = fontOf(layer, width);
       ctx.fillStyle = paintOf(ctx, layer.color, layer.finish, glint, width);
@@ -272,9 +285,33 @@ export const textAt = (layers: Layer[], x: number, y: number, width: number, hei
     return x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height;
   });
 
-export const layerName = (layer: Layer, layers: Layer[]) =>
-  layer.kind === "text"
-    ? layer.text.trim().split("\n")[0] || "Empty text"
-    : layer.id === BLING_ID
-      ? "Bling"
-      : `Paint ${layers.filter(({ kind }) => kind === "paint").indexOf(layer) + 1}`;
+/** Only what is on the picture before the filters. */
+export const onPicture = (layers: Layer[]) => layers.filter(({ kind }) => kind !== "area");
+
+const filterAreaOf = ({ id, x, y, opacity, strokes }: AreaLayer): FilterArea => ({
+  id,
+  x,
+  y,
+  ...(opacity === undefined ? {} : { opacity }),
+  strokes: strokes.map(({ kind, size, points }) => ({ erase: kind === "eraser", size, points })),
+});
+
+const filterAreas = new WeakMap<AreaLayer, FilterArea>();
+/** The areas that show, by id. Each stays the same object until its layer changes. */
+export const areasOf = (layers: Layer[]) => {
+  const areas = new Map<string, FilterArea>();
+  for (const layer of layers) {
+    if (layer.kind !== "area" || layer.hidden || layer.strokes.length === 0) continue;
+    const area = filterAreas.get(layer) ?? filterAreaOf(layer);
+    filterAreas.set(layer, area);
+    areas.set(layer.id, area);
+  }
+  return areas;
+};
+
+export const layerName = (layer: Layer, layers: Layer[]) => {
+  if (layer.kind === "text") return layer.text.trim().split("\n")[0] || "Empty text";
+  if (layer.id === BLING_ID) return "Bling";
+  const place = layers.filter(({ kind }) => kind === layer.kind).indexOf(layer) + 1;
+  return `${layer.kind === "area" ? "Area" : "Paint"} ${place}`;
+};

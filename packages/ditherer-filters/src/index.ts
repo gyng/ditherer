@@ -43,6 +43,7 @@ export {
   type FilterMix,
   type MaskKind,
 } from "./utils/mix";
+export { trackAreas, type AreaStroke, type FilterArea } from "./utils/area";
 export { clearMotionVectorsState } from "./filters/motionVectors";
 export { getOrderedThresholdMapPreview } from "./filters/ordered";
 export { vhsNtscGLUsingFloatPath } from "./filters/vhsNtscGL";

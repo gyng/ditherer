@@ -42,7 +42,7 @@ export const QualityButton = memo(function QualityButton({
   /** The Menu's commands for input and output scale. */
   scales: Command[];
   adaptive: ShellApp["adaptive"];
-  editor: Pick<ChainEditor, "chain" | "isEmpty" | "setResolution">;
+  editor: Pick<ChainEditor, "allFilters" | "isEmpty" | "setResolution">;
   /** Whether there is a video, which is all that Adaptive is for. */
   video: HTMLVideoElement | null;
   /** Falls short of a watchable rate, whatever adaptive quality does. */
@@ -112,7 +112,7 @@ export const QualityButton = memo(function QualityButton({
             ) : null}
           </div>
         ) : null}
-        {editor.isEmpty ? null : (
+        {editor.allFilters.length === 1 && editor.isEmpty ? null : (
           <div role="group" aria-label="Filter resolution">
             <Field
               label="Filter resolution"
@@ -120,7 +120,7 @@ export const QualityButton = memo(function QualityButton({
             >
               {null}
             </Field>
-            {editor.chain.map(({ id, displayName, enabled, resolution }) =>
+            {editor.allFilters.map(({ id, displayName, enabled, resolution }) =>
               enabled ? (
                 <Field key={id} label={displayName}>
                   <Select

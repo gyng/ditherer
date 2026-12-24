@@ -76,6 +76,8 @@ export type ChainEntry = {
   mix?: FilterMix;
   /** Settings that change over the time of a video. */
   keys?: Keyframes;
+  /** The area it is for, by the id of its layer. Left out, the whole picture. */
+  area?: string;
 };
 
 export type SelectedFilterState = {
@@ -105,6 +107,9 @@ const withKeyframes = (value: unknown, filter: FilterDefinition) => {
 
 /** What an entry can start with besides its filter. */
 export type EntryStart = { enabled?: boolean; mix?: FilterMix | null };
+
+const sameArea = (one: ChainEntry | undefined, other: ChainEntry | undefined) =>
+  one?.area === other?.area;
 
 const makeChainEntry = (
   displayName: string,
@@ -227,7 +232,7 @@ const deserializeAudioMod = (
 };
 
 // Derive `selected` compat shim from chain state
-const deriveSelected = (chain: ChainEntry[], activeIndex: number): SelectedFilterState => ({
+export const deriveSelected = (chain: ChainEntry[], activeIndex: number): SelectedFilterState => ({
   displayName: chain[activeIndex].displayName,
   name: chain[activeIndex].displayName,
   filter: chain[activeIndex].filter,
@@ -257,6 +262,8 @@ export const initialState = {
   layers: [] as Layer[],
   /** The same while a stroke or a move goes on, which undo does not see. */
   layersDraft: null as Layer[] | null,
+  /** The first filter of an area that is still being drawn. */
+  areaDraft: null as ChainEntry | null,
   /** Counts up while glitter in the layers moves. */
   glint: 0,
   time: null as number | null,
@@ -391,10 +398,21 @@ const withSelected = (
     chain: ChainEntry[];
     activeIndex: number;
   },
-): FilterReducerState => ({
-  ...state,
-  selected: deriveSelected(state.chain, state.activeIndex),
-});
+): FilterReducerState => {
+  let { chain, activeIndex } = state;
+  if (chain.some(({ area }) => area)) {
+    // First the ones for the whole picture, then area by area as the layers lie. One whose
+    // area is gone goes with it.
+    const areas = state.layers.flatMap(({ id, kind }) => (kind === "area" ? [id] : []));
+    const placeOf = ({ area }: ChainEntry) => (area ? areas.indexOf(area) : -1);
+    const active = chain[activeIndex];
+    chain = chain
+      .filter(({ area }) => !area || areas.includes(area))
+      .sort((one, other) => placeOf(one) - placeOf(other));
+    activeIndex = Math.max(0, chain.indexOf(active));
+  }
+  return { ...state, chain, activeIndex, selected: deriveSelected(chain, activeIndex) };
+};
 
 type LoadStateAction = {
   type: typeof LOAD_STATE;
@@ -469,7 +487,15 @@ type FilterOptionAction =
 
 type ImageAction =
   | { type: typeof SET_GLINT; glint: number; frameToken: number }
-  | { type: typeof SET_LAYERS; layers: Layer[]; draft?: boolean; frameToken: number }
+  | {
+      type: typeof SET_LAYERS;
+      layers: Layer[];
+      draft?: boolean;
+      /** Left out where the picture that goes into the filters stays the same. */
+      frameToken?: number;
+      /** A new area among the layers, with its first filter. */
+      area?: { id: string; displayName: string; filter: FilterDefinition };
+    }
   | {
       type: typeof LOAD_IMAGE;
       image: DrawableImage;
@@ -625,19 +651,42 @@ const filterReducer = (
             ...(isResolution(entry.s) ? { resolution: entry.s } : {}),
             ...withMix(entry.x),
             ...withKeyframes(entry.k, localFilter),
+            ...(data.y && typeof entry.a === "string" ? { area: entry.a } : {}),
           });
         }
         if (chain.length === 0) return state;
+        const active = state.chain[state.activeIndex];
+        let activeIndex = 0;
+        let layers = state.layers;
+        if (data.y) {
+          // An undo step or a project has every filter. Stay with the area that is being edited.
+          layers = validLayers(data.y).filter(
+            ({ id, kind }) => kind !== "area" || chain.some(({ area }) => area === id),
+          );
+          if (chain.every(({ area }) => area)) {
+            const none = resolveRegisteredFilter("None");
+            if (none) chain.unshift(makeChainEntry("None", none));
+          }
+          const known = chain.findIndex(({ id }) => id === active?.id);
+          const near = active?.area ? chain.findIndex((one) => sameArea(one, active)) : 0;
+          activeIndex = Math.max(0, known < 0 ? near : known);
+        } else {
+          // A look is for the area that is being edited, and leaves the others alone.
+          const others = state.chain.filter((one) => !sameArea(one, active));
+          if (active?.area) for (const one of chain) one.area = active.area;
+          chain.splice(Math.max(1, MAX_CHAIN_LENGTH - others.length));
+          chain.push(...others);
+        }
         return withSelected({
           ...state,
           chain,
-          activeIndex: 0,
+          activeIndex,
           convertGrayscale: typeof data.g === "boolean" ? data.g : state.convertGrayscale,
           linearize: typeof data.l === "boolean" ? data.l : state.linearize,
           wasmAcceleration: typeof data.w === "boolean" ? data.w : state.wasmAcceleration,
           randomCycleSeconds: deserializeRandomCycleSeconds(data.r),
           // Links and looks have none, and leave what is on the picture alone.
-          ...(data.y ? { layers: validLayers(data.y), layersDraft: null } : {}),
+          ...(data.y ? { layers, layersDraft: null, areaDraft: null } : {}),
         });
       }
 
@@ -653,9 +702,12 @@ const filterReducer = (
           ),
           deserializedFilter,
         );
+        const active = state.chain[state.activeIndex];
+        if (active?.area) entry.area = active.area;
+        const others = state.chain.filter((one) => !sameArea(one, active));
         return withSelected({
           ...state,
-          chain: [entry],
+          chain: [entry, ...others],
           activeIndex: 0,
           convertGrayscale:
             typeof data.convertGrayscale === "boolean"
@@ -676,22 +728,27 @@ const filterReducer = (
     case CHAIN_ADD: {
       if (state.chain.length >= MAX_CHAIN_LENGTH) return state;
       const entry = makeChainEntry(action.displayName, action.filter, action.start);
-      const chain = [...state.chain, entry];
-      return withSelected({
-        ...state,
-        chain,
-        activeIndex: chain.length - 1,
-      });
+      const { area } = state.chain[state.activeIndex] ?? {};
+      if (area) entry.area = area;
+      // After the others of its area.
+      let end = state.chain.length;
+      while (end > 0 && !sameArea(state.chain[end - 1], entry)) end -= 1;
+      const chain = [...state.chain.slice(0, end), entry, ...state.chain.slice(end)];
+      return withSelected({ ...state, chain, activeIndex: end });
     }
     case CHAIN_REMOVE: {
-      if (state.chain.length <= 1) return state;
       const idx = state.chain.findIndex((e: ChainEntry) => e.id === action.id);
       if (idx === -1) return state;
+      const removed = state.chain[idx];
+      if (state.chain.filter((one) => sameArea(one, removed)).length <= 1) return state;
       const chain = state.chain.filter((_, i) => i !== idx);
-      const activeIndex =
+      let activeIndex =
         idx < state.activeIndex
           ? state.activeIndex - 1
           : Math.min(state.activeIndex, chain.length - 1);
+      // The next one may be for another area.
+      if (idx === state.activeIndex && !sameArea(chain[activeIndex], removed))
+        activeIndex = idx - 1;
       return withSelected({ ...state, chain, activeIndex });
     }
     case CHAIN_REORDER: {
@@ -699,6 +756,7 @@ const filterReducer = (
       if (fromIndex < 0 || fromIndex >= state.chain.length) return state;
       if (toIndex < 0 || toIndex >= state.chain.length) return state;
       if (fromIndex === toIndex) return state;
+      if (!sameArea(state.chain[fromIndex], state.chain[toIndex])) return state;
       const chain = [...state.chain];
       const [moved] = chain.splice(fromIndex, 1);
       chain.splice(toIndex, 0, moved);
@@ -770,6 +828,7 @@ const filterReducer = (
       const clone: ChainEntry = {
         id: crypto.randomUUID(),
         displayName: source.displayName,
+        ...(source.area ? { area: source.area } : {}),
         filter: { ...source.filter, options: { ...source.filter.options } },
         enabled: source.enabled,
         ...(source.resolution === undefined ? {} : { resolution: source.resolution }),
@@ -798,11 +857,10 @@ const filterReducer = (
       // action.filter may be a FilterObject directly or a wrapper { filter: FilterObject }
       const filterObj = "func" in action.filter ? action.filter : action.filter.filter;
       const entry = makeChainEntry(action.name, filterObj, action.start);
-      return withSelected({
-        ...state,
-        chain: [entry],
-        activeIndex: 0,
-      });
+      const { area } = state.chain[state.activeIndex] ?? {};
+      if (area) entry.area = area;
+      const others = state.chain.filter((one) => !sameArea(one, entry));
+      return withSelected({ ...state, chain: [entry, ...others], activeIndex: 0 });
     }
 
     // --- Option mutations: support chainIndex with activeIndex fallback ---
@@ -916,14 +974,29 @@ const filterReducer = (
     }
     case SET_GLINT:
       return { ...state, glint: action.glint, inputFrameToken: action.frameToken };
-    case SET_LAYERS:
-      return {
+    case SET_LAYERS: {
+      const inputFrameToken = action.frameToken ?? state.inputFrameToken;
+      let areaDraft: ChainEntry | null = null;
+      if (action.area) {
+        if (state.chain.length >= MAX_CHAIN_LENGTH) return state;
+        const { id, displayName, filter } = action.area;
+        areaDraft =
+          state.areaDraft?.area === id
+            ? state.areaDraft
+            : { ...makeChainEntry(displayName, filter), area: id };
+      }
+      if (action.draft) return { ...state, layersDraft: action.layers, areaDraft, inputFrameToken };
+      const next = {
         ...state,
-        ...(action.draft
-          ? { layersDraft: action.layers }
-          : { layers: action.layers, layersDraft: null }),
-        inputFrameToken: action.frameToken,
+        layers: action.layers,
+        layersDraft: null,
+        areaDraft: null,
+        inputFrameToken,
       };
+      if (!areaDraft) return withSelected(next);
+      const chain = [...state.chain, areaDraft];
+      return withSelected({ ...next, chain, activeIndex: chain.length - 1 });
+    }
     case SET_GRAYSCALE:
       return { ...state, convertGrayscale: action.value };
     case SET_REAL_TIME_FILTERING:

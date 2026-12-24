@@ -41,7 +41,10 @@ export interface SavedChain {
 export type { FilterChoice };
 
 export interface ChainEditor {
+  /** The filters of the area that is being edited, or of the whole picture. */
   chain: ChainEntry[];
+  /** Those of every area too. */
+  allFilters: ChainEntry[];
   activeIndex: number;
   activeEntry: ChainEntry | null;
   /** Only the "None" placeholder is left. */
@@ -126,9 +129,19 @@ const logGeneratedChain = (reason: string, names: string[]) =>
  */
 export const useChainEditor = (): ChainEditor => {
   const { state, actions } = useFilter();
-  const { chain, activeIndex, randomCycleSeconds } = state;
-  const activeEntry = chain[activeIndex] ?? null;
-  const isFull = chain.length >= MAX_CHAIN_LENGTH;
+  const { chain: allFilters, randomCycleSeconds } = state;
+  const activeEntry = allFilters[state.activeIndex] ?? null;
+  const area = activeEntry?.area;
+  const chain = useMemo(
+    () => allFilters.filter((entry) => entry.area === area),
+    [allFilters, area],
+  );
+  /** Those of an area are next to each other. */
+  const start = Math.max(0, allFilters.indexOf(chain[0]));
+  const activeIndex = state.activeIndex - start;
+  const setActive = (index: number) => actions.chainSetActive(start + index);
+  const move = (from: number, to: number) => actions.chainReorder(start + from, start + to);
+  const isFull = allFilters.length >= MAX_CHAIN_LENGTH;
   const isEmpty = chain.length === 0 || (chain.length === 1 && chain[0].displayName === "None");
   const findEntry = (id: string) => chain.find((entry) => entry.id === id);
 
@@ -174,14 +187,14 @@ export const useChainEditor = (): ChainEditor => {
       case "ArrowDown":
         event.preventDefault();
         if (index >= chain.length - 1) break;
-        if (event.altKey) actions.chainReorder(index, index + 1);
-        else actions.chainSetActive(index + 1);
+        if (event.altKey) move(index, index + 1);
+        else setActive(index + 1);
         break;
       case "ArrowUp":
         event.preventDefault();
         if (index <= 0) break;
-        if (event.altKey) actions.chainReorder(index, index - 1);
-        else actions.chainSetActive(index - 1);
+        if (event.altKey) move(index, index - 1);
+        else setActive(index - 1);
         break;
       case " ":
         event.preventDefault();
@@ -219,7 +232,7 @@ export const useChainEditor = (): ChainEditor => {
   };
 
   useEffect(() => {
-    const liveIds = new Set(chain.map((entry) => entry.id));
+    const liveIds = new Set(allFilters.map((entry) => entry.id));
     for (const id of lastPreviewCanvasRef.current.keys()) {
       if (!liveIds.has(id)) lastPreviewCanvasRef.current.delete(id);
     }
@@ -227,7 +240,7 @@ export const useChainEditor = (): ChainEditor => {
       const next = new Set([...current].filter((id) => liveIds.has(id)));
       return next.size === current.size ? current : next;
     });
-  }, [chain]);
+  }, [allFilters]);
 
   // Looks and saved chains
 
@@ -248,7 +261,7 @@ export const useChainEditor = (): ChainEditor => {
       name,
       desc: filters.join(" -> "),
       filters,
-      stateJson: actions.exportState(state),
+      stateJson: actions.exportState(state, { area }),
     };
     try {
       localStorage.setItem(USER_CHAIN_PREFIX + name, JSON.stringify(saved));
@@ -319,9 +332,13 @@ export const useChainEditor = (): ChainEditor => {
   const [screensaverCycleSeconds, setScreensaverCycleSeconds] = useState<number | null>(
     getCurrentScreensaverCycleSeconds(),
   );
-  const generatorsRef = useRef({ generateChain, generateLook });
+  /** A slideshow is of the whole picture, whichever area was being edited. */
+  const leaveArea = () => {
+    if (area) actions.chainSetActive(0);
+  };
+  const generatorsRef = useRef({ generateChain, generateLook, leaveArea });
   useEffect(() => {
-    generatorsRef.current = { generateChain, generateLook };
+    generatorsRef.current = { generateChain, generateLook, leaveArea };
   });
 
   useEffect(() => {
@@ -367,6 +384,7 @@ export const useChainEditor = (): ChainEditor => {
     /** Swaps if the period is over, give or take some milliseconds. */
     const showNext = (inScreensaver: boolean) => {
       shownChainRef.current = { at: performance.now(), before: outputRef.current.output };
+      if (inScreensaver) generatorsRef.current.leaveArea();
       if (inScreensaver && picksPreset()) {
         generatorsRef.current.generateLook("screensaver-preset");
       } else {
@@ -437,6 +455,7 @@ export const useChainEditor = (): ChainEditor => {
 
   return {
     chain,
+    allFilters,
     activeIndex,
     activeEntry,
     isEmpty,
@@ -444,7 +463,7 @@ export const useChainEditor = (): ChainEditor => {
     maxLength: MAX_CHAIN_LENGTH,
     inputCanvas: state.inputCanvas instanceof HTMLCanvasElement ? state.inputCanvas : null,
 
-    setActive: (index) => actions.chainSetActive(index),
+    setActive,
     add,
     replace: (id, choice) => actions.chainReplace(id, choice.displayName, choice.filter),
     toggle: (id) => actions.chainToggle(id),
@@ -454,7 +473,7 @@ export const useChainEditor = (): ChainEditor => {
     reset,
     reroll,
     remove,
-    move: (from, to) => actions.chainReorder(from, to),
+    move,
     clear,
 
     randomLook: () => generateLook("manual-preset"),

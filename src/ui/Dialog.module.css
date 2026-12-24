@@ -67,7 +67,8 @@
 
 .docked {
   top: 0;
-  right: 0;
+  /* Beside the menu of panels. */
+  right: var(--ui-rail);
   /* Above the lines at the bottom, which the Shell measures. */
   bottom: var(--ui-dock-bottom, 0px);
   left: auto;

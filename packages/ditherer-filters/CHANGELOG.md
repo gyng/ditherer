@@ -9,6 +9,8 @@ package follows semantic versioning.
 
 - **Strength and masks**: a chain entry takes `mix`, which shows part of a filter, or only on dark,
   light or one-colored parts of the picture.
+- **Areas**: a chain entry takes `area`, the painted part of the picture it is for. The filters of an
+  area start from the original picture, and are laid over the result of the others.
 - Twenty filters that run in one shader each. Materials: **Toy Bricks**, **Knitted**, **Woven Cloth**,
   **Sequins**, **Pin Art**, **Perforated Metal**, **Layered Paper**, **Bubble Wrap**, **Kintsugi**,
   **Frost**, **Rain on Glass**, **Raked Sand**. Drawing: **Guilloché**, **Spiral Line**,

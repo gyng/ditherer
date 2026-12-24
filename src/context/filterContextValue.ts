@@ -30,6 +30,9 @@ export type VideoLoadOptions = {
   hold?: boolean;
 };
 
+/** An area that comes with the layers, and its first filter. */
+export type NewArea = { id: string; displayName: string; filter: FilterDefinition };
+
 export interface FilterActions {
   loadMediaAsync: (
     file: File,
@@ -110,10 +113,10 @@ export interface FilterActions {
   exportState: (
     filterState: FilterState,
     /** Paint and text belong to the picture, so a look is saved without them. */
-    options?: { forUndo?: boolean; withLayers?: boolean },
+    options?: { forUndo?: boolean; withLayers?: boolean; area?: string | undefined },
   ) => string;
   /** A `draft` is shown, but is not an edit yet. */
-  setLayers: (layers: Layer[], draft?: boolean) => void;
+  setLayers: (layers: Layer[], draft?: boolean, area?: NewArea) => void;
   /** Moves the glitter in the layers on. */
   setGlint: (glint: number) => void;
   /**
@@ -139,6 +142,7 @@ export const FRAME_KEYS = [
   "inputImage",
   "time",
   "layersDraft",
+  "areaDraft",
   "glint",
   "inputFrameToken",
   "outputImage",

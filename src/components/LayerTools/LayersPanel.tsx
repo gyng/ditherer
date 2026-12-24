@@ -1,0 +1,157 @@
+import { useEffect, useRef } from "react";
+import { Button, Field, Heading, IconButton, SortGrip, useSortable } from "@src/ui";
+import { RangeControl } from "@src/ui/controls/RangeControl";
+import { cx } from "@src/ui/cx";
+import { drawLayers, layerName, type Layer } from "utils/layers";
+import type { ChainEntry } from "reducers/filters";
+import type { LayerTools } from "./useLayerTools";
+import s from "./LayersPanel.module.css";
+
+const THUMB = 72;
+
+/** A layer alone, or the picture where there is none. */
+const Thumb = ({ layer, picture }: { layer?: Layer; picture: HTMLCanvasElement | null }) => {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas || !picture?.width) return;
+    const scale = THUMB / Math.max(picture.width, picture.height);
+    canvas.width = Math.max(1, Math.round(picture.width * scale));
+    canvas.height = Math.max(1, Math.round(picture.height * scale));
+    const context = canvas.getContext("2d");
+    if (!context) return;
+    if (layer) drawLayers(context, [{ ...layer, hidden: false }], { changing: true, areas: true });
+    else context.drawImage(picture, 0, 0, canvas.width, canvas.height);
+  }, [layer, picture, picture?.width, picture?.height]);
+  return <canvas ref={ref} className={s.thumb} data-empty={Boolean(layer)} aria-hidden="true" />;
+};
+
+const namesOf = (chain: ChainEntry[], area: string | undefined) =>
+  chain
+    .filter((entry) => entry.area === area)
+    .map(({ displayName }) => displayName)
+    .join(", ");
+
+export const LayersPanel = ({
+  tools,
+  chain,
+  picture,
+  onOpenFilters,
+}: {
+  tools: LayerTools;
+  /** The filters of the picture and of every area. */
+  chain: ChainEntry[];
+  picture: HTMLCanvasElement | null;
+  onOpenFilters: () => void;
+}) => {
+  const { layers, active, areaId } = tools;
+  const listRef = useRef<HTMLDivElement>(null);
+  // The one on top comes first, as in other editors.
+  const shown = [...layers].reverse();
+  const fromBottom = (index: number) => layers.length - 1 - index;
+  const move = (from: number, to: number) => tools.move(fromBottom(from), fromBottom(to));
+  const sortable = useSortable(
+    shown.map(({ id }) => id),
+    move,
+  );
+  const filtersOf = active?.kind === "area" ? layerName(active, layers) : "the picture";
+  return (
+    <div ref={listRef} className={s.panel}>
+      <Heading>Layers</Heading>
+      <ol ref={sortable.listRef} className={s.list} aria-label="Layers, from the top">
+        {shown.map((layer, index) => {
+          const name = layerName(layer, layers);
+          const chosen = layer.id === active?.id;
+          return (
+            <li
+              key={layer.id}
+              className={cx(sortable.itemClassName, s.row)}
+              data-chosen={chosen}
+              data-off={layer.hidden}
+            >
+              <div className={s.handle} {...sortable.handleProps(index)}>
+                <SortGrip />
+                <button
+                  type="button"
+                  className={s.name}
+                  aria-pressed={chosen}
+                  aria-label={name}
+                  onClick={() => tools.choose(layer.id)}
+                  onKeyDown={(event) => {
+                    const to = index + (event.key === "ArrowUp" ? -1 : 1);
+                    if (!event.altKey || !/^Arrow(Up|Down)$/.test(event.key) || !shown[to]) return;
+                    event.preventDefault();
+                    move(index, to);
+                  }}
+                >
+                  <Thumb layer={layer} picture={picture} />
+                  <span className={s.title}>{name}</span>
+                  {layer.kind === "area" ? (
+                    <span className={s.filters}>{namesOf(chain, layer.id)}</span>
+                  ) : null}
+                </button>
+              </div>
+              <IconButton
+                icon={layer.hidden ? "eyeOff" : "eye"}
+                tip=""
+                label={`${layer.hidden ? "Show" : "Hide"} ${name}`}
+                onClick={() => tools.change(layer.id, { hidden: !layer.hidden })}
+              />
+              <IconButton
+                icon="trash"
+                tip=""
+                data-danger
+                label={`Remove ${name}`}
+                onClick={() => {
+                  tools.remove(layer.id);
+                  listRef.current?.querySelector<HTMLElement>("[data-picture]")?.focus();
+                }}
+              />
+            </li>
+          );
+        })}
+      </ol>
+      <div className={s.row} data-chosen={!active}>
+        <button
+          type="button"
+          data-picture
+          className={s.name}
+          aria-pressed={!active}
+          aria-label="Picture"
+          onClick={() => tools.choose(null)}
+        >
+          <Thumb picture={picture} />
+          <span className={s.title}>Picture</span>
+          <span className={s.filters}>{namesOf(chain, undefined)}</span>
+        </button>
+      </div>
+      {active ? (
+        <Field label="Opacity">
+          <RangeControl
+            label="Opacity"
+            value={Math.round((active.opacity ?? 1) * 100)}
+            min={0}
+            max={100}
+            onChange={(opacity) => tools.change(active.id, { opacity: opacity / 100 })}
+          />
+        </Field>
+      ) : null}
+      <div className={s.adds}>
+        <Button variant="solid" onClick={onOpenFilters}>
+          {areaId ? `Filters of ${filtersOf}` : "Filters of the picture"}
+        </Button>
+        <Button disabled={tools.isFull} onClick={tools.addPaint}>
+          Add paint
+        </Button>
+        <Button disabled={tools.isFull} onClick={() => tools.addText()}>
+          Add text
+        </Button>
+      </div>
+      {layers.some(({ kind }) => kind === "area") ? null : (
+        <p className={s.note}>
+          The filter brush, among the tools on the picture, paints an area with filters of its own.
+        </p>
+      )}
+    </div>
+  );
+};

@@ -1,11 +1,13 @@
 import { useEffect, useRef, type KeyboardEvent, type PointerEvent } from "react";
 import { animate, createSpring, hasMotion } from "@src/ui/spring";
 import { textAt, textBox, type Layer, type Stroke } from "utils/layers";
-import type { LayerTools } from "./useLayerTools";
+import type { LayerTools, Tool } from "./useLayerTools";
 import s from "./styles.module.css";
 
 /** Closer points than this, in CSS pixels, add nothing that shows. */
 const SPACING = 1.5;
+/** Of an area where it is shown by itself, as in the list of layers. */
+const AREA_COLOR = "#808080";
 const IS_MAC = /Mac/.test(navigator.platform);
 const round = (value: number) => Math.round(value * 10_000) / 10_000;
 
@@ -86,14 +88,15 @@ export const DrawSurface = ({ tools, aspect }: { tools: LayerTools; aspect: numb
     return held;
   };
 
-  const startStroke = (event: PointerEvent, kind: Stroke["kind"]) => {
-    const target = tools.paintTarget(kind);
+  const startStroke = (event: PointerEvent, held: Exclude<Tool, "move" | "text">) => {
+    const target = tools.paintTarget(held);
+    const kind: Stroke["kind"] = held === "area" ? "brush" : held;
     if (!target) return;
     const { x, y, box } = placeOf(event);
     const sticker = kind === "sticker";
     const shape = kind === "line" || kind === "box";
     const look = {
-      ...(finish && kind !== "eraser" ? { finish } : {}),
+      ...(finish && kind !== "eraser" && target.kind === "paint" ? { finish } : {}),
       ...(sticker ? { shape: tools.shape, turn: round((Math.random() - 0.5) * 0.7) } : {}),
     };
     const start = [round(x - target.x), round(y - target.y)];
@@ -101,7 +104,13 @@ export const DrawSurface = ({ tools, aspect }: { tools: LayerTools; aspect: numb
     let last = event as { clientX: number; clientY: number };
     const update = () => {
       if (heldRef.current)
-        heldRef.current.next = tools.withStroke(target, { kind, color, size, points, ...look });
+        heldRef.current.next = tools.withStroke(target, {
+          kind,
+          color: target.kind === "area" ? AREA_COLOR : color,
+          size,
+          points,
+          ...look,
+        });
       show();
     };
     heldRef.current = {
@@ -178,7 +187,7 @@ export const DrawSurface = ({ tools, aspect }: { tools: LayerTools; aspect: numb
       press(0.8);
       startStroke(event, tool);
     } else if (text) {
-      tools.setActiveId(text.id);
+      tools.choose(text.id);
       startMove(event, text);
     } else if (tool === "text") {
       // Otherwise the press would take focus from the field that opens.

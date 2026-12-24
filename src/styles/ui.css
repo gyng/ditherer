@@ -61,6 +61,8 @@
   /* Motion. Skins from before animated controls set the time to 0. */
   /* The settings beside the picture, and a docked dialog in their place. */
   --ui-column: clamp(368px, 34vw, 440px);
+  /* The menu of panels at the right edge. */
+  --ui-rail: 52px;
   --ui-quick: 140ms;
   --ui-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ui-spring: cubic-bezier(0.3, 1.5, 0.5, 1);

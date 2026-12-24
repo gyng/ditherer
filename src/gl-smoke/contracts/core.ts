@@ -2,7 +2,9 @@ import {
   filterIndex,
   getFilterHistory,
   mixWithInput,
+  runFilterChain,
   serializePalette,
+  type FilterArea,
   type FilterMask,
 } from "@gyng/ditherer-filters";
 import { workerRPC } from "@gyng/ditherer-filters/client";
@@ -330,6 +332,85 @@ export const runMaskBackendAgreement = (): { ok: true } | { ok: false; reason: s
         reason: `${JSON.stringify(mask)} differs at ${off}: gl=${gpu.data[off]} cpu=${cpu.data[off]}`,
       };
   }
+  return { ok: true };
+};
+
+/**
+ * The page and the worker must lay areas the same, also when the filters before are not run again,
+ * and must leave the rest of the picture alone.
+ */
+export const runAreaAgreement = async (): Promise<{ ok: true } | { ok: false; reason: string }> => {
+  const size = 24;
+  const source = makeGradientCanvas(size, size);
+  const pixelsOf = (canvas: { getContext: unknown }) =>
+    (canvas as HTMLCanvasElement)
+      .getContext("2d", { willReadFrequently: true })!
+      .getImageData(0, 0, size, size).data;
+  const across = (y: number, more: Partial<FilterArea> = {}): FilterArea => ({
+    id: String(y),
+    strokes: [{ size: 0.25, points: [0, y, 1, y] }],
+    ...more,
+  });
+  const [low, high] = [across(0.75), across(0.25, { opacity: 0.5 })];
+  const steps = [
+    { id: "base", filter: "Grayscale" },
+    { id: "low-1", filter: "Invert", area: low },
+    { id: "low-2", filter: "Grayscale", area: low },
+    { id: "high", filter: "Invert", area: high },
+  ];
+  const optionsOf = (name: string) => {
+    const options: Record<string, unknown> = { ...filterIndex[name].defaults };
+    delete options.palette;
+    return { ...options, _webglAcceleration: false };
+  };
+  const chain = steps.map((step) => ({ ...step, options: optionsOf(step.filter) }));
+  const flags = { linearize: false, wasmAcceleration: false, webglAcceleration: false };
+  const run = (from: HTMLCanvasElement, startIndex: number, retainStepCanvases: boolean) =>
+    runFilterChain(from, chain, flags, { startIndex, source, retainStepCanvases });
+  const inWorker = (from: Uint8ClampedArray, startIndex: number) =>
+    workerRPC({
+      imageData: from.slice().buffer,
+      sourceData: pixelsOf(source).slice().buffer,
+      width: size,
+      height: size,
+      chain: chain.slice(startIndex).map(({ filter, ...step }) => ({
+        ...step,
+        filterName: filter,
+        displayName: filter,
+      })),
+      frameIndex: 0,
+      isAnimating: false,
+      ...flags,
+      convertGrayscale: false,
+      prevOutputs: {},
+      prevInputs: {},
+      emaMaps: {},
+      degaussFrame: -2147483648,
+    }).then((result) => new Uint8ClampedArray(result.imageData));
+
+  const whole = await run(source, 0, true);
+  const expected = pixelsOf(whole.canvas).slice();
+  const base = whole.steps[0].canvas as HTMLCanvasElement;
+  const others: [string, Uint8ClampedArray][] = [
+    ["without kept steps", pixelsOf((await run(source, 0, false)).canvas)],
+    ["resumed", pixelsOf((await run(base, 1, true)).canvas)],
+    ["worker", await inWorker(pixelsOf(source), 0)],
+    ["worker, resumed", await inWorker(pixelsOf(base), 1)],
+  ];
+  for (const [name, pixels] of others) {
+    const off = expected.findIndex((value, index) => Math.abs(value - pixels[index]) > 1);
+    if (off >= 0)
+      return {
+        ok: false,
+        reason: `${name} differs at ${off}: ${pixels[off]}, not ${expected[off]}`,
+      };
+  }
+  // The middle row is in no area, and the lower one is.
+  const row = (data: Uint8ClampedArray, y: number) =>
+    data.slice(y * size * 4, (y + 1) * size * 4).join();
+  const plain = pixelsOf(base);
+  if (row(expected, 12) !== row(plain, 12)) return { ok: false, reason: "Changed outside an area" };
+  if (row(expected, 18) === row(plain, 18)) return { ok: false, reason: "No change in an area" };
   return { ok: true };
 };
 

@@ -152,7 +152,7 @@
   flex-direction: column;
   width: 264px;
   max-height: 100%;
-  padding: 8px 12px 0 24px;
+  padding: 8px 12px;
   overflow: hidden auto;
   overscroll-behavior: contain;
   transform-origin: 0 100%;
@@ -169,8 +169,6 @@
 
 .text {
   padding-bottom: 8px;
-  margin-bottom: 8px;
-  border-bottom: 1px solid var(--ui-line);
 }
 
 .words {
@@ -253,50 +251,6 @@
 
 .color > [data-finish="rainbow"] {
   background-image: conic-gradient(red, #ff0, #0f0, #0ff, #00f, #f0f, red);
-}
-
-.note {
-  padding-block: 6px;
-  color: var(--ui-mute);
-}
-
-.list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-height: var(--ui-row);
-}
-
-.handle {
-  position: relative;
-  display: flex;
-  flex: 1;
-  align-items: center;
-  align-self: stretch;
-  min-width: 0;
-}
-
-.name {
-  flex: 1;
-  align-self: stretch;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--ui-mute);
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.row[data-chosen="true"] .name {
-  color: var(--ui-fg);
-  text-decoration: underline 1px;
-  text-underline-offset: 4px;
 }
 
 /* Stays in view while the rest of the panel scrolls. */

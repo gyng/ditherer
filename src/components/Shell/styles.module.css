@@ -2,13 +2,17 @@
   display: grid;
   /* Apart, as the build drops the areas from a shorthand that has a variable. */
   grid-template-areas:
-    "stage column"
-    "transport transport"
-    "line line";
+    "stage column panels"
+    "transport transport transport"
+    "line line line";
   grid-template-rows: minmax(0, 1fr) auto auto;
-  grid-template-columns: minmax(0, 1fr) var(--ui-column);
+  grid-template-columns: minmax(0, 1fr) var(--ui-column) var(--ui-rail);
   height: 100dvh;
   overflow: hidden;
+}
+
+.shell[data-panel="none"] {
+  grid-template-columns: minmax(0, 1fr) 0 var(--ui-rail);
 }
 
 .stage {
@@ -23,9 +27,59 @@
   grid-area: column;
   min-height: 0;
   /* Room on the left for the grips and for a lifted row. */
-  padding: 24px 24px 24px 36px;
+  padding: 24px 12px 24px 36px;
   overflow: hidden auto;
   overscroll-behavior: contain;
+  animation: panel-in calc(var(--ui-quick) * 1.4) var(--ui-ease);
+}
+
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    translate: 12px 0;
+  }
+}
+
+.panels {
+  grid-area: panels;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding-top: 16px;
+}
+
+.panelButton {
+  width: 36px;
+  height: 36px;
+  min-height: 0;
+  border-radius: var(--ui-radius);
+  color: var(--ui-mute);
+}
+
+.panelButton svg {
+  transition: scale var(--ui-bounce);
+}
+
+.panelButton:hover:not(:disabled),
+.panelButton[aria-expanded="true"] {
+  color: var(--ui-fg);
+}
+
+.panelButton[aria-expanded="true"] {
+  background: var(--ui-fill);
+}
+
+.panelButton[aria-expanded="true"] svg {
+  scale: 1.12;
+}
+
+.panelButton:active svg {
+  scale: 0.8;
+}
+
+.areaChoice {
+  margin-bottom: 12px;
 }
 
 /* A docked dialog is right on top of the column, so nothing else moves. */
@@ -270,13 +324,33 @@
     grid-template:
       "stage" minmax(120px, 46dvh)
       "transport" auto
+      "panels" auto
       "column" minmax(0, 1fr)
       "line" auto / minmax(0, 1fr);
     height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   }
 
+  .shell[data-panel="none"] {
+    grid-template:
+      "stage" minmax(0, 1fr)
+      "transport" auto
+      "panels" auto
+      "line" auto / minmax(0, 1fr);
+  }
+
   .column {
     padding: 8px 16px;
+  }
+
+  .panels {
+    flex-direction: row;
+    justify-content: flex-end;
+    padding: 4px 12px 0;
+  }
+
+  .panelButton {
+    width: 44px;
+    height: 44px;
   }
 
   .transport {

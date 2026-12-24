@@ -4,10 +4,11 @@ import filterReducer, {
   ChainEntry,
   type FilterReducerAction,
   type FilterReducerState,
+  type StepTime,
 } from "reducers/filters";
 import type { Resolutions } from "utils/adaptiveResolution";
 import { glintAt } from "utils/bling";
-import { drawLayers, type Layer } from "utils/layers";
+import { areasOf, drawLayers, onPicture, type Layer } from "utils/layers";
 import { serializeOptions } from "utils/serializeOptions";
 import {
   SCALING_ALGORITHM,
@@ -123,6 +124,21 @@ type AnimationParams = { inputCanvas: HTMLCanvasElement | null; fps: number };
 /** How long a run may go on after its setting has changed. */
 const SUPERSEDED_MS = 2500;
 
+const sameLayers = (one: Layer[], other: Layer[]) =>
+  one.length === other.length && one.every((layer, index) => layer === other[index]);
+
+type Areas = ReturnType<typeof areasOf>;
+/** The filters that are on, without those of an area that does not show. */
+const runnableEntries = (chain: ChainEntry[], areas: Areas) =>
+  chain.filter(
+    ({ enabled, filter, area }) =>
+      enabled && typeof filter?.func === "function" && (!area || areas.has(area)),
+  );
+const areaFor = (entry: ChainEntry, areas: Areas) => {
+  const area = entry.area && areas.get(entry.area);
+  return area ? { area } : {};
+};
+
 export const FilterProvider = ({ children }: { children: ReactNode }) => {
   const [state, dispatch] = useReducer(
     filterReducer as React.Reducer<FilterReducerState, FilterReducerAction>,
@@ -133,6 +149,8 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
   const emaMapRef = useRef<Map<string, Float32Array>>(new Map());
   const providerUnmountedRef = useRef(false);
   const cachedChainOrderRef = useRef<string>("");
+  const drawnAreasRef = useRef<Areas>(new Map());
+  const drawnPaintRef = useRef<Layer[]>([]);
   const sourceCanvasIdsRef = useRef<WeakMap<object, number>>(new WeakMap());
   const nextSourceCanvasIdRef = useRef(1);
   const frameCountRef = useRef(0);
@@ -744,6 +762,8 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     cacheOutputs = true,
     expectedGeneration?: number,
     time = videoTimeOf(curState),
+    areas = areasOf(curState.layers),
+    source: HTMLCanvasElement | OffscreenCanvas | null = null,
   ) => {
     const stagedOutputs = new Map<string, HTMLCanvasElement>();
     const ownedRunOutputs = new Set<HTMLCanvasElement>();
@@ -753,6 +773,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       displayName: entry.displayName,
       resolution: resolutionOf(entry),
       ...mixNow(entry, time),
+      ...areaFor(entry, areas),
       ...(entry.filter.options ? { options: entry.filter.options } : {}),
     }));
     const libraryTemporalState: TemporalFilterState = {
@@ -779,6 +800,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
           hasVideoInput: !!curState.video,
           degaussFrame: degaussFrameRef.current,
           startIndex: startIdx,
+          ...(source ? { source } : {}),
           dispatch: dispatchOverride,
           temporalState: libraryTemporalState,
           resolveOptions: (_entry, index) => optionsNow(enabledEntries[index], time),
@@ -885,7 +907,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     const curState = stateRef.current;
     const sourceFrameToken = curState.inputFrameToken ?? 0;
     const sourceTime = curState.time ?? 0;
-    const chain = curState.chain;
+    const chain = curState.areaDraft ? [...curState.chain, curState.areaDraft] : curState.chain;
     const layers = curState.layersDraft ?? curState.layers;
     const isAnimating = Boolean(
       animLoopRef.current != null ||
@@ -904,15 +926,27 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       sourceCanvasId,
       chain.map((e) => e.id + (e.enabled ? "1" : "0") + resolutionOf(e)).join(","),
     ].join("|");
-    if (chainKey !== cachedChainOrderRef.current) {
+    // Paint and text change the picture under every filter.
+    const paint = onPicture(layers);
+    const samePaint = sameLayers(paint, drawnPaintRef.current);
+    drawnPaintRef.current = paint;
+    if (chainKey !== cachedChainOrderRef.current || !samePaint) {
       clearCachedOutputs();
       cachedChainOrderRef.current = chainKey;
     }
 
     let canvas = input;
-    const stepTimes: { name: string; ms: number; backend?: string }[] = [];
+    const stepTimes: StepTime[] = [];
 
-    const enabledEntries = chain.filter((e) => e.enabled && typeof e.filter?.func === "function");
+    const areas = areasOf(layers);
+    const enabledEntries = runnableEntries(chain, areas);
+    // What comes after a changed area shows it too.
+    const drawnAreas = drawnAreasRef.current;
+    const changedArea = chain.findIndex(
+      ({ area }) => area && areas.get(area) !== drawnAreas.get(area),
+    );
+    drawnAreasRef.current = areas;
+    if (changedArea >= 0) evictCachedOutputsFromChainIndex(changedArea, chain);
 
     const reduced = enabledEntries.some((entry) => resolutionOf(entry) < (entry.resolution ?? 1));
 
@@ -921,7 +955,9 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     if (!isAnimating && enabledEntries.length > 1) {
       for (let i = enabledEntries.length - 1; i >= 0; i--) {
         const cached = cachedOutputsRef.current.get(enabledEntries[i].id);
-        if (cached) {
+        const { area } = enabledEntries[i];
+        // In the middle of an area it would not be known what lies below.
+        if (cached && !(area && enabledEntries[i + 1]?.area === area)) {
           canvas = cached;
           pinnedPrefixCanvas = cached;
           pinCachedCanvas(cached);
@@ -930,7 +966,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
             // It did not run again, so show what it last took.
             const name = enabledEntries[j].displayName;
             const last = curState.stepTimes?.[j];
-            stepTimes.push(last?.name === name ? last : { name, ms: 0 });
+            stepTimes.push(last?.name === name ? last : { id: enabledEntries[j].id, name, ms: 0 });
           }
           break;
         }
@@ -944,11 +980,15 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     };
 
     let preprocessingCanvas: HTMLCanvasElement | null = null;
-    if (startIdx === 0 && curState.convertGrayscale) {
-      const maybeGrayscale = grayscale.func(canvas);
+    /** What areas start from, when earlier filters are not run again. */
+    let source: HTMLCanvasElement | OffscreenCanvas | null =
+      startIdx > 0 && enabledEntries.slice(startIdx).some(({ area }) => area) ? input : null;
+    if ((startIdx === 0 || source) && curState.convertGrayscale) {
+      const maybeGrayscale = grayscale.func(input);
       if (maybeGrayscale instanceof HTMLCanvasElement) {
-        if (maybeGrayscale !== canvas) preprocessingCanvas = maybeGrayscale;
-        canvas = maybeGrayscale;
+        if (maybeGrayscale !== input) preprocessingCanvas = maybeGrayscale;
+        if (source) source = maybeGrayscale;
+        else canvas = maybeGrayscale;
       }
     }
     let preprocessingReleased = false;
@@ -987,7 +1027,15 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
           options: serializeOptions(optionsNow(e, time)),
           resolution: resolutionOf(e),
           ...mixNow(e, time),
+          ...areaFor(e, areas),
         }));
+        const sourceContext = source?.getContext("2d", { willReadFrequently: true }) as
+          | CanvasRenderingContext2D
+          | OffscreenCanvasRenderingContext2D
+          | null
+          | undefined;
+        const sourceData = sourceContext?.getImageData(0, 0, canvas.width, canvas.height).data
+          .buffer as ArrayBuffer | undefined;
 
         const serializedPrevOutputs: Record<string, ArrayBuffer> = {};
         for (const entry of entriesToRun) {
@@ -1015,6 +1063,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
         }
 
         const transfers: ArrayBuffer[] = [imageData.data.buffer];
+        if (sourceData) transfers.push(sourceData);
         for (const buf of Object.values(serializedPrevOutputs)) transfers.push(buf);
         for (const buf of Object.values(serializedPrevInputs)) transfers.push(buf);
         for (const buf of Object.values(serializedEmaMaps)) transfers.push(buf);
@@ -1022,6 +1071,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
         workerRequest = workerRPC(
           {
             imageData: imageData.data.buffer,
+            ...(sourceData ? { sourceData } : {}),
             width: canvas.width,
             height: canvas.height,
             chain: chainConfig,
@@ -1188,6 +1238,9 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
             undefined,
             true,
             processingGeneration,
+            undefined,
+            areas,
+            source,
           );
           if (processingGeneration !== processingGenerationRef.current) {
             discardStagedOutputs(fallback.stagedOutputs, canvas);
@@ -1239,6 +1292,9 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
             undefined,
             true,
             processingGeneration,
+            undefined,
+            areas,
+            source,
           );
           if (processingGeneration !== processingGenerationRef.current) {
             discardStagedOutputs(result.stagedOutputs, canvas);
@@ -1426,9 +1482,8 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
         }
       }
 
-      const enabledEntries = exportState.chain.filter(
-        (e) => e.enabled && typeof e.filter?.func === "function",
-      );
+      const areas = areasOf(exportState.layers);
+      const enabledEntries = runnableEntries(exportState.chain, areas);
       const result = await filterOnMainThread(
         canvas,
         enabledEntries,
@@ -1441,6 +1496,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
         undefined,
         // It draws without the video itself, but at a place in it.
         videoTimeOf({ video: stateRef.current.video, time }),
+        areas,
       );
       resultCanvas = result.canvas;
       session.frameIndex += 1;
@@ -1739,7 +1795,14 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     },
     copyChainToClipboard: () => {
       try {
-        const json = serializeStateJson(stateRef.current);
+        const { chain, activeIndex } = stateRef.current;
+        const json = serializeStateJson(
+          stateRef.current,
+          false,
+          false,
+          false,
+          chain[activeIndex]?.area,
+        );
         navigator.clipboard.writeText(json);
       } catch (e) {
         console.warn("Failed to copy chain:", e);
@@ -1768,11 +1831,19 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       return `${window.location.origin}${getShareUrl(window.location.pathname, search, hash)}`;
     },
     exportState: (filterState, options) =>
-      serializeStateJson(filterState, true, options?.forUndo, options?.withLayers),
-    setLayers: (layers, draft = false) => {
-      supersedeRun();
-      const frameToken = ++videoFrameTokenRef.current;
-      dispatch({ type: "SET_LAYERS", layers, draft, frameToken });
+      serializeStateJson(filterState, true, options?.forUndo, options?.withLayers, options?.area),
+    setLayers: (layers, draft = false, area) => {
+      const { layers: kept, layersDraft } = stateRef.current;
+      // An area is laid over the result, so the picture and the other filters stay as they are.
+      const samePicture = sameLayers(onPicture(layersDraft ?? kept), onPicture(layers));
+      if (!samePicture) supersedeRun();
+      dispatch({
+        type: "SET_LAYERS",
+        layers,
+        draft,
+        ...(area ? { area } : {}),
+        ...(samePicture ? {} : { frameToken: ++videoFrameTokenRef.current }),
+      });
     },
     setGlint: (glint) =>
       dispatch({ type: "SET_GLINT", glint, frameToken: ++videoFrameTokenRef.current }),

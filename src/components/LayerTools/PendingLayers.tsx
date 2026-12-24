@@ -24,7 +24,7 @@ export const PendingLayers = ({
     canvas.width = Math.max(1, width * scale);
     canvas.height = Math.max(1, height * scale);
     const context = canvas.getContext("2d");
-    if (context) drawLayers(context, layers, { changing: true });
+    if (context) drawLayers(context, layers, { changing: true, areas: true });
   }, [layers, isPending]);
   return isPending ? (
     <canvas ref={canvasRef} className={s.pending} data-pending aria-hidden="true" />

@@ -20,6 +20,12 @@ const openTools = async (page: Page) => {
   return page.getByRole("toolbar", { name: "Paint and text" });
 };
 
+const openLayers = (page: Page) =>
+  page
+    .getByRole("navigation", { name: "Panels" })
+    .getByRole("button", { name: "Layers", exact: true })
+    .click();
+
 const stroke = async (
   page: Page,
   from: [number, number],
@@ -43,7 +49,7 @@ test("paint shows through the filters, and each stroke is a step to undo", async
   const pixels = () => canvasPixels(result(page));
   const blank = await pixels();
   const tools = await openTools(page);
-  await tools.getByRole("button", { name: "Layers" }).click();
+  await openLayers(page);
   await stroke(page, [0.2, 0.7], [0.8, 0.8]);
   await expect(layerNames(page)).toHaveText(["Paint 1"]);
   await expect.poll(pixels).not.toBe(blank);
@@ -67,6 +73,7 @@ test("text goes where the picture is clicked, and is written in the panel", asyn
   await page.locator("[data-draws]").click();
   await expect(page.getByRole("textbox", { name: "Text", exact: true })).toBeFocused();
   await page.keyboard.type("Hello");
+  await openLayers(page);
   await expect(layerNames(page)).toHaveText(["Hello"]);
   await expectAccessible(page, "paint and text");
   await expect.poll(pixels).not.toBe(blank);
@@ -76,7 +83,7 @@ test("text goes where the picture is clicked, and is written in the panel", asyn
   await page.getByRole("button", { name: "Remove Hello" }).click();
   await expect(layerNames(page)).toHaveCount(0);
 
-  await page.keyboard.press("Escape");
+  await page.locator("[data-draws]").press("Escape");
   await expect(page.locator("[data-draws]")).toHaveCount(0);
   await expect(tools.getByRole("button")).toBeFocused();
 });
@@ -163,6 +170,7 @@ test("Bling it moves on the picture, and its export loops without a seam", async
   const tools = await openTools(page);
   await tools.getByRole("button", { name: "Stickers" }).click();
   await page.getByRole("button", { name: "Bling it", exact: true }).click();
+  await openLayers(page);
   await expect(layerNames(page)).toHaveText(["Bling"]);
   await expect.poll(pixels).not.toBe(blank);
   const first = await pixels();
@@ -200,6 +208,7 @@ test("what is painted after Bling it stays when it is pressed again", async ({ p
   await tools.getByRole("button", { name: "Stickers", exact: true }).click();
   const bling = page.getByRole("button", { name: "Bling it", exact: true });
   await bling.click();
+  await openLayers(page);
   await expect(layerNames(page)).toHaveText(["Bling"]);
   await tools.getByRole("button", { name: "Brush", exact: true }).click();
   await stroke(page, [0.5, 0.5], [0.7, 0.5]);

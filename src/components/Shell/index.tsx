@@ -5,7 +5,7 @@ import { ChainColumn } from "components/ChainColumn";
 import LooksBrowser from "components/LooksBrowser";
 import SaveAs from "components/SaveAs";
 import { useFilter } from "context/useFilter";
-import { Button, IconButton } from "@src/ui";
+import { Button, Field, IconButton, Select } from "@src/ui";
 import { Icon } from "@src/ui/Icon";
 import { BarActions } from "./BarActions";
 import { useCommands, type ShellDialog, type ShellView } from "./commands";
@@ -23,7 +23,10 @@ import { actualSize, Readout, type Shown } from "./Readout";
 import { SettingsDialog } from "./SettingsDialog";
 import { SeekBar } from "./SeekBar";
 import { LayerTools } from "components/LayerTools";
+import { LayersPanel } from "components/LayerTools/LayersPanel";
+import { layerName } from "utils/layers";
 import { useLayerTools } from "components/LayerTools/useLayerTools";
+import { PanelMenu, type Panel } from "./PanelMenu";
 import { Stage } from "./Stage";
 import { Transport } from "./Transport";
 import { Wordmark } from "./Wordmark";
@@ -55,6 +58,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
     localStorage.getItem(VIEW_KEY) === "side" ? "side" : "output",
   );
   const [timings, setTimings] = useState(() => localStorage.getItem(TIMINGS_KEY) === "on");
+  const [panel, setPanel] = useState<Exclude<Panel, "mixer"> | null>("filters");
   const [dialog, setDialog] = useState<ShellDialog | null>(null);
   const [looksQuery, setLooksQuery] = useState("");
   const [dropping, setDropping] = useState(false);
@@ -186,7 +190,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
     // Those of another chain would sit beside the wrong names.
     stepTimes: namesOf(slowedTimes) === namesOf(state.stepTimes) ? slowedTimes : state.stepTimes,
     showTimings: timings,
-    slowStep: useSteady({ place: slowStep.place, ms: slowStep.ms }),
+    slowStep: useSteady({ id: slowStep.id, ms: slowStep.ms }),
     autoResolutions: app.adaptive.resolutions,
     onOpenAudio: app.audio.openFilter,
     onFindLooks: (filterName: string) => {
@@ -198,9 +202,6 @@ const Shell = ({ app }: { app: ShellApp }) => {
   const bar = useSteady({
     commands,
     onSlideshow: app.slideshow.show,
-    onMixer: app.audio.editing === "chain" ? app.audio.close : app.audio.openChain,
-    mixerOpen: app.audio.editing === "chain",
-    hasFilters: !editor.isEmpty,
     onExport: exporting.show,
     canExport: Boolean(state.outputImage),
     apply: app.applying ? "busy" : canApply ? "ready" : "none",
@@ -209,7 +210,22 @@ const Shell = ({ app }: { app: ShellApp }) => {
     onMenu: (open: boolean) => openMenu(open),
     menuStart,
   } as const);
-  const columnRef = useDockBottom<HTMLElement>();
+  const panelsRef = useDockBottom<HTMLElement>();
+  const { audio } = app;
+  const shownPanel: Panel | null = audio.editing ? "mixer" : panel;
+  const openPanel = useSteady({
+    open: (next: Panel) => {
+      if (audio.editing) audio.close();
+      if (next === "mixer") {
+        if (!audio.editing) audio.openChain();
+        return;
+      }
+      // Docked over the column, it would hide what was asked for.
+      if (dialog === "settings") closeDialog();
+      setPanel(audio.editing || next !== panel ? next : null);
+    },
+  }).open;
+  const areas = tools.layers.filter(({ kind }) => kind === "area");
   const steadyZoom = useSteady(zoom);
   const scales = useSteadyTree(
     commands.filter((command) => /^(input|output)-scale$/.test(command.id)),
@@ -219,6 +235,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
   return (
     <div
       className={s.shell}
+      data-panel={panel ?? "none"}
       onDragStart={(event) => {
         // One that is stopped, as on the picture, never ends either.
         if (!event.defaultPrevented) ownDragRef.current = true;
@@ -263,9 +280,51 @@ const Shell = ({ app }: { app: ShellApp }) => {
         <StageMenu menu={stageMenu} commands={commands} />
       </main>
 
-      <aside ref={columnRef} className={s.column} data-part="panel" aria-label="Filters">
-        <ChainColumn {...column} />
-      </aside>
+      {panel ? (
+        <aside
+          key={panel}
+          className={s.column}
+          data-part="panel"
+          aria-label={panel === "layers" ? "Layers" : "Filters"}
+        >
+          {panel === "layers" ? (
+            <LayersPanel
+              tools={tools}
+              chain={state.chain}
+              picture={editor.inputCanvas}
+              onOpenFilters={() => setPanel("filters")}
+            />
+          ) : (
+            <>
+              {areas.length > 0 ? (
+                <div className={s.areaChoice}>
+                  <Field label="Filters of">
+                    <Select
+                      label="Filters of"
+                      value={tools.areaId ?? ""}
+                      onChange={(id) => tools.choose(id || null)}
+                      options={[
+                        { value: "", label: "The picture" },
+                        ...areas.map((layer) => ({
+                          value: layer.id,
+                          label: layerName(layer, tools.layers),
+                        })),
+                      ]}
+                    />
+                  </Field>
+                </div>
+              ) : null}
+              <ChainColumn {...column} />
+            </>
+          )}
+        </aside>
+      ) : null}
+      <PanelMenu
+        rootRef={panelsRef}
+        open={shownPanel}
+        onOpen={openPanel}
+        canMix={!editor.isEmpty}
+      />
 
       {state.video ? <Transport video={app.video} stopLive={app.media.stopLive} /> : null}
 

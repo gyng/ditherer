@@ -1,6 +1,6 @@
 import { useRef } from "react";
 
-type Step = { name: string; ms: number };
+type Step = { id?: string; name: string; ms: number };
 
 const SMOOTHING = 0.1;
 /** Another step has to be this much slower to take over, so the mark does not jump. */
@@ -44,7 +44,7 @@ export const describeSlowSteps = ({ steps, averages }: Track) => {
   ].join("\n");
 };
 
-/** While the video is slow: the one to blame, by its place among the filters that are on. */
+/** While the video is slow: the one to blame. */
 export const useSlowStep = (slow: boolean, steps: Step[] | null | undefined) => {
   const trackRef = useRef<Track | null>(null);
   const seenRef = useRef<Step[] | null>(null);
@@ -54,7 +54,7 @@ export const useSlowStep = (slow: boolean, steps: Step[] | null | undefined) => 
   }
   const track = trackRef.current;
   const textRef = useRef({ text: "", names: "", at: 0, averages: [] as number[] });
-  if (!slow || !track || !steps?.length) return { place: null, tip: "", ms: 0 };
+  if (!slow || !track || !steps?.length) return { id: null, tip: "", ms: 0 };
   const { text, names, at } = textRef.current;
   const now = performance.now();
   // Often enough to be right, and seldom enough to be read.
@@ -67,7 +67,7 @@ export const useSlowStep = (slow: boolean, steps: Step[] | null | undefined) => 
     };
   const { culprit } = track;
   return {
-    place: culprit,
+    id: culprit === null ? null : (steps[culprit]?.id ?? null),
     tip: textRef.current.text,
     ms: culprit === null ? 0 : Math.round(textRef.current.averages[culprit]),
   };
