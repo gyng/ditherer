@@ -78,7 +78,7 @@ test("an agent finds, previews, sets, changes and undoes filters", async ({ page
 
   await runCommand(page, "WebMCP");
   await expect(menu(page)).toHaveCount(0);
-  await expect(page.getByRole("dialog")).toContainText("15 tools are ready");
+  await expect(page.getByRole("dialog")).toContainText("17 tools are ready");
   expect(errors).toEqual([]);
 });
 
@@ -233,4 +233,87 @@ test("an agent animates frame by frame", async ({ page }) => {
   });
   expect(drawn.layers.filter(({ frame }) => frame === undefined)).toHaveLength(1);
   expect(await run(page, "setFrames", { stop: true })).toMatchObject({ animation: null });
+});
+
+/** Of the result, as red, green, blue and alpha. */
+const pixel = (page: Page, x: number, y: number) =>
+  result(page).evaluate(
+    (canvas: HTMLCanvasElement, [x, y]) => [
+      ...canvas.getContext("2d")!.getImageData(x, y, 1, 1).data,
+    ],
+    [x, y] as const,
+  );
+
+test("an agent repeats, cuts, marks a filter area and crops", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openReady(page);
+  const red = [255, 0, 0, 255];
+  const white = [255, 255, 255, 255];
+  await run(page, "newCanvas", { width: 40, height: 40, color: "#ffffff" });
+  await run(page, "setChain", { filters: [{ name: "Invert", enabled: false }] });
+  const dot = (x: number, y: number) => ({ tool: "pencil", color: "#ff0000", points: [[x, y]] });
+  await run(page, "draw", {
+    strokes: [dot(2.5, 3.5), dot(10.5, 3.5)],
+    symmetry: { across: true, down: true },
+  });
+  expect(await pixel(page, 2, 3)).toEqual(red);
+  expect(await pixel(page, 37, 3)).toEqual(red);
+  expect(await pixel(page, 37, 36)).toEqual(red);
+
+  // Only what lies between the corners goes.
+  const corners = [
+    [0, 0],
+    [8, 0],
+    [8, 8],
+    [0, 8],
+  ];
+  await run(page, "draw", { strokes: [{ tool: "cut", points: corners }] });
+  expect(await pixel(page, 2, 3)).toEqual(white);
+  expect(await pixel(page, 10, 3)).toEqual(red);
+
+  const { layer } = await run<{ layer: string }>(page, "draw", {
+    layer: "newArea",
+    strokes: [{ tool: "brush", size: 12, points: [[20, 20]] }],
+  });
+  await run(page, "setChain", { area: layer, filters: [{ name: "Invert" }] });
+  expect(await pixel(page, 20, 20)).toEqual([0, 0, 0, 255]);
+  expect(await pixel(page, 4, 20)).toEqual(white);
+  // The rest keeps its own filters, and can be gone back to.
+  await run(page, "setChain", { area: "picture", filters: [{ name: "Grayscale" }] });
+  expect(await run(page, "getCurrentChain")).toMatchObject({
+    chain: [{ name: "Grayscale" }, { name: "Invert", areaId: layer }],
+  });
+  expect(await pixel(page, 20, 20)).toEqual([0, 0, 0, 255]);
+
+  expect(
+    await run(page, "resizePicture", { mode: "crop", x: 10, y: 10, width: 20, height: 16 }),
+  ).toMatchObject({ width: 20, height: 16 });
+  expect(await pixel(page, 10, 10)).toEqual([0, 0, 0, 255]);
+  await run(page, "undo");
+  expect(await run(page, "getCurrentChain")).toMatchObject({ source: { width: 40, height: 40 } });
+  expect(await run(page, "draw", { strokes: [{ tool: "cut", points: [[1, 1]] }] })).toMatchObject({
+    error: expect.stringContaining("three corners"),
+  });
+  expect(errors).toEqual([]);
+});
+
+test("an agent works on the pictures of a project", async ({ page }) => {
+  await openReady(page);
+  await run(page, "newCanvas", { width: 20, height: 20, color: "#ff0000" });
+  expect(await run(page, "setProject", { name: "Set" })).toMatchObject({
+    open: { name: "Set", pictures: ["Canvas"], shown: 1 },
+  });
+  await run(page, "loadMedia", { dataUrl: PIXEL, filename: "dot.png" });
+  expect(await run(page, "setProject")).toMatchObject({
+    open: { pictures: ["Canvas", "dot.png"], shown: 2 },
+    kept: [{ name: "Set", pictures: 2 }],
+  });
+  expect(await run(page, "setProject", { picture: 1 })).toMatchObject({ open: { shown: 1 } });
+  expect(await run(page, "getCurrentChain")).toMatchObject({ source: { width: 20, height: 20 } });
+
+  expect(await run(page, "setProject", { close: true })).toMatchObject({ open: null });
+  await run(page, "newCanvas", { width: 8, height: 8 });
+  expect(await run(page, "setProject", { name: "Set" })).toMatchObject({
+    open: { name: "Set", pictures: ["Canvas", "dot.png"] },
+  });
 });

@@ -1,4 +1,4 @@
-import { areasOf, layerName } from "utils/layers";
+import { areasOf, layerName, type Layer } from "utils/layers";
 import { getFilterHistory, hasTemporalBehavior, validMix } from "@gyng/ditherer-filters";
 import type {
   FilterArea,
@@ -40,10 +40,23 @@ export type WebMCPBindings = {
   /** Waits until a change to the chain is on screen. False if that takes too long. */
   waitForResult?: (previous: FilterState) => Promise<boolean>;
   newCanvas?: (size: { width: number; height: number; color: string | null }) => void;
-  /** What is drawn is kept, and what opens next is another drawing. */
-  beforeOpen?: () => void;
-  /** Names what was opened. */
-  afterOpen?: (filename: string) => void;
+  /** As a person opens one, so that it keeps what is open now. */
+  openFile?: (file: File, volume: number, playbackRate: number) => Promise<void> | undefined;
+  /** One undo step, with the layers for it. */
+  replacePicture?: (picture: HTMLCanvasElement, layers: Layer[]) => void;
+  projects?: {
+    /** `shown` is counted from 0. Null if none is open. */
+    current: () => Promise<{
+      name: string;
+      pictures: { id: string; name: string }[];
+      shown: number;
+    } | null>;
+    /** The kept ones, with the id of their first picture. */
+    list: () => Promise<{ name: string; pictures: number; first: string }[]>;
+    save: (name: string) => Promise<boolean>;
+    open: (id: string) => Promise<boolean>;
+    close: () => Promise<void>;
+  };
   /** Returns false if there is nothing to undo. */
   undo?: () => boolean;
   /** Keeps a playing video at full quality until the returned call. */
@@ -242,7 +255,7 @@ const describeChain = (state: FilterState) =>
       index,
       name: entry.displayName,
       enabled: entry.enabled !== false,
-      ...(area && { area: layerName(area, state.layers) }),
+      ...(area && { area: layerName(area, state.layers), areaId: area.id }),
       strength: Math.round((mix?.strength ?? 1) * 100),
       ...(mix?.mask && { mask: mix.mask }),
       options: Object.fromEntries(
@@ -433,20 +446,37 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
     name: `${TOOL_PREFIX}setChain`,
     title: "Set the filter chain",
     description:
-      "Replace the filters of the picture, or of the painted area that is being edited, with a preset or a list of filters, and wait for the result. All areas share a limit of 16 filters. One undo step.",
+      "Replace the filters of the picture with a preset or a list of filters, and wait for the result. An area painted with draw has filters of its own. All share a limit of 16. One undo step.",
     inputSchema: {
       type: "object",
-      properties: { preset: PRESET_SCHEMA, filters: STEPS_SCHEMA },
+      properties: {
+        preset: PRESET_SCHEMA,
+        filters: STEPS_SCHEMA,
+        area: {
+          type: "string",
+          description:
+            'Id of the area layer whose filters these are, or "picture" for the whole picture. The one that is being edited if left out.',
+        },
+      },
     },
     execute: async (rawArgs) => {
+      const args = (rawArgs || {}) as ChainArgs & { area?: unknown };
       // Read in full first, so that a mistake leaves the editor alone.
-      const steps = readSteps(bindings.getFilterList(), (rawArgs || {}) as ChainArgs);
+      const steps = readSteps(bindings.getFilterList(), args);
       const previous = bindings.getState();
-      const area = previous.chain[previous.activeIndex]?.area;
+      const wanted = args.area === "picture" ? undefined : args.area;
+      const at =
+        args.area === undefined
+          ? previous.activeIndex
+          : previous.chain.findIndex((one) => one.area === wanted);
+      if (at < 0)
+        throw new Error(`No filter area has the id "${String(args.area)}". See getCurrentChain.`);
+      const area = previous.chain[at]?.area;
       const room = MAX_CHAIN_LENGTH - previous.chain.filter((one) => one.area !== area).length;
       if (steps.length > room)
         throw new Error(`There is room for ${room} filters here, as the others are used elsewhere`);
       const actions = bindings.getActions();
+      if (at !== previous.activeIndex) actions.chainSetActive(at);
       steps.forEach(({ name, filter, enabled, mix }, index) => {
         const add = index === 0 ? actions.selectFilter : actions.chainAdd;
         add(name, filter, { enabled, mix });
@@ -516,7 +546,7 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
   {
     name: `${TOOL_PREFIX}undo`,
     title: "Undo",
-    description: "Undo the last change to the filters or layers.",
+    description: "Undo the last change to the filters, layers or size of the picture.",
     inputSchema: { type: "object", properties: {} },
     execute: async () => {
       const previous = bindings.getState();
@@ -535,7 +565,7 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
     name: `${TOOL_PREFIX}loadMedia`,
     title: "Load media into Ditherer",
     description:
-      "Load one image or video from a URL or base64 data URL into Ditherer and update the visible source preview.",
+      "Open one image or video from a URL or base64 data URL. If a project is open, it becomes another picture of that.",
     inputSchema: {
       type: "object",
       properties: {
@@ -582,9 +612,8 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
       } else throw new Error("Provide exactly one of url or dataUrl");
 
       const previousState = bindings.getState();
-      bindings.beforeOpen?.();
-      await actions.loadMediaAsync(file, volume, playbackRate);
-      bindings.afterOpen?.(file.name);
+      if (bindings.openFile) await bindings.openFile(file, volume, playbackRate);
+      else await actions.loadMediaAsync(file, volume, playbackRate);
       await bindings.waitForMediaReady?.({
         inputImage: previousState.inputImage,
         outputImage: previousState.outputImage,

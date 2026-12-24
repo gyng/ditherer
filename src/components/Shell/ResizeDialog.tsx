@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button, Dialog, Field, RadioGroup, Select, Switch, TextField } from "@src/ui";
 import { hasMotion, springEasing } from "@src/ui/spring";
+import { scaled } from "utils/scaled";
 import { cutPicture, reframe, rescale, type Frame } from "utils/reframe";
 import type { Layer } from "utils/layers";
 import { MOST, readSide } from "./NewCanvasDialog";
@@ -23,20 +24,6 @@ const frameOf = (picture: Picture, width: number, height: number, place: number)
   width,
   height,
 });
-
-const scaled = (picture: Picture, width: number, height: number) => {
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const context = canvas.getContext("2d");
-  if (!context) return canvas;
-  // Pixel art keeps its squares when it is made larger.
-  context.imageSmoothingEnabled =
-    Math.max(picture.width, picture.height) > 128 || width < picture.width;
-  context.imageSmoothingQuality = "high";
-  context.drawImage(picture, 0, 0, width, height);
-  return canvas;
-};
 
 /** The old picture and the new edges around it. */
 const Preview = ({
