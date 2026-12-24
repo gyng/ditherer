@@ -161,9 +161,27 @@ export const useHistory = (state: FilterState, actionsRef: RefObject<FilterActio
     setHistoryVersion((version) => version + 1);
   }, [actionsRef]);
 
+  /** The next state is the first step. For opening something else altogether. */
+  const forgetHistory = useCallback(() => {
+    historyRef.current = [];
+    historyIndexRef.current = -1;
+    historyChainStructureRef.current = null;
+    pendingSnapshotRef.current = null;
+    restoredRef.current = true;
+    setHistoryVersion((version) => version + 1);
+  }, []);
+
   const canUndo = historyVersion >= 0 && historyIndexRef.current > 0;
 
   const canRedo = historyVersion >= 0 && historyIndexRef.current < historyRef.current.length - 1;
 
-  return { canUndo, canRedo, restoreHistory, mixFollowsChainRef, restoredRef, forgetLayers };
+  return {
+    canUndo,
+    canRedo,
+    restoreHistory,
+    mixFollowsChainRef,
+    restoredRef,
+    forgetLayers,
+    forgetHistory,
+  };
 };

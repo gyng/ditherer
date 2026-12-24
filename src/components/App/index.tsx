@@ -17,7 +17,8 @@ import { TooltipLayer } from "@src/ui/Tooltip";
 import { withViewTransition } from "@src/ui/viewTransition";
 import { useAdaptiveQuality } from "./useAdaptiveQuality";
 import useSlowFrameWarning from "./useSlowFrameWarning";
-import { useSourceMedia } from "./useSourceMedia";
+import { useAutosave } from "./useAutosave";
+import { useSourceMedia, type SourceMedia } from "./useSourceMedia";
 import { useVideoTransport } from "./useVideoTransport";
 
 import { GLINTS, glintAt } from "utils/bling";
@@ -191,8 +192,15 @@ const App = () => {
   );
 
   const fullscreen = useOutputFullscreen();
-  const { canUndo, canRedo, restoreHistory, mixFollowsChainRef, restoredRef, forgetLayers } =
-    useHistory(state, actionsRef);
+  const {
+    canUndo,
+    canRedo,
+    restoreHistory,
+    mixFollowsChainRef,
+    restoredRef,
+    forgetLayers,
+    forgetHistory,
+  } = useHistory(state, actionsRef);
 
   // Apply saved theme on mount
   useEffect(() => {
@@ -373,6 +381,17 @@ const App = () => {
     setAudioVizVideo(state.video);
   }, [state.video]);
 
+  // Each needs the other: one opens the files, and one knows which was open.
+  const mediaRef = useRef<SourceMedia | null>(null);
+  const [filename, setFilename] = useState<string | null>(null);
+  const autosave = useAutosave({
+    state,
+    actionsRef,
+    outputCanvasRef,
+    filename,
+    openFile: useCallback(async (file: File) => mediaRef.current?.reopenFile(file), []),
+    forgetHistory,
+  });
   const media = useSourceMedia({
     state,
     actions,
@@ -381,7 +400,11 @@ const App = () => {
     outputCanvasRef,
     holdQuality,
     forgetLayers,
+    restoreAtStart: autosave.restoreAtStart,
+    startAnother: autosave.startAnother,
   });
+  mediaRef.current = media;
+  useEffect(() => setFilename(media.inputFilename), [media.inputFilename]);
   const audio = useAudioMapping({ state, actions, actionsRef, mixFollowsChainRef, restoredRef });
   const slideshow = useSlideshow({ state, actions, latestRef, media, audio, fullscreen });
 
@@ -483,6 +506,7 @@ const App = () => {
       fileInputRef: sourceFileInputRef,
       loadFile: media.loadUserFile,
       newCanvas: media.newCanvas,
+      drawings: autosave,
       images: TEST_IMAGE_OPTIONS,
       videos: TEST_VIDEO_OPTIONS,
       loadImage: media.loadTestImageFromSrc,

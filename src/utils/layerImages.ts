@@ -30,6 +30,24 @@ export const addLayerImage = async (file: Blob) => {
   return { id, width, height };
 };
 
+/** One that was kept in this browser, under the id it had. */
+export const keepLayerImage = async (id: string, blob: Blob) => {
+  if (images.has(id)) return;
+  const bitmap = await createImageBitmap(blob);
+  keep(id, bitmap, bitmap.width, bitmap.height);
+  bitmap.close();
+};
+
+const blobs = new WeakMap<HTMLCanvasElement, Promise<Blob | null>>();
+export const layerImageBlob = (id: string) => {
+  const canvas = images.get(id);
+  if (!canvas) return Promise.resolve(null);
+  const blob =
+    blobs.get(canvas) ?? new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+  blobs.set(canvas, blob);
+  return blob;
+};
+
 /** Called when a picture of a project has been read, so that it can be drawn. */
 export const onLayerImage = (listener: (id: string) => void) => {
   listeners.add(listener);

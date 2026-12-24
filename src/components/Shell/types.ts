@@ -1,3 +1,4 @@
+import type { useAutosave } from "components/App/useAutosave";
 import type { useAdaptiveQuality } from "components/App/useAdaptiveQuality";
 import type { AutoVizMode } from "utils/autoViz";
 import type { Dispatch, ReactNode, RefCallback, RefObject, SetStateAction } from "react";
@@ -31,6 +32,8 @@ export interface ShellApp {
     fileInputRef: RefObject<HTMLInputElement | null>;
     loadFile: (file?: File | null) => void;
     newCanvas: (canvas: { width: number; height: number; color: string | null }) => void;
+    /** What was drawn before, kept in this browser. */
+    drawings: ReturnType<typeof useAutosave>;
     images: MediaOption[];
     videos: MediaOption[];
     loadImage: (src: string) => void;

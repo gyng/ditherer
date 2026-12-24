@@ -1,0 +1,96 @@
+.offer {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: calc(100% - 24px);
+  padding: 8px;
+  animation: offer-in calc(var(--ui-quick) * 3) var(--ui-spring);
+}
+
+@keyframes offer-in {
+  from {
+    opacity: 0;
+    translate: 0 12px;
+  }
+}
+
+.what {
+  display: grid;
+}
+
+.what small,
+.open small,
+.note {
+  color: var(--ui-mute);
+}
+
+.picture {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  overflow: hidden;
+  border-radius: var(--ui-radius);
+  background: var(--ui-fill);
+}
+
+.picture img {
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.note {
+  margin: 0 0 16px;
+}
+
+.list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  position: relative;
+}
+
+.item > :last-child {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  background: var(--ui-bg);
+}
+
+.open {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  text-align: left;
+}
+
+.open > span:not(.picture) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.open .picture {
+  width: 100%;
+  height: 120px;
+  margin-bottom: 4px;
+}
+
+.open img {
+  transition: scale var(--ui-bounce);
+}
+
+.open:hover img {
+  scale: 1.04;
+}

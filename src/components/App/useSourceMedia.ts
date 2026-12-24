@@ -26,6 +26,10 @@ type SourceMediaInputs = {
   holdQuality: () => Promise<() => void>;
   /** Clears the layers, also from the undo history. */
   forgetLayers: () => void;
+  /** Brings back what this tab was drawing. False if there is nothing. */
+  restoreAtStart: () => Promise<boolean>;
+  /** Another drawing begins. */
+  startAnother: () => void;
 };
 
 /** Opens files, pasted images, bundled examples and the current result. */
@@ -37,6 +41,8 @@ export const useSourceMedia = ({
   outputCanvasRef,
   holdQuality,
   forgetLayers,
+  restoreAtStart,
+  startAnother,
 }: SourceMediaInputs) => {
   const [preserveInputWidthOnNewMedia, setPreserveInputWidthOnNewMedia] = useState(false);
 
@@ -66,6 +72,9 @@ export const useSourceMedia = ({
   const imageAssetPromiseCacheRef = useRef<Map<string, Promise<HTMLImageElement>>>(new Map());
 
   const pendingLoadedMediaFilterRef = useRef(false);
+
+  const restoreAtStartRef = useRef(restoreAtStart);
+  restoreAtStartRef.current = restoreAtStart;
 
   const withInputLoading = useCallback(
     async (
@@ -170,6 +179,7 @@ export const useSourceMedia = ({
         context.fillStyle = color;
         context.fillRect(0, 0, width, height);
       }
+      startAnother();
       setInputLoadError(null);
       pendingLoadedMediaFilterRef.current = true;
       currentInputIsRandomTestVideoRef.current = false;
@@ -179,7 +189,21 @@ export const useSourceMedia = ({
       setInputFilename("Canvas");
       syncSharedTestMediaUrl(null);
     },
-    [actions, forgetLayers],
+    [actions, forgetLayers, startAnother],
+  );
+
+  /** The file under a drawing that comes back. */
+  const reopenFile = useCallback(
+    (file: File) => {
+      pendingLoadedMediaFilterRef.current = true;
+      currentInputIsRandomTestVideoRef.current = false;
+      const { videoVolume, videoPlaybackRate } = latestRef.current.state;
+      return withInputLoading("LOADING DRAWING", async () => {
+        await actions.loadMediaAsync(file, videoVolume, videoPlaybackRate, { hold: true });
+        setInputFilename(file.name);
+      });
+    },
+    [actions, latestRef, withInputLoading],
   );
 
   useEffect(() => {
@@ -198,6 +222,9 @@ export const useSourceMedia = ({
           target instanceof HTMLTextAreaElement ||
           target instanceof HTMLSelectElement ||
           target.isContentEditable);
+
+      // The text of a spreadsheet comes with a picture of itself.
+      if (isEditableTarget && clipboardData.types.includes("text/plain")) return;
 
       const pastedFile = imageItem.getAsFile();
       if (!pastedFile) return;
@@ -304,17 +331,22 @@ export const useSourceMedia = ({
     if (hasAutoLoadedDefaultMediaRef.current) return;
     if (state.inputImage || state.video) return;
     hasAutoLoadedDefaultMediaRef.current = true;
-    const sharedMedia = initialSharedTestMediaRef.current;
-    if (sharedMedia?.kind === "image") {
-      const src = testAssetUrl("image", sharedMedia.file);
-      loadTestImageFromSrc(src);
-      return;
-    }
-    const src =
-      sharedMedia?.kind === "video"
-        ? testAssetUrl("video", sharedMedia.file)
-        : DEFAULT_TEST_VIDEO_ASSET;
-    void loadTestVideoFromSrc(src);
+    const loadFirst = () => {
+      const sharedMedia = initialSharedTestMediaRef.current;
+      if (sharedMedia?.kind === "image") {
+        const src = testAssetUrl("image", sharedMedia.file);
+        loadTestImageFromSrc(src);
+        return;
+      }
+      const src =
+        sharedMedia?.kind === "video"
+          ? testAssetUrl("video", sharedMedia.file)
+          : DEFAULT_TEST_VIDEO_ASSET;
+      void loadTestVideoFromSrc(src);
+    };
+    void restoreAtStartRef.current().then((restored) => {
+      if (!restored) loadFirst();
+    }, loadFirst);
   }, [loadTestImageFromSrc, loadTestVideoFromSrc, state.inputImage, state.video]);
 
   const loadRandomTestVideo = useCallback(() => {
@@ -476,6 +508,7 @@ export const useSourceMedia = ({
     getNextRandomTestVideoSrc,
     copyOutputToInput,
     newCanvas,
+    reopenFile,
     showLive,
     captureLive,
     stopLive,
