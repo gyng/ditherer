@@ -22,6 +22,7 @@ export const optionTypes = {
   },
   forwardSpeed: {
     type: RANGE,
+    rate: true,
     label: "Cruise Speed",
     range: [-4, 4],
     step: 0.1,
@@ -31,6 +32,7 @@ export const optionTypes = {
   },
   strafeSpeed: {
     type: RANGE,
+    rate: true,
     label: "Strafe Speed",
     range: [-2, 2],
     step: 0.05,
@@ -40,6 +42,7 @@ export const optionTypes = {
   },
   liftSpeed: {
     type: RANGE,
+    rate: true,
     label: "Lift Speed",
     range: [-1, 1],
     step: 0.05,

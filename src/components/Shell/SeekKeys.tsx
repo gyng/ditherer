@@ -26,10 +26,12 @@ export const SeekKeys = ({ video, duration, timeAt }: SeekKeysProps) => {
   const nudgeRef = useRef<{ from: number; at: number; before: Keyframes; after: string } | null>(
     null,
   );
+  const focusAtRef = useRef<number | null>(null);
   // Its place in the list changes when it passes another, so focus goes along.
   useLayoutEffect(() => {
-    const at = nudgeRef.current?.at;
-    if (at === undefined || !groupRef.current?.contains(document.activeElement)) return;
+    const at = focusAtRef.current;
+    focusAtRef.current = null;
+    if (at === null || !groupRef.current?.contains(document.activeElement)) return;
     [...groupRef.current.querySelectorAll<HTMLElement>("button")]
       .find((button) => Math.abs(Number(button.dataset.time) - at) < 0.02)
       ?.focus();
@@ -45,6 +47,7 @@ export const SeekKeys = ({ video, duration, timeAt }: SeekKeysProps) => {
     const at = Math.max(0, Math.min(duration, (goesOn ? last.at : time) + by));
     const next = moveKeys(before, from, at);
     nudgeRef.current = { from, at, before, after: JSON.stringify(next) };
+    focusAtRef.current = at;
     actions.chainSetKeys(entry.id, next);
   };
 

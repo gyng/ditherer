@@ -36,6 +36,7 @@ export const optionTypes = {
   },
   frequency: {
     type: RANGE,
+    rate: true,
     range: [0.1, 4],
     step: 0.1,
     default: 1.2,

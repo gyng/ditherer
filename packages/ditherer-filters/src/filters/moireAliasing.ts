@@ -71,6 +71,7 @@ export const optionTypes = {
   },
   drift: {
     type: RANGE,
+    rate: true,
     range: [0, 4],
     step: 0.05,
     default: 0.25,

@@ -81,7 +81,14 @@ const filter = shaderFilter({
       default: 1.2,
       desc: "How strongly drops bend the picture",
     },
-    speed: { type: RANGE, range: [0, 3], step: 0.1, default: 0.8, desc: "How fast the drops run" },
+    speed: {
+      type: RANGE,
+      rate: true,
+      range: [0, 3],
+      step: 0.1,
+      default: 0.8,
+      desc: "How fast the drops run",
+    },
   },
 });
 

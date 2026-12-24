@@ -147,6 +147,7 @@ export const optionTypes = {
   },
   motion: {
     type: RANGE,
+    rate: true,
     range: [0, 2],
     step: 0.02,
     default: 0.32,

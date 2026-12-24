@@ -103,7 +103,14 @@ export const optionTypes = {
     default: 72,
     desc: "Maximum wall-intersection steps",
   },
-  speed: { type: RANGE, range: [0, 3], step: 0.05, default: 0.65, desc: "Forward flight speed" },
+  speed: {
+    type: RANGE,
+    rate: true,
+    range: [0, 3],
+    step: 0.05,
+    default: 0.65,
+    desc: "Forward flight speed",
+  },
   lightColor: {
     type: COLOR,
     default: [120, 196, 255],

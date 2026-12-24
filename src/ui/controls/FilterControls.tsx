@@ -161,6 +161,7 @@ export const FilterControls = memo(function FilterControls(props: FilterControls
                 min={range.range[0]}
                 max={range.range[1]}
                 step={range.step}
+                rate={range.rate}
                 onChange={set}
               />
             );

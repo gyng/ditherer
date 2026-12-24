@@ -144,6 +144,7 @@ export const optionTypes = {
   },
   rotateSpeed: {
     type: RANGE,
+    rate: true,
     range: [0, 2],
     step: 0.05,
     default: 0.18,

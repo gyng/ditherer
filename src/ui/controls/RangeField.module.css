@@ -33,5 +33,7 @@
 @media (pointer: coarse) {
   .key {
     width: 44px;
+    /* Its touch area reaches into the space around it, which the label needs. */
+    margin-inline: -12px;
   }
 }

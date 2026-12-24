@@ -74,7 +74,14 @@ export const optionTypes = {
     default: 0,
     desc: "How often glyphs get mirrored or rotated for a scrambled rain feel; 0 keeps characters upright",
   },
-  speed: { type: RANGE, range: [1, 20], step: 1, default: 2, desc: "How fast rain streams fall" },
+  speed: {
+    type: RANGE,
+    rate: true,
+    range: [1, 20],
+    step: 1,
+    default: 2,
+    desc: "How fast rain streams fall",
+  },
   trailLength: {
     type: RANGE,
     range: [3, 40],

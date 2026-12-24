@@ -58,6 +58,7 @@ const filter = shaderFilter({
     },
     speed: {
       type: RANGE,
+      rate: true,
       range: [0, 3],
       step: 0.1,
       default: 0.6,

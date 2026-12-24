@@ -89,6 +89,7 @@ export const optionTypes = {
   },
   spin: {
     type: RANGE,
+    rate: true,
     range: [-3, 3],
     step: 0.05,
     default: 0.8,

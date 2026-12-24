@@ -165,6 +165,9 @@ export default defineConfig({
     pool: "threads",
     setupFiles: ["vitest-canvas-mock", "./test/setup.ts"],
     disableConsoleIntercept: true,
+    // Component tests take many times longer on a busy machine.
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
     exclude: [...configDefaults.exclude, "test/e2e/**"],
     coverage: {
       provider: "v8",

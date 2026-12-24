@@ -58,6 +58,23 @@ it("moves only the focused keyframe with the arrow keys, also past another", () 
   expect((document.activeElement as HTMLElement).dataset.time).toBe("1.4");
 });
 
+it("leaves focus on another keyframe that is deleted or changed later", () => {
+  press("ArrowRight");
+  const last = [...container.querySelectorAll("button")].pop()!;
+  last.focus();
+  act(() => {
+    keys = {
+      ...keys,
+      size: [
+        { t: 1.1, v: 5 },
+        { t: 4, v: 9 },
+      ],
+    };
+    render();
+  });
+  expect((document.activeElement as HTMLElement).dataset.time).toBe("4");
+});
+
 it("keeps a keyframe of the same setting that it passes", () => {
   for (let i = 0; i < 21; i += 1) press("ArrowRight");
   expect(keys!.size).toEqual([

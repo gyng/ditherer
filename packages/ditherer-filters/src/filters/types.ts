@@ -70,6 +70,11 @@ export interface RangeOptionDefinition<
 > extends BaseOptionDefinition<TOptions, number> {
   range: number[];
   step?: number;
+  /**
+   * The filter multiplies all the time so far by this. Changing it over a video
+   * would move what already happened, so it cannot have keyframes.
+   */
+  rate?: boolean;
 }
 
 export type BoolOptionDefinition<TOptions extends FilterOptionValues = FilterOptionValues> =

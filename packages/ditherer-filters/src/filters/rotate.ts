@@ -34,6 +34,7 @@ export const optionTypes = {
   },
   spinPerFrame: {
     type: RANGE,
+    rate: true,
     range: [-45, 45],
     step: 0.5,
     default: 2,

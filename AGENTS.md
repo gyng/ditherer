@@ -117,7 +117,7 @@ export default {
 };
 ```
 
-The `optionTypes` declaration drives the UI — the `FilterControls` component reads it and renders the matching control for each option. This is a **data-driven UI** pattern: filters declare what controls they need, the framework renders them. Every option should have a `desc`, shown behind an info icon. A choice in an `ENUM` can have its own `desc`, shown under its name; add one when the name does not explain it.
+The `optionTypes` declaration drives the UI — the `FilterControls` component reads it and renders the matching control for each option. This is a **data-driven UI** pattern: filters declare what controls they need, the framework renders them. Every option should have a `desc`, shown behind an info icon. A choice in an `ENUM` can have its own `desc`, shown under its name; add one when the name does not explain it. Set `rate: true` on a `RANGE` that is multiplied by the frame number, such as a speed: it cannot have keyframes.
 
 **Control types:** `RANGE`, `BOOL`, `ENUM`, `STRING`, `TEXT`, `COLOR`,
 `COLOR_ARRAY`, `CURVE`, `PALETTE`, `ACTION` and `THRESHOLD_MAP_PREVIEW`. Each maps

@@ -89,6 +89,8 @@ it("reads only keyframes that fit the filter", () => {
   });
   expect(validKeyframes({ levels: "soon" }, filter)).toBeNull();
   // Time is multiplied by a speed, so changing one would move the past.
-  const rain = { optionTypes: { speed: { range: [0, 3] } } } as unknown as FilterDefinition;
+  const rain = {
+    optionTypes: { speed: { range: [0, 3], rate: true } },
+  } as unknown as FilterDefinition;
   expect(validKeyframes({ speed: [{ t: 0, v: 1 }] }, rain)).toBeNull();
 });

@@ -9,12 +9,6 @@ export type Keyframes = Record<string, Keyframe[]>;
 /** The strength is not a setting of the filter itself, so no filter can have one by this name. */
 export const STRENGTH = "@strength";
 
-/**
- * Filters multiply all the time so far by these. A change over time would move
- * what already happened, and make the picture jump or run backwards.
- */
-export const canAnimate = (name: string) => !/speed$|^frequency$/i.test(name);
-
 /** Null without a video, or for a live one, which has no place in time to go back to. */
 export const videoTimeOf = ({
   video,
@@ -88,9 +82,9 @@ export const validKeyframes = (value: unknown, filter: FilterDefinition): Keyfra
   if (typeof value !== "object" || value === null) return null;
   const all: Keyframes = {};
   for (const [name, keys] of Object.entries(value)) {
-    if (!Array.isArray(keys) || !canAnimate(name)) continue;
-    const range =
-      name === STRENGTH ? [0, 1] : (filter.optionTypes?.[name] as { range?: number[] })?.range;
+    if (!Array.isArray(keys)) continue;
+    const option = filter.optionTypes?.[name] as { range?: number[]; rate?: boolean } | undefined;
+    const range = name === STRENGTH ? [0, 1] : option?.rate ? undefined : option?.range;
     if (!range) continue;
     const valid = keys
       .filter((key) => isNumber(key?.t) && key.t >= 0 && isNumber(key.v))

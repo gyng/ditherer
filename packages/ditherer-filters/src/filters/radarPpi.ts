@@ -381,6 +381,7 @@ export const optionTypes = {
   },
   sweepSpeed: {
     type: RANGE,
+    rate: true,
     range: [0, 45],
     step: 0.5,
     default: 6,

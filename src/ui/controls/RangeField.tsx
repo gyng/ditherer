@@ -1,6 +1,6 @@
 import { createContext, useContext, useRef, useState } from "react";
 import { useFilter } from "context/useFilter";
-import { canAnimate, isAt, removeKey, setKey, valueAt, type Keyframe } from "utils/keyframes";
+import { isAt, removeKey, setKey, valueAt, type Keyframe } from "utils/keyframes";
 import { Field, type FieldProps } from "../Field";
 import { RangeControl, type RangeControlProps } from "./RangeControl";
 import s from "./RangeField.module.css";
@@ -20,6 +20,8 @@ type RangeFieldProps = RangeControlProps &
   Pick<FieldProps, "hint" | "onReset"> & {
     /** What its keyframes go by. */
     name: string;
+    /** See `RangeOptionDefinition`. It cannot have keyframes. */
+    rate?: boolean | undefined;
     /** The size of one step of the stored value on the slider, where that is not 1. */
     scale?: number;
   };
@@ -29,6 +31,7 @@ const AnimatedRange = ({
   name,
   hint,
   onReset: _,
+  rate: _rate,
   scale = 1,
   onChange,
   animation,
@@ -80,7 +83,7 @@ const AnimatedRange = ({
 /** A setting on a slider. Its label offers to animate it where there is a video. */
 export const RangeField = (props: RangeFieldProps) => {
   const animation = useContext(AnimationContext);
-  const { name, hint, onReset, scale = 1, ...range } = props;
+  const { name, hint, onReset, rate, scale = 1, ...range } = props;
   const keys = animation?.keysOf(name);
   if (animation && keys) return <AnimatedRange {...props} animation={animation} keys={keys} />;
   return (
@@ -89,7 +92,7 @@ export const RangeField = (props: RangeFieldProps) => {
       hint={hint}
       onReset={onReset}
       extra={
-        animation && canAnimate(name)
+        animation && !rate
           ? {
               label: "Animate",
               run: () => animation.setKeys(name, setKey([], animation.now(), range.value / scale)),
