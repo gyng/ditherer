@@ -64,6 +64,8 @@ export type Stroke = {
   dither?: Dither;
   /** Of a fill: where the layer lay, as it fills no more than the picture. */
   at?: [number, number];
+  /** Of a fill: how large the picture was then, as a share of what it is now. */
+  over?: [number, number];
   /** Of a stamp, as of an image layer. */
   image?: string;
   ratio?: number;
@@ -170,7 +172,7 @@ const share = <Key extends string>(key: Key, value: unknown) =>
     [key in Key]?: number;
   };
 /** Far enough for a layer that was moved away, and never so far that a line takes for ever. */
-const FARTHEST = 8;
+const FARTHEST = 64;
 const validStroke = (value: unknown): Stroke[] => {
   if (!isRecord(value) || !KINDS.includes(value.kind) || !Array.isArray(value.points)) return [];
   const points = value.points
@@ -193,7 +195,7 @@ const validStroke = (value: unknown): Stroke[] => {
       size: numberIn(
         value.size,
         hasGrid ? 1 / columns : 0.0005,
-        value.kind === "stamp" ? 8 : 1,
+        value.kind === "stamp" ? 64 : 4,
         0.01,
       ),
       points,
@@ -224,10 +226,18 @@ const validStroke = (value: unknown): Stroke[] => {
         : {}),
       ...(value.kind === "fill" && Array.isArray(value.at)
         ? {
-            at: [numberIn(value.at[0], -4, 4, 0), numberIn(value.at[1], -4, 4, 0)] as [
-              number,
-              number,
-            ],
+            at: [
+              numberIn(value.at[0], -FARTHEST, FARTHEST, 0),
+              numberIn(value.at[1], -FARTHEST, FARTHEST, 0),
+            ] as [number, number],
+          }
+        : {}),
+      ...(value.kind === "fill" && Array.isArray(value.over)
+        ? {
+            over: [
+              numberIn(value.over[0], 0, FARTHEST, 1),
+              numberIn(value.over[1], 0, FARTHEST, 1),
+            ] as [number, number],
           }
         : {}),
       ...(typeof value.turn === "number" ? { turn: numberIn(value.turn, -7, 7, 0) } : {}),
@@ -248,8 +258,8 @@ export const validLayers = (value: unknown): Layer[] => {
     ids.add(id);
     const base = {
       id,
-      x: numberIn(entry.x, -4, 4, 0),
-      y: numberIn(entry.y, -4, 4, 0),
+      x: numberIn(entry.x, -FARTHEST, FARTHEST, 0),
+      y: numberIn(entry.y, -FARTHEST, FARTHEST, 0),
       ...(entry.hidden === true ? { hidden: true } : {}),
       ...(typeof entry.opacity === "number" ? { opacity: numberIn(entry.opacity, 0, 1, 1) } : {}),
       ...(typeof entry.blend === "string" && Object.keys(BLENDS).includes(entry.blend)
@@ -265,7 +275,7 @@ export const validLayers = (value: unknown): Layer[] => {
           ...base,
           kind: "image",
           image: entry.image,
-          size: numberIn(entry.size, 0.005, 8, 0.5),
+          size: numberIn(entry.size, 0.0005, FARTHEST, 0.5),
           ratio: numberIn(entry.ratio, 0.001, 1000, 1),
           ...(entry.sharp === true ? { sharp: true } : {}),
           ...(entry.flip === true ? { flip: true } : {}),
@@ -281,7 +291,7 @@ export const validLayers = (value: unknown): Layer[] => {
           text: entry.text.slice(0, 2000),
           color: colorOf(entry.color),
           ...finishOf(entry.finish),
-          size: numberIn(entry.size, 0.005, 1, 0.1),
+          size: numberIn(entry.size, 0.0005, 8, 0.1),
           font:
             typeof entry.font === "string" && Object.keys(FONTS).includes(entry.font)
               ? (entry.font as TextFont)
@@ -524,11 +534,12 @@ const paintStroke = (ctx: CanvasRenderingContext2D, stroke: Stroke, place: Place
     const { left, top, columns, rows } = region;
     const picture = ctx.getImageData(0, 0, columns, rows);
     const [atX, atY] = stroke.at ?? [0, 0];
+    const [wide, high] = stroke.over ?? [1, 1];
     const within = {
       left: Math.round(-atX * width) - left,
       top: Math.round(-atY * height) - top,
-      columns: width,
-      rows: height,
+      columns: Math.round(wide * width),
+      rows: Math.round(high * height),
     };
     if (flood(picture, x - left, y - top, color, within)) ctx.putImageData(picture, 0, 0);
     return;
@@ -624,18 +635,19 @@ const regionOf = (
   /** What fills need, as one begins where it was clicked. */
   const filled = [0, 0, 1, 1];
   const shape = width / height;
-  for (const { kind, points, size: across, ratio = 1, at } of strokes) {
+  for (const { kind, points, size: across, ratio = 1, at, over } of strokes) {
     const size = kind === "stamp" ? (across * Math.hypot(1, ratio)) / 2 : across;
     if (kind === "fill") {
       const [atX, atY] = at ?? [0, 0];
+      const [wide, high] = over ?? [1, 1];
       left = Math.min(left, -atX);
-      right = Math.max(right, 1 - atX);
+      right = Math.max(right, wide - atX);
       top = Math.min(top, -atY);
-      bottom = Math.max(bottom, 1 - atY);
+      bottom = Math.max(bottom, high - atY);
       filled[0] = Math.min(filled[0], -atX);
       filled[1] = Math.min(filled[1], -atY);
-      filled[2] = Math.max(filled[2], 1 - atX);
-      filled[3] = Math.max(filled[3], 1 - atY);
+      filled[2] = Math.max(filled[2], wide - atX);
+      filled[3] = Math.max(filled[3], high - atY);
       continue;
     }
     if (kind === "frame") continue;

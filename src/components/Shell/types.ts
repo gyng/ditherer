@@ -2,6 +2,7 @@ import type { useAutosave } from "components/App/useAutosave";
 import type { useAdaptiveQuality } from "components/App/useAdaptiveQuality";
 import type { AutoVizMode } from "utils/autoViz";
 import type { Dispatch, ReactNode, RefCallback, RefObject, SetStateAction } from "react";
+import type { Layer } from "utils/layers";
 import type { Marks } from "utils/marks";
 import type { WebMCPStatus } from "@src/webmcp";
 
@@ -32,6 +33,8 @@ export interface ShellApp {
     fileInputRef: RefObject<HTMLInputElement | null>;
     loadFile: (file?: File | null) => void;
     newCanvas: (canvas: { width: number; height: number; color: string | null }) => void;
+    /** A cropped or resized one, with its layers. Undo brings back the one before. */
+    replacePicture: (picture: HTMLCanvasElement, layers: Layer[]) => void;
     /** What was drawn before, kept in this browser. */
     drawings: ReturnType<typeof useAutosave>;
     images: MediaOption[];

@@ -36,6 +36,8 @@ import { onLayerImage } from "utils/layerImages";
 import { imagesOf } from "utils/layers";
 import { DrawingOffer, DrawingsDialog } from "./Drawings";
 import { NewCanvasDialog } from "./NewCanvasDialog";
+import { ResizeDialog } from "./ResizeDialog";
+import { cutPicture, reframe } from "utils/reframe";
 import { ShortcutsDialog } from "./ShortcutsDialog";
 import { useDockBottom } from "./useDockBottom";
 import { isTyping, useShortcutKeys } from "./useShortcutKeys";
@@ -141,6 +143,22 @@ const Shell = ({ app }: { app: ShellApp }) => {
     files: [new File([await app.exporting.image()], "ditherer.png", { type: "image/png" })],
   });
 
+  /** To the box around what is selected. */
+  const cropToSelection = () => {
+    const { inputImage: picture, layers } = state;
+    if (!picture || !tools.selection) return;
+    const sides = (axis: 0 | 1, most: number) => {
+      const all = tools.selection!.filter((_, index) => index % 2 === axis);
+      const low = Math.max(0, Math.round(Math.min(...all) * most));
+      return [low, Math.min(most, Math.max(low + 1, Math.round(Math.max(...all) * most)))];
+    };
+    const [left, right] = sides(0, picture.width);
+    const [top, bottom] = sides(1, picture.height);
+    const frame = { left, top, width: right - left, height: bottom - top };
+    tools.setSelection(null);
+    media.replacePicture(cutPicture(picture, frame, null), reframe(layers, picture, frame));
+  };
+
   // A link of the app itself is not something to open.
   const ownDragRef = useRef(false);
   const takesDrop = (event: DragEvent) => !ownDragRef.current && canDrop(event.dataTransfer);
@@ -178,6 +196,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
           })
           .catch(() => setNotice("This browser does not allow that. Use the paste shortcut"));
       },
+      cropToSelection,
       copyPiece: () => {
         const canvas = tools.pieceToCopy();
         if (!canvas) return false;
@@ -378,7 +397,9 @@ const Shell = ({ app }: { app: ShellApp }) => {
           onContextMenu={(event) => stageMenu.open(event, null)}
           tools={tools}
         />
-        {state.inputImage && !canvas.fullscreen ? <LayerTools tools={tools} /> : null}
+        {state.inputImage && !canvas.fullscreen ? (
+          <LayerTools tools={tools} onCrop={state.video ? null : cropToSelection} />
+        ) : null}
         {canvas.fullscreen ? null : <DrawingOffer drawings={media.drawings} />}
         <StageMenu menu={stageMenu} commands={commands} />
       </main>
@@ -544,6 +565,18 @@ const Shell = ({ app }: { app: ShellApp }) => {
             media.newCanvas(canvasOf);
             if (!keepFilters) editor.clear();
             tools.take(Math.max(canvasOf.width, canvasOf.height) <= 128 ? "pencil" : "brush");
+          }}
+        />
+      ) : null}
+      {dialog === "resize" && state.inputImage ? (
+        <ResizeDialog
+          picture={state.inputImage}
+          layers={state.layers}
+          color={tools.color}
+          onClose={closeDialog}
+          onReplace={(picture, layers) => {
+            closeDialog();
+            media.replacePicture(picture, layers);
           }}
         />
       ) : null}

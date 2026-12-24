@@ -208,6 +208,7 @@ const App = () => {
     restoredRef,
     forgetLayers,
     forgetHistory,
+    notePicture,
   } = useHistory(state, actionsRef);
 
   // Apply saved theme on mount
@@ -427,6 +428,7 @@ const App = () => {
     inputCanvasRef,
     outputCanvasRef,
     holdQuality,
+    notePicture,
     forgetLayers,
     restoreAtStart: autosave.restoreAtStart,
     startAnother: autosave.startAnother,
@@ -535,6 +537,7 @@ const App = () => {
       fileInputRef: sourceFileInputRef,
       loadFile: media.loadUserFile,
       newCanvas: media.newCanvas,
+      replacePicture: media.replacePicture,
       drawings: autosave,
       images: TEST_IMAGE_OPTIONS,
       videos: TEST_VIDEO_OPTIONS,

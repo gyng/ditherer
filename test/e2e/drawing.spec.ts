@@ -8,6 +8,7 @@ import {
   original,
   pickFilter,
   result,
+  runCommand,
   setSlider,
   test,
 } from "./app";
@@ -606,4 +607,62 @@ test("a brush is kept, smudges, and is there after a reload", async ({ page }) =
   await mine.click();
   await page.getByRole("button", { name: "Remove from my brushes" }).click();
   await expect(mine).toHaveCount(0);
+});
+
+test("cropping and extending keep the drawing in place, and undo brings the picture back", async ({
+  page,
+}) => {
+  await openApp(page);
+  await newCanvas(page, /^Tiny pixels/);
+  await page.keyboard.press("p");
+  await draw(page, [8.5 / 32, 8.5 / 32], [15.5 / 32, 8.5 / 32]);
+  const seen = () =>
+    result(page).evaluate((canvas: HTMLCanvasElement) => {
+      const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+      const red: number[] = [];
+      for (let i = 0; i < data.length; i += 4)
+        if (data[i] === 255 && data[i + 1] === 59 && data[i + 3] === 255) red.push(i / 4);
+      const first = red[0] ?? -1;
+      return [
+        canvas.width,
+        canvas.height,
+        red.length,
+        first % canvas.width,
+        Math.floor(first / canvas.width),
+      ];
+    });
+  await expect.poll(seen).toEqual([32, 32, 8, 8, 8]);
+
+  // Four of the eight are in what is selected.
+  await page.keyboard.press("a");
+  await draw(page, [4.2 / 32, 6.2 / 32], [11.8 / 32, 15.8 / 32]);
+  await page
+    .getByRole("group", { name: "Selection" })
+    .getByRole("button", { name: "Crop" })
+    .click();
+  await expect.poll(seen).toEqual([8, 10, 4, 4, 2]);
+
+  await runCommand(page, "Crop or resize");
+  const dialog = page.getByRole("dialog", { name: "Crop or resize" });
+  await expectAccessible(page, "crop or resize");
+  await dialog.getByRole("textbox", { name: "Width" }).fill("32");
+  await dialog.getByRole("textbox", { name: "Height" }).fill("32");
+  await dialog.getByRole("button", { name: "top left" }).click();
+  await dialog.getByRole("button", { name: "Resize", exact: true }).click();
+  // What was cut off the picture is still in the drawing.
+  await expect.poll(seen).toEqual([32, 32, 8, 4, 2]);
+
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(seen).toEqual([8, 10, 4, 4, 2]);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(seen).toEqual([32, 32, 8, 8, 8]);
+  await page.keyboard.press("ControlOrMeta+Shift+z");
+  await expect.poll(seen).toEqual([8, 10, 4, 4, 2]);
+
+  await runCommand(page, "Crop or resize");
+  await dialog.getByRole("radio", { name: "Scale everything" }).check();
+  await dialog.getByRole("textbox", { name: "Width" }).fill("16");
+  await expect(dialog.getByRole("textbox", { name: "Height" })).toHaveValue("20");
+  await dialog.getByRole("button", { name: "Scale", exact: true }).click();
+  await expect.poll(seen).toEqual([16, 20, 16, 8, 4]);
 });

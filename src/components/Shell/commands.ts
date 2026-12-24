@@ -72,6 +72,7 @@ export type ShellDialog =
   | "settings"
   | "about-agents"
   | "new-canvas"
+  | "resize"
   | "drawings"
   | "shortcuts";
 
@@ -85,6 +86,7 @@ type Shell = {
   /** Takes a picture from the clipboard: onto the open one while drawing, or in its place. */
   paste: () => void;
   /** Copies what is selected. False if nothing is. */
+  cropToSelection: () => void;
   copyPiece: () => boolean;
   /** Shows the file at its own size. */
   actualSize: () => void;
@@ -235,6 +237,22 @@ export const useCommands = (shell: Shell): Command[] => {
       label: "New canvas",
       keywords: "blank empty draw paint pixel art create",
       run: () => shell.openDialog("new-canvas"),
+    },
+    {
+      id: "resize",
+      group: "Source",
+      label: "Crop or resize",
+      keywords: "canvas size trim extend scale dimensions width height",
+      disabled: !state.inputImage || Boolean(state.video),
+      run: () => shell.openDialog("resize"),
+    },
+    {
+      id: "crop-selection",
+      group: "Edit",
+      searchOnly: true,
+      label: "Crop to selection",
+      disabled: !tools.open || !tools.selection || Boolean(state.video),
+      run: shell.cropToSelection,
     },
     {
       id: "drawings",

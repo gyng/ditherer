@@ -26,8 +26,24 @@ export const useHistory = (state: FilterState, actionsRef: RefObject<FilterActio
   const mixFollowsChainRef = useRef(false);
   /** True until the restored chain has been seen, as it comes with its own mix. */
   const restoredRef = useRef(false);
-  const exportStep = (current: FilterState) =>
-    actionsRef.current.exportState(current, { forUndo: true });
+  /** Pictures that were cropped or resized, and what they became. Undo goes back to them. */
+  const picturesRef = useRef(new Map<string, FilterState["inputImage"]>());
+  const pictureIdOf = (picture: FilterState["inputImage"]) => {
+    for (const [id, one] of picturesRef.current) if (one === picture) return id;
+    return null;
+  };
+  const withPicture = (snapshot: string, id: string | null) => {
+    const saved = JSON.parse(snapshot) as Record<string, unknown>;
+    delete saved.picture;
+    return JSON.stringify({ ...saved, ...(id ? { picture: id } : {}) }, null, 2);
+  };
+  const pictureId = state.video ? null : pictureIdOf(state.inputImage);
+  const pictureRef = useRef(state.inputImage);
+  pictureRef.current = state.inputImage;
+  const exportStep = (current: FilterState) => {
+    const step = actionsRef.current.exportState(current, { forUndo: true });
+    return pictureId ? withPicture(step, pictureId) : step;
+  };
   const exportStepRef = useRef<() => string>(() => "");
   exportStepRef.current = () => exportStep(state);
   useEffect(() => {
@@ -52,10 +68,16 @@ export const useHistory = (state: FilterState, actionsRef: RefObject<FilterActio
   const pendingSnapshotRef = useRef<string | null>(null);
   const commitSnapshotRef = useRef<(snapshot: string) => void>(() => {});
   useEffect(() => {
+    if (picturesRef.current.size > 0 && !pictureId) {
+      // Another file is open, and undo must not bring back the last.
+      picturesRef.current.clear();
+      historyRef.current = historyRef.current.map((step) => withPicture(step, null));
+    }
     const snapshot = exportStep(state);
     const chainStructure = JSON.stringify(
       // Each stroke is a step of its own as well.
       [
+        pictureId,
         ...state.chain.map((entry) => [entry.id, entry.displayName, entry.enabled]),
         ...state.layers.map((layer) => [
           layer.id,
@@ -104,6 +126,7 @@ export const useHistory = (state: FilterState, actionsRef: RefObject<FilterActio
     const timeout = window.setTimeout(() => commitSnapshot(snapshot), 220);
     return () => window.clearTimeout(timeout);
   }, [
+    pictureId,
     mixVersion,
     state.chain,
     state.layers,
@@ -129,6 +152,11 @@ export const useHistory = (state: FilterState, actionsRef: RefObject<FilterActio
     pendingSnapshotRef.current = null;
     historyCyclingRef.current = false;
     restoredRef.current = true;
+    if (picturesRef.current.size > 0) {
+      const { picture: id } = JSON.parse(snapshot) as { picture?: string };
+      const picture = id && picturesRef.current.get(id);
+      if (picture && picture !== pictureRef.current) actionsRef.current.loadImage(picture);
+    }
     const slideshowMix = getGlobalAudioVizModulation("screensaver");
     actionsRef.current.importState(snapshot);
     setGlobalAudioVizModulation("screensaver", slideshowMix);
@@ -161,9 +189,21 @@ export const useHistory = (state: FilterState, actionsRef: RefObject<FilterActio
     setHistoryVersion((version) => version + 1);
   }, [actionsRef]);
 
+  /** For a picture that takes the place of the open one, and goes away with undo. */
+  const notePicture = useCallback((next: FilterState["inputImage"]) => {
+    if (pendingSnapshotRef.current !== null) commitSnapshotRef.current(pendingSnapshotRef.current);
+    if (picturesRef.current.size === 0) {
+      const id = crypto.randomUUID();
+      picturesRef.current.set(id, pictureRef.current);
+      historyRef.current = historyRef.current.map((step) => withPicture(step, id));
+    }
+    picturesRef.current.set(crypto.randomUUID(), next);
+  }, []);
+
   /** The next state is the first step. For opening something else altogether. */
   const forgetHistory = useCallback(() => {
     historyRef.current = [];
+    picturesRef.current.clear();
     historyIndexRef.current = -1;
     historyChainStructureRef.current = null;
     pendingSnapshotRef.current = null;
@@ -183,5 +223,6 @@ export const useHistory = (state: FilterState, actionsRef: RefObject<FilterActio
     restoredRef,
     forgetLayers,
     forgetHistory,
+    notePicture,
   };
 };

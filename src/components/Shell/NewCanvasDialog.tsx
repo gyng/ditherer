@@ -18,10 +18,10 @@ const SIZES = [
   { label: "Large pixels", width: 128, height: 128 },
 ];
 /** More than this is slow to filter, and some browsers refuse it. */
-const MOST = 4096;
+export const MOST = 4096;
 const FORM = "new-canvas";
 
-const readSide = (text: string) => {
+export const readSide = (text: string) => {
   const value = Number(text);
   return Number.isInteger(value) && value >= 1 && value <= MOST ? value : null;
 };

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 import { getScaleForMaxWidth } from "context/autoScale";
 import type { FilterActions, FilterState } from "context/filterContextValue";
 import { captureScreen } from "utils/liveVideo";
+import type { Layer } from "utils/layers";
 import { parseSharedTestMedia } from "utils/testMediaShare";
 import {
   basename,
@@ -26,6 +27,8 @@ type SourceMediaInputs = {
   holdQuality: () => Promise<() => void>;
   /** Clears the layers, also from the undo history. */
   forgetLayers: () => void;
+  /** Undo goes back from this one to the open one. */
+  notePicture: (picture: HTMLCanvasElement) => void;
   /** Brings back what this tab was drawing. False if there is nothing. */
   restoreAtStart: () => Promise<boolean>;
   /** Another drawing begins. */
@@ -41,6 +44,7 @@ export const useSourceMedia = ({
   outputCanvasRef,
   holdQuality,
   forgetLayers,
+  notePicture,
   restoreAtStart,
   startAnother,
 }: SourceMediaInputs) => {
@@ -192,6 +196,19 @@ export const useSourceMedia = ({
       syncSharedTestMediaUrl(null);
     },
     [actions, forgetLayers, startAnother],
+  );
+
+  /** Another picture in place of the open one, with the same drawing on it. */
+  const replacePicture = useCallback(
+    (picture: HTMLCanvasElement, layers: Layer[]) => {
+      notePicture(picture);
+      pendingLoadedMediaFilterRef.current = true;
+      actions.loadImage(picture);
+      actions.setLayers(layers);
+      // The address names the one before.
+      syncSharedTestMediaUrl(null);
+    },
+    [actions, notePicture],
   );
 
   /** The file under a drawing that comes back. */
@@ -516,6 +533,7 @@ export const useSourceMedia = ({
     getNextRandomTestVideoSrc,
     copyOutputToInput,
     newCanvas,
+    replacePicture,
     reopenFile,
     showLive,
     captureLive,

@@ -105,7 +105,7 @@ const SELECT_SHAPES: { value: SelectShape; label: string }[] = [
   { value: "lasso", label: "Lasso" },
 ];
 
-const SelectSettings = ({ tools }: { tools: Tools }) => {
+const SelectSettings = ({ tools, onCrop }: { tools: Tools; onCrop: (() => void) | null }) => {
   const { piece, selection } = tools;
   return (
     <div className={s.text}>
@@ -146,7 +146,12 @@ const SelectSettings = ({ tools }: { tools: Tools }) => {
           <Button disabled={!tools.canDelete} onClick={tools.deletePiece}>
             Delete
           </Button>
-          {selection ? <Button onClick={() => tools.setSelection(null)}>Deselect</Button> : null}
+          {selection ? (
+            <>
+              {onCrop ? <Button onClick={onCrop}>Crop</Button> : null}
+              <Button onClick={() => tools.setSelection(null)}>Deselect</Button>
+            </>
+          ) : null}
         </div>
       ) : null}
     </div>
@@ -193,7 +198,14 @@ const StickerSettings = ({ tools }: { tools: Tools }) => (
 );
 
 /** Floats at the top left of the stage: one button until it is opened. */
-export const LayerTools = ({ tools }: { tools: Tools }) => {
+export const LayerTools = ({
+  tools,
+  onCrop,
+}: {
+  tools: Tools;
+  /** Null for a video, which keeps its size. */
+  onCrop: (() => void) | null;
+}) => {
   const { open, tool, color } = tools;
   // The tips name the keys.
   useShortcuts();
@@ -335,7 +347,7 @@ export const LayerTools = ({ tools }: { tools: Tools }) => {
           role="group"
           aria-label="Selection"
         >
-          <SelectSettings tools={tools} />
+          <SelectSettings tools={tools} onCrop={onCrop} />
         </div>
       ) : null}
       {open && tool === "move" && tools.active?.kind === "image" ? (
