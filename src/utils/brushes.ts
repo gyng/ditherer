@@ -18,6 +18,7 @@ export const TIPS = {
   watercolor: { label: "Watercolor" },
   gouache: { label: "Gouache" },
   oil: { label: "Oil" },
+  smudge: { label: "Smudge" },
 } as const;
 export type Tip = keyof typeof TIPS;
 export const isTip = (value: unknown): value is Tip =>
@@ -237,7 +238,7 @@ type InHand = {
 /** Strokes that were painted last and may go on. The newest is last. */
 const inHand: InHand[] = [];
 /** One, and its reflections. */
-const MOST_IN_HAND = 4;
+const MOST_IN_HAND = 8;
 const LOOKS = ["tip", "seed", "color", "size", "load", "mix", "density"] as const;
 const goesOn = (from: Stroke, to: Stroke) =>
   LOOKS.every((key) => from[key] === to[key]) &&

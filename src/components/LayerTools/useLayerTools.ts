@@ -6,8 +6,10 @@ import { MAX_CHAIN_LENGTH } from "reducers/filters";
 import type { Tip } from "utils/brushes";
 import type { Pattern } from "utils/ditherPattern";
 import { addLayerImage, layerImage } from "utils/layerImages";
+import { NO_SYMMETRY, repeated } from "utils/symmetry";
 import { cutStroke, pieceOf, settle } from "utils/selection";
 import { makeBling } from "./makeBling";
+import { MOST_BRUSHES, readBrushes, storeBrushes, type SavedBrush } from "./savedBrushes";
 import {
   BLING_ID,
   MAX_LAYERS,
@@ -34,29 +36,11 @@ export type Brush = { tip: Tip; opacity: number; load: number; mix: number; dens
 export type EraserTip = "round" | "soft" | "square" | "pixel";
 /** Null colors every pixel. */
 export type PencilPattern = Pattern | null;
-export type Mirror = { across: boolean; down: boolean };
 
 /** Up to this wide, a picture is taken for pixel art. */
 const SMALL = 128;
 const MOST_PIXELS = 64;
 const round = (value: number) => Math.round(value * 1e6) / 1e6;
-
-/** A stroke and its reflections in the middle lines of the picture. */
-const reflected = (stroke: Stroke, target: Target, { across, down }: Mirror): Stroke[] => {
-  const flip = (one: Stroke, axis: 0 | 1): Stroke => ({
-    ...one,
-    points: one.points.map((point, index) => {
-      if (index % 2 !== axis) return point;
-      const { grid, size } = one;
-      // An even number of pixels lies more to one side of the pointer.
-      const lean = grid && Math.round(size * grid[0]) % 2 === 0 ? 1 / grid[axis] : 0;
-      return round(1 - 2 * (axis ? target.y : target.x) - point - lean);
-    }),
-    ...(one.turn === undefined ? {} : { turn: -one.turn }),
-  });
-  const sides = across ? [stroke, flip(stroke, 0)] : [stroke];
-  return down ? [...sides, ...sides.map((one) => flip(one, 1))] : sides;
-};
 
 /** What strokes go to. */
 type Target = PaintLayer | AreaLayer;
@@ -130,11 +114,12 @@ export const useLayerTools = (
     mix: 0.4,
     density: 0.5,
   });
+  const [brushes, setBrushes] = useState(readBrushes);
   const [eraserTip, setEraserTip] = useState<EraserTip>("round");
   const [pattern, setPattern] = useState<PencilPattern>(null);
   /** How many of the pixels a pattern colors. */
   const [shade, setShade] = useState(0.5);
-  const [mirror, setMirror] = useState<Mirror>({ across: false, down: false });
+  const [mirror, setMirror] = useState(NO_SYMMETRY);
   const [size, setSize] =
     tool === "sticker"
       ? [stickerSize, setStickerSize]
@@ -230,12 +215,13 @@ export const useLayerTools = (
           (layer): layer is PaintLayer =>
             layer.kind === "paint" && (layer.id !== BLING_ID || kind === "eraser"),
         );
-      // There is nothing to rub out on a new one.
-      if (kind === "eraser" || isFull) return top ?? null;
+      // There is nothing to rub out or smudge on a new one.
+      if (kind === "eraser" || (kind === "brush" && brush.tip === "smudge") || isFull)
+        return top ?? null;
       return newPaint([]);
     };
     const withStroke = (target: Target, stroke: Stroke): Layer[] => {
-      const added = reflected(stroke, target, mirror);
+      const added = repeated(stroke, target, mirror, pictureWidth / pictureHeight);
       const next = { ...target, hidden: false, strokes: [...target.strokes, ...added] };
       return layers.some(({ id }) => id === target.id)
         ? layers.map((layer) => (layer.id === target.id ? next : layer))
@@ -355,6 +341,22 @@ export const useLayerTools = (
       setPixels,
       brush,
       changeBrush: (next: Partial<Brush>) => setBrush((now) => ({ ...now, ...next })),
+      /** The ones people keep, from the newest. */
+      brushes,
+      saveBrush: () => {
+        const next = [{ ...brush, size: brushSize }, ...brushes].slice(0, MOST_BRUSHES);
+        setBrushes(next);
+        storeBrushes(next);
+      },
+      takeBrush: ({ size, ...saved }: SavedBrush) => {
+        setBrush(saved);
+        setBrushSize(size);
+      },
+      dropBrush: (index: number) => {
+        const next = brushes.filter((_, at) => at !== index);
+        setBrushes(next);
+        storeBrushes(next);
+      },
       eraserTip,
       setEraserTip,
       pattern,
@@ -517,6 +519,8 @@ export const useLayerTools = (
     setSize,
     pixels,
     brush,
+    brushSize,
+    brushes,
     eraserTip,
     pattern,
     shade,

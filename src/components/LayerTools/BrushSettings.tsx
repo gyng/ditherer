@@ -1,10 +1,13 @@
 import { useEffect, useRef } from "react";
-import { Field, Switch } from "@src/ui";
+import { Button, Disclosure, Field, Switch } from "@src/ui";
 import { RangeControl } from "@src/ui/controls/RangeControl";
+import { enter } from "@src/ui/enter";
 import { hasMotion, springEasing } from "@src/ui/spring";
 import { TIPS, type Tip } from "utils/brushes";
 import { PATTERNS, type Pattern } from "utils/ditherPattern";
 import { drawLayers, type Stroke } from "utils/layers";
+import { MOST_TURNS, type Symmetry } from "utils/symmetry";
+import { MOST_BRUSHES } from "./savedBrushes";
 import type { EraserTip, LayerTools } from "./useLayerTools";
 import s from "./styles.module.css";
 
@@ -14,6 +17,14 @@ const WAVE = Array.from({ length: 33 }, (_, index) => {
   return [x, 0.5 - Math.sin((index / 32) * Math.PI * 2) * 0.22];
 }).flat();
 const POP = springEasing({ stiffness: 480, damping: 20 });
+
+/** Something for it to smudge. */
+const STRIPES = [0.2, 0.35, 0.5, 0.65, 0.8].map((x): Stroke => ({
+  kind: "line",
+  color: "#808080",
+  size: 0.05,
+  points: [x, 0.2, x, 0.8],
+}));
 
 /** A stroke with the real brush, painted again whenever a setting changes. */
 const Sample = ({ stroke, tall }: { stroke: Partial<Stroke>; tall?: boolean }) => {
@@ -36,6 +47,7 @@ const Sample = ({ stroke, tall }: { stroke: Partial<Stroke>; tall?: boolean }) =
           x: 0,
           y: 0,
           strokes: [
+            ...(stroke.tip === "smudge" ? STRIPES : []),
             {
               kind: "brush",
               color: "#000000",
@@ -64,6 +76,61 @@ const ERASER_TIPS: { value: EraserTip; label: string; tip: Tip }[] = [
 const SAMPLE_GRID: [number, number] = [32, 14];
 
 const percent = (value: number) => Math.round(value * 100);
+
+const symmetryOf = ({ across, down, turns, tile }: Symmetry) =>
+  [
+    across || down ? "Mirror" : "",
+    turns > 1 ? `${turns} around the middle` : "",
+    tile ? "Tile" : "",
+  ]
+    .filter(Boolean)
+    .join(", ") || undefined;
+
+/** Brushes that people keep. The one in hand can be taken off the list. */
+const SavedBrushes = ({ tools }: { tools: LayerTools }) => {
+  const { brush, brushes, size } = tools;
+  const inHand = brushes.findIndex(
+    (one) =>
+      one.size === size &&
+      (Object.keys(brush) as (keyof typeof brush)[]).every((key) => one[key] === brush[key]),
+  );
+  return (
+    <>
+      {brushes.length > 0 ? (
+        <div className={s.tips} role="group" aria-label="My brushes">
+          {brushes.map((one, index) => (
+            <button
+              key={JSON.stringify(one)}
+              ref={enter}
+              type="button"
+              className={s.tip}
+              aria-pressed={index === inHand}
+              onClick={() => tools.takeBrush(one)}
+            >
+              <Sample
+                stroke={{
+                  ...one,
+                  color: tools.color,
+                  size: Math.min(0.2, Math.max(0.03, one.size * 2)),
+                }}
+              />
+              {`${TIPS[one.tip].label} ${Math.round(one.size * 1000) / 10}`}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <div className={s.adds}>
+        {inHand >= 0 ? (
+          <Button onClick={() => tools.dropBrush(inHand)}>Remove from my brushes</Button>
+        ) : (
+          <Button disabled={brushes.length >= MOST_BRUSHES} onClick={tools.saveBrush}>
+            Save to my brushes
+          </Button>
+        )}
+      </div>
+    </>
+  );
+};
 
 /** What the size button opens: the shape of the brush first, and only what that shape can use. */
 export const BrushSettings = ({ tools }: { tools: LayerTools }) => {
@@ -193,7 +260,15 @@ export const BrushSettings = ({ tools }: { tools: LayerTools }) => {
           />
         </Field>
       )}
-      {tool === "brush" ? percentage("Opacity", brush.opacity, "opacity") : null}
+      {tool === "brush" && brush.tip !== "smudge"
+        ? percentage("Opacity", brush.opacity, "opacity")
+        : null}
+      {tool === "brush" && brush.tip === "smudge" ? (
+        <>
+          {percentage("Strength", brush.mix, "mix", "How far it drags the paint")}
+          <p className={s.hint}>Smudges what is painted on the chosen layer.</p>
+        </>
+      ) : null}
       {tool === "brush" && brush.tip === "watercolor" ? (
         <>
           {percentage("Pigment", brush.load, "load", "How strong the color is")}
@@ -214,20 +289,42 @@ export const BrushSettings = ({ tools }: { tools: LayerTools }) => {
       {tool === "brush" && /^(spray|chalk|charcoal)$/.test(brush.tip)
         ? percentage("Density", brush.density, "density")
         : null}
-      <Field label="Mirror sideways">
-        <Switch
-          label="Mirror sideways"
-          checked={mirror.across}
-          onChange={(across) => tools.setMirror({ ...mirror, across })}
-        />
-      </Field>
-      <Field label="Mirror up and down">
-        <Switch
-          label="Mirror up and down"
-          checked={mirror.down}
-          onChange={(down) => tools.setMirror({ ...mirror, down })}
-        />
-      </Field>
+      {tool === "brush" ? <SavedBrushes tools={tools} /> : null}
+      <Disclosure label="Symmetry" summary={symmetryOf(mirror)}>
+        <Field label="Mirror sideways">
+          <Switch
+            label="Mirror sideways"
+            checked={mirror.across}
+            onChange={(across) => tools.setMirror({ ...mirror, across })}
+          />
+        </Field>
+        <Field label="Mirror up and down">
+          <Switch
+            label="Mirror up and down"
+            checked={mirror.down}
+            onChange={(down) => tools.setMirror({ ...mirror, down })}
+          />
+        </Field>
+        <Field label="Around the middle" hint="How often a stroke is repeated in a circle">
+          <RangeControl
+            label="Around the middle"
+            value={mirror.turns}
+            min={1}
+            max={MOST_TURNS}
+            onChange={(turns) => tools.setMirror({ ...mirror, turns })}
+          />
+        </Field>
+        <Field
+          label="Seamless tile"
+          hint="What crosses an edge comes in at the other side, so that copies of the picture fit together"
+        >
+          <Switch
+            label="Seamless tile"
+            checked={mirror.tile}
+            onChange={(tile) => tools.setMirror({ ...mirror, tile })}
+          />
+        </Field>
+      </Disclosure>
     </div>
   );
 };

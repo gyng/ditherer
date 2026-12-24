@@ -7,11 +7,13 @@ import {
   isTip,
   paintTip,
   pixelsOf,
+  samplesOf,
   type Tip,
 } from "./brushes";
 import { layerImage } from "./layerImages";
 import { ditherFill, ditherOf, type Dither } from "./ditherPattern";
 import { maskOf } from "./mask";
+import { smudge } from "./smudge";
 import type { Bounds } from "./oilPaint";
 import { drawFrame, drawSticker, paintOf, SHAPES, type Finish, type Shape } from "./bling";
 
@@ -469,6 +471,7 @@ const paintPixels = (
 
 const isPlain = ({ kind, tip, pressure, opacity = 1, grid }: Stroke) =>
   (kind !== "brush" && kind !== "eraser") ||
+  tip === "smudge" ||
   Boolean(grid) ||
   ((!tip || tip === "round") && !pressure && opacity >= 1);
 
@@ -505,6 +508,15 @@ const paintStroke = (ctx: CanvasRenderingContext2D, stroke: Stroke, place: Place
     ctx.globalAlpha = stroke.opacity ?? 1;
     placeImage(ctx, { ...stroke, image }, x, y, size * width, size * width * ratio);
     ctx.globalAlpha = 1;
+    return;
+  }
+  if (stroke.tip === "smudge") {
+    const { left, top, columns, rows } = region;
+    const radius = Math.max(1, (size * width) / 2);
+    const picture = ctx.getImageData(0, 0, columns, rows);
+    const steps = samplesOf(points, stroke.pressure, width, height, Math.max(1, radius * 0.12));
+    smudge(picture, steps, radius, stroke.mix ?? 0.4, left, top);
+    ctx.putImageData(picture, 0, 0);
     return;
   }
   if (kind === "fill") {
@@ -566,8 +578,10 @@ type Painted = {
   canvas: HTMLCanvasElement;
   place: string;
 };
-const moves = ({ kind, finish }: Stroke) =>
-  kind === "sticker" || kind === "frame" || (Boolean(finish) && kind !== "eraser");
+const moves = ({ kind, finish, tip }: Stroke) =>
+  kind === "sticker" ||
+  kind === "frame" ||
+  (Boolean(finish) && kind !== "eraser" && tip !== "smudge");
 /** Glitter or stickers show, so the layers change with time. */
 export const layersMove = (layers: Layer[]) =>
   layers.some(

@@ -168,6 +168,7 @@ export const DrawSurface = ({
       ...(tip === "round" ? {} : { tip }),
       ...(opacity < 1 ? { opacity } : {}),
       ...(tip === "oil" || tip === "gouache" || tip === "watercolor" ? { load, mix } : {}),
+      ...(tip === "smudge" ? { mix } : {}),
       ...(tip === "spray" || tip === "chalk" || tip === "charcoal" ? { density } : {}),
       ...(tip === "round" ? {} : { seed: Math.floor(Math.random() * 1e6) }),
     };
@@ -549,6 +550,20 @@ export const DrawSurface = ({
       ) : null}
       {tools.mirror.across && paints ? <span className={s.axis} data-axis="across" /> : null}
       {tools.mirror.down && paints ? <span className={s.axis} data-axis="down" /> : null}
+      {tools.mirror.turns > 1 && paints ? (
+        <svg className={s.spokes} aria-hidden="true">
+          {Array.from({ length: tools.mirror.turns }, (_, index) => (
+            <line
+              key={index}
+              x1="50%"
+              y1="50%"
+              x2="50%"
+              y2="-200%"
+              style={{ rotate: `${(index * 360) / tools.mirror.turns}deg` }}
+            />
+          ))}
+        </svg>
+      ) : null}
       {tools.selection ? (
         <svg className={s.ants} viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
           {["below", "above"].map((side) => (

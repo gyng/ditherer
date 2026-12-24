@@ -8,6 +8,7 @@ import {
   original,
   pickFilter,
   result,
+  setSlider,
   test,
 } from "./app";
 
@@ -549,4 +550,60 @@ test("a layer above the filters keeps its colors, and mixes as it is told", asyn
   await expect.poll(() => count(RED)).toBe(0);
   await choose(page, "Blend", "Screen");
   await expect.poll(() => count(RED)).toBe(8);
+});
+
+test("strokes repeat around the middle and across the edges", async ({ page }) => {
+  await openApp(page);
+  await newCanvas(page, /^Tiny pixels/);
+  await page.keyboard.press("p");
+  await page.getByRole("button", { name: "Brush settings" }).click();
+  await page.getByRole("button", { name: "Symmetry" }).click();
+  await setSlider(page.getByRole("slider", { name: "Around the middle" }), 4);
+  await page.keyboard.press("Escape");
+  const red = async () => (await colors(page))[RED] ?? 0;
+  await draw(page, [10.5 / 32, 5.5 / 32]);
+  await expect.poll(red).toBe(4);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(red).toBe(0);
+
+  await page.getByRole("button", { name: "Brush settings" }).click();
+  await page.getByRole("button", { name: "Symmetry" }).click();
+  await setSlider(page.getByRole("slider", { name: "Around the middle" }), 1);
+  await page.getByRole("switch", { name: "Seamless tile" }).click();
+  await setSlider(page.getByRole("slider", { name: "Brush size" }), 3);
+  await page.keyboard.press("Escape");
+  // Three pixels wide on the corner: all nine show, in four places.
+  await draw(page, [0.5 / 32, 0.5 / 32]);
+  await expect.poll(red).toBe(9);
+});
+
+test("a brush is kept, smudges, and is there after a reload", async ({ page }) => {
+  await openApp(page);
+  await newCanvas(page, /^Small pixels/);
+  await page.keyboard.press("b");
+  await page.getByRole("button", { name: "Brush settings" }).click();
+  const shapes = page.getByRole("group", { name: "Brush shape" });
+  await setSlider(page.getByRole("slider", { name: "Brush size" }), 20, 0.2);
+  await shapes.getByRole("button", { name: "Smudge" }).click();
+  await page.getByRole("button", { name: "Save to my brushes" }).click();
+  const mine = page.getByRole("group", { name: "My brushes" }).getByRole("button");
+  await expect(mine).toHaveText(["Smudge 20"]);
+  await shapes.getByRole("button", { name: "Round" }).click();
+  await page.keyboard.press("Escape");
+  await draw(page, [0.3, 0.2], [0.3, 0.8]);
+  const before = await canvasPixels(result(page));
+
+  await page.getByRole("button", { name: "Brush settings" }).click();
+  await mine.click();
+  await expectAccessible(page, "brush settings");
+  await page.keyboard.press("Escape");
+  await draw(page, [0.3, 0.5], [0.8, 0.5]);
+  await expect.poll(() => canvasPixels(result(page))).not.toBe(before);
+
+  await page.reload();
+  await page.getByRole("button", { name: "Paint and text", exact: true }).click();
+  await page.getByRole("button", { name: "Brush settings" }).click();
+  await mine.click();
+  await page.getByRole("button", { name: "Remove from my brushes" }).click();
+  await expect(mine).toHaveCount(0);
 });
