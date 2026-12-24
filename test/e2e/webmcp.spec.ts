@@ -78,7 +78,7 @@ test("an agent finds, previews, sets, changes and undoes filters", async ({ page
 
   await runCommand(page, "WebMCP");
   await expect(menu(page)).toHaveCount(0);
-  await expect(page.getByRole("dialog")).toContainText("11 tools are ready");
+  await expect(page.getByRole("dialog")).toContainText("14 tools are ready");
   expect(errors).toEqual([]);
 });
 
@@ -116,4 +116,68 @@ test("an agent changes the chain while a video plays", async ({ page }) => {
     chain: [{ name: "Invert", strength: 100 }],
   });
   expect(await run(page, "preview", { size: 64 })).toMatchObject({ width: 64 });
+});
+
+test("an agent draws, writes, moves layers and undoes it", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openReady(page);
+  expect(await run(page, "newCanvas", { width: 32, height: 24, color: "#ffffff" })).toEqual({
+    width: 32,
+    height: 24,
+  });
+  await run(page, "setChain", { filters: [{ name: "Invert", enabled: false }] });
+  const red = () =>
+    result(page).evaluate((canvas: HTMLCanvasElement) => {
+      const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+      let found = 0;
+      for (let i = 0; i < data.length; i += 4)
+        if (data[i] === 255 && data[i + 1] === 0 && data[i + 2] === 0) found += 1;
+      return found;
+    });
+  const drawn = await run<{ layer: string; rendered: boolean }>(page, "draw", {
+    strokes: [
+      {
+        tool: "pencil",
+        color: "#ff0000",
+        points: [
+          [2.5, 2.5],
+          [9.5, 2.5],
+        ],
+      },
+      {
+        tool: "pencil",
+        color: "#ff0000",
+        points: [
+          [2.5, 6.5],
+          [9.5, 6.5],
+        ],
+        dither: { pattern: "bayer", shade: 50 },
+      },
+    ],
+  });
+  expect(drawn.rendered).toBe(true);
+  expect(await red()).toBe(8 + 4);
+
+  // More goes on the same layer, and a move takes all of it along.
+  await run(page, "draw", {
+    strokes: [{ tool: "pencil", color: "#ff0000", points: [[28.5, 9.5]] }],
+  });
+  await run(page, "setLayer", { id: drawn.layer, x: 5 });
+  expect(await red()).toBe(8 + 4);
+  await run(page, "undo");
+  expect(await red()).toBe(8 + 4 + 1);
+
+  const { layers } = await run<{ layers: { kind: string; text?: string }[] }>(page, "setLayer", {
+    text: "Hi",
+    x: 4,
+    y: 10,
+    fontSize: 8,
+    position: 0,
+  });
+  expect(layers.map(({ kind }) => kind)).toEqual(["text", "paint"]);
+  expect(await run(page, "getCurrentChain")).toMatchObject({
+    source: { width: 32, height: 24 },
+    layers: [{ text: "Hi", x: 4, y: 10 }, { strokes: 3 }],
+  });
+  expect(errors).toEqual([]);
 });

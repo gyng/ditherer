@@ -39,7 +39,7 @@ export type WebMCPSetupOptions = {
   onStatus?: (status: WebMCPStatus) => void;
 };
 
-export const WEBMCP_TOOL_COUNT = 11;
+export const WEBMCP_TOOL_COUNT = 14;
 
 const getModelContext = (): { context: ModelContextLike; api: "document" | "navigator" } | null => {
   if (typeof window === "undefined") return null;

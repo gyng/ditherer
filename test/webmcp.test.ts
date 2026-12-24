@@ -82,6 +82,7 @@ const makeHarness = async () => {
     chainToggle: vi.fn(),
     chainSetMix: vi.fn(),
     chainSetKeys: vi.fn(),
+    setLayers: vi.fn(),
     loadMediaAsync: vi.fn().mockResolvedValue(undefined),
   };
   const waitForMediaReady = vi.fn().mockResolvedValue(undefined);
@@ -752,5 +753,71 @@ describe("WebMCP tool contracts", () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(statuses.at(-1)?.phase).toBe("registering");
+  });
+});
+
+describe("drawing for agents", () => {
+  const withPicture = async () => {
+    const harness = await makeHarness();
+    Object.assign(harness.state, { inputImage: { width: 100, height: 50 } });
+    return harness;
+  };
+
+  it("puts strokes in pixels on the topmost paint layer, where that lies", async () => {
+    const { execute, actions, state } = await withPicture();
+    const earlier = { kind: "brush", color: "#000000", size: 0.1, points: [0.5, 0.5] };
+    Object.assign(state, {
+      layers: [{ id: "a", kind: "paint", x: 0.1, y: 0.2, strokes: [earlier] }],
+    });
+    await execute("draw", {
+      strokes: [
+        {
+          tool: "line",
+          points: [
+            [20, 20],
+            [60, 20],
+          ],
+          size: 5,
+          color: "#FF0000",
+        },
+      ],
+    });
+    const [[[layer]]] = actions.setLayers.mock.calls;
+    expect(layer.strokes[0]).toBe(earlier);
+    expect(layer.strokes[1]).toMatchObject({ kind: "line", color: "#ff0000", size: 0.05 });
+    expect(layer.strokes[1].points.map((share: number) => Number(share.toFixed(6)))).toEqual([
+      0.1, 0.2, 0.5, 0.2,
+    ]);
+  });
+
+  it.each([
+    [{ strokes: [] }, "1 to 500"],
+    [{ strokes: [{ tool: "crayon", points: [[1, 1]] }] }, "strokes[0].tool must be one of"],
+    [{ strokes: [{ tool: "brush", points: [[1]] }] }, "points[0] must be [x, y]"],
+    [{ strokes: [{ tool: "box", points: [[1, 1]] }] }, "the two ends of a box"],
+    [{ strokes: [{ tool: "brush", points: [[1, 1]], color: "red" }] }, "hex color"],
+    [{ strokes: [{ tool: "brush", points: [[1, 1]] }], layer: "none" }, "No layer has the id"],
+  ])("says what is wrong and changes nothing: %j", async (args, message) => {
+    const { execute, actions } = await withPicture();
+    await expect(execute("draw", args)).rejects.toThrow(message);
+    expect(actions.setLayers).not.toHaveBeenCalled();
+  });
+
+  it("adds, changes and removes a text", async () => {
+    const { execute, actions, state } = await withPicture();
+    await execute("setLayer", { text: "Hi", x: 10, y: 5, fontSize: 20 });
+    const [[[text]]] = actions.setLayers.mock.calls;
+    expect(text).toMatchObject({ kind: "text", text: "Hi", x: 0.1, y: 0.1, size: 0.2 });
+    Object.assign(state, { layers: [text] });
+    await execute("setLayer", { id: text.id, opacity: 50, visible: false });
+    expect(actions.setLayers.mock.calls[1][0]).toEqual([{ ...text, opacity: 0.5, hidden: true }]);
+    await expect(execute("setLayer", { id: text.id, turn: 45 })).rejects.toThrow("picture layers");
+    await execute("setLayer", { id: text.id, remove: true });
+    expect(actions.setLayers.mock.calls[2][0]).toEqual([]);
+  });
+
+  it("needs a picture to draw on", async () => {
+    const { execute } = await makeHarness();
+    await expect(execute("draw", { strokes: [{}] })).rejects.toThrow("Use newCanvas");
   });
 });

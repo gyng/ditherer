@@ -18,6 +18,7 @@ import {
   recordCanvas,
   triggerDownload,
 } from "./media";
+import { describeLayers, drawingTools } from "./drawing";
 import { describeOptionDefinition, describeOptionValue, readOptionValue } from "./options";
 
 export type WebMCPTool = {
@@ -38,6 +39,9 @@ export type WebMCPBindings = {
   getSource: () => CanvasImageSource | null;
   /** Waits until a change to the chain is on screen. False if that takes too long. */
   waitForResult?: (previous: FilterState) => Promise<boolean>;
+  newCanvas?: (size: { width: number; height: number; color: string | null }) => void;
+  /** What is drawn is kept, and what opens next is another drawing. */
+  beforeOpen?: () => void;
   /** Returns false if there is nothing to undo. */
   undo?: () => boolean;
   /** Keeps a playing video at full quality until the returned call. */
@@ -346,8 +350,9 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
   },
   {
     name: `${TOOL_PREFIX}getCurrentChain`,
-    title: "Read the current chain",
-    description: "Read the filters in the editor with their current options, and what is loaded.",
+    title: "Read the picture, layers and filters",
+    description:
+      "Read what is open: the picture or video, the layers drawn on it from the bottom up, and the filters with their current options.",
     inputSchema: { type: "object", properties: {} },
     // A shared link can bring its own texts.
     annotations: { readOnlyHint: true, untrustedContentHint: true },
@@ -363,6 +368,7 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
               ...(video && { time: video.currentTime, duration: video.duration }),
             }
           : null,
+        layers: describeLayers(state),
         chain: describeChain(state),
       };
     },
@@ -507,13 +513,18 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
   {
     name: `${TOOL_PREFIX}undo`,
     title: "Undo",
-    description: "Undo the last change to the filters.",
+    description: "Undo the last change to the filters or layers.",
     inputSchema: { type: "object", properties: {} },
     execute: async () => {
       const previous = bindings.getState();
       if (!bindings.undo?.()) throw new Error("There is nothing to undo");
       const rendered = await bindings.waitForResult?.(previous);
-      return { chain: describeChain(bindings.getState()), rendered: rendered ?? false };
+      const state = bindings.getState();
+      return {
+        layers: describeLayers(state),
+        chain: describeChain(state),
+        rendered: rendered ?? false,
+      };
     },
   },
   {
@@ -567,6 +578,7 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
       } else throw new Error("Provide exactly one of url or dataUrl");
 
       const previousState = bindings.getState();
+      bindings.beforeOpen?.();
       await actions.loadMediaAsync(file, volume, playbackRate);
       await bindings.waitForMediaReady?.({
         inputImage: previousState.inputImage,
@@ -711,7 +723,7 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
  * so the reason is returned for the agent to act on.
  */
 export const createTools = (bindings: WebMCPBindings): WebMCPTool[] =>
-  tools(bindings).map((tool) => ({
+  [...tools(bindings), ...drawingTools(bindings, TOOL_PREFIX)].map((tool) => ({
     ...tool,
     execute: async (args) => {
       try {

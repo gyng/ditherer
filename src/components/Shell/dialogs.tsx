@@ -203,7 +203,7 @@ export const AgentsDialog = ({
       {status.phase === "unsupported"
         ? "Lets browser agents use Ditherer. This browser does not support it. In Chrome 150 or later, turn on chrome://flags/#enable-webmcp-testing."
         : status.phase === "ready"
-          ? `Browser agents can find looks, edit the chain, load files and export. ${status.registered} tools are ready.`
+          ? `Browser agents can draw, find looks, edit the chain, load files and export. ${status.registered} tools are ready.`
           : status.phase === "registering"
             ? "Starting…"
             : `${status.registered} of ${status.total} tools are ready. ${status.error ?? ""}`}
