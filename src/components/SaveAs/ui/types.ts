@@ -1,31 +1,27 @@
+import type { CaptureMode } from "../constants";
+import type { FrameResult } from "../export/exportFrames";
 import type { RecordingFormat } from "../helpers";
 import type { ReliableVideoSupport } from "../export/offlineVideoEncode";
-
-export type VideoFormatOption = { value: string; name?: string };
-export type EnumOption = { value: string; name?: string };
 
 export interface RecordingPanelProps {
   hasSourceVideo: boolean;
   sourceDuration: number;
   sourceTime: number;
   exporting: boolean;
+  /** Asked to stop, and finishing what there is. */
+  stopping: boolean;
   capturing: boolean;
   copySuccess: boolean;
   recordingTime: number;
-  videoVolume: number;
-  videoLoopMode: "realtime" | "offline" | "webcodecs";
+  videoLoopMode: CaptureMode;
   includeVideoAudio: boolean;
   reliableVideoSupport: ReliableVideoSupport | null;
   recordingFormats: RecordingFormat[];
-  recFormatOptions: { options: EnumOption[] };
   activeRecFormatLabel: string;
   autoRecordFps: boolean;
   recordFps: number;
-  reliableMaxFps: number;
   autoBitrate: boolean;
   bitrate: number;
-  reliableSettleFrames: number;
-  reliableStrictValidation: boolean;
   reliableScope: "loop" | "range";
   reliableRangeStart: number;
   reliableRangeEnd: number;
@@ -34,16 +30,13 @@ export interface RecordingPanelProps {
   recordedBlob: Blob | null;
   progress: string | null;
   progressValue: number | null;
-  onSetVideoLoopMode: (value: "offline" | "realtime" | "webcodecs") => void;
+  onSetVideoLoopMode: (value: CaptureMode) => void;
   onSetIncludeVideoAudio: (value: boolean) => void;
   onSetSelectedRecFormat: (value: string) => void;
   onSetAutoRecordFps: (value: boolean) => void;
   onSetRecordFps: (value: number) => void;
-  onSetReliableMaxFps: (value: number) => void;
   onSetAutoBitrate: (value: boolean) => void;
   onSetBitrate: (value: number) => void;
-  onSetReliableSettleFrames: (value: number) => void;
-  onSetReliableStrictValidation: (value: boolean) => void;
   onSetReliableScope: (value: "loop" | "range") => void;
   onSetReliableRangeStart: (value: number) => void;
   onSetReliableRangeEnd: (value: number) => void;
@@ -57,10 +50,11 @@ export interface RecordingPanelProps {
 export interface FrameExportPanelProps {
   hasSourceVideo: boolean;
   exporting: boolean;
+  /** Asked to stop, and finishing what there is. */
+  stopping: boolean;
   copySuccess: boolean;
   videoFormat: string;
   frames: number;
-  loopCaptureMode: "realtime" | "offline" | "webcodecs";
   loopAutoFps: boolean;
   gifFps: number;
   contactColumns: number;
@@ -68,33 +62,63 @@ export interface FrameExportPanelProps {
   loopExportScope: "loop" | "range";
   loopRangeStart: number;
   loopRangeEnd: number;
-  canUseGifFilterPalette: boolean;
-  gifPaletteSource: "auto" | "filter";
-  gifPalettePreview: number[][];
-  gifPaletteOverflow: number;
-  gifUrl: string | null;
-  gifResultLabel: string | null;
-  gifBlob: Blob | null;
-  sequenceBlob: Blob | null;
-  contactSheetBlob: Blob | null;
-  contactSheetUrl: string | null;
+  /** Of the chosen format, once there is one. */
+  result: FrameResult | null;
+  resultUrl: string | null;
   progress: string | null;
   progressValue: number | null;
   onSetFrames: (value: number) => void;
-  onSetLoopCaptureMode: (value: "offline" | "realtime" | "webcodecs") => void;
   onSetLoopAutoFps: (value: boolean) => void;
   onSetGifFps: (value: number) => void;
   onSetContactColumns: (value: number) => void;
-  onSetGifPaletteSource: (value: "filter" | "auto") => void;
   onSetLoopExportScope: (value: "loop" | "range") => void;
   onSetLoopRangeStart: (value: number) => void;
   onSetLoopRangeEnd: (value: number) => void;
   onAbortExport: () => void;
   onVideoExport: () => void;
-  onSaveGif: () => void;
-  onCopyGif: () => void | Promise<void>;
-  onSaveSequence: () => void;
-  onCopySequence: () => void | Promise<void>;
-  onSaveContactSheet: () => void;
-  onCopyContactSheet: () => void | Promise<void>;
+  onSaveFrames: () => void;
+  onCopyFrames: () => void | Promise<void>;
+}
+
+export interface ImageExportProps {
+  previewRef: React.RefObject<HTMLCanvasElement | null>;
+  format: string;
+  quality: number;
+  resolution: string;
+  customMultiplier: number;
+  canvasWidth: number;
+  canvasHeight: number;
+  exportWidth: number;
+  exportHeight: number;
+  largeExport: boolean;
+  canvasReady: boolean;
+  copySuccess: boolean;
+  setFormat: (value: string) => void;
+  setQuality: (value: number) => void;
+  setResolution: (value: string) => void;
+  setCustomMultiplier: (value: number) => void;
+  onSave: () => void;
+  onCopy: () => void | Promise<void>;
+}
+
+export interface ResolutionProps {
+  resolution: string;
+  customMultiplier: number;
+  setResolution: (value: string) => void;
+  setCustomMultiplier: (value: number) => void;
+}
+
+export interface VideoExportProps extends ResolutionProps {
+  previewRef: React.RefObject<HTMLCanvasElement | null>;
+  /** A GIF this long and large may not fit in memory. */
+  heavyGif: boolean;
+  /** In pixels, once there is a result. */
+  size: string | null;
+  canResize: boolean;
+  largeExport: boolean;
+  videoFormat: string;
+  videoFormats: string[];
+  onSetVideoFormat: (value: string) => void;
+  recordingPanel: RecordingPanelProps;
+  frameExportPanel: FrameExportPanelProps;
 }

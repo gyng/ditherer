@@ -14,37 +14,29 @@ let source: HTMLCanvasElement;
 let refs: {
   outputCanvasRef: { current: HTMLCanvasElement | null };
   scaledCanvasRef: { current: HTMLCanvasElement | null };
-  latestStateRef: { current: Record<string, unknown> };
-  renderVersionRef: { current: number };
-  exportAbortRef: { current: boolean };
 };
 
 const Harness = ({
   mult = 2,
-  gifFps = 10,
   canvasWidth = 8,
   canvasHeight = 6,
 }: {
   mult?: number;
-  gifFps?: number;
   canvasWidth?: number;
   canvasHeight?: number;
 }) => {
   latest = useSaveAsRenderSync({
     ...refs,
     mult,
-    gifFps,
     canvasWidth,
     canvasHeight,
   } as never);
   return null;
 };
 
-const render = (mult = 2, gifFps = 10, canvasWidth = 8, canvasHeight = 6) => {
+const render = (mult = 2, canvasWidth = 8, canvasHeight = 6) => {
   act(() =>
-    root.render(
-      <Harness mult={mult} gifFps={gifFps} canvasWidth={canvasWidth} canvasHeight={canvasHeight} />,
-    ),
+    root.render(<Harness mult={mult} canvasWidth={canvasWidth} canvasHeight={canvasHeight} />),
   );
 };
 
@@ -80,9 +72,6 @@ beforeEach(() => {
   refs = {
     outputCanvasRef: { current: source },
     scaledCanvasRef: { current: null },
-    latestStateRef: { current: {} },
-    renderVersionRef: { current: 1 },
-    exportAbortRef: { current: false },
   };
   render();
 });
@@ -112,114 +101,13 @@ describe("useSaveAsRenderSync", () => {
 
   it("uses the advertised output size while the mounted canvas is still stale", () => {
     const retainedGetScaledCanvas = latest.getScaledCanvas;
-    render(2, 10, 10, 7);
+    render(2, 10, 7);
 
     const scaled = retainedGetScaledCanvas()!;
     expect(source.width).toBe(8);
     expect(source.height).toBe(6);
     expect(scaled.width).toBe(20);
     expect(scaled.height).toBe(14);
-  });
-
-  it("estimates frame rates from standardized and legacy counters with clamping", () => {
-    expect(
-      latest.estimateVideoFps(
-        {
-          duration: 2,
-          getVideoPlaybackQuality: () => ({ totalVideoFrames: 48 }),
-        } as never,
-        30,
-      ),
-    ).toBe(24);
-    expect(
-      latest.estimateVideoFps({ duration: 1, webkitDecodedFrameCount: 120 } as never, 30),
-    ).toBe(60);
-    expect(latest.estimateVideoFps({ duration: 10, mozPresentedFrames: 5 } as never, 30)).toBe(1);
-    expect(latest.estimateVideoFps({ duration: 0 } as never, 25)).toBe(25);
-  });
-
-  it("waits for decoded, input, and output state to converge after a strict seek", async () => {
-    const video = seekableVideo(0);
-    const cancel = vi.fn();
-    Object.assign(video, {
-      requestVideoFrameCallback: (
-        callback: (now: number, metadata: { mediaTime: number }) => void,
-      ) => {
-        callback(0, { mediaTime: 1.5 });
-        return 7;
-      },
-      cancelVideoFrameCallback: cancel,
-    });
-    refs.latestStateRef.current = {
-      inputFrameToken: 1,
-      outputFrameToken: 1,
-      time: 1,
-      outputTime: 1,
-      outputImage: source,
-    };
-    let frames = 0;
-    immediateRaf(() => {
-      frames += 1;
-      if (frames === 1) {
-        refs.latestStateRef.current = {
-          inputFrameToken: 2,
-          outputFrameToken: 2,
-          time: 1.5,
-          outputTime: 1.5,
-          outputImage: source,
-        };
-        refs.renderVersionRef.current = 2;
-      }
-    });
-    await latest.waitForRenderedSeek(video, 1.5, 40, true, 2);
-    expect(video.currentTime).toBe(1.5);
-    expect(frames).toBeGreaterThanOrEqual(3);
-  });
-
-  it("returns early on abort and returns a fallback playback status after its deadline", async () => {
-    immediateRaf();
-    refs.exportAbortRef.current = true;
-    await expect(latest.waitForRenderedSeek(seekableVideo(2), 2)).resolves.toBeUndefined();
-    await expect(latest.waitForRenderedPlaybackFrame(2, 1)).resolves.toBeUndefined();
-
-    refs.exportAbortRef.current = false;
-    refs.latestStateRef.current = { outputTime: 3.25, outputFrameToken: 9 };
-    refs.renderVersionRef.current = 4;
-    let clock = 0;
-    vi.spyOn(performance, "now").mockImplementation(() => {
-      clock += 1000;
-      return clock;
-    });
-    await expect(latest.waitForRenderedPlaybackFrame(3, 3, 10)).resolves.toEqual({
-      renderedTime: 3.25,
-      renderVersion: 4,
-      frameToken: 9,
-    });
-  });
-
-  it("returns synchronized playback metadata when a rendered frame advances", async () => {
-    refs.latestStateRef.current = {
-      inputFrameToken: 4,
-      outputFrameToken: 4,
-      time: 0,
-      outputTime: 0,
-      outputImage: source,
-    };
-    immediateRaf(() => {
-      refs.latestStateRef.current = {
-        inputFrameToken: 5,
-        outputFrameToken: 5,
-        time: 2,
-        outputTime: 2,
-        outputImage: source,
-      };
-      refs.renderVersionRef.current = 8;
-    });
-    await expect(latest.waitForRenderedPlaybackFrame(2, 7, 40)).resolves.toEqual({
-      renderedTime: 2,
-      renderVersion: 8,
-      frameToken: 5,
-    });
   });
 
   it("settles video seeks and initializes hidden export videos", async () => {

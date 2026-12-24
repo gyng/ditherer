@@ -5,24 +5,14 @@ import { useSaveAsExportHandlers } from "components/SaveAs/hooks/useSaveAsExport
 
 const mocks = vi.hoisted(() => ({
   copyBlobWithFeedback: vi.fn(() => Promise.resolve()),
-  runCurrentFrameContactSheetExport: vi.fn(() => Promise.resolve()),
-  runCurrentFrameGifExport: vi.fn(() => Promise.resolve()),
-  runCurrentFrameSequenceExport: vi.fn(() => Promise.resolve()),
-  runLoopExport: vi.fn(() => Promise.resolve()),
-  runReliableVideoExport: vi.fn(() => Promise.resolve(null)),
+  exportFrames: vi.fn(),
+  runReliableVideoExport: vi.fn(),
   saveBlob: vi.fn(),
   startCanvasRecording: vi.fn(),
   startRealtimeLoopRecording: vi.fn(),
 }));
 
-vi.mock("components/SaveAs/export/currentFrameExport", () => ({
-  runCurrentFrameContactSheetExport: mocks.runCurrentFrameContactSheetExport,
-  runCurrentFrameGifExport: mocks.runCurrentFrameGifExport,
-  runCurrentFrameSequenceExport: mocks.runCurrentFrameSequenceExport,
-}));
-vi.mock("components/SaveAs/export/loopExportOrchestrator", () => ({
-  runLoopExport: mocks.runLoopExport,
-}));
+vi.mock("components/SaveAs/export/exportFrames", () => ({ exportFrames: mocks.exportFrames }));
 vi.mock("components/SaveAs/export/blobActions", () => ({
   copyBlobWithFeedback: mocks.copyBlobWithFeedback,
   saveBlob: mocks.saveBlob,
@@ -47,28 +37,18 @@ let video: HTMLVideoElement;
 let options: Record<string, unknown>;
 
 const callbacks = [
-  "clearRecordedResult",
   "setRecordedResult",
-  "clearGifResult",
-  "setGifResult",
-  "clearSequenceResult",
-  "setSequenceResult",
-  "clearContactSheetResult",
-  "setContactSheetResult",
+  "setFrameResult",
   "setCopySuccess",
   "setCapturing",
   "setRecordingTime",
   "setExporting",
   "updateProgress",
   "clearProgress",
-  "estimateVideoFps",
-  "waitForRenderedSeek",
-  "waitForRenderedPlaybackFrame",
+  "showFrame",
   "waitForVideoSeekSettled",
   "createHiddenExportVideo",
   "setManualPause",
-  "logReliableRenderProfile",
-  "logGifExportProfile",
 ] as const;
 
 const Harness = ({ value }: { value: Record<string, unknown> }) => {
@@ -113,14 +93,15 @@ beforeEach(() => {
     clearExportSession: vi.fn(),
   };
   const fns = Object.fromEntries(callbacks.map((name) => [name, vi.fn()]));
-  (fns.estimateVideoFps as ReturnType<typeof vi.fn>).mockReturnValue(24);
-  (fns.waitForRenderedSeek as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
-  (fns.waitForRenderedPlaybackFrame as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
-  (fns.waitForVideoSeekSettled as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
-  (fns.createHiddenExportVideo as ReturnType<typeof vi.fn>).mockResolvedValue(video);
   options = {
     outputCanvasRef: { current: canvas },
     stateVideo: null,
+    live: false,
+    videoDuration: 0,
+    inputCanvas: canvas,
+    inputScale: 1,
+    smoothInput: true,
+    outputScale: 1,
     actions: actionFns,
     capturing: false,
     exporting: false,
@@ -133,34 +114,25 @@ beforeEach(() => {
     autoRecordFps: true,
     recordFps: 30,
     videoLoopMode: "realtime",
-    reliableStrictValidation: false,
-    reliableMaxFps: 60,
-    reliableSettleFrames: 2,
     reliableScope: "loop",
     reliableRangeStart: 0,
     reliableRangeEnd: 10,
     frames: 5,
     gifFps: 10,
-    gifPaletteSource: "auto",
-    gifFilterPalette: null,
     loopAutoFps: true,
-    loopCaptureMode: "offline",
     loopExportScope: "loop",
     loopRangeStart: 0,
     loopRangeEnd: 10,
     contactColumns: 3,
-    mult: 1,
     videoFormat: "gif",
     mediaRecorderRef: { current: null },
     streamRef: { current: null },
     chunksRef: { current: [] },
     timerRef: { current: null },
     exportAbortRef: { current: false },
-    renderVersionRef: { current: 7 },
+    setStopping: vi.fn(),
     recordedBlob: new Blob(["recorded"], { type: "video/webm" }),
-    gifBlob: new Blob(["gif"], { type: "image/gif" }),
-    sequenceBlob: new Blob(["zip"], { type: "application/zip" }),
-    contactSheetBlob: new Blob(["sheet"], { type: "image/png" }),
+    frameResult: { format: "gif", blob: new Blob(["gif"], { type: "image/gif" }), note: null },
     getScaledCanvas: vi.fn(() => canvas),
     ...fns,
   };
@@ -174,11 +146,9 @@ afterEach(() => {
 });
 
 describe("useSaveAsExportHandlers", () => {
-  it("saves/copies every artifact and honors image format quality", async () => {
+  it("saves and copies each kind of result with its own extension", async () => {
     latest.handleSave();
     expect(canvas.toBlob).toHaveBeenCalledWith(expect.any(Function), "image/png", undefined);
-    expect(mocks.saveBlob).toHaveBeenCalledWith(expect.any(Blob), "png");
-
     render({ format: "jpeg", quality: 0.6 });
     latest.handleSave();
     expect(canvas.toBlob).toHaveBeenLastCalledWith(expect.any(Function), "image/jpeg", 0.6);
@@ -186,30 +156,30 @@ describe("useSaveAsExportHandlers", () => {
 
     latest.handleSaveVideo();
     await latest.handleCopyVideo();
-    latest.handleSaveGif();
-    await latest.handleCopyGif();
-    latest.handleSaveSequence();
-    await latest.handleCopySequence();
-    latest.handleSaveContactSheet();
-    await latest.handleCopyContactSheet();
+    render({ recordedBlob: new Blob(["mp4"], { type: "video/mp4" }) });
+    latest.handleSaveVideo();
+    for (const format of ["gif", "apng", "sequence", "contact"]) {
+      render({ frameResult: { format, blob: new Blob([format]), note: null } });
+      latest.handleSaveFrames();
+      await latest.handleCopyFrames();
+    }
     expect(mocks.saveBlob.mock.calls.map((call) => call[1])).toEqual([
       "png",
       "jpeg",
       "webm",
+      "mp4",
       "gif",
+      "png",
       "zip",
       "png",
     ]);
-    expect(mocks.copyBlobWithFeedback).toHaveBeenCalledTimes(5);
+    expect(mocks.copyBlobWithFeedback).toHaveBeenCalledTimes(6);
 
-    render({ recordedBlob: new Blob(["mp4"], { type: "video/mp4" }) });
+    mocks.saveBlob.mockClear();
+    render({ recordedBlob: null, frameResult: null });
     latest.handleSaveVideo();
-    expect(mocks.saveBlob).toHaveBeenLastCalledWith(expect.any(Blob), "mp4");
-    render({ recordedBlob: null, gifBlob: null, sequenceBlob: null, contactSheetBlob: null });
-    latest.handleSaveVideo();
-    latest.handleSaveGif();
-    latest.handleSaveSequence();
-    latest.handleSaveContactSheet();
+    latest.handleSaveFrames();
+    expect(mocks.saveBlob).not.toHaveBeenCalled();
   });
 
   it("starts and stops realtime recordings through lifecycle callbacks", () => {
@@ -244,114 +214,86 @@ describe("useSaveAsExportHandlers", () => {
     expect(options.setCapturing).toHaveBeenCalledWith(false);
   });
 
-  it("routes realtime and reliable loop recording, including restore and abort behavior", async () => {
-    render({ stateVideo: video });
-    latest.handleRecordLoop();
-    expect(mocks.startRealtimeLoopRecording).toHaveBeenCalled();
-    const realtime = mocks.startRealtimeLoopRecording.mock.calls[0][0];
-    realtime.onBlobReady(new Blob(["loop"]));
-    expect(options.setRecordedResult).toHaveBeenCalled();
-
-    render({ videoLoopMode: "offline", exporting: true });
-    latest.handleRecordLoop();
-    expect((options.exportAbortRef as { current: boolean }).current).toBe(true);
-    expect(options.updateProgress).toHaveBeenCalledWith("Stopping...", null);
-
+  it("renders a video from its file with playback paused, then goes on playing", async () => {
     mocks.runReliableVideoExport.mockResolvedValue({
-      blob: new Blob(["reliable"]),
+      blob: new Blob(["x".repeat(2000)]),
+      frameCount: 12,
       aborted: false,
-      audioIncluded: false,
-      audioUnavailableReason: "no decoder",
+      audioUnavailable: true,
+      inexact: null,
     });
     render({
-      exporting: false,
+      stateVideo: video,
+      videoLoopMode: "offline",
       reliableScope: "range",
-      reliableRangeStart: -5,
+      reliableRangeStart: 2,
       reliableRangeEnd: 20,
       autoRecordFps: false,
       recordFps: 25,
+      autoBitrate: false,
+      bitrate: 4,
     });
     latest.handleRecordLoop();
     await flush();
     expect(video.pause).toHaveBeenCalled();
     expect(mocks.runReliableVideoExport).toHaveBeenCalledWith(
-      expect.objectContaining({
-        rangeStartSec: 0,
-        rangeEndSec: 10,
-        reliableFps: 25,
-        reliableScope: "range",
-      }),
+      expect.objectContaining({ startSec: 2, endSec: 10, fps: 25, bitrate: 4_000_000 }),
     );
-    const reliable = mocks.runReliableVideoExport.mock.calls.at(-1)![0];
-    await reliable.renderFrameForExport(canvas, 3);
-    reliable.clearExportSession();
-    expect(reliable.isAborted()).toBe(false);
-    expect(
-      (options.actions as Record<string, ReturnType<typeof vi.fn>>).renderFrameForExport,
-    ).toHaveBeenCalled();
-    expect(options.waitForRenderedSeek).toHaveBeenCalledWith(video, 2, 40);
+    expect(options.updateProgress).toHaveBeenLastCalledWith(
+      "Video ready, 12 frames. 2 KB. The source audio could not be read, so it is silent.",
+      null,
+    );
     expect(video.play).toHaveBeenCalled();
-  });
-
-  it("runs current-frame and loop exports and always finalizes failures", async () => {
-    await act(async () => latest.handleExportGif());
-    await act(async () => latest.handleExportSequence());
-    await act(async () => latest.handleExportContactSheet());
-    expect(mocks.runCurrentFrameGifExport).toHaveBeenCalled();
-    expect(mocks.runCurrentFrameSequenceExport).toHaveBeenCalled();
-    expect(mocks.runCurrentFrameContactSheetExport).toHaveBeenCalled();
-
-    render({ stateVideo: video });
-    await act(async () => latest.handleExportLoop("gif"));
-    await act(async () => latest.handleExportLoop("sequence"));
-    await act(async () => latest.handleExportLoop("contact"));
-    expect(mocks.runLoopExport).toHaveBeenCalledTimes(3);
-    const loop = mocks.runLoopExport.mock.calls[0][0];
-    expect(loop.getCurrentRenderVersion()).toBe(7);
-    await loop.renderFrameForExport(canvas, 1);
-    loop.clearExportSession();
-    expect(loop.isAborted()).toBe(false);
-
-    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    mocks.runCurrentFrameGifExport.mockRejectedValueOnce(new Error("gif failed"));
-    mocks.runCurrentFrameSequenceExport.mockRejectedValueOnce(new Error("zip failed"));
-    mocks.runCurrentFrameContactSheetExport.mockRejectedValueOnce(new Error("sheet failed"));
-    mocks.runLoopExport.mockRejectedValueOnce(new Error("loop failed"));
-    await act(async () => latest.handleExportGif());
-    await act(async () => latest.handleExportSequence());
-    await act(async () => latest.handleExportContactSheet());
-    await act(async () => latest.handleExportLoop("contact"));
-    expect(error).toHaveBeenCalledTimes(4);
     expect(options.setExporting).toHaveBeenLastCalledWith(false);
-    expect(options.clearProgress).toHaveBeenCalled();
+
+    render({ autoRecordFps: true, autoBitrate: true });
+    latest.handleRecordLoop();
+    await flush();
+    expect(mocks.runReliableVideoExport).toHaveBeenLastCalledWith(
+      expect.objectContaining({ fps: null, bitrate: undefined }),
+    );
   });
 
-  it("dispatches the selected video export format for still and video sources", async () => {
-    latest.handleVideoExport();
-    await flush();
-    expect(mocks.runCurrentFrameGifExport).toHaveBeenCalled();
-    render({ videoFormat: "contact" });
-    latest.handleVideoExport();
-    await flush();
-    expect(mocks.runCurrentFrameContactSheetExport).toHaveBeenCalled();
-    render({ videoFormat: "sequence" });
-    latest.handleVideoExport();
-    await flush();
-    expect(mocks.runCurrentFrameSequenceExport).toHaveBeenCalled();
+  it("records one loop as it plays, and stops a running export", () => {
+    render({ stateVideo: video });
+    latest.handleRecordLoop();
+    expect(mocks.startRealtimeLoopRecording).toHaveBeenCalledOnce();
+    render({ videoLoopMode: "offline", exporting: true });
+    latest.handleRecordLoop();
+    expect((options.exportAbortRef as { current: boolean }).current).toBe(true);
+    expect(mocks.runReliableVideoExport).not.toHaveBeenCalled();
+  });
 
-    render({ stateVideo: video, videoFormat: "gif" });
+  it("exports frames from a video, a still or whatever is playing", async () => {
+    const result = { format: "gif", blob: new Blob(["gif"]), note: "GIF ready, 5 frames." };
+    mocks.exportFrames.mockResolvedValue(result);
+    const sent = async (overrides: Record<string, unknown>) => {
+      render(overrides);
+      latest.handleVideoExport();
+      await flush();
+      return mocks.exportFrames.mock.calls.slice(-1)[0][0];
+    };
+    expect(await sent({})).toMatchObject({ format: "gif", fps: 10, source: { kind: "still" } });
+    expect(options.setFrameResult).toHaveBeenLastCalledWith(result);
+    expect(options.updateProgress).toHaveBeenLastCalledWith("GIF ready, 5 frames. 1 KB.", null);
+    expect(await sent({ live: true })).toMatchObject({ source: { kind: "live" } });
+    expect(await sent({ live: false, stateVideo: video, videoFormat: "apng" })).toMatchObject({
+      format: "apng",
+      fps: null,
+      source: { kind: "video", startSec: 0, endSec: 10 },
+    });
+    expect(await sent({ loopAutoFps: false })).toMatchObject({ fps: 10 });
+  });
+
+  it("shows why an export failed, and can export again", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mocks.exportFrames.mockRejectedValue(new Error("Out of memory."));
     latest.handleVideoExport();
     await flush();
-    render({ videoFormat: "contact" });
-    latest.handleVideoExport();
-    await flush();
-    render({ videoFormat: "sequence" });
-    latest.handleVideoExport();
-    await flush();
-    expect(mocks.runLoopExport.mock.calls.slice(-3).map((call) => call[0].mode)).toEqual([
-      "gif",
-      "contact",
-      "sequence",
-    ]);
+    expect(options.updateProgress).toHaveBeenLastCalledWith(
+      expect.stringContaining("Out of memory."),
+      null,
+    );
+    expect(options.setExporting).toHaveBeenLastCalledWith(false);
   });
 });

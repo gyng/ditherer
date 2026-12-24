@@ -1,8 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  prepareOfflineAudioTrack,
-  reconcileAudioFrameCount,
-} from "components/SaveAs/export/offlineAudioEncode";
+import { prepareOfflineAudioTrack } from "components/SaveAs/export/offlineAudioEncode";
 
 type BufferShape = Pick<
   AudioBuffer,
@@ -92,12 +89,6 @@ afterEach(() => {
 });
 
 describe("offline audio preparation", () => {
-  it("reconciles finite and invalid source lengths to the requested duration", () => {
-    expect(reconcileAudioFrameCount(10, 20)).toBe(20);
-    expect(reconcileAudioFrameCount(Number.NaN, 20)).toBe(20);
-    expect(reconcileAudioFrameCount(-1, -20)).toBe(0);
-  });
-
   it("reports unreadable sources, failed fetches, and missing decode support", async () => {
     await expect(
       prepareOfflineAudioTrack(document.createElement("video"), 1_000_000),
@@ -106,9 +97,7 @@ describe("offline audio preparation", () => {
     vi.mocked(fetch).mockResolvedValueOnce({ ok: false, status: 403 } as Response);
     await expect(prepareOfflineAudioTrack(makeVideo(), 1_000_000)).rejects.toThrow("(403)");
 
-    await expect(prepareOfflineAudioTrack(makeVideo(), 1_000_000)).rejects.toThrow(
-      "does not support AudioContext",
-    );
+    expect(await prepareOfflineAudioTrack(makeVideo(), 1_000_000)).toBeNull();
   });
 
   it("uses the WebKit decode fallback and returns null for decode or empty-audio failures", async () => {
@@ -132,12 +121,12 @@ describe("offline audio preparation", () => {
     await expect(prepareOfflineAudioTrack(makeVideo(), 1_000_000)).resolves.toBeNull();
   });
 
-  it("rejects a browser without Opus encoding support", async () => {
+  it("goes without sound in a browser that cannot encode it", async () => {
     stubDecodeContext(async () => makeBuffer());
     AudioEncoderStub.supported = false;
-    await expect(prepareOfflineAudioTrack(makeVideo(), 30_000)).rejects.toThrow(
-      "cannot encode Opus audio",
-    );
+    expect(await prepareOfflineAudioTrack(makeVideo(), 30_000)).toBeNull();
+    vi.stubGlobal("AudioEncoder", undefined);
+    expect(await prepareOfflineAudioTrack(makeVideo(), 30_000)).toBeNull();
   });
 
   it("encodes bounded stereo chunks, progress, mux output, and cleanup", async () => {
@@ -149,7 +138,7 @@ describe("offline audio preparation", () => {
 
     const muxer = { addAudioChunk: vi.fn() };
     const progress = vi.fn();
-    await track!.encodeInto(muxer as never, progress, () => false);
+    await track!.encodeInto(muxer as never, 30_000, progress);
 
     const encoder = AudioEncoderStub.instances[0];
     expect(encoder.configure).toHaveBeenCalledWith(expect.objectContaining({ bitrate: 128_000 }));
@@ -166,7 +155,7 @@ describe("offline audio preparation", () => {
   it("trims source samples at the range start while keeping encoded audio timestamps relative", async () => {
     stubDecodeContext(async () => makeBuffer());
     const track = await prepareOfflineAudioTrack(makeVideo(), 30_000, 0.02);
-    await track!.encodeInto({ addAudioChunk: vi.fn() } as never);
+    await track!.encodeInto({ addAudioChunk: vi.fn() } as never, 30_000);
 
     const chunks = AudioDataStub.instances.map((data) => data.init);
     expect(chunks.map((chunk) => chunk.timestamp)).toEqual([0, 20_000]);
@@ -178,7 +167,7 @@ describe("offline audio preparation", () => {
     expect(Array.from(chunks[1].data as Float32Array).every((sample) => sample === 0)).toBe(true);
   });
 
-  it("resamples mono input and honors aborts without requiring a progress callback", async () => {
+  it("resamples mono input and is as short as the video, without requiring a progress callback", async () => {
     const decoded = makeBuffer({ sampleRate: 44_100, numberOfChannels: 1 });
     const resampled = makeBuffer({
       sampleRate: 48_000,
@@ -201,7 +190,7 @@ describe("offline audio preparation", () => {
     expect(source.start).toHaveBeenCalledWith(0);
     expect(track?.numberOfChannels).toBe(1);
 
-    await track!.encodeInto({ addAudioChunk: vi.fn() } as never, undefined, () => true);
+    await track!.encodeInto({ addAudioChunk: vi.fn() } as never, 0);
     const encoder = AudioEncoderStub.instances[0];
     expect(encoder.configure).toHaveBeenCalledWith(expect.objectContaining({ bitrate: 96_000 }));
     expect(encoder.encode).not.toHaveBeenCalled();

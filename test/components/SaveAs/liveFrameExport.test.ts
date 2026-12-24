@@ -1,67 +1,82 @@
-import { describe, expect, it, vi } from "vitest";
-import {
-  addFrameDelay,
-  captureCurrentOutputFrames,
-} from "components/SaveAs/export/liveFrameExport";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { captureLiveFrames } from "components/SaveAs/export/liveFrameExport";
+import type { RenderedFrame } from "components/SaveAs/export/renderVideoFrames";
 
-describe("addFrameDelay", () => {
-  it("adds delay without changing frame pixels", () => {
-    const frame = {
-      data: new Uint8ClampedArray([1, 2, 3, 255]),
-      width: 1,
-      height: 1,
-    };
+let now = 0;
 
-    expect(addFrameDelay(frame, 40)).toEqual({
-      ...frame,
-      delay: 40,
-    });
+beforeEach(() => {
+  now = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  // A screen that manages one frame every 25 ms.
+  vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+    now += 25;
+    queueMicrotask(() => callback(now));
+    return 1;
   });
 });
+afterEach(() => vi.restoreAllMocks());
 
-describe("captureCurrentOutputFrames", () => {
-  it("captures frames and reports progress", async () => {
-    const imageData = new ImageData(new Uint8ClampedArray([1, 2, 3, 255]), 1, 1);
-    const getImageData = vi.fn(() => imageData);
-    const getContext = vi.fn(() => ({ getImageData }));
-    const getScaledCanvas = vi.fn(
-      () =>
-        ({
-          width: 1,
-          height: 1,
-          getContext,
-        }) as unknown as HTMLCanvasElement,
-    );
-    const onProgress = vi.fn();
-    const raf = vi
-      .spyOn(window, "requestAnimationFrame")
-      .mockImplementation((callback: FrameRequestCallback) => {
-        callback(0);
-        return 1;
-      });
+const stage = () => {
+  const canvas = document.createElement("canvas");
+  canvas.width = 4;
+  canvas.height = 2;
+  return canvas;
+};
 
-    const result = await captureCurrentOutputFrames({
-      frameCount: 2,
-      getScaledCanvas,
-      isAborted: () => false,
-      onProgress,
-    });
-
-    expect(result.aborted).toBe(false);
-    expect(result.capturedFrames).toHaveLength(2);
-    expect(onProgress).toHaveBeenCalledTimes(2);
-    expect(getScaledCanvas).toHaveBeenCalledTimes(2);
-    raf.mockRestore();
+const capture = async (options: Partial<Parameters<typeof captureLiveFrames>[0]> = {}) => {
+  const times: number[][] = [];
+  const onProgress = vi.fn();
+  await captureLiveFrames({
+    frameCount: 3,
+    fps: 10,
+    getScaledCanvas: stage,
+    sink: {
+      addFrame: ({ timestampUs, durationUs }: RenderedFrame) => {
+        times.push([timestampUs, durationUs]);
+      },
+    },
+    isAborted: () => false,
+    onProgress,
+    ...options,
   });
+  return { times, onProgress };
+};
 
-  it("stops before capture when aborted", async () => {
-    const result = await captureCurrentOutputFrames({
-      frameCount: 3,
-      getScaledCanvas: vi.fn(),
-      isAborted: () => true,
-      onProgress: vi.fn(),
-    });
+it("gives each frame the time it was really shown for", async () => {
+  const { times, onProgress } = await capture();
+  expect(times).toEqual([
+    [0, 100_000],
+    [100_000, 100_000],
+    [200_000, 100_000],
+  ]);
+  expect(onProgress).toHaveBeenLastCalledWith(3, 1);
 
-    expect(result).toEqual({ capturedFrames: [], aborted: true });
+  // Faster than the screen: fewer frames a second, but still in step with the clock.
+  expect((await capture({ fps: 100 })).times[2]).toEqual([50_000, 25_000]);
+});
+
+it("keeps what it has when stopped, and needs a result to copy", async () => {
+  let asked = 0;
+  const { times } = await capture({ isAborted: () => ++asked > 4 });
+  expect(times.length).toBeLessThan(3);
+  await expect(capture({ getScaledCanvas: () => null })).rejects.toThrow("no result to export");
+});
+
+it("keeps its size when the shared window is resized", async () => {
+  const sizes: number[][] = [];
+  let width = 4;
+  await capture({
+    getScaledCanvas: () => {
+      const canvas = stage();
+      canvas.width = width;
+      width *= 2;
+      return canvas;
+    },
+    sink: { addFrame: ({ canvas }) => void sizes.push([canvas.width, canvas.height]) },
   });
+  expect(sizes).toEqual([
+    [4, 2],
+    [4, 2],
+    [4, 2],
+  ]);
 });

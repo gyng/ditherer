@@ -64,11 +64,11 @@ const sample = {
   timestampUs: 0,
   durationUs: 33333,
 };
-const createEncoder = (isAborted = () => false) =>
+const createEncoder = (isAborted = () => false, fps = 30) =>
   createOfflineVideoEncoder({
     width: 1,
     height: 1,
-    fps: 30,
+    fps,
     durationUs: 1000000,
     sourceVideo: null,
     includeAudio: false,
@@ -182,6 +182,14 @@ describe("offline video encoder lifecycle", () => {
     expect(muxerMocks.finalize).toHaveBeenCalledOnce();
     encoder.dispose();
     expect(FakeEncoder.instances[0].close).toHaveBeenCalledOnce();
+  });
+
+  // At 1/6 fps every slide is held, so the frame rate cannot tell which are.
+  it.each([30, 1 / 6])("shows a held last frame again at the end, at %d fps", async (fps) => {
+    const encoder = await createEncoder(undefined, fps);
+    await encoder.addFrame({ ...sample, durationUs: 3_000_000 });
+    await encoder.finalize();
+    expect(FakeEncoder.instances[0].encode).toHaveBeenCalledTimes(2);
   });
 
   it("does not allocate an encoder when the staging canvas is unavailable", async () => {

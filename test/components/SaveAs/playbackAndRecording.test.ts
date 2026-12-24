@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { captureLoopPlaybackFrames } from "components/SaveAs/export/loopPlaybackCapture";
 import {
   buildRecorderOptions,
   getLoopStopDelayMs,
@@ -37,25 +36,6 @@ const makeCanvas = () => {
   return canvas;
 };
 
-const playbackOptions = (overrides: Record<string, unknown> = {}) =>
-  ({
-    video: document.createElement("video"),
-    getScaledCanvas: () => makeCanvas(),
-    waitForRenderedSeek: vi.fn(async () => {}),
-    _waitForRenderedPlaybackFrame: vi.fn(async () => undefined),
-    _getCurrentRenderVersion: vi.fn(() => 0),
-    updateProgress: vi.fn(),
-    isAborted: vi.fn(() => false),
-    usePlaybackCapture: true,
-    _useVFC: false,
-    captureFps: 2,
-    gifFps: 20,
-    rangeStartSec: 0.25,
-    durationSec: 2,
-    exportDurationSec: 1,
-    ...overrides,
-  }) as Parameters<typeof captureLoopPlaybackFrames>[0];
-
 beforeEach(() => {
   RecorderStub.instances = [];
   vi.stubGlobal("MediaRecorder", RecorderStub);
@@ -70,67 +50,6 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
-});
-
-describe("loop playback frame capture", () => {
-  it("returns immediately when playback capture is disabled", async () => {
-    const result = await captureLoopPlaybackFrames(playbackOptions({ usePlaybackCapture: false }));
-    expect(result).toEqual({ capturedFrames: [], aborted: false });
-  });
-
-  it("samples the requested timeline and assigns quantized frame delays", async () => {
-    let now = 100;
-    vi.spyOn(performance, "now").mockImplementation(() => (now += 25));
-    const options = playbackOptions();
-    const result = await captureLoopPlaybackFrames(options);
-
-    expect(result.aborted).toBe(false);
-    expect(result.capturedFrames).toHaveLength(2);
-    expect(result.capturedFrames.map((frame) => frame.delay)).toEqual([500, 500]);
-    expect(options.waitForRenderedSeek).toHaveBeenNthCalledWith(1, options.video, 0.25, 500);
-    expect(options.waitForRenderedSeek).toHaveBeenNthCalledWith(2, options.video, 0.75, 500);
-    expect(options.updateProgress).toHaveBeenNthCalledWith(
-      1,
-      expect.not.stringContaining("ETA"),
-      0.44,
-    );
-    expect(options.updateProgress.mock.calls[1]?.[0]).toContain("ETA");
-    expect(options.updateProgress.mock.calls[1]?.[1]).toBeCloseTo(0.8);
-  });
-
-  it("supports aborts, lower-bound FPS values, and end-of-media clamping", async () => {
-    const isAborted = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
-    const options = playbackOptions({
-      captureFps: 0,
-      gifFps: 0,
-      rangeStartSec: 9,
-      durationSec: 1,
-      exportDurationSec: 3,
-      isAborted,
-    });
-    const result = await captureLoopPlaybackFrames(options);
-
-    expect(result.aborted).toBe(true);
-    expect(result.capturedFrames).toHaveLength(1);
-    expect(result.capturedFrames[0].delay).toBe(1000);
-    expect(options.waitForRenderedSeek).toHaveBeenCalledWith(options.video, 0.9995, 1000);
-  });
-
-  it("can abort before the first frame without assigning a delay", async () => {
-    const result = await captureLoopPlaybackFrames(playbackOptions({ isAborted: () => true }));
-    expect(result).toEqual({ capturedFrames: [], aborted: true });
-  });
-
-  it("reports missing canvases and missing 2D contexts", async () => {
-    await expect(
-      captureLoopPlaybackFrames(playbackOptions({ getScaledCanvas: () => null })),
-    ).rejects.toThrow("requires a rendered output canvas");
-    const canvas = makeCanvas();
-    vi.spyOn(canvas, "getContext").mockReturnValue(null);
-    await expect(
-      captureLoopPlaybackFrames(playbackOptions({ getScaledCanvas: () => canvas })),
-    ).rejects.toThrow("initialize loop export canvas");
-  });
 });
 
 describe("realtime MediaRecorder capture", () => {

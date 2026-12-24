@@ -1,43 +1,31 @@
 import { useCallback, type RefObject } from "react";
-import {
-  runCurrentFrameContactSheetExport,
-  runCurrentFrameGifExport,
-  runCurrentFrameSequenceExport,
-} from "../export/currentFrameExport";
-import { runLoopExport } from "../export/loopExportOrchestrator";
+import type { FilterActions } from "context/filterContextValue";
+import { fastestRate, type CaptureMode } from "../constants";
 import { copyBlobWithFeedback, saveBlob } from "../export/blobActions";
+import { findVideoLength } from "../export/videoLength";
+import { exportFrames, type FrameFormat, type FrameResult } from "../export/exportFrames";
 import { startCanvasRecording, startRealtimeLoopRecording } from "../export/realtimeVideoRecording";
 import { runReliableVideoExport } from "../export/reliableVideoExport";
-import type { FilterActions } from "context/filterContextValue";
-import type { RecordingFormat, VideoFrameCallbackVideo } from "../helpers";
-
-type ExportProgressLogger = (
-  label: string,
-  stats: Record<string, number | string | boolean | null>,
-) => void;
-
-type RenderedSeekFn = (
-  video: HTMLVideoElement,
-  targetTime: number,
-  expectedFrameMs: number,
-) => Promise<void>;
-
-type RenderedPlaybackFrameFn = (
-  targetTime: number,
-  previousRenderVersion: number,
-  expectedFrameMs: number,
-) => Promise<
-  | {
-      renderedTime: number | null;
-      renderVersion: number;
-      frameToken: number;
-    }
-  | undefined
->;
+import type { VideoFrameSource } from "../export/renderVideoFrames";
+import { countFrames, formatSize, stoppedAfter } from "../helpers";
+import type {
+  RecordingFormat,
+  SourceVideoWithObjectUrl,
+  VideoFrameCallbackVideo,
+} from "../helpers";
 
 interface UseSaveAsExportHandlersOptions {
   outputCanvasRef: RefObject<HTMLCanvasElement | null>;
+  /** A video file. */
   stateVideo: HTMLVideoElement | null;
+  /** Something is shown that has no file, such as a shared screen. */
+  live: boolean;
+  /** Of `stateVideo` in seconds, or 0 until it is known. */
+  videoDuration: number;
+  inputCanvas: HTMLCanvasElement | null;
+  inputScale: number;
+  smoothInput: boolean;
+  outputScale: number;
   actions: Pick<FilterActions, "renderFrameForExport" | "clearExportSession">;
   capturing: boolean;
   exporting: boolean;
@@ -49,63 +37,73 @@ interface UseSaveAsExportHandlersOptions {
   autoBitrate: boolean;
   autoRecordFps: boolean;
   recordFps: number;
-  videoLoopMode: "realtime" | "offline" | "webcodecs";
-  reliableStrictValidation: boolean;
-  reliableMaxFps: number;
-  reliableSettleFrames: number;
+  videoLoopMode: CaptureMode;
   reliableScope: "loop" | "range";
   reliableRangeStart: number;
   reliableRangeEnd: number;
   frames: number;
   gifFps: number;
-  gifPaletteSource: "auto" | "filter";
-  gifFilterPalette: number[][] | null;
   loopAutoFps: boolean;
-  loopCaptureMode: "realtime" | "offline" | "webcodecs";
   loopExportScope: "loop" | "range";
   loopRangeStart: number;
   loopRangeEnd: number;
   contactColumns: number;
-  mult: number;
   videoFormat: string;
   mediaRecorderRef: RefObject<MediaRecorder | null>;
   streamRef: RefObject<MediaStream | null>;
   chunksRef: RefObject<BlobPart[]>;
   timerRef: RefObject<number | null>;
   exportAbortRef: RefObject<boolean>;
-  renderVersionRef: RefObject<number>;
   recordedBlob: Blob | null;
-  gifBlob: Blob | null;
-  sequenceBlob: Blob | null;
-  contactSheetBlob: Blob | null;
-  clearRecordedResult: () => void;
-  setRecordedResult: (blob: Blob) => void;
-  clearGifResult: () => void;
-  setGifResult: (blob: Blob, label: string) => void;
-  clearSequenceResult: () => void;
-  setSequenceResult: (blob: Blob) => void;
-  clearContactSheetResult: () => void;
-  setContactSheetResult: (blob: Blob) => void;
+  frameResult: FrameResult | null;
+  setRecordedResult: (blob: Blob | null) => void;
+  setFrameResult: (result: FrameResult | null) => void;
   setCopySuccess: (value: boolean) => void;
   setCapturing: (value: boolean) => void;
   setRecordingTime: (value: number | ((previous: number) => number)) => void;
   setExporting: (value: boolean) => void;
+  setStopping: (stopping: boolean) => void;
   updateProgress: (message: string | null, value?: number | null) => void;
   clearProgress: () => void;
   getScaledCanvas: () => HTMLCanvasElement | null;
-  estimateVideoFps: (video: HTMLVideoElement, fallback: number) => number;
-  waitForRenderedSeek: RenderedSeekFn;
-  waitForRenderedPlaybackFrame: RenderedPlaybackFrameFn;
-  waitForVideoSeekSettled: RenderedSeekFn;
-  createHiddenExportVideo: (video: HTMLVideoElement) => Promise<HTMLVideoElement>;
+  /** Draws a finished frame in the window. */
+  showFrame: (frame: HTMLCanvasElement) => void;
+  waitForVideoSeekSettled: VideoFrameSource["waitForVideoSeekSettled"];
+  createHiddenExportVideo: VideoFrameSource["createHiddenExportVideo"];
   setManualPause: (video: HTMLVideoElement | null, manualPause: boolean) => void;
-  logReliableRenderProfile: ExportProgressLogger;
-  logGifExportProfile: ExportProgressLogger;
 }
+
+const RESULT_EXTENSIONS: Record<FrameFormat, string> = {
+  gif: "gif",
+  apng: "png",
+  sequence: "zip",
+  contact: "png",
+};
+
+/** The chosen part of a video, in seconds. */
+const rangeOf = (
+  lengthSec: number,
+  scope: "loop" | "range",
+  start: number,
+  end: number,
+): { startSec: number; endSec: number } => {
+  if (scope === "loop") return { startSec: 0, endSec: lengthSec };
+  const startSec = Math.max(0, Math.min(lengthSec, start));
+  return { startSec, endSec: Math.max(startSec + 0.001, Math.min(lengthSec, end)) };
+};
+
+const messageOf = (error: unknown) =>
+  error instanceof Error && error.message ? error.message : "The export failed.";
 
 export const useSaveAsExportHandlers = ({
   outputCanvasRef,
   stateVideo,
+  live,
+  videoDuration,
+  inputCanvas,
+  inputScale,
+  smoothInput,
+  outputScale,
   actions,
   capturing,
   exporting,
@@ -118,57 +116,38 @@ export const useSaveAsExportHandlers = ({
   autoRecordFps,
   recordFps,
   videoLoopMode,
-  reliableStrictValidation,
-  reliableMaxFps,
-  reliableSettleFrames,
   reliableScope,
   reliableRangeStart,
   reliableRangeEnd,
   frames,
   gifFps,
-  gifPaletteSource,
-  gifFilterPalette,
   loopAutoFps,
-  loopCaptureMode,
   loopExportScope,
   loopRangeStart,
   loopRangeEnd,
   contactColumns,
-  mult,
+  videoFormat,
   mediaRecorderRef,
   streamRef,
   chunksRef,
   timerRef,
   exportAbortRef,
-  renderVersionRef,
-  videoFormat,
   recordedBlob,
-  gifBlob,
-  sequenceBlob,
-  contactSheetBlob,
-  clearRecordedResult,
+  frameResult,
   setRecordedResult,
-  clearGifResult,
-  setGifResult,
-  clearSequenceResult,
-  setSequenceResult,
-  clearContactSheetResult,
-  setContactSheetResult,
+  setFrameResult,
   setCopySuccess,
   setCapturing,
   setRecordingTime,
   setExporting,
+  setStopping,
   updateProgress,
   clearProgress,
   getScaledCanvas,
-  estimateVideoFps,
-  waitForRenderedSeek,
-  waitForRenderedPlaybackFrame,
+  showFrame,
   waitForVideoSeekSettled,
   createHiddenExportVideo,
   setManualPause,
-  logReliableRenderProfile,
-  logGifExportProfile,
 }: UseSaveAsExportHandlersOptions) => {
   const handleSave = useCallback(() => {
     const canvas = getScaledCanvas();
@@ -226,7 +205,7 @@ export const useSaveAsExportHandlers = ({
       onStart: () => {
         setCapturing(true);
         setRecordingTime(0);
-        clearRecordedResult();
+        setRecordedResult(null);
         clearProgress();
         timerRef.current = window.setInterval(() => {
           setRecordingTime((time) => time + 1);
@@ -254,7 +233,6 @@ export const useSaveAsExportHandlers = ({
     clearProgress,
     setCapturing,
     setRecordingTime,
-    clearRecordedResult,
     timerRef,
   ]);
 
@@ -276,147 +254,113 @@ export const useSaveAsExportHandlers = ({
     );
   }, [recordedBlob, setCopySuccess]);
 
-  const handleSaveGif = useCallback(() => {
-    saveBlob(gifBlob, "gif");
-  }, [gifBlob]);
+  const handleSaveFrames = useCallback(() => {
+    if (frameResult) saveBlob(frameResult.blob, RESULT_EXTENSIONS[frameResult.format]);
+  }, [frameResult]);
 
-  const handleCopyGif = useCallback(async () => {
-    await copyBlobWithFeedback(gifBlob, setCopySuccess, "GIF clipboard copy failed:");
-  }, [gifBlob, setCopySuccess]);
-
-  const handleSaveSequence = useCallback(() => {
-    saveBlob(sequenceBlob, "zip");
-  }, [sequenceBlob]);
-
-  const handleCopySequence = useCallback(async () => {
-    await copyBlobWithFeedback(sequenceBlob, setCopySuccess, "Sequence clipboard copy failed:");
-  }, [sequenceBlob, setCopySuccess]);
-
-  const handleSaveContactSheet = useCallback(() => {
-    saveBlob(contactSheetBlob, "png");
-  }, [contactSheetBlob]);
-
-  const handleCopyContactSheet = useCallback(async () => {
+  const handleCopyFrames = useCallback(async () => {
     await copyBlobWithFeedback(
-      contactSheetBlob,
+      frameResult?.blob ?? null,
       setCopySuccess,
-      "Contact sheet clipboard copy failed:",
+      "Clipboard copy failed (the browser may not support this format):",
     );
-  }, [contactSheetBlob, setCopySuccess]);
+  }, [frameResult, setCopySuccess]);
 
   const handleAbortExport = useCallback(() => {
     exportAbortRef.current = true;
-    updateProgress("Stopping...", null);
-  }, [exportAbortRef, updateProgress]);
+    setStopping(true);
+  }, [exportAbortRef, setStopping]);
 
-  const handleRecordLoop = useCallback(() => {
-    const vid = stateVideo;
-    if (!vid || capturing) return;
-
-    if (videoLoopMode !== "realtime") {
-      if (exporting) {
-        handleAbortExport();
-        return;
-      }
-
-      const includeAudio = includeVideoAudio;
-      const sourceEstimatedFps = estimateVideoFps(vid, recordFps);
-      const reliableFps = autoRecordFps
-        ? Math.max(1, Math.min(reliableMaxFps, sourceEstimatedFps))
-        : recordFps;
-      const rangeStartSec =
-        reliableScope === "range" ? Math.max(0, Math.min(vid.duration, reliableRangeStart)) : 0;
-      const rangeEndSec =
-        reliableScope === "range"
-          ? Math.max(rangeStartSec + 0.001, Math.min(vid.duration, reliableRangeEnd))
-          : vid.duration;
-      const exportDurationSec = Math.max(0.001, rangeEndSec - rangeStartSec);
-      const wasPaused = vid.paused;
-      const previousTime = vid.currentTime || 0;
-
-      setManualPause(vid, true);
-      vid.pause();
-
+  /** Runs an export with playback paused, and shows its message or its error. */
+  const runExport = async (render: () => Promise<string | null>) => {
+    const playing = stateVideo && !stateVideo.paused;
+    if (playing) {
+      setManualPause(stateVideo, true);
+      stateVideo.pause();
+    }
+    exportAbortRef.current = false;
+    setExporting(true);
+    try {
+      const message = await render();
+      updateProgress(
+        message ?? (exportAbortRef.current ? "Stopped. Nothing to save." : null),
+        null,
+      );
+    } catch (error) {
+      console.error("Export failed:", error);
+      updateProgress(messageOf(error), null);
+    } finally {
       exportAbortRef.current = false;
-      setExporting(true);
-      clearRecordedResult();
-      updateProgress("Preparing reliable offline render...", 0.02);
+      setStopping(false);
+      setExporting(false);
+      if (playing) {
+        setManualPause(stateVideo, false);
+        stateVideo.play().catch(() => {});
+      }
+    }
+  };
 
-      const run = async () =>
-        runReliableVideoExport({
-          video: vid,
-          preferredMode: videoLoopMode,
-          includeAudio,
-          reliableFps,
-          sourceEstimatedFps,
-          reliableMaxFps,
-          rangeStartSec,
-          rangeEndSec,
-          exportDurationSec,
-          reliableScope,
-          reliableStrictValidation,
-          reliableSettleFrames,
-          getScaledCanvas,
-          waitForRenderedSeek,
-          updateProgress,
+  const videoSource = (video: HTMLVideoElement, lengthSec: number): VideoFrameSource => ({
+    video,
+    lengthSec,
+    sourceUrl:
+      (video as SourceVideoWithObjectUrl).__objectUrl || video.currentSrc || video.src || null,
+    inputScale,
+    smoothInput,
+    outputScale,
+    renderFrameForExport: actions.renderFrameForExport,
+    clearExportSession: actions.clearExportSession,
+    createHiddenExportVideo,
+    waitForVideoSeekSettled,
+  });
+
+  const handleRecordLoop = () => {
+    if (!stateVideo || capturing) return;
+    if (exporting) {
+      handleAbortExport();
+      return;
+    }
+    if (videoLoopMode === "offline") {
+      setRecordedResult(null);
+      void runExport(async () => {
+        updateProgress("Reading the source", null);
+        const lengthSec =
+          videoDuration || (await findVideoLength(stateVideo, createHiddenExportVideo));
+        const result = await runReliableVideoExport({
+          source: videoSource(stateVideo, lengthSec),
+          fps: autoRecordFps ? null : recordFps,
+          bitrate: autoBitrate ? undefined : bitrate * 1_000_000,
+          ...rangeOf(lengthSec, reliableScope, reliableRangeStart, reliableRangeEnd),
+          includeAudio: includeVideoAudio,
           isAborted: () => exportAbortRef.current,
-          renderFrameForExport: (sourceCanvas, frame) =>
-            actions.renderFrameForExport(sourceCanvas, frame),
-          clearExportSession: actions.clearExportSession,
-          logReliableRenderProfile,
+          updateProgress,
+          showFrame,
         });
-
-      run()
-        .then((result) => {
-          if (!result?.blob) {
-            updateProgress("Reliable render stopped.", null);
-            return;
-          }
-          setRecordedResult(result.blob);
-          updateProgress(
-            result.aborted
-              ? "Partial WebM preview ready after stopping."
-              : result.audioIncluded
-                ? "Reliable WebM with source audio ready to save or copy."
-                : includeAudio && result.audioUnavailableReason
-                  ? "Reliable WebM ready to save or copy. Source audio could not be decoded, so this export is silent."
-                  : "Reliable WebM ready to save or copy.",
-            null,
-          );
-        })
-        .catch((error) => {
-          console.error("Reliable video export failed:", error);
-          updateProgress(
-            error instanceof Error ? error.message : "Reliable video export failed.",
-            null,
-          );
-        })
-        .finally(() => {
-          exportAbortRef.current = false;
-          setExporting(false);
-
-          const restoreTime = Math.min(previousTime, Math.max(0, vid.duration - 0.0005));
-          waitForRenderedSeek(vid, restoreTime, 1000 / Math.max(1, reliableFps))
-            .catch(() => {})
-            .finally(() => {
-              if (!wasPaused) {
-                setManualPause(vid, false);
-                vid.play().catch(() => {});
-              } else {
-                setManualPause(vid, true);
-              }
-            });
-        });
-
+        if (!result) return null;
+        setRecordedResult(result.blob);
+        return [
+          result.aborted
+            ? stoppedAfter(result.frameCount)
+            : `Video ready, ${countFrames(result.frameCount)}.`,
+          `${formatSize(result.blob.size)}.`,
+          result.audioUnavailable ? "The source audio could not be read, so it is silent." : "",
+          result.inexact
+            ? "This file could not be read frame by frame, so some may repeat or be missing."
+            : "",
+        ]
+          .filter(Boolean)
+          .join(" ");
+      });
       return;
     }
 
     const source = outputCanvasRef.current;
     if (!source) return;
     startRealtimeLoopRecording({
-      video: vid,
+      video: stateVideo,
+      ...(reliableScope === "range" && { start: reliableRangeStart, end: reliableRangeEnd }),
       sourceCanvas: source,
-      sourceVideo: vid as VideoFrameCallbackVideo,
+      sourceVideo: stateVideo as VideoFrameCallbackVideo,
       includeVideoAudio,
       fps: autoRecordFps ? undefined : recordFps,
       recordingFormat: activeRecFormat,
@@ -428,274 +372,50 @@ export const useSaveAsExportHandlers = ({
       timerRef,
       setCapturing,
       setRecordingTime,
-      clearRecordedResult,
-      onBlobReady: (blob) => {
-        setRecordedResult(blob);
-      },
+      clearRecordedResult: () => setRecordedResult(null),
+      onBlobReady: setRecordedResult,
     });
-  }, [
-    stateVideo,
-    capturing,
-    videoLoopMode,
-    exporting,
-    handleAbortExport,
-    includeVideoAudio,
-    estimateVideoFps,
-    recordFps,
-    autoRecordFps,
-    reliableMaxFps,
-    reliableScope,
-    reliableRangeStart,
-    reliableRangeEnd,
-    setManualPause,
-    exportAbortRef,
-    setExporting,
-    clearRecordedResult,
-    updateProgress,
-    reliableStrictValidation,
-    reliableSettleFrames,
-    getScaledCanvas,
-    waitForRenderedSeek,
-    actions,
-    logReliableRenderProfile,
-    setRecordedResult,
-    outputCanvasRef,
-    activeRecFormat,
-    autoBitrate,
-    bitrate,
-    mediaRecorderRef,
-    streamRef,
-    chunksRef,
-    timerRef,
-    setCapturing,
-    setRecordingTime,
-  ]);
+  };
 
-  const handleExportGif = useCallback(async () => {
-    exportAbortRef.current = false;
-    setExporting(true);
-    try {
-      await runCurrentFrameGifExport({
-        frameCount: frames,
-        gifFps,
-        getScaledCanvas,
-        updateProgress: (message, value) => updateProgress(message, value),
-        clearProgress,
-        isAborted: () => exportAbortRef.current,
-        clearGifResult,
-        setGifResult,
-        gifPaletteSource,
-        gifFilterPalette,
-      });
-    } catch (error) {
-      console.error("GIF export failed:", error);
-    } finally {
-      exportAbortRef.current = false;
-      setExporting(false);
-      clearProgress();
-    }
-  }, [
-    exportAbortRef,
-    setExporting,
-    frames,
-    gifFps,
-    getScaledCanvas,
-    updateProgress,
-    clearProgress,
-    clearGifResult,
-    setGifResult,
-    gifPaletteSource,
-    gifFilterPalette,
-  ]);
-
-  const handleExportLoop = useCallback(
-    async (mode: "gif" | "sequence" | "contact") => {
-      const vid = stateVideo;
-      if (!vid) return;
-      const source = outputCanvasRef.current;
-      if (!source) return;
-
-      exportAbortRef.current = false;
-      setExporting(true);
-      try {
-        await runLoopExport({
-          mode,
-          video: vid,
-          sourceCanvas: source,
-          mult,
-          targetFrameCount: frames,
-          contactColumns,
-          loopExportScope,
-          loopRangeStart,
-          loopRangeEnd,
-          loopAutoFps,
-          gifFps,
-          loopCaptureMode,
-          gifPaletteSource,
-          gifFilterPalette,
-          estimateVideoFps,
-          getScaledCanvas,
-          waitForRenderedSeek,
-          waitForRenderedPlaybackFrame,
-          waitForVideoSeekSettled,
-          getCurrentRenderVersion: () => renderVersionRef.current,
-          updateProgress: (message, value) => updateProgress(message, value),
-          clearProgress,
-          isAborted: () => exportAbortRef.current,
-          clearGifResult,
-          clearSequenceResult,
-          setGifResult,
-          setSequenceResult,
-          clearContactSheetResult,
-          setContactSheetResult,
-          createHiddenExportVideo,
-          renderFrameForExport: (sourceCanvas, frame) =>
-            actions.renderFrameForExport(sourceCanvas, frame),
+  const handleVideoExport = () => {
+    const frameFormat = videoFormat as FrameFormat;
+    setFrameResult(null);
+    void runExport(async () => {
+      let source: Parameters<typeof exportFrames>[0]["source"];
+      if (stateVideo) {
+        updateProgress("Reading the source", null);
+        const lengthSec =
+          videoDuration || (await findVideoLength(stateVideo, createHiddenExportVideo));
+        source = {
+          kind: "video",
+          source: videoSource(stateVideo, lengthSec),
+          ...rangeOf(lengthSec, loopExportScope, loopRangeStart, loopRangeEnd),
+        };
+      } else if (live || !inputCanvas) {
+        source = { kind: "live", getScaledCanvas };
+      } else {
+        source = {
+          kind: "still",
+          input: inputCanvas,
+          outputScale,
+          renderFrameForExport: actions.renderFrameForExport,
           clearExportSession: actions.clearExportSession,
-          logGifExportProfile,
-        });
-      } catch (error) {
-        console.error(
-          mode === "gif"
-            ? "GIF loop export failed:"
-            : mode === "sequence"
-              ? "Sequence zip failed:"
-              : "Contact sheet export failed:",
-          error,
-        );
-      } finally {
-        setExporting(false);
-        clearProgress();
+        };
       }
-    },
-    [
-      stateVideo,
-      outputCanvasRef,
-      exportAbortRef,
-      setExporting,
-      mult,
-      contactColumns,
-      loopExportScope,
-      loopRangeStart,
-      loopRangeEnd,
-      loopAutoFps,
-      gifFps,
-      loopCaptureMode,
-      gifPaletteSource,
-      gifFilterPalette,
-      estimateVideoFps,
-      getScaledCanvas,
-      waitForRenderedSeek,
-      waitForRenderedPlaybackFrame,
-      waitForVideoSeekSettled,
-      renderVersionRef,
-      updateProgress,
-      clearProgress,
-      clearGifResult,
-      clearSequenceResult,
-      setGifResult,
-      setSequenceResult,
-      clearContactSheetResult,
-      setContactSheetResult,
-      createHiddenExportVideo,
-      actions,
-      logGifExportProfile,
-    ],
-  );
-
-  const handleExportSequence = useCallback(async () => {
-    exportAbortRef.current = false;
-    setExporting(true);
-    try {
-      await runCurrentFrameSequenceExport({
-        frameCount: frames,
-        getScaledCanvas,
-        updateProgress: (message, value) => updateProgress(message, value),
-        clearProgress,
-        isAborted: () => exportAbortRef.current,
-        clearSequenceResult,
-        setSequenceResult,
-      });
-    } catch (error) {
-      console.error("Sequence zip failed:", error);
-    } finally {
-      setExporting(false);
-      clearProgress();
-    }
-  }, [
-    exportAbortRef,
-    setExporting,
-    frames,
-    getScaledCanvas,
-    updateProgress,
-    clearProgress,
-    clearSequenceResult,
-    setSequenceResult,
-  ]);
-
-  const handleExportContactSheet = useCallback(async () => {
-    exportAbortRef.current = false;
-    setExporting(true);
-    try {
-      await runCurrentFrameContactSheetExport({
+      const result = await exportFrames({
+        format: frameFormat,
+        source,
+        fps: stateVideo && loopAutoFps ? null : Math.min(gifFps, fastestRate(videoFormat)),
         frameCount: frames,
         columns: contactColumns,
-        getScaledCanvas,
-        updateProgress: (message, value) => updateProgress(message, value),
-        clearProgress,
         isAborted: () => exportAbortRef.current,
-        clearContactSheetResult,
-        setContactSheetResult,
+        updateProgress,
+        showFrame,
       });
-    } catch (error) {
-      console.error("Contact sheet export failed:", error);
-    } finally {
-      setExporting(false);
-      clearProgress();
-    }
-  }, [
-    exportAbortRef,
-    setExporting,
-    frames,
-    contactColumns,
-    getScaledCanvas,
-    updateProgress,
-    clearProgress,
-    clearContactSheetResult,
-    setContactSheetResult,
-  ]);
-
-  const handleVideoExport = useCallback(() => {
-    if (stateVideo) {
-      if (videoFormat === "gif") {
-        void handleExportLoop("gif");
-        return;
-      }
-      if (videoFormat === "contact") {
-        void handleExportLoop("contact");
-        return;
-      }
-      void handleExportLoop("sequence");
-      return;
-    }
-
-    if (videoFormat === "gif") {
-      void handleExportGif();
-      return;
-    }
-    if (videoFormat === "contact") {
-      void handleExportContactSheet();
-      return;
-    }
-    void handleExportSequence();
-  }, [
-    stateVideo,
-    videoFormat,
-    handleExportLoop,
-    handleExportGif,
-    handleExportSequence,
-    handleExportContactSheet,
-  ]);
+      setFrameResult(result);
+      return result ? `${result.note} ${formatSize(result.blob.size)}.` : null;
+    });
+  };
 
   return {
     handleSave,
@@ -703,18 +423,10 @@ export const useSaveAsExportHandlers = ({
     handleRecord,
     handleSaveVideo,
     handleCopyVideo,
-    handleSaveGif,
-    handleCopyGif,
-    handleSaveSequence,
-    handleCopySequence,
-    handleSaveContactSheet,
-    handleCopyContactSheet,
+    handleSaveFrames,
+    handleCopyFrames,
     handleAbortExport,
     handleRecordLoop,
-    handleExportGif,
-    handleExportLoop,
-    handleExportSequence,
-    handleExportContactSheet,
     handleVideoExport,
   };
 };

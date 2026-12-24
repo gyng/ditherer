@@ -15,16 +15,9 @@ export type PreparedOfflineAudioTrack = {
   totalFrames: number;
   encodeInto: (
     muxer: AudioMuxer,
+    lengthUs: number,
     onProgress?: (message: string) => void,
-    isAborted?: () => boolean,
   ) => Promise<void>;
-};
-
-export const reconcileAudioFrameCount = (sourceFrames: number, targetFrames: number) => {
-  if (!Number.isFinite(sourceFrames) || sourceFrames < 0) {
-    return Math.max(0, targetFrames);
-  }
-  return Math.max(0, targetFrames);
 };
 
 const fetchVideoBytes = async (video: HTMLVideoElement): Promise<ArrayBuffer> => {
@@ -46,7 +39,7 @@ const createDecodeContext = () => {
     window.AudioContext ||
     (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!AudioContextCtor) {
-    throw new Error("This browser does not support AudioContext decoding.");
+    return null;
   }
   return new AudioContextCtor({ sampleRate: TARGET_AUDIO_SAMPLE_RATE });
 };
@@ -88,8 +81,10 @@ export const prepareOfflineAudioTrack = async (
   durationUs: number,
   startTimeSec = 0,
 ): Promise<PreparedOfflineAudioTrack | null> => {
+  if (typeof AudioEncoder === "undefined" || typeof AudioData === "undefined") return null;
   const bytes = await fetchVideoBytes(video);
   const decodeContext = createDecodeContext();
+  if (!decodeContext) return null;
 
   let decoded: AudioBuffer;
   try {
@@ -108,7 +103,6 @@ export const prepareOfflineAudioTrack = async (
   const numberOfChannels = Math.max(1, Math.min(2, resampled.numberOfChannels));
   const targetFrames = Math.max(1, Math.round((durationUs / 1_000_000) * TARGET_AUDIO_SAMPLE_RATE));
   const sourceStartFrame = Math.max(0, Math.round(startTimeSec * TARGET_AUDIO_SAMPLE_RATE));
-  const totalFrames = reconcileAudioFrameCount(resampled.length - sourceStartFrame, targetFrames);
 
   const support = await AudioEncoder.isConfigSupported({
     codec: "opus",
@@ -118,14 +112,19 @@ export const prepareOfflineAudioTrack = async (
   });
 
   if (!support.supported) {
-    throw new Error("This browser cannot encode Opus audio for reliable video export.");
+    return null;
   }
 
   return {
     numberOfChannels,
     sampleRate: TARGET_AUDIO_SAMPLE_RATE,
-    totalFrames,
-    encodeInto: async (muxer, onProgress, isAborted) => {
+    totalFrames: targetFrames,
+    encodeInto: async (muxer, lengthUs, onProgress) => {
+      // A video that was stopped is shorter than asked for, and so is its sound.
+      const totalFrames = Math.min(
+        targetFrames,
+        Math.round((lengthUs / 1_000_000) * TARGET_AUDIO_SAMPLE_RATE),
+      );
       const bitrate = numberOfChannels === 1 ? 96_000 : 128_000;
 
       const encoder = new AudioEncoder({
@@ -146,10 +145,9 @@ export const prepareOfflineAudioTrack = async (
 
       try {
         for (let startFrame = 0; startFrame < totalFrames; startFrame += AUDIO_CHUNK_FRAMES) {
-          if (isAborted?.()) {
-            break;
-          }
-
+          // Encoding never waits by itself, and must not freeze the page.
+          if (startFrame % (AUDIO_CHUNK_FRAMES * 100) === 0)
+            await new Promise((resolve) => setTimeout(resolve));
           const chunkFrames = Math.min(AUDIO_CHUNK_FRAMES, totalFrames - startFrame);
           onProgress?.(
             `Encoding audio ${Math.floor(startFrame / AUDIO_CHUNK_FRAMES) + 1}/${Math.ceil(totalFrames / AUDIO_CHUNK_FRAMES)}`,

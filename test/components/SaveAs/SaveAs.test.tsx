@@ -1,10 +1,12 @@
-import { act } from "react";
+import { act, useState } from "react";
+import type { Marks } from "utils/marks";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import SaveAs from "components/SaveAs";
 
 const bridge = vi.hoisted(() => ({
   context: null as unknown,
+  dialogProps: null as Record<string, unknown> | null,
   exportOptions: null as Record<string, unknown> | null,
   imageProps: null as Record<string, unknown> | null,
   reliableSupport: vi.fn(() => Promise.resolve({ supported: true, audio: true })),
@@ -18,12 +20,8 @@ const bridge = vi.hoisted(() => ({
       "handleRecord",
       "handleSaveVideo",
       "handleCopyVideo",
-      "handleSaveGif",
-      "handleCopyGif",
-      "handleSaveSequence",
-      "handleCopySequence",
-      "handleSaveContactSheet",
-      "handleCopyContactSheet",
+      "handleSaveFrames",
+      "handleCopyFrames",
       "handleAbortExport",
       "handleRecordLoop",
       "handleVideoExport",
@@ -31,9 +29,6 @@ const bridge = vi.hoisted(() => ({
   ),
   sync: {
     getScaledCanvas: vi.fn(),
-    estimateVideoFps: vi.fn(() => 24),
-    waitForRenderedSeek: vi.fn(),
-    waitForRenderedPlaybackFrame: vi.fn(),
     waitForVideoSeekSettled: vi.fn(),
     createHiddenExportVideo: vi.fn(),
   },
@@ -41,6 +36,7 @@ const bridge = vi.hoisted(() => ({
 
 vi.mock("context/useFilter", () => ({ useFilter: () => bridge.context }));
 vi.mock("@gyng/ditherer-filters", () => ({
+  SCALING_ALGORITHM: { AUTO: "auto" },
   filterList: [{ filter: { name: "Temporal Test", temporal: true } }],
   hasTemporalBehavior: (entry: { filter: { temporal?: boolean } }) =>
     entry.filter.temporal === true,
@@ -73,16 +69,12 @@ vi.mock("components/SaveAs/hooks/useSaveAsRenderSync", () => ({
     return bridge.sync;
   },
 }));
-vi.mock("components/SaveAs/ui/ImageTab", () => ({
-  ImageTab: (props: Record<string, unknown>) => {
-    bridge.imageProps = props;
-    return <div data-testid="image-tab">Image panel</div>;
-  },
-}));
-vi.mock("components/SaveAs/ui/VideoTab", () => ({
-  VideoTab: (props: Record<string, unknown>) => {
-    bridge.videoProps = props;
-    return <div data-testid="video-tab">Video panel</div>;
+vi.mock("components/SaveAs/ui/ExportDialog", () => ({
+  ExportDialog: (props: Record<string, unknown>) => {
+    bridge.dialogProps = props;
+    bridge.imageProps = props.image as Record<string, unknown>;
+    bridge.videoProps = props.video as Record<string, unknown>;
+    return null;
   },
 }));
 
@@ -107,9 +99,23 @@ const state = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+/** With the marks that the seek bar holds. */
+const Marked = () => {
+  const [marks, setMarks] = useState<Marks | null>(null);
+  return (
+    <SaveAs
+      outputCanvasRef={outputCanvasRef}
+      onClose={onClose}
+      marks={marks}
+      setMarks={setMarks}
+      renderSeekBar={() => null}
+    />
+  );
+};
+
 const render = (stateOverrides: Record<string, unknown> = {}) => {
   bridge.context = { state: state(stateOverrides), actions };
-  act(() => root.render(<SaveAs outputCanvasRef={outputCanvasRef} onClose={onClose} />));
+  act(() => root.render(<Marked />));
 };
 
 const flush = async () => {
@@ -119,16 +125,10 @@ const flush = async () => {
   });
 };
 
-const elementWithDirectText = (text: string) =>
-  Array.from(container.querySelectorAll("*")).find((element) =>
-    Array.from(element.childNodes).some(
-      (node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim() === text,
-    ),
-  );
-
 beforeEach(() => {
   vi.clearAllMocks();
   bridge.exportOptions = null;
+  bridge.dialogProps = null;
   bridge.imageProps = null;
   bridge.renderSyncOptions = null;
   bridge.videoProps = null;
@@ -136,20 +136,10 @@ beforeEach(() => {
   bridge.results = {
     recordedBlob: null,
     recordedUrl: null,
-    gifBlob: null,
-    gifUrl: null,
-    gifResultLabel: null,
-    sequenceBlob: null,
-    contactSheetBlob: null,
-    contactSheetUrl: null,
-    clearRecordedResult: vi.fn(),
+    frameResult: null,
+    frameUrl: null,
     setRecordedResult: vi.fn(),
-    clearGifResult: vi.fn(),
-    setGifResult: vi.fn(),
-    clearSequenceResult: vi.fn(),
-    setSequenceResult: vi.fn(),
-    clearContactSheetResult: vi.fn(),
-    setContactSheetResult: vi.fn(),
+    setFrameResult: vi.fn(),
   };
   actions = {
     isAnimating: vi.fn(() => false),
@@ -176,7 +166,7 @@ describe("SaveAs coordinator", () => {
   it("starts on Video for an actively animating image chain", () => {
     actions.isAnimating.mockReturnValue(true);
     render();
-    expect(container.querySelector('[data-testid="video-tab"]')).not.toBeNull();
+    expect(bridge.dialogProps).toMatchObject({ activeTab: "video", showVideoTab: true });
   });
 
   it("starts on Image for a still source even when a filter can use frame history", () => {
@@ -184,15 +174,12 @@ describe("SaveAs coordinator", () => {
       realtimeFiltering: true,
       chain: [{ enabled: true, filter: { name: "Temporal Test", temporal: true } }],
     });
-    expect(container.querySelector('[data-testid="image-tab"]')).not.toBeNull();
-    expect(container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe(
-      "Image",
-    );
+    expect(bridge.dialogProps!.activeTab).toBe("image");
   });
 
   it("drives still-image settings, progress normalization, and close behavior", () => {
     render();
-    expect(container.querySelector('[data-testid="image-tab"]')).not.toBeNull();
+    expect(bridge.dialogProps!.activeTab).toBe("image");
     expect(bridge.imageProps).toMatchObject({
       format: "png",
       canvasWidth: 320,
@@ -235,18 +222,10 @@ describe("SaveAs coordinator", () => {
       ),
     );
     act(() => (bridge.exportOptions!.clearProgress as () => void)());
-    (bridge.exportOptions!.logReliableRenderProfile as (label: string, stats: object) => void)(
-      "done",
-      {},
-    );
-    (bridge.exportOptions!.logGifExportProfile as (label: string, stats: object) => void)(
-      "done",
-      {},
-    );
 
-    const close = container.querySelector<HTMLButtonElement>('[title="Close"]')!;
-    act(() => close.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(bridge.dialogProps).toMatchObject({ busy: false, onClose });
+    act(() => (bridge.exportOptions!.setExporting as (value: boolean) => void)(true));
+    expect(bridge.dialogProps!.busy).toBe(true);
   });
 
   it("advertises dimensions from output state when the mounted canvas ref is one frame stale", () => {
@@ -280,44 +259,48 @@ describe("SaveAs coordinator", () => {
       chain: [{ enabled: true, filter: { name: "Temporal Test", options: { palette: {} } } }],
     });
     await flush();
-    expect(container.querySelector('[data-testid="video-tab"]')).not.toBeNull();
-    expect(bridge.reliableSupport).toHaveBeenCalledWith(320, 200, 24, true);
+    expect(bridge.dialogProps).toMatchObject({ activeTab: "video", showVideoTab: true });
+    expect(bridge.reliableSupport).toHaveBeenCalledWith(320, 200, 30, true);
     const recording = bridge.videoProps!.recordingPanel as Record<string, unknown>;
     const frames = bridge.videoProps!.frameExportPanel as Record<string, unknown>;
-    expect(recording).toMatchObject({ hasSourceVideo: true, videoDuration: 12 });
-    expect(frames).toMatchObject({ hasSourceVideo: true, canUseGifFilterPalette: true });
+    expect(recording).toMatchObject({
+      hasSourceVideo: true,
+      videoDuration: 12,
+      videoLoopMode: "offline",
+      autoRecordFps: true,
+      reliableScope: "loop",
+    });
+    expect(frames).toMatchObject({ hasSourceVideo: true });
 
     act(() => {
-      (recording.onSetVideoLoopMode as (value: string) => void)("offline");
+      (recording.onSetVideoLoopMode as (value: string) => void)("realtime");
       (recording.onSetIncludeVideoAudio as (value: boolean) => void)(false);
       (recording.onSetSelectedRecFormat as (value: string) => void)("MP4");
       (recording.onSetSelectedRecFormat as (value: string) => void)("missing");
       (recording.onSetAutoRecordFps as (value: boolean) => void)(false);
       (recording.onSetRecordFps as (value: number) => void)(25);
-      (recording.onSetReliableMaxFps as (value: number) => void)(30);
       (recording.onSetAutoBitrate as (value: boolean) => void)(false);
       (recording.onSetBitrate as (value: number) => void)(4);
-      (recording.onSetReliableSettleFrames as (value: number) => void)(4);
-      (recording.onSetReliableStrictValidation as (value: boolean) => void)(true);
       (recording.onSetReliableScope as (value: string) => void)("range");
       (recording.onSetReliableRangeStart as (value: number) => void)(1);
       (recording.onSetReliableRangeEnd as (value: number) => void)(9);
       (frames.onSetFrames as (value: number) => void)(40);
-      (frames.onSetLoopCaptureMode as (value: string) => void)("offline");
       (frames.onSetLoopAutoFps as (value: boolean) => void)(false);
       (frames.onSetGifFps as (value: number) => void)(15);
       (frames.onSetContactColumns as (value: number) => void)(6);
-      (frames.onSetGifPaletteSource as (value: string) => void)("filter");
       (frames.onSetLoopExportScope as (value: string) => void)("range");
       (frames.onSetLoopRangeStart as (value: number) => void)(2);
       (frames.onSetLoopRangeEnd as (value: number) => void)(8);
     });
     expect(bridge.videoProps!.recordingPanel as Record<string, unknown>).toMatchObject({
-      videoLoopMode: "offline",
+      videoLoopMode: "realtime",
       includeVideoAudio: false,
       activeRecFormatLabel: "MP4",
       recordFps: 25,
       reliableScope: "range",
+      // Every format exports the same part, so the last change counts.
+      reliableRangeStart: 2,
+      reliableRangeEnd: 8,
     });
 
     (recording.onRecord as () => void)();
@@ -326,12 +309,8 @@ describe("SaveAs coordinator", () => {
     (recording.onCopyVideo as () => void)();
     (frames.onAbortExport as () => void)();
     (frames.onVideoExport as () => void)();
-    (frames.onSaveGif as () => void)();
-    (frames.onCopyGif as () => void)();
-    (frames.onSaveSequence as () => void)();
-    (frames.onCopySequence as () => void)();
-    (frames.onSaveContactSheet as () => void)();
-    (frames.onCopyContactSheet as () => void)();
+    (frames.onSaveFrames as () => void)();
+    (frames.onCopyFrames as () => void)();
     for (const name of [
       "handleRecord",
       "handleRecordLoop",
@@ -339,12 +318,8 @@ describe("SaveAs coordinator", () => {
       "handleCopyVideo",
       "handleAbortExport",
       "handleVideoExport",
-      "handleSaveGif",
-      "handleCopyGif",
-      "handleSaveSequence",
-      "handleCopySequence",
-      "handleSaveContactSheet",
-      "handleCopyContactSheet",
+      "handleSaveFrames",
+      "handleCopyFrames",
     ])
       expect(bridge.handlers[name]).toHaveBeenCalled();
 
@@ -367,15 +342,11 @@ describe("SaveAs coordinator", () => {
   it("shows the video tab for temporal/realtime state and applies contact defaults", () => {
     const video = document.createElement("video");
     render({ video, realtimeFiltering: true });
-    expect(container.querySelector('[data-testid="video-tab"]')).not.toBeNull();
-    const imageTab = elementWithDirectText("Image")!;
-    expect(imageTab).toBeTruthy();
-    act(() => imageTab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })));
-    expect(container.querySelector('[data-testid="image-tab"]')).not.toBeNull();
-    const videoTab = elementWithDirectText("Video")!;
-    expect(videoTab).toBeTruthy();
-    act(() => videoTab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })));
-    expect(container.querySelector('[data-testid="video-tab"]')).not.toBeNull();
+    expect(bridge.dialogProps).toMatchObject({ activeTab: "video", showVideoTab: true });
+    act(() => (bridge.dialogProps!.onTabChange as (tab: string) => void)("image"));
+    expect(bridge.dialogProps!.activeTab).toBe("image");
+    act(() => (bridge.dialogProps!.onTabChange as (tab: string) => void)("video"));
+    expect(bridge.dialogProps).toMatchObject({ activeTab: "video", showVideoTab: true });
 
     act(() => (bridge.videoProps!.onSetVideoFormat as (value: string) => void)("contact"));
     const frameProps = bridge.videoProps!.frameExportPanel as Record<string, unknown>;
@@ -383,7 +354,6 @@ describe("SaveAs coordinator", () => {
     expect(frameProps).toMatchObject({
       frames: 30,
       contactColumns: 5,
-      loopCaptureMode: "webcodecs",
     });
 
     act(() => (bridge.videoProps!.onSetVideoFormat as (value: string) => void)("gif"));

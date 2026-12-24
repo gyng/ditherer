@@ -25,6 +25,9 @@ interface StartRealtimeLoopRecordingOptions extends Omit<
   "sourceVideo"
 > {
   video: HTMLVideoElement;
+  /** The part that repeats, in seconds, when it is not all of it. */
+  start?: number | undefined;
+  end?: number | undefined;
   sourceVideo: VideoFrameCallbackVideo | null;
   timerRef: RefLike<number | null>;
   setCapturing: (value: boolean) => void;
@@ -101,6 +104,8 @@ export const startCanvasRecording = ({
 
 export const startRealtimeLoopRecording = ({
   video,
+  start = 0,
+  end = video.duration,
   sourceCanvas,
   sourceVideo,
   includeVideoAudio,
@@ -145,7 +150,6 @@ export const startRealtimeLoopRecording = ({
       },
     });
 
-    const startedAt = performance.now();
     let stopped = false;
     const stop = () => {
       if (stopped) return;
@@ -155,14 +159,17 @@ export const startRealtimeLoopRecording = ({
         recorder.stop();
       }
     };
+    let last = start;
     const onTimeUpdate = () => {
-      if (performance.now() - startedAt > 500 && video.currentTime < 0.1) {
-        stop();
-      }
+      // It is back at the start.
+      if (video.currentTime < last - 0.05) stop();
+      last = video.currentTime;
     };
 
     video.addEventListener("timeupdate", onTimeUpdate);
-    window.setTimeout(stop, getLoopStopDelayMs(video.duration, video.playbackRate || 1));
+    // In case the start of the next loop is missed. Some files do not state their length.
+    if (Number.isFinite(end))
+      window.setTimeout(stop, getLoopStopDelayMs(end - start, video.playbackRate || 1));
   };
 
   const onSeeked = () => {
@@ -177,9 +184,9 @@ export const startRealtimeLoopRecording = ({
 
   video.pause();
   video.addEventListener("seeked", onSeeked);
-  if (video.currentTime === 0) {
+  if (video.currentTime === start) {
     onSeeked();
   } else {
-    video.currentTime = 0;
+    video.currentTime = start;
   }
 };

@@ -17,6 +17,8 @@ type CreateOfflineVideoEncoderArgs = {
   width: number;
   height: number;
   fps: number;
+  /** Bits per second. Chosen from the size and frame rate if left out. */
+  bitrate?: number | undefined;
   durationUs: number;
   startTimeSec?: number;
   sourceVideo: HTMLVideoElement | null;
@@ -25,10 +27,7 @@ type CreateOfflineVideoEncoderArgs = {
   onProgress?: (message: string) => void;
 };
 
-export type OfflineVideoEncodeMetrics = {
-  audioPrepareMs: number;
-  finalizeMs: number;
-};
+const KEY_FRAME_US = 1_000_000;
 
 const SUPPORTED_VIDEO_CODECS: SupportedVideoCodec[] = [
   { webCodec: "vp09.00.10.08", webmCodec: "V_VP9" },
@@ -89,7 +88,7 @@ export const getReliableVideoSupport = async (
       "undefined";
   if (!hasAudioDecodeContext || typeof OfflineAudioContext === "undefined") {
     return {
-      supported: false,
+      supported: true,
       reason: "Reliable export audio requires browser audio decoding support.",
       audio: false,
     };
@@ -97,7 +96,7 @@ export const getReliableVideoSupport = async (
 
   if (typeof AudioEncoder === "undefined" || typeof AudioData === "undefined") {
     return {
-      supported: false,
+      supported: true,
       reason: "Reliable export audio encoding is unavailable in this browser.",
       audio: false,
     };
@@ -112,14 +111,14 @@ export const getReliableVideoSupport = async (
     });
     if (!support.supported) {
       return {
-        supported: false,
+        supported: true,
         reason: "This browser cannot encode Opus audio for reliable export.",
         audio: false,
       };
     }
   } catch {
     return {
-      supported: false,
+      supported: true,
       reason: "Reliable export audio encoding could not be verified.",
       audio: false,
     };
@@ -132,6 +131,7 @@ export const createOfflineVideoEncoder = async ({
   width,
   height,
   fps,
+  bitrate,
   durationUs,
   startTimeSec = 0,
   sourceVideo,
@@ -148,14 +148,12 @@ export const createOfflineVideoEncoder = async ({
     throw new Error("No supported WebCodecs video encoder configuration was found.");
   }
 
-  const videoBitrate = Math.max(1_500_000, Math.round(width * height * fps * 0.18));
+  const videoBitrate = bitrate ?? Math.max(1_500_000, Math.round(width * height * fps * 0.18));
   const target = new ArrayBufferTarget();
-  const audioPrepareStartedAt = performance.now();
   const audioTrack =
     includeAudio && sourceVideo
       ? await prepareOfflineAudioTrack(sourceVideo, durationUs, startTimeSec)
       : null;
-  const audioPrepareMs = performance.now() - audioPrepareStartedAt;
   const audioUnavailableReason =
     includeAudio && sourceVideo && !audioTrack
       ? "Reliable export could not decode an audio track from the source video, so the output was saved without audio."
@@ -169,7 +167,6 @@ export const createOfflineVideoEncoder = async ({
       codec: selectedCodec.webmCodec,
       width,
       height,
-      frameRate: fps,
     },
     ...(audioTrack
       ? {
@@ -190,7 +187,9 @@ export const createOfflineVideoEncoder = async ({
     throw new Error("Reliable export could not create a frame staging canvas.");
   }
 
-  let encodedFrames = 0;
+  let encodedUs = 0;
+  let lastUs = 0;
+  let keyFrameUs = -Infinity;
   let disposed = false;
   let finalizing = false;
   let closed = false;
@@ -257,12 +256,7 @@ export const createOfflineVideoEncoder = async ({
   }
 
   return {
-    audioIncluded: !!audioTrack,
     audioUnavailableReason,
-    metrics: {
-      audioPrepareMs,
-      finalizeMs: 0,
-    } satisfies OfflineVideoEncodeMetrics,
     addFrame: async (frame: OfflineFrameSample) => {
       try {
         assertActive();
@@ -298,11 +292,13 @@ export const createOfflineVideoEncoder = async ({
           duration: frame.durationUs,
         });
         try {
-          videoEncoder.encode(videoFrame, {
-            keyFrame: encodedFrames % Math.max(1, fps) === 0,
-          });
+          // By time, as frames can be held for long and WebM needs one at least every 32 seconds.
+          const keyFrame = frame.timestampUs - keyFrameUs >= KEY_FRAME_US;
+          if (keyFrame) keyFrameUs = frame.timestampUs;
+          videoEncoder.encode(videoFrame, { keyFrame });
           assertActive();
-          encodedFrames += 1;
+          lastUs = frame.timestampUs;
+          encodedUs = frame.timestampUs + frame.durationUs;
           return true;
         } finally {
           videoFrame.close();
@@ -313,26 +309,29 @@ export const createOfflineVideoEncoder = async ({
       }
     },
     finalize: async () => {
-      const finalizeStartedAt = performance.now();
       try {
         assertActive();
         finalizing = true;
         onProgress?.("Encoding video");
+        // WebM ends at the time of its last frame, so one that is held is shown again at the end.
+        // Not measured by the frame rate, as each slide of a slow video is held for seconds.
+        const lastingUs = Math.min(1_000_000 / fps, 1_000_000 / 30);
+        if (encodedUs - lastUs > lastingUs * 2) {
+          const again = new VideoFrame(frameCanvas, {
+            timestamp: Math.round(encodedUs - lastingUs),
+          });
+          videoEncoder.encode(again, { keyFrame: encodedUs - keyFrameUs >= KEY_FRAME_US });
+          again.close();
+        }
         await Promise.race([videoEncoder.flush(), failureSignal]);
         if (failure) throw failure;
         closeEncoder();
 
-        if (audioTrack && !isAborted?.()) {
-          await audioTrack.encodeInto(muxer, onProgress, isAborted);
-        }
+        if (audioTrack) await audioTrack.encodeInto(muxer, encodedUs, onProgress);
         if (failure) throw failure;
         if (disposed) throw new Error("Offline video encoder has been disposed.");
         muxer.finalize();
-        const finalizeMs = performance.now() - finalizeStartedAt;
-        return {
-          blob: new Blob([target.buffer], { type: "video/webm" }),
-          metrics: { audioPrepareMs, finalizeMs } satisfies OfflineVideoEncodeMetrics,
-        };
+        return { blob: new Blob([target.buffer], { type: "video/webm" }) };
       } finally {
         dispose();
       }

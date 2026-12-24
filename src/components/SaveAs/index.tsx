@@ -1,33 +1,28 @@
-import * as Tabs from "@radix-ui/react-tabs";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { useFilter } from "context/useFilter";
-import { filterList, hasTemporalBehavior } from "@gyng/ditherer-filters";
-import {
-  DEFAULT_RELIABLE_MAX_FPS,
-  DEFAULT_RELIABLE_SETTLE_FRAMES,
-  GIF_PALETTE_PREVIEW_LIMIT,
-} from "./constants";
+import { filterList, hasTemporalBehavior, SCALING_ALGORITHM } from "@gyng/ditherer-filters";
+import { GIF_MEMORY_LIMIT, PREVIEW_SIZE, type CaptureMode } from "./constants";
 import { getReliableVideoSupport, type ReliableVideoSupport } from "./export/offlineVideoEncode";
-import { ImageTab } from "./ui/ImageTab";
-import { VideoTab } from "./ui/VideoTab";
-import {
-  detectRecordingFormats,
-  getGifPaletteColorTable,
-  type ManagedVideoElement,
-} from "./helpers";
+import { ExportDialog } from "./ui/ExportDialog";
+import { detectRecordingFormats, type ManagedVideoElement } from "./helpers";
+import { findVideoLength } from "./export/videoLength";
+import { useSavedPreview } from "./hooks/useSavedPreview";
 import { useSaveAsResults } from "./hooks/useSaveAsResults";
 import { useSaveAsExportHandlers } from "./hooks/useSaveAsExportHandlers";
+import type { Marks } from "utils/marks";
+import { isLiveVideo } from "utils/liveVideo";
 import { useSaveAsRenderSync } from "./hooks/useSaveAsRenderSync";
-import controls from "components/controls/styles.module.css";
-import WindowDialog from "components/WindowDialog";
-import s from "./styles.module.css";
 
 interface SaveAsProps {
   outputCanvasRef: React.RefObject<HTMLCanvasElement | null>;
   onClose: () => void;
+  /** The part of a video to export, or none for all of it. */
+  marks: Marks | null;
+  setMarks: React.Dispatch<React.SetStateAction<Marks | null>>;
+  renderSeekBar: (disabled: boolean) => React.ReactNode;
 }
 
-const SaveAs = ({ outputCanvasRef, onClose }: SaveAsProps) => {
+const SaveAs = ({ outputCanvasRef, onClose, marks, setMarks, renderSeekBar }: SaveAsProps) => {
   const { state, actions } = useFilter();
   const temporalFilterNamesRef = useRef(
     new Set(filterList.filter(hasTemporalBehavior).map((entry) => entry.filter.name)),
@@ -38,6 +33,8 @@ const SaveAs = ({ outputCanvasRef, onClose }: SaveAsProps) => {
     (entry) => entry.enabled !== false && temporalFilterNamesRef.current.has(entry.filter?.name),
   );
   const isAnimated = !!state.video || actions.isAnimating();
+  // A shared screen has no start to render from, so it is recorded as it plays.
+  const sourceVideo = isLiveVideo(state.video) ? null : state.video;
   const showVideoTab = isAnimated || hasTemporalFilter || state.realtimeFiltering;
   // Default to Video tab only when input is actually video/animated, not just because realtime is on
   const [activeTab, setActiveTab] = useState<"image" | "video">(isAnimated ? "video" : "image");
@@ -57,26 +54,26 @@ const SaveAs = ({ outputCanvasRef, onClose }: SaveAsProps) => {
   const [autoRecordFps, setAutoRecordFps] = useState(true);
   const [recordFps, setRecordFps] = useState(30);
   const [includeVideoAudio, setIncludeVideoAudio] = useState(true);
-  const [videoLoopMode, setVideoLoopMode] = useState<"realtime" | "offline" | "webcodecs">(
-    state.video ? "webcodecs" : "realtime",
+  const [videoLoopMode, setVideoLoopMode] = useState<CaptureMode>(
+    sourceVideo ? "offline" : "realtime",
   );
-  const [reliableScope, setReliableScope] = useState<"loop" | "range">("loop");
-  const [reliableStrictValidation, setReliableStrictValidation] = useState(false);
-  const [reliableMaxFps, setReliableMaxFps] = useState(DEFAULT_RELIABLE_MAX_FPS);
-  const [reliableSettleFrames, setReliableSettleFrames] = useState(DEFAULT_RELIABLE_SETTLE_FRAMES);
-  const [reliableRangeStart, setReliableRangeStart] = useState(0);
-  const [reliableRangeEnd, setReliableRangeEnd] = useState(0);
-  const [loopExportScope, setLoopExportScope] = useState<"loop" | "range">("loop");
-  const [loopRangeStart, setLoopRangeStart] = useState(0);
-  const [loopRangeEnd, setLoopRangeEnd] = useState(0);
+  const [videoDuration, setVideoDuration] = useState(0);
+  // One part for every format, as it is marked on the seek bar.
+  const scope = marks ? ("range" as const) : ("loop" as const);
+  const rangeStart = marks?.start ?? 0;
+  const rangeEnd = marks?.end ?? videoDuration;
+  const setScope = (next: "loop" | "range") => {
+    // Until the length is known there is no part to take.
+    if (next === "range" && !videoDuration) return;
+    setMarks(next === "range" ? { start: 0, end: videoDuration } : null);
+  };
+  const setRangeStart = (start: number) =>
+    setMarks((now) => ({ start, end: now?.end ?? videoDuration }));
+  const setRangeEnd = (end: number) => setMarks((now) => ({ start: now?.start ?? 0, end }));
   const [frames, setFrames] = useState(30);
   const [gifFps, setGifFps] = useState(10);
-  const [gifPaletteSource, setGifPaletteSource] = useState<"auto" | "filter">("auto");
   const [contactColumns, setContactColumns] = useState(5);
   const [loopAutoFps, setLoopAutoFps] = useState(true);
-  const [loopCaptureMode, setLoopCaptureMode] = useState<"realtime" | "offline" | "webcodecs">(
-    "offline",
-  );
 
   // Recording state
   const [capturing, setCapturing] = useState(false);
@@ -91,34 +88,18 @@ const SaveAs = ({ outputCanvasRef, onClose }: SaveAsProps) => {
   const streamRef = useRef<MediaStream | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const timerRef = useRef<number | null>(null);
-  const renderVersionRef = useRef(0);
-  const latestStateRef = useRef(state);
   const exportAbortRef = useRef(false);
+  const previewRef = useRef<HTMLCanvasElement | null>(null);
   const scaledCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   // Export state
   const [exporting, setExporting] = useState(false);
+  const [stopping, setStopping] = useState(false);
   const [progress, setProgress] = useState<string | null>(null);
   const [progressValue, setProgressValue] = useState<number | null>(null);
   const [copySuccess, setCopySuccess] = useState(false);
-  const {
-    recordedBlob,
-    recordedUrl,
-    gifBlob,
-    gifUrl,
-    gifResultLabel,
-    sequenceBlob,
-    contactSheetBlob,
-    contactSheetUrl,
-    clearRecordedResult,
-    setRecordedResult,
-    clearGifResult,
-    setGifResult,
-    clearSequenceResult,
-    setSequenceResult,
-    clearContactSheetResult,
-    setContactSheetResult,
-  } = useSaveAsResults();
+  const { recordedBlob, recordedUrl, frameResult, frameUrl, setRecordedResult, setFrameResult } =
+    useSaveAsResults();
 
   const updateProgress = useCallback((message: string | null, value?: number | null) => {
     setProgress(message);
@@ -134,73 +115,20 @@ const SaveAs = ({ outputCanvasRef, onClose }: SaveAsProps) => {
     setProgressValue(null);
   }, []);
 
-  const logReliableRenderProfile = useCallback(
-    (label: string, stats: Record<string, number | string | boolean | null>) => {
-      console.info("[reliable-export]", label, stats);
-    },
-    [],
-  );
-
-  const logGifExportProfile = useCallback(
-    (label: string, stats: Record<string, number | string | boolean | null>) => {
-      console.info("[gif-export]", label, stats);
-    },
-    [],
-  );
-
   const setManualPause = useCallback((video: HTMLVideoElement | null, manualPause: boolean) => {
     if (!video) return;
     (video as ManagedVideoElement).__manualPause = manualPause;
   }, []);
 
   useEffect(() => {
-    latestStateRef.current = state;
-  }, [state]);
-
-  useEffect(() => {
-    if (state.outputImage) {
-      renderVersionRef.current += 1;
-    }
-  }, [state.outputImage]);
-
-  useEffect(() => {
-    const video = state.video as HTMLVideoElement | null;
-    if (!video || !Number.isFinite(video.duration) || video.duration <= 0) return;
-    setReliableRangeStart(0);
-    setReliableRangeEnd(video.duration);
-    setLoopRangeStart(0);
-    setLoopRangeEnd(video.duration);
-  }, [state.video]);
-
-  useEffect(() => {
-    if (!state.video) {
+    if (!sourceVideo) {
       setIncludeVideoAudio(false);
       return;
     }
     setIncludeVideoAudio(true);
-  }, [state.video]);
+  }, [sourceVideo]);
 
   const activeRecFormat = recordingFormats[selectedRecFormat] ?? recordingFormats[0];
-  const activeEntry = state.chain?.[state.activeIndex] ?? null;
-  const gifFilterPalette = getGifPaletteColorTable([
-    activeEntry?.filter?.options?.palette,
-    ...(state.chain || [])
-      .filter((entry) => entry?.enabled !== false)
-      .map((entry) => entry?.filter?.options?.palette),
-  ]);
-  const canUseGifFilterPalette = !!gifFilterPalette;
-  const gifPalettePreview = gifFilterPalette?.slice(0, GIF_PALETTE_PREVIEW_LIMIT) ?? [];
-  const gifPaletteOverflow = Math.max(
-    0,
-    (gifFilterPalette?.length ?? 0) - gifPalettePreview.length,
-  );
-
-  useEffect(() => {
-    if (gifPaletteSource === "filter" && !canUseGifFilterPalette) {
-      setGifPaletteSource("auto");
-    }
-  }, [gifPaletteSource, canUseGifFilterPalette]);
-
   // Cleanup on unmount
   useEffect(() => {
     return () => {
@@ -212,14 +140,11 @@ const SaveAs = ({ outputCanvasRef, onClose }: SaveAsProps) => {
   // While recording with a video source, mirror its currentTime/duration for the seekbar
   useEffect(() => {
     if (!capturing) return;
-    const vid = state.video as HTMLVideoElement | null;
+    const vid = sourceVideo;
     if (!vid) return;
-    setSourceDuration(vid.duration || 0);
     const onUpdate = () => {
       setSourceTime(vid.currentTime);
-      if (vid.duration && vid.duration !== sourceDuration) {
-        setSourceDuration(vid.duration);
-      }
+      setSourceDuration(Number.isFinite(vid.duration) ? vid.duration : videoDuration);
     };
     vid.addEventListener("timeupdate", onUpdate);
     vid.addEventListener("durationchange", onUpdate);
@@ -228,7 +153,7 @@ const SaveAs = ({ outputCanvasRef, onClose }: SaveAsProps) => {
       vid.removeEventListener("timeupdate", onUpdate);
       vid.removeEventListener("durationchange", onUpdate);
     };
-  }, [capturing, state.video]);
+  }, [capturing, sourceVideo, videoDuration]);
 
   // Wire video element to live stream while recording, then to recorded blob URL
   useEffect(() => {
@@ -244,7 +169,8 @@ const SaveAs = ({ outputCanvasRef, onClose }: SaveAsProps) => {
       el.muted = false;
       el.play().catch(() => {});
     }
-  }, [capturing, recordedUrl]);
+    // The player is a new one after another tab or format was shown.
+  }, [activeTab, capturing, recordedUrl, videoFormat]);
 
   // -- Helpers --
 
@@ -266,29 +192,73 @@ const SaveAs = ({ outputCanvasRef, onClose }: SaveAsProps) => {
   const exportH = canvasHeight * mult;
   const largeExport = exportW > 4096 || exportH > 4096;
 
-  const {
-    getScaledCanvas,
-    estimateVideoFps,
-    waitForRenderedSeek,
-    waitForRenderedPlaybackFrame,
-    waitForVideoSeekSettled,
-    createHiddenExportVideo,
-  } = useSaveAsRenderSync({
-    outputCanvasRef,
-    scaledCanvasRef,
-    latestStateRef,
-    renderVersionRef,
-    exportAbortRef,
-    canvasWidth,
-    canvasHeight,
-    mult,
-    gifFps,
-  });
+  /** Smaller than the export: it is only looked at. */
+  const showFrame = useCallback((frame: HTMLCanvasElement | ImageBitmap) => {
+    const preview = previewRef.current;
+    const context = preview?.getContext("2d");
+    if (!preview || !context || !frame.width || !frame.height) return;
+    const scale = Math.min(1, PREVIEW_SIZE / Math.max(frame.width, frame.height));
+    const width = Math.max(1, Math.round(frame.width * scale));
+    const height = Math.max(1, Math.round(frame.height * scale));
+    if (preview.width !== width) preview.width = width;
+    if (preview.height !== height) preview.height = height;
+    // What is see-through would show the picture before it.
+    context.clearRect(0, 0, width, height);
+    context.drawImage(frame, 0, 0, width, height);
+  }, []);
+
+  const { showSaved, dropSaved } = useSavedPreview(showFrame);
+  const hasFrameResult = frameResult?.format === videoFormat;
+  // Until something is rendered, the window shows what is on the stage.
+  useEffect(() => {
+    const current = state.outputImage ?? outputCanvasRef.current;
+    const asSaved = !exporting && activeTab === "image" && format !== "png";
+    if (!asSaved) dropSaved();
+    if (exporting || !(current instanceof HTMLCanvasElement)) return;
+    if (asSaved) void showSaved(current, `image/${format}`, quality);
+    else showFrame(current);
+  }, [
+    activeTab,
+    exporting,
+    format,
+    hasFrameResult,
+    quality,
+    recordedUrl,
+    state.outputImage,
+    videoFormat,
+  ]);
+
+  const { getScaledCanvas, waitForVideoSeekSettled, createHiddenExportVideo } = useSaveAsRenderSync(
+    {
+      outputCanvasRef,
+      scaledCanvasRef,
+      canvasWidth,
+      canvasHeight,
+      mult,
+    },
+  );
+
+  useEffect(() => {
+    setVideoDuration(0);
+    if (!sourceVideo) return;
+    let current = true;
+    findVideoLength(sourceVideo, createHiddenExportVideo).then(
+      (length) => {
+        if (!current) return;
+        setVideoDuration(length);
+      },
+      // Exporting asks again, and shows why it failed.
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
+  }, [sourceVideo, createHiddenExportVideo]);
 
   useEffect(() => {
     let cancelled = false;
 
-    const video = state.video as HTMLVideoElement | null;
+    const video = sourceVideo;
     if (!video || !canvasReady) {
       setReliableVideoSupport(null);
       return () => {
@@ -296,7 +266,8 @@ const SaveAs = ({ outputCanvasRef, onClose }: SaveAsProps) => {
       };
     }
 
-    const fps = autoRecordFps ? estimateVideoFps(video, recordFps) : recordFps;
+    // Any usual rate: support depends on the size, and the rate is known once the file is read.
+    const fps = autoRecordFps ? 30 : recordFps;
     const needsAudio = includeVideoAudio;
 
     getReliableVideoSupport(exportW, exportH, fps, needsAudio)
@@ -321,16 +292,7 @@ const SaveAs = ({ outputCanvasRef, onClose }: SaveAsProps) => {
     return () => {
       cancelled = true;
     };
-  }, [
-    state.video,
-    includeVideoAudio,
-    canvasReady,
-    exportW,
-    exportH,
-    autoRecordFps,
-    recordFps,
-    estimateVideoFps,
-  ]);
+  }, [sourceVideo, includeVideoAudio, canvasReady, exportW, exportH, autoRecordFps, recordFps]);
 
   const {
     handleSave,
@@ -338,18 +300,20 @@ const SaveAs = ({ outputCanvasRef, onClose }: SaveAsProps) => {
     handleRecord,
     handleSaveVideo,
     handleCopyVideo,
-    handleSaveGif,
-    handleCopyGif,
-    handleSaveSequence,
-    handleCopySequence,
-    handleSaveContactSheet,
-    handleCopyContactSheet,
+    handleSaveFrames,
+    handleCopyFrames,
     handleAbortExport,
     handleRecordLoop,
     handleVideoExport,
   } = useSaveAsExportHandlers({
     outputCanvasRef,
-    stateVideo: state.video as HTMLVideoElement | null,
+    stateVideo: sourceVideo,
+    live: !!state.video && !sourceVideo,
+    videoDuration,
+    inputCanvas: state.inputCanvas instanceof HTMLCanvasElement ? state.inputCanvas : null,
+    inputScale: state.scale,
+    smoothInput: state.scalingAlgorithm === SCALING_ALGORITHM.AUTO,
+    outputScale: state.outputScale * mult,
     actions,
     capturing,
     exporting,
@@ -362,98 +326,70 @@ const SaveAs = ({ outputCanvasRef, onClose }: SaveAsProps) => {
     autoRecordFps,
     recordFps,
     videoLoopMode,
-    reliableStrictValidation,
-    reliableMaxFps,
-    reliableSettleFrames,
-    reliableScope,
-    reliableRangeStart,
-    reliableRangeEnd,
+    reliableScope: scope,
+    reliableRangeStart: rangeStart,
+    reliableRangeEnd: rangeEnd,
     frames,
     gifFps,
-    gifPaletteSource,
-    gifFilterPalette,
     loopAutoFps,
-    loopCaptureMode,
-    loopExportScope,
-    loopRangeStart,
-    loopRangeEnd,
+    loopExportScope: scope,
+    loopRangeStart: rangeStart,
+    loopRangeEnd: rangeEnd,
     contactColumns,
-    mult,
+    videoFormat,
     mediaRecorderRef,
     streamRef,
     chunksRef,
     timerRef,
     exportAbortRef,
-    renderVersionRef,
-    videoFormat,
     recordedBlob,
-    gifBlob,
-    sequenceBlob,
-    contactSheetBlob,
-    clearRecordedResult,
+    frameResult,
     setRecordedResult,
-    clearGifResult,
-    setGifResult,
-    clearSequenceResult,
-    setSequenceResult,
-    clearContactSheetResult,
-    setContactSheetResult,
+    setFrameResult,
     setCopySuccess,
     setCapturing,
     setRecordingTime,
     setExporting,
+    setStopping,
     updateProgress,
     clearProgress,
     getScaledCanvas,
-    estimateVideoFps,
-    waitForRenderedSeek,
-    waitForRenderedPlaybackFrame,
+    showFrame,
     waitForVideoSeekSettled,
     createHiddenExportVideo,
     setManualPause,
-    logReliableRenderProfile,
-    logGifExportProfile,
   });
 
-  const videoFormatOptions = {
-    options: [
-      ...(recordingFormats.length > 0 ? [{ name: "video", value: "recording" }] : []),
-      { value: "gif" },
-      { value: "sequence" },
-      { name: "contact sheet", value: "contact" },
-    ],
-  };
-
-  const recFormatOptions = {
-    options: recordingFormats.map((f) => ({ value: f.label })),
-  };
+  const videoFormats = [
+    ...(recordingFormats.length > 0 ? ["recording"] : []),
+    "gif",
+    "apng",
+    "sequence",
+    "contact",
+  ];
 
   const recordingPanelProps = {
-    hasSourceVideo: !!state.video,
+    hasSourceVideo: !!sourceVideo,
     sourceDuration,
     sourceTime,
     exporting,
+    stopping,
     capturing,
     copySuccess,
     recordingTime,
-    videoVolume: state.videoVolume,
     videoLoopMode,
     includeVideoAudio,
     reliableVideoSupport,
     recordingFormats,
-    recFormatOptions,
     activeRecFormatLabel: activeRecFormat?.label || "",
     autoRecordFps,
     recordFps,
-    reliableMaxFps,
     autoBitrate,
     bitrate,
-    reliableSettleFrames,
-    reliableStrictValidation,
-    reliableScope,
-    reliableRangeStart,
-    reliableRangeEnd,
-    videoDuration: state.video?.duration || 0,
+    reliableScope: scope,
+    reliableRangeStart: rangeStart,
+    reliableRangeEnd: rangeEnd,
+    videoDuration,
     recordedUrl,
     recordedBlob,
     progress,
@@ -466,14 +402,11 @@ const SaveAs = ({ outputCanvasRef, onClose }: SaveAsProps) => {
     },
     onSetAutoRecordFps: setAutoRecordFps,
     onSetRecordFps: setRecordFps,
-    onSetReliableMaxFps: setReliableMaxFps,
     onSetAutoBitrate: setAutoBitrate,
     onSetBitrate: setBitrate,
-    onSetReliableSettleFrames: setReliableSettleFrames,
-    onSetReliableStrictValidation: setReliableStrictValidation,
-    onSetReliableScope: setReliableScope,
-    onSetReliableRangeStart: setReliableRangeStart,
-    onSetReliableRangeEnd: setReliableRangeEnd,
+    onSetReliableScope: setScope,
+    onSetReliableRangeStart: setRangeStart,
+    onSetReliableRangeEnd: setRangeEnd,
     onRecord: handleRecord,
     onRecordLoop: handleRecordLoop,
     videoPreviewRef: videoRef,
@@ -482,142 +415,99 @@ const SaveAs = ({ outputCanvasRef, onClose }: SaveAsProps) => {
   };
 
   const frameExportPanelProps = {
-    hasSourceVideo: !!state.video,
+    hasSourceVideo: !!sourceVideo,
     exporting,
+    stopping,
     copySuccess,
     videoFormat,
     frames,
-    loopCaptureMode,
     loopAutoFps,
     gifFps,
     contactColumns,
-    videoDuration: state.video?.duration || 0,
-    loopExportScope,
-    loopRangeStart,
-    loopRangeEnd,
-    canUseGifFilterPalette,
-    gifPaletteSource,
-    gifPalettePreview,
-    gifPaletteOverflow,
-    gifUrl,
-    gifResultLabel,
-    gifBlob,
-    sequenceBlob,
-    contactSheetBlob,
-    contactSheetUrl,
+    videoDuration,
+    loopExportScope: scope,
+    loopRangeStart: rangeStart,
+    loopRangeEnd: rangeEnd,
+    result: hasFrameResult ? frameResult : null,
+    resultUrl: frameUrl,
     progress,
     progressValue,
     onSetFrames: setFrames,
-    onSetLoopCaptureMode: setLoopCaptureMode,
     onSetLoopAutoFps: setLoopAutoFps,
     onSetGifFps: setGifFps,
     onSetContactColumns: setContactColumns,
-    onSetGifPaletteSource: setGifPaletteSource,
-    onSetLoopExportScope: setLoopExportScope,
-    onSetLoopRangeStart: setLoopRangeStart,
-    onSetLoopRangeEnd: setLoopRangeEnd,
+    onSetLoopExportScope: setScope,
+    onSetLoopRangeStart: setRangeStart,
+    onSetLoopRangeEnd: setRangeEnd,
     onAbortExport: handleAbortExport,
     onVideoExport: handleVideoExport,
-    onSaveGif: handleSaveGif,
-    onCopyGif: handleCopyGif,
-    onSaveSequence: handleSaveSequence,
-    onCopySequence: handleCopySequence,
-    onSaveContactSheet: handleSaveContactSheet,
-    onCopyContactSheet: handleCopyContactSheet,
+    onSaveFrames: handleSaveFrames,
+    onCopyFrames: handleCopyFrames,
+  };
+
+  const imageProps = {
+    previewRef,
+    format,
+    quality,
+    resolution,
+    customMultiplier,
+    canvasWidth,
+    canvasHeight,
+    exportWidth: exportW,
+    exportHeight: exportH,
+    largeExport,
+    canvasReady: !!canvasReady,
+    copySuccess,
+    setFormat,
+    setQuality,
+    setResolution,
+    setCustomMultiplier,
+    onSave: handleSave,
+    onCopy: handleCopy,
+  };
+
+  // Recording as it plays takes the stage as it is.
+  const recordsStage = videoFormat === "recording" && videoLoopMode === "realtime";
+  const videoWidth = recordsStage ? canvasWidth : exportW;
+  const videoHeight = recordsStage ? canvasHeight : exportH;
+  const gifSec = marks ? marks.end - marks.start : videoDuration;
+  // The rate of the source is known only once it is read, and is seldom above 30.
+  const gifFrames = sourceVideo ? gifSec * (loopAutoFps ? 30 : gifFps) : frames;
+  const videoProps = {
+    heavyGif: videoFormat === "gif" && gifFrames * exportW * exportH * 4 > GIF_MEMORY_LIMIT,
+    videoFormat,
+    videoFormats,
+    previewRef,
+    size: canvasReady ? `${videoWidth} × ${videoHeight}` : null,
+    canResize: !recordsStage,
+    resolution,
+    customMultiplier,
+    setResolution,
+    setCustomMultiplier,
+    largeExport: largeExport && !recordsStage,
+    onSetVideoFormat: (value: string) => {
+      setVideoFormat(value);
+      clearProgress();
+      if (value === "contact") {
+        setFrames(30);
+        setContactColumns(5);
+      }
+    },
+    recordingPanel: recordingPanelProps,
+    frameExportPanel: frameExportPanelProps,
   };
 
   return (
-    <WindowDialog
-      className={[controls.window, s.dialog].join(" ")}
-      title="Save As"
-      onClose={capturing || exporting ? () => undefined : onClose}
-    >
-      <div className={["handle", controls.titleBar, s.titleBar].join(" ")}>
-        <span>Save As</span>
-        <button
-          className={controls.titleClose}
-          onMouseDown={(e) => e.stopPropagation()}
-          onClick={!capturing && !exporting ? onClose : undefined}
-          title="Close"
-          aria-label="Close Save As"
-        >
-          ×
-        </button>
-      </div>
-
-      <Tabs.Root
-        className={s.exportTabs}
-        value={activeTab}
-        onValueChange={(value) => {
-          if (value === "image" || value === "video") setActiveTab(value);
-        }}
-      >
-        <Tabs.List className={s.tabs} aria-label="Export type">
-          <Tabs.Trigger
-            value="image"
-            data-dialog-initial-focus={activeTab === "image" ? "true" : undefined}
-            className={[s.tab, activeTab === "image" ? s.tabActive : ""].join(" ")}
-          >
-            Image
-          </Tabs.Trigger>
-          {showVideoTab && (
-            <Tabs.Trigger
-              value="video"
-              data-dialog-initial-focus={activeTab === "video" ? "true" : undefined}
-              className={[s.tab, activeTab === "video" ? s.tabActive : ""].join(" ")}
-            >
-              Video
-            </Tabs.Trigger>
-          )}
-        </Tabs.List>
-
-        <Tabs.Content value="image" className={s.tabContent}>
-          {/* ---- Image Tab ---- */}
-          {activeTab === "image" && (
-            <ImageTab
-              format={format}
-              quality={quality}
-              resolution={resolution}
-              customMultiplier={customMultiplier}
-              canvasWidth={canvasWidth}
-              canvasHeight={canvasHeight}
-              exportWidth={exportW}
-              exportHeight={exportH}
-              largeExport={largeExport}
-              canvasReady={!!canvasReady}
-              copySuccess={copySuccess}
-              setFormat={setFormat}
-              setQuality={setQuality}
-              setResolution={setResolution}
-              setCustomMultiplier={setCustomMultiplier}
-              onSave={handleSave}
-              onCopy={handleCopy}
-            />
-          )}
-        </Tabs.Content>
-        <Tabs.Content value="video" className={s.tabContent}>
-          {activeTab === "video" && (
-            <VideoTab
-              videoVolume={state.videoVolume}
-              videoFormat={videoFormat}
-              videoFormatOptions={videoFormatOptions.options}
-              onSetVideoFormat={(value) => {
-                setVideoFormat(value);
-                if (value === "contact" && loopCaptureMode === "offline") {
-                  setLoopCaptureMode("webcodecs");
-                }
-                if (value === "contact") {
-                  setFrames(30);
-                  setContactColumns(5);
-                }
-              }}
-              recordingPanel={recordingPanelProps}
-              frameExportPanel={frameExportPanelProps}
-            />
-          )}
-        </Tabs.Content>
-      </Tabs.Root>
-    </WindowDialog>
+    <ExportDialog
+      activeTab={activeTab}
+      onTabChange={setActiveTab}
+      showVideoTab={showVideoTab}
+      busy={capturing || exporting}
+      seekBar={sourceVideo ? renderSeekBar(capturing || exporting) : null}
+      onClose={onClose}
+      image={imageProps}
+      video={videoProps}
+    />
   );
 };
 

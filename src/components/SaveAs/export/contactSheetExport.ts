@@ -39,11 +39,7 @@ export const calculateContactSheetLayout = (
   };
 };
 
-export const composeContactSheetBlob = async (
-  frames: GifFrame[],
-  preferredColumns: number,
-  onProgress?: (progress: { frameIndex: number; frameCount: number; etaMs: number | null }) => void,
-) => {
+export const composeContactSheetBlob = async (frames: GifFrame[], preferredColumns: number) => {
   if (frames.length === 0) {
     throw new Error("Contact sheet export requires at least one frame.");
   }
@@ -71,16 +67,7 @@ export const composeContactSheetBlob = async (
   sheetCtx.fillStyle = DEFAULT_BACKGROUND;
   sheetCtx.fillRect(0, 0, sheetCanvas.width, sheetCanvas.height);
 
-  const composeStartedAt = performance.now();
   for (let index = 0; index < frames.length; index += 1) {
-    const elapsedMs = performance.now() - composeStartedAt;
-    const avgMs = index > 0 ? elapsedMs / index : 0;
-    const etaMs = index > 0 ? avgMs * (frames.length - index) : null;
-    onProgress?.({
-      frameIndex: index,
-      frameCount: frames.length,
-      etaMs,
-    });
     const frame = frames[index];
     const column = index % layout.columns;
     const row = Math.floor(index / layout.columns);
@@ -99,9 +86,5 @@ export const composeContactSheetBlob = async (
     throw new Error("Failed to encode contact sheet.");
   }
 
-  return {
-    blob,
-    layout,
-    frameCount: frames.length,
-  };
+  return blob;
 };

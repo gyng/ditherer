@@ -1,9 +1,3 @@
-type PaletteOptionWithColors = {
-  options?: {
-    colors?: unknown;
-  };
-};
-
 export type RecordingFormat = {
   label: string;
   container: string;
@@ -29,25 +23,6 @@ export type GifFrame = {
   delay: number;
 };
 
-export type RgbColor = [number, number, number];
-
-const getPaletteOptions = (palette: unknown): PaletteOptionWithColors | null =>
-  typeof palette === "object" && palette !== null ? (palette as PaletteOptionWithColors) : null;
-
-const normalizeColor = (color: unknown): RgbColor | null => {
-  if (!Array.isArray(color) || color.length < 3) {
-    return null;
-  }
-
-  const normalized = color.slice(0, 3).map((channel) => {
-    const n = Number(channel);
-    if (!Number.isFinite(n)) return 0;
-    return Math.max(0, Math.min(255, Math.round(n)));
-  });
-
-  return [normalized[0], normalized[1], normalized[2]];
-};
-
 export const makeFilename = (ext: string) => {
   const d = new Date();
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -57,8 +32,6 @@ export const makeFilename = (ext: string) => {
 
 export const canWriteClipboard = () =>
   typeof navigator !== "undefined" && navigator.clipboard != null;
-
-export const rgbToCss = (color: number[]) => `rgb(${color[0]}, ${color[1]}, ${color[2]})`;
 
 export const quantizeGifDelay = (delayMs: number) =>
   Math.max(10, Math.round(Math.max(10, delayMs) / 10) * 10);
@@ -118,31 +91,6 @@ export const detectRecordingFormats = (): RecordingFormat[] => {
   return formats;
 };
 
-export const getGifPaletteColorTable = (paletteCandidates: unknown[]): RgbColor[] | null => {
-  for (const palette of paletteCandidates) {
-    const rawColors = getPaletteOptions(palette)?.options?.colors;
-    if (!Array.isArray(rawColors) || rawColors.length === 0) continue;
-
-    const deduped = rawColors
-      .map(normalizeColor)
-      .filter((color): color is RgbColor => color != null)
-      .filter(
-        (color, index, all) =>
-          all.findIndex(
-            (candidate) =>
-              candidate[0] === color[0] && candidate[1] === color[1] && candidate[2] === color[2],
-          ) === index,
-      )
-      .slice(0, 256);
-
-    if (deduped.length >= 2) {
-      return deduped;
-    }
-  }
-
-  return null;
-};
-
 export const normalizeGifFrames = (framesToNormalize: GifFrame[]) => {
   const normalized: GifFrame[] = [];
 
@@ -158,12 +106,7 @@ export const normalizeGifFrames = (framesToNormalize: GifFrame[]) => {
       previous.delay = quantizeGifDelay(previous.delay + normalizedDelay);
       continue;
     }
-    normalized.push({
-      data: new Uint8ClampedArray(frame.data),
-      width: frame.width,
-      height: frame.height,
-      delay: normalizedDelay,
-    });
+    normalized.push({ ...frame, delay: normalizedDelay });
   }
 
   return normalized;
@@ -194,3 +137,14 @@ export const formatEta = (ms: number) => {
   const secs = totalSeconds % 60;
   return mins > 0 ? `${mins}m ${String(secs).padStart(2, "0")}s` : `${secs}s`;
 };
+
+/** For an export that was stopped with something to show for it. */
+export const stoppedAfter = (frames: number) =>
+  `Stopped after ${countFrames(frames)}. Save keeps that part.`;
+
+export const formatSize = (bytes: number) =>
+  bytes < 1_000_000
+    ? `${Math.max(1, Math.round(bytes / 1000))} KB`
+    : `${(bytes / 1_000_000).toFixed(1)} MB`;
+
+export const countFrames = (count: number) => `${count} ${count === 1 ? "frame" : "frames"}`;

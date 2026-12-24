@@ -38,51 +38,34 @@ afterEach(() => {
 });
 
 describe("useSaveAsResults", () => {
-  it("replaces and clears artifact URLs without leaking previous objects", () => {
+  it("replaces and clears results without leaking their addresses", () => {
     const first = new Blob(["first"]);
     const second = new Blob(["second"]);
     act(() => latest.setRecordedResult(first));
-    expect(latest.recordedBlob).toBe(first);
-    expect(latest.recordedUrl).toBe("blob:result-1");
+    expect([latest.recordedBlob, latest.recordedUrl]).toEqual([first, "blob:result-1"]);
     act(() => latest.setRecordedResult(second));
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:result-1");
-    expect(latest.recordedUrl).toBe("blob:result-2");
-    act(() => latest.clearRecordedResult());
-    expect(latest.recordedBlob).toBeNull();
-    expect(latest.recordedUrl).toBeNull();
+    act(() => latest.setRecordedResult(null));
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:result-2");
+    expect([latest.recordedBlob, latest.recordedUrl]).toEqual([null, null]);
 
-    act(() => latest.setGifResult(first, "5 frames"));
-    expect(latest.gifResultLabel).toBe("5 frames");
-    expect(latest.gifUrl).toBe("blob:result-3");
-    act(() => latest.clearGifResult());
-    expect(latest.gifBlob).toBeNull();
-    expect(latest.gifResultLabel).toBeNull();
-    expect(latest.gifUrl).toBeNull();
-
-    act(() => latest.setContactSheetResult(second));
-    expect(latest.contactSheetUrl).toBe("blob:result-4");
-    act(() => latest.clearContactSheetResult());
-    expect(latest.contactSheetBlob).toBeNull();
-    expect(latest.contactSheetUrl).toBeNull();
+    const result = { format: "gif" as const, blob: first, note: "5 frames" };
+    act(() => latest.setFrameResult(result));
+    expect([latest.frameResult, latest.frameUrl]).toEqual([result, "blob:result-3"]);
+    act(() => latest.setFrameResult(null));
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:result-3");
+    expect([latest.frameResult, latest.frameUrl]).toEqual([null, null]);
   });
 
-  it("tracks sequence blobs and revokes live previews during unmount", () => {
+  it("releases what is left when the window closes", () => {
     const blob = new Blob(["artifact"]);
     act(() => {
-      latest.setSequenceResult(blob);
       latest.setRecordedResult(blob);
-      latest.setGifResult(blob, "ready");
-      latest.setContactSheetResult(blob);
+      latest.setFrameResult({ format: "apng", blob, note: null });
     });
-    expect(latest.sequenceBlob).toBe(blob);
-    act(() => latest.clearSequenceResult());
-    expect(latest.sequenceBlob).toBeNull();
-
     act(() => root.unmount());
     container.remove();
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:result-1");
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:result-2");
-    expect(revokeObjectURL).toHaveBeenCalledWith("blob:result-3");
   });
 });

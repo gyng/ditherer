@@ -1,56 +1,170 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { ImageTab } from "components/SaveAs/ui/ImageTab";
-import { RecordingPanel } from "components/SaveAs/ui/RecordingPanel";
-import { FrameExportPanel } from "components/SaveAs/ui/FrameExportPanel";
-import { VideoTab } from "components/SaveAs/ui/VideoTab";
+import { ExportDialog } from "components/SaveAs/ui/ExportDialog";
+import { installDomStubs } from "../../ui/domStubs";
+import { choose, control, queryControl, slide, toggle } from "../uiDrivers";
 
 vi.mock("components/SaveAs/helpers", async (importOriginal) => {
   const original = await importOriginal<typeof import("components/SaveAs/helpers")>();
   return { ...original, canWriteClipboard: () => true };
 });
 
-beforeAll(() => {
-  (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-});
+type Overrides = Record<string, unknown>;
+
+const image = {
+  format: "png",
+  quality: 0.9,
+  resolution: "1",
+  customMultiplier: 2,
+  canvasWidth: 100,
+  canvasHeight: 50,
+  exportWidth: 100,
+  exportHeight: 50,
+  largeExport: false,
+  canvasReady: true,
+  copySuccess: false,
+};
+
+const recording = {
+  hasSourceVideo: true,
+  sourceDuration: 20,
+  sourceTime: 5,
+  exporting: false,
+  stopping: false,
+  capturing: false,
+  copySuccess: false,
+  recordingTime: 65,
+  videoLoopMode: "offline",
+  includeVideoAudio: true,
+  reliableVideoSupport: { supported: true, audio: true },
+  recordingFormats: [{ label: "WebM" }, { label: "MP4" }],
+  activeRecFormatLabel: "WebM",
+  autoRecordFps: true,
+  recordFps: 30,
+  autoBitrate: true,
+  bitrate: 2.5,
+  reliableScope: "range",
+  reliableRangeStart: 1,
+  reliableRangeEnd: 10,
+  videoDuration: 20,
+  recordedUrl: null,
+  recordedBlob: null,
+  progress: null,
+  progressValue: null,
+  videoPreviewRef: { current: null },
+};
+
+const frames = {
+  hasSourceVideo: true,
+  exporting: false,
+  stopping: false,
+  copySuccess: false,
+  videoFormat: "gif",
+  frames: 12,
+  loopAutoFps: true,
+  gifFps: 10,
+  contactColumns: 4,
+  videoDuration: 8,
+  loopExportScope: "loop",
+  loopRangeStart: 1,
+  loopRangeEnd: 7,
+  result: null,
+  resultUrl: null,
+  progress: null,
+  progressValue: null,
+};
 
 let container: HTMLDivElement;
 let root: Root;
+let callbacks: Record<string, ReturnType<typeof vi.fn>>;
 
-const setValue = (element: HTMLInputElement | HTMLSelectElement, value: string) => {
-  act(() => {
-    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), "value")?.set?.call(
-      element,
-      value,
-    );
-    element.dispatchEvent(new Event("input", { bubbles: true }));
-    element.dispatchEvent(new Event("change", { bubbles: true }));
-  });
-};
-
-const click = (element: Element | null) => {
-  expect(element).not.toBeNull();
-  act(() => element!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-};
-
-const button = (label: string) =>
-  Array.from(container.querySelectorAll("button")).find((entry) =>
-    entry.textContent?.includes(label),
-  ) ?? null;
-
-const callbackRecord = () =>
-  new Proxy<Record<string, ReturnType<typeof vi.fn>>>(
-    {},
-    {
-      get(target, key: string) {
-        target[key] ??= vi.fn();
-        return target[key];
-      },
-    },
+const render = (tab: "image" | "video", videoFormat: string, overrides: Overrides, busy = false) =>
+  act(() =>
+    root.render(
+      <ExportDialog
+        activeTab={tab}
+        onTabChange={vi.fn()}
+        showVideoTab
+        busy={busy}
+        onClose={vi.fn()}
+        image={{ ...image, ...handlers(IMAGE_HANDLERS), ...overrides } as never}
+        video={
+          {
+            videoFormat,
+            ...handlers(["onSetVideoFormat", "setResolution", "setCustomMultiplier"]),
+            videoFormats: ["recording", "gif", "apng", "sequence", "contact"],
+            previewRef: { current: null },
+            size: "640 × 480",
+            canResize: true,
+            largeExport: false,
+            heavyGif: false,
+            resolution: "1",
+            customMultiplier: 2,
+            recordingPanel: { ...recording, ...handlers(RECORDING_HANDLERS), ...overrides },
+            frameExportPanel: { ...frames, ...handlers(FRAME_HANDLERS), ...overrides },
+          } as never
+        }
+      />,
+    ),
   );
 
+const handlers = (names: string[]) =>
+  Object.fromEntries(names.map((name) => [name, (callbacks[name] ??= vi.fn())]));
+
+const IMAGE_HANDLERS = [
+  "setFormat",
+  "setQuality",
+  "setResolution",
+  "setCustomMultiplier",
+  "onSave",
+  "onCopy",
+];
+const RECORDING_HANDLERS = [
+  "onSetVideoLoopMode",
+  "onSetIncludeVideoAudio",
+  "onSetSelectedRecFormat",
+  "onSetAutoRecordFps",
+  "onSetRecordFps",
+  "onSetAutoBitrate",
+  "onSetBitrate",
+  "onSetReliableScope",
+  "onSetReliableRangeStart",
+  "onSetReliableRangeEnd",
+  "onRecord",
+  "onRecordLoop",
+  "onSaveVideo",
+  "onCopyVideo",
+];
+const FRAME_HANDLERS = [
+  "onSetFrames",
+  "onSetLoopAutoFps",
+  "onSetGifFps",
+  "onSetContactColumns",
+  "onSetLoopExportScope",
+  "onSetLoopRangeStart",
+  "onSetLoopRangeEnd",
+  "onAbortExport",
+  "onVideoExport",
+  "onSaveFrames",
+  "onCopyFrames",
+];
+
+const text = () => document.querySelector('[role="dialog"]')!.textContent;
+const button = (label: string) =>
+  Array.from(document.querySelectorAll("button")).find((entry) => entry.textContent === label);
+const click = (label: string) => {
+  expect(button(label), label).toBeDefined();
+  act(() => button(label)!.click());
+};
+
+const openAdvanced = () => click("Advanced settings");
+
+beforeAll(installDomStubs);
+
 beforeEach(() => {
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+  callbacks = {};
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -62,387 +176,198 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("SaveAs panels", () => {
-  it("routes image format, quality, resolution, and clipboard actions", () => {
-    const cb = callbackRecord();
-    const render = (overrides: Record<string, unknown> = {}) =>
-      act(() =>
-        root.render(
-          <ImageTab
-            {...({
-              format: "png",
-              quality: 0.9,
-              resolution: "1",
-              customMultiplier: 2,
-              canvasWidth: 100,
-              canvasHeight: 50,
-              exportWidth: 100,
-              exportHeight: 50,
-              largeExport: false,
-              canvasReady: true,
-              copySuccess: false,
-              setFormat: cb.setFormat,
-              setQuality: cb.setQuality,
-              setResolution: cb.setResolution,
-              setCustomMultiplier: cb.setCustomMultiplier,
-              onSave: cb.onSave,
-              onCopy: cb.onCopy,
-              ...overrides,
-            } as never)}
-          />,
-        ),
-      );
-    render();
-    expect(container.textContent).toContain("100 x 50 → 100 x 50");
-    expect(container.textContent).not.toContain("Quality");
-    setValue(container.querySelector("select")!, "jpeg");
-    expect(cb.setFormat).toHaveBeenCalledWith("jpeg");
-    click(container.querySelector('input[value="2"]'));
-    expect(cb.setResolution).toHaveBeenCalledWith("2");
-    click(button("Save"));
-    click(button("Copy to Clipboard"));
-    expect(cb.onSave).toHaveBeenCalled();
-    expect(cb.onCopy).toHaveBeenCalled();
-
-    render({ format: "jpeg", resolution: "custom", largeExport: true, copySuccess: true });
-    expect(container.textContent).toContain("Large export dimensions");
-    expect(container.textContent).toContain("Copied!");
-    const quality = container.querySelector<HTMLInputElement>('input[type="range"]')!;
-    setValue(quality, "0.5");
-    expect(cb.setQuality).toHaveBeenCalledWith(0.5);
-    const custom = container.querySelector<HTMLInputElement>(
-      'input[aria-label="Custom resolution multiplier"]',
-    )!;
-    setValue(custom, "99");
-    expect(cb.setCustomMultiplier).toHaveBeenCalledWith(8);
-    setValue(custom, "bad");
-    expect(cb.setCustomMultiplier).toHaveBeenLastCalledWith(1);
-
-    render({ canvasReady: false });
-    expect(container.querySelector<HTMLButtonElement>("button")!.disabled).toBe(true);
+/** Picks one of the choices that are all in sight. */
+const pick = (label: string) =>
+  act(() => {
+    const option = [...document.querySelectorAll("label")].find(
+      (element) => element.textContent === label,
+    );
+    option!.querySelector<HTMLInputElement>('input[type="radio"]')!.click();
   });
 
-  it("covers the frame-export mode decision table and range/palette controls", () => {
-    const cb = callbackRecord();
-    const base = {
-      hasSourceVideo: true,
-      exporting: false,
-      copySuccess: false,
-      videoFormat: "gif",
-      frames: 12,
-      loopCaptureMode: "offline",
-      loopAutoFps: true,
-      gifFps: 10,
-      contactColumns: 4,
-      videoDuration: 8,
-      loopExportScope: "loop",
-      loopRangeStart: 1,
-      loopRangeEnd: 7,
-      canUseGifFilterPalette: false,
-      gifPaletteSource: "auto",
-      gifPalettePreview: [],
-      gifPaletteOverflow: 0,
-      gifUrl: null,
-      gifResultLabel: null,
-      gifBlob: null,
-      sequenceBlob: null,
-      contactSheetBlob: null,
-      contactSheetUrl: null,
-      progress: null,
-      progressValue: null,
-      ...Object.fromEntries(
-        [
-          "onSetFrames",
-          "onSetLoopCaptureMode",
-          "onSetLoopAutoFps",
-          "onSetGifFps",
-          "onSetContactColumns",
-          "onSetGifPaletteSource",
-          "onSetLoopExportScope",
-          "onSetLoopRangeStart",
-          "onSetLoopRangeEnd",
-          "onAbortExport",
-          "onVideoExport",
-          "onSaveGif",
-          "onCopyGif",
-          "onSaveSequence",
-          "onCopySequence",
-          "onSaveContactSheet",
-          "onCopyContactSheet",
-        ].map((name) => [name, cb[name]]),
-      ),
-    };
-    const render = (overrides: Record<string, unknown> = {}) =>
-      act(() => root.render(<FrameExportPanel {...({ ...base, ...overrides } as never)} />));
+describe("Image export", () => {
+  const renderImage = (overrides: Overrides = {}) => render("image", "recording", overrides);
 
-    const descriptions = new Set<string>();
-    for (const videoFormat of ["gif", "sequence", "contact"]) {
-      for (const loopCaptureMode of ["realtime", "offline", "webcodecs"]) {
-        render({ videoFormat, loopCaptureMode, loopAutoFps: loopCaptureMode !== "offline" });
-        descriptions.add(container.textContent ?? "");
-      }
-    }
-    expect(descriptions.size).toBe(9);
-
-    const gif = new Blob(["gif"]);
-    render({
-      videoFormat: "gif",
-      loopCaptureMode: "webcodecs",
-      loopAutoFps: false,
-      loopExportScope: "range",
-      canUseGifFilterPalette: true,
-      gifPaletteSource: "filter",
-      gifPalettePreview: [[1, 2, 3]],
-      gifPaletteOverflow: 5,
-      gifUrl: "blob:gif",
-      gifResultLabel: "12 frames",
-      gifBlob: gif,
-      copySuccess: true,
-      progress: "Encoding",
-      progressValue: 1.5,
-    });
-    expect(container.textContent).toContain("+5 more");
-    expect(container.textContent).toContain("12 frames");
-    expect(
-      container.querySelector<HTMLImageElement>('img[alt="GIF export preview"]')?.src,
-    ).toContain("blob:gif");
-    expect(
-      container.querySelector<HTMLElement>('[aria-hidden="true"] div')?.getAttribute("style"),
-    ).toContain("100%");
-
-    const selects = container.querySelectorAll("select");
-    setValue(selects[0], "realtime");
-    setValue(selects[1], "auto");
-    expect(cb.onSetLoopCaptureMode).toHaveBeenCalledWith("realtime");
-    expect(cb.onSetGifPaletteSource).toHaveBeenCalledWith("auto");
-    for (const radio of container.querySelectorAll<HTMLInputElement>('input[type="radio"]'))
-      click(radio);
-    expect(cb.onSetLoopExportScope).toHaveBeenCalledWith("loop");
-    render({ loopExportScope: "loop" });
-    click(container.querySelector('input[name="loopExportRange"][value="range"]'));
-    expect(cb.onSetLoopExportScope).toHaveBeenCalledWith("range");
-    render({
-      videoFormat: "gif",
-      loopCaptureMode: "webcodecs",
-      loopAutoFps: false,
-      loopExportScope: "range",
-      canUseGifFilterPalette: true,
-      gifPaletteSource: "filter",
-      gifPalettePreview: [[1, 2, 3]],
-      gifPaletteOverflow: 5,
-      gifUrl: "blob:gif",
-      gifResultLabel: "12 frames",
-      gifBlob: gif,
-      copySuccess: true,
-      progress: "Encoding",
-      progressValue: 1.5,
-    });
-    const ranges = container.querySelectorAll<HTMLInputElement>('input[type="range"]');
-    for (const range of ranges) setValue(range, "3");
-    expect(cb.onSetGifFps).toHaveBeenCalled();
-    expect(cb.onSetLoopRangeStart).toHaveBeenCalled();
-    expect(cb.onSetLoopRangeEnd).toHaveBeenCalled();
-    click(button("Render Range"));
-    click(button("Save"));
-    click(button("Copy"));
-    expect(cb.onVideoExport).toHaveBeenCalled();
-    expect(cb.onSaveGif).toHaveBeenCalled();
-    expect(cb.onCopyGif).toHaveBeenCalled();
-
-    render({ exporting: true });
-    click(button("Stop"));
-    expect(cb.onAbortExport).toHaveBeenCalled();
-
-    render({
-      hasSourceVideo: false,
-      videoFormat: "contact",
-      contactSheetBlob: new Blob(),
-      contactSheetUrl: "blob:sheet",
-    });
-    expect(container.textContent).toContain("Render Contact Sheet");
-    expect(container.textContent).toContain("Contact sheet PNG ready");
-    const contactRanges = container.querySelectorAll<HTMLInputElement>('input[type="range"]');
-    setValue(contactRanges[0], "20");
-    setValue(contactRanges[1], "5");
-    expect(cb.onSetFrames).toHaveBeenCalledWith(20);
-    expect(cb.onSetContactColumns).toHaveBeenCalledWith(5);
-    click(button("Save"));
-    expect(cb.onSaveContactSheet).toHaveBeenCalled();
-
-    render({ videoFormat: "sequence", sequenceBlob: new Blob(), loopAutoFps: true });
-    expect(container.textContent).toContain("Sequence ZIP ready");
-    click(button("Save"));
-    expect(cb.onSaveSequence).toHaveBeenCalled();
+  it("routes format, resolution, save and copy", async () => {
+    renderImage();
+    expect(text()).toContain("100 × 50");
+    expect(queryControl("slider", "Quality")!.hasAttribute("data-disabled")).toBe(true);
+    pick("JPEG");
+    expect(callbacks.setFormat).toHaveBeenCalledWith("jpeg");
+    pick("2x");
+    expect(callbacks.setResolution).toHaveBeenCalledWith("2");
+    click("Save");
+    click("Copy");
+    expect(callbacks.onSave).toHaveBeenCalledOnce();
+    expect(callbacks.onCopy).toHaveBeenCalledOnce();
   });
 
-  it("covers recording support/mode decisions and all editable recording controls", () => {
-    const cb = callbackRecord();
-    const base = {
-      hasSourceVideo: true,
-      sourceDuration: 20,
-      sourceTime: 5,
-      exporting: false,
-      capturing: false,
-      copySuccess: false,
-      recordingTime: 65,
-      videoVolume: 1,
-      videoLoopMode: "offline",
-      includeVideoAudio: true,
-      reliableVideoSupport: { supported: true, audio: false },
-      recordingFormats: [{ label: "WebM" }],
-      recFormatOptions: { options: [{ value: "WebM" }] },
-      activeRecFormatLabel: "WebM",
-      autoRecordFps: true,
-      recordFps: 30,
-      reliableMaxFps: 24,
-      autoBitrate: false,
-      bitrate: 2.5,
-      reliableSettleFrames: 2,
-      reliableStrictValidation: true,
-      reliableScope: "range",
-      reliableRangeStart: 1,
-      reliableRangeEnd: 10,
-      videoDuration: 20,
-      recordedUrl: null,
-      recordedBlob: null,
-      progress: null,
-      progressValue: null,
-      videoPreviewRef: { current: null },
-      ...Object.fromEntries(
-        [
-          "onSetVideoLoopMode",
-          "onSetIncludeVideoAudio",
-          "onSetSelectedRecFormat",
-          "onSetAutoRecordFps",
-          "onSetRecordFps",
-          "onSetReliableMaxFps",
-          "onSetAutoBitrate",
-          "onSetBitrate",
-          "onSetReliableSettleFrames",
-          "onSetReliableStrictValidation",
-          "onSetReliableScope",
-          "onSetReliableRangeStart",
-          "onSetReliableRangeEnd",
-          "onRecord",
-          "onRecordLoop",
-          "onSaveVideo",
-          "onCopyVideo",
-        ].map((name) => [name, cb[name]]),
-      ),
-    };
-    const render = (overrides: Record<string, unknown> = {}) =>
-      act(() => root.render(<RecordingPanel {...({ ...base, ...overrides } as never)} />));
+  it("offers quality for lossy formats and keeps the multiplier between 1 and 8", () => {
+    renderImage({ format: "jpeg", resolution: "custom", largeExport: true, copySuccess: true });
+    expect(text()).toContain("large image");
+    expect(button("Copied")).toBeDefined();
+    slide("Quality", "ArrowLeft");
+    expect(callbacks.setQuality).toHaveBeenCalledWith(0.89);
 
-    for (const mode of ["realtime", "offline", "webcodecs"]) {
-      render({
-        videoLoopMode: mode,
-        reliableVideoSupport: { supported: true, audio: true },
-        reliableStrictValidation: mode === "offline",
+    const multiplier = control("spinbutton", "Custom resolution multiplier") as HTMLInputElement;
+    const type = (value: string) =>
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+          multiplier,
+          value,
+        );
+        multiplier.dispatchEvent(new Event("input", { bubbles: true }));
       });
-      expect(container.textContent).toContain(
-        mode === "realtime" ? "fastest" : mode === "offline" ? "Browser" : "WebCodecs",
-      );
-    }
-    render({
+    type("99");
+    expect(callbacks.setCustomMultiplier).toHaveBeenLastCalledWith(8);
+    type("");
+    expect(callbacks.setCustomMultiplier).toHaveBeenLastCalledWith(1);
+  });
+
+  it("cannot save before there is an image", () => {
+    renderImage({ canvasReady: false });
+    expect(button("Save")!.disabled).toBe(true);
+    expect(button("Copy")!.disabled).toBe(true);
+  });
+});
+
+describe("Frame export", () => {
+  it("keeps frame rate and range under Advanced settings, and renders", async () => {
+    render("video", "gif", { loopAutoFps: false, loopExportScope: "range" });
+    expect(text()).toContain("640 × 480, 10 fps, 1.00 s to 7.00 s");
+    expect(queryControl("slider", "Frame rate")).toBeNull();
+    openAdvanced();
+    toggle("Match source frame rate");
+    expect(callbacks.onSetLoopAutoFps).toHaveBeenCalledWith(true);
+    slide("Frame rate", "ArrowRight");
+    expect(callbacks.onSetGifFps).toHaveBeenCalledWith(11);
+    slide("Start", "End");
+    expect(callbacks.onSetLoopRangeStart).toHaveBeenCalledWith(6.99);
+    slide("End", "Home");
+    expect(callbacks.onSetLoopRangeEnd).toHaveBeenCalledWith(1.01);
+    await choose("Range", "Whole video");
+    expect(callbacks.onSetLoopExportScope).toHaveBeenCalledWith("loop");
+    click("Render");
+    expect(callbacks.onVideoExport).toHaveBeenCalledOnce();
+  });
+
+  it("reports progress and stops an export", () => {
+    render("video", "gif", { exporting: true, progress: "Encoding", progressValue: 0.4 }, true);
+    expect(text()).toContain("Encoding");
+    expect(document.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe(
+      "40",
+    );
+    expect(document.querySelector<HTMLButtonElement>('[aria-label="Close"]')!.disabled).toBe(true);
+    click("Stop");
+    expect(callbacks.onAbortExport).toHaveBeenCalledOnce();
+  });
+
+  it("previews, saves and copies each kind of result", () => {
+    render("video", "gif", {});
+    expect(button("Save")).toBeUndefined();
+    const result = (format: string) => ({
+      result: { format, blob: new Blob([format]), note: null },
+      resultUrl: `blob:${format}`,
+    });
+    render("video", "gif", { ...result("gif"), progress: "GIF ready, 12 frames." });
+    expect(document.querySelector<HTMLImageElement>('img[alt="GIF export preview"]')?.src).toBe(
+      "blob:gif",
+    );
+    expect(text()).toContain("12 frames");
+    click("Save");
+    click("Copy");
+    expect(callbacks.onSaveFrames).toHaveBeenCalledOnce();
+    expect(callbacks.onCopyFrames).toHaveBeenCalledOnce();
+
+    // A ZIP has no picture, so the last frame stays.
+    render("video", "sequence", result("sequence"));
+    expect(document.querySelector('[aria-label="Current frame"]')).toHaveProperty("hidden", false);
+    expect(button("Save")).toBeDefined();
+
+    render("video", "contact", result("contact"));
+    expect(document.querySelector('img[alt="Contact sheet export preview"]')).not.toBeNull();
+    slide("Frames", "ArrowRight");
+    slide("Columns", "ArrowLeft");
+    expect(callbacks.onSetFrames).toHaveBeenCalledWith(13);
+    expect(callbacks.onSetContactColumns).toHaveBeenCalledWith(3);
+  });
+
+  it("shows each frame while it exports", () => {
+    render("video", "gif", { exporting: true, progress: "Frame 3" }, true);
+    expect(document.querySelector('canvas[aria-label="Frame being exported"]')).toHaveProperty(
+      "hidden",
+      false,
+    );
+  });
+});
+
+describe("Recording", () => {
+  const renderRecording = (overrides: Overrides = {}) => render("video", "recording", overrides);
+
+  it("edits every setting", async () => {
+    renderRecording({ autoBitrate: false, autoRecordFps: false });
+    openAdvanced();
+    await choose("Capture", "Realtime");
+    expect(callbacks.onSetVideoLoopMode).toHaveBeenCalledWith("realtime");
+    toggle("Source audio");
+    expect(callbacks.onSetIncludeVideoAudio).toHaveBeenCalledWith(false);
+    toggle("Match source frame rate");
+    expect(callbacks.onSetAutoRecordFps).toHaveBeenCalledWith(true);
+    slide("Frame rate", "ArrowRight");
+    expect(callbacks.onSetRecordFps).toHaveBeenCalledWith(31);
+    pick("2x");
+    expect(callbacks.setResolution).toHaveBeenCalledWith("2");
+    toggle("Automatic bitrate");
+    expect(callbacks.onSetAutoBitrate).toHaveBeenCalledWith(true);
+    slide("Bitrate", "ArrowRight");
+    expect(callbacks.onSetBitrate).toHaveBeenCalledWith(3);
+    slide("Start", "End");
+    expect(callbacks.onSetReliableRangeStart).toHaveBeenCalledWith(9.99);
+    slide("End", "Home");
+    expect(callbacks.onSetReliableRangeEnd).toHaveBeenCalledWith(1.01);
+    await choose("Range", "Whole video");
+    expect(callbacks.onSetReliableScope).toHaveBeenCalledWith("loop");
+    pick("Contact sheet");
+    expect(callbacks.onSetVideoFormat).toHaveBeenCalledWith("contact");
+  });
+
+  it("explains unsupported encoding and unverified audio", () => {
+    renderRecording({
       reliableVideoSupport: { supported: false, reason: "Codec unavailable", audio: false },
     });
-    expect(container.textContent).toContain("Codec unavailable");
-
-    render();
-    expect(container.textContent).toContain("Source audio could not be verified");
-    render({ capturing: true });
-    expect(container.textContent).toContain("source 00:05 / 00:20");
-    render();
-    const selects = container.querySelectorAll("select");
-    setValue(selects[0], "realtime");
-    setValue(selects[1], "WebM");
-    expect(cb.onSetVideoLoopMode).toHaveBeenCalledWith("realtime");
-    expect(cb.onSetSelectedRecFormat).toHaveBeenCalledWith("WebM");
-    for (const checkbox of container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'))
-      click(checkbox);
-    expect(cb.onSetIncludeVideoAudio).toHaveBeenCalled();
-    expect(cb.onSetAutoRecordFps).toHaveBeenCalled();
-    expect(cb.onSetAutoBitrate).toHaveBeenCalled();
-    expect(cb.onSetReliableStrictValidation).toHaveBeenCalled();
-    for (const radio of container.querySelectorAll<HTMLInputElement>('input[type="radio"]'))
-      click(radio);
-    expect(cb.onSetReliableScope).toHaveBeenCalled();
-    for (const range of container.querySelectorAll<HTMLInputElement>('input[type="range"]')) {
-      setValue(range, range.value === "1" ? "2" : "1");
-    }
-    expect(cb.onSetReliableMaxFps).toHaveBeenCalled();
-    expect(cb.onSetBitrate).toHaveBeenCalled();
-    expect(cb.onSetReliableSettleFrames).toHaveBeenCalled();
-    expect(cb.onSetReliableRangeStart).toHaveBeenCalled();
-    expect(cb.onSetReliableRangeEnd).toHaveBeenCalled();
-    render({ recordedBlob: new Blob(["video"]) });
-    click(button("Start rendering"));
-    click(button("Save"));
-    click(button("Copy"));
-    expect(cb.onRecordLoop).toHaveBeenCalled();
-    expect(cb.onSaveVideo).toHaveBeenCalled();
-    expect(cb.onCopyVideo).toHaveBeenCalled();
-
-    render({
-      hasSourceVideo: false,
-      videoLoopMode: "realtime",
-      autoRecordFps: false,
-      autoBitrate: true,
-      capturing: true,
-      recordedUrl: "blob:recording",
-    });
-    expect(container.textContent).toContain("■ Stop");
-    expect(container.querySelector("video")).not.toBeNull();
-    click(button("Stop"));
-    expect(cb.onRecord).toHaveBeenCalled();
+    expect(text()).toContain("Codec unavailable");
+    expect(button("Render")!.disabled).toBe(true);
+    renderRecording({ reliableVideoSupport: { supported: true, audio: false } });
+    expect(text()).toContain("will be silent");
+    expect(button("Render")!.disabled).toBe(false);
   });
 
-  it("switches VideoTab between recording and each frame-export format", () => {
-    const cb = callbackRecord();
-    const recordingPanel = {
-      hasSourceVideo: false,
-      recordingFormats: [],
-      recFormatOptions: { options: [] },
-      videoLoopMode: "realtime",
-      autoRecordFps: true,
-      autoBitrate: true,
-      capturing: false,
-      exporting: false,
-    };
-    const frameExportPanel = {
-      hasSourceVideo: false,
-      frames: 1,
-      loopCaptureMode: "offline",
-      loopAutoFps: true,
-      gifFps: 10,
-      contactColumns: 1,
-    };
-    const render = (format: string) =>
-      act(() =>
-        root.render(
-          <VideoTab
-            {...({
-              videoVolume: 0,
-              videoFormat: format,
-              videoFormatOptions: [
-                { value: "recording" },
-                { value: "gif" },
-                { name: "contact sheet", value: "contact" },
-              ],
-              onSetVideoFormat: cb.onSetVideoFormat,
-              recordingPanel,
-              frameExportPanel,
-            } as never)}
-          />,
-        ),
-      );
-    render("recording");
-    expect(container.textContent).toContain("Record");
-    render("gif");
-    expect(container.textContent).toContain("Palette Source");
-    render("contact");
-    expect(container.textContent).toContain("Columns");
-    click(container.querySelector('input[value="recording"]'));
-    expect(cb.onSetVideoFormat).toHaveBeenCalledWith("recording");
+  it("records in real time, shows source time, and stops", () => {
+    renderRecording({ videoLoopMode: "realtime", autoRecordFps: false });
+    expect(text()).toContain("as it plays");
+    openAdvanced();
+    slide("Frame rate", "ArrowLeft");
+    expect(callbacks.onSetRecordFps).toHaveBeenCalledWith(29);
+    click("Record one loop");
+    expect(callbacks.onRecordLoop).toHaveBeenCalledOnce();
+    click("Record");
+    expect(callbacks.onRecord).toHaveBeenCalledOnce();
+
+    render("video", "recording", { videoLoopMode: "realtime", capturing: true }, true);
+    expect(text()).toContain("Recording 01:05");
+    expect(text()).toContain("Source 00:05 / 00:20");
+    expect(document.querySelector("video")).not.toBeNull();
+    click("Stop");
+    expect(callbacks.onRecord).toHaveBeenCalledTimes(2);
+  });
+
+  it("renders offline, then saves and copies the result", () => {
+    renderRecording({ recordedBlob: new Blob(["video"]), recordedUrl: "blob:recording" });
+    click("Render");
+    click("Save");
+    click("Copy");
+    expect(callbacks.onRecordLoop).toHaveBeenCalledOnce();
+    expect(callbacks.onSaveVideo).toHaveBeenCalledOnce();
+    expect(callbacks.onCopyVideo).toHaveBeenCalledOnce();
   });
 });
