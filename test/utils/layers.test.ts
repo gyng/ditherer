@@ -185,3 +185,16 @@ it("puts a piece back on the layer it was lifted off", () => {
   // Its layer was deleted meanwhile.
   expect(settle([piece], 2)).toEqual([expect.not.objectContaining({ from: "a" })]);
 });
+
+it("keeps the size of a piece of one pixel on a large picture", () => {
+  const piece: Layer = {
+    id: "a",
+    kind: "image",
+    image: "b",
+    x: 0.5,
+    y: 0.5,
+    size: 1 / 4096,
+    ratio: 1,
+  };
+  expect(validLayers([piece])).toEqual([piece]);
+});

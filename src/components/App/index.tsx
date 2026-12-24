@@ -268,6 +268,7 @@ const App = () => {
         waitForResult,
         newCanvas: (size) => mediaRef.current?.newCanvas(size),
         beforeOpen: () => autosaveRef.current.startAnother(),
+        afterOpen: (filename) => mediaRef.current?.nameOpened(filename),
         undo: () => restoreHistory(-1),
         holdQuality,
         waitForMediaReady: waitForWebMCPMediaReady,

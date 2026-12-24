@@ -52,3 +52,28 @@ chosen filter, or of the last filter that has one.
 `webmcp/drawing.ts` has `newCanvas`, `draw` (many strokes in one call, one undo step) and `setLayer` (text, pictures,
 moving, order, removing). All sizes are in pixels of the picture. `getCurrentChain` lists the layers too. Each tool
 returns once its result is on screen.
+
+## Layers above the filters, repeating strokes, cropping
+
+- `blend` and `above` are fields of every layer but areas. Those above are drawn on the result, in the app and in
+  exports, so the filters never see them.
+- Symmetry is worked out when a stroke is laid down. Each repeat is a stroke of its own, so undo, export and agents need
+  to know nothing of it.
+- Cropping loads another picture and moves the layers in shares of it. An undo step names its picture, and pictures are
+  held for as long as the file is open.
+
+## Frame by frame
+
+- Frames are not lists of layers. A layer has an optional `frame`, and without one it is on all. So there is one flat
+  list, and undo, autosave, projects and areas work as before.
+- The state has `animation { frames, fps }`, the chosen `frame`, and `playingFrame` while they play.
+- Playing waits for each result, so a slow chain plays slower but leaves none out. An export takes the frame from the
+  time, one loop of them by default.
+- Onion skin lies over the picture and is never part of the result.
+- `modern-gif` lost a change that lay in a single row of pixels. `animatedGif.ts` writes GIFs in its place, keeps up to
+  255 colors exactly, and is tested against that library's reader.
+
+## Selecting
+
+- What is cut and what is taken are the same whole pixels at every size, and a piece is never made smaller, so putting it
+  back restores the drawing exactly.

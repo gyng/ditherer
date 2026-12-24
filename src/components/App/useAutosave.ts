@@ -153,7 +153,8 @@ export const useAutosave = ({
   useEffect(() => {
     if (!isWorth || layersDraft || restoringRef.current || pausedRef.current) return;
     changesRef.current += 1;
-    const timer = setTimeout(() => void save(), WAIT_MS);
+    // Until it is kept once there is nothing that a quick reload could add to.
+    const timer = setTimeout(() => void save(), idRef.current ? WAIT_MS : 0);
     return () => clearTimeout(timer);
   }, [
     isWorth,

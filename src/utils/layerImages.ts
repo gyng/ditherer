@@ -5,13 +5,19 @@
 const images = new Map<string, HTMLCanvasElement>();
 const listeners = new Set<(id: string) => void>();
 
-/** Larger pictures are made smaller, as they are stored in project files. */
+/** Larger pictures that are added are made smaller, as they are stored in project files. */
 const MOST = 2048;
 
 export const layerImage = (id: string) => images.get(id) ?? null;
 
-const keep = (id: string, source: CanvasImageSource, width: number, height: number) => {
-  const scale = Math.min(1, MOST / Math.max(width, height));
+const keep = (
+  id: string,
+  source: CanvasImageSource,
+  width: number,
+  height: number,
+  most = Number.POSITIVE_INFINITY,
+) => {
+  const scale = Math.min(1, most / Math.max(width, height));
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(width * scale));
   canvas.height = Math.max(1, Math.round(height * scale));
@@ -21,7 +27,7 @@ const keep = (id: string, source: CanvasImageSource, width: number, height: numb
   return canvas;
 };
 
-/** Keeps pixels that were taken from the drawing. */
+/** Keeps pixels that were taken from the drawing, every one, as they go back on it. */
 export const putLayerImage = (canvas: HTMLCanvasElement) => {
   const id = crypto.randomUUID();
   keep(id, canvas, canvas.width, canvas.height);
@@ -32,7 +38,7 @@ export const putLayerImage = (canvas: HTMLCanvasElement) => {
 export const addLayerImage = async (file: Blob) => {
   const bitmap = await createImageBitmap(file);
   const id = crypto.randomUUID();
-  const { width, height } = keep(id, bitmap, bitmap.width, bitmap.height);
+  const { width, height } = keep(id, bitmap, bitmap.width, bitmap.height, MOST);
   bitmap.close();
   return { id, width, height };
 };

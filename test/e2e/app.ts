@@ -36,6 +36,23 @@ export const result = (page: Page) => page.getByRole("img", { name: "Result", ex
 /** Hidden unless the view is side by side, but always drawn. */
 export const original = (page: Page) => page.locator('canvas[aria-label="Original"]');
 
+/** The result once it no longer changes, as those of the stroke in hand still come in after it. */
+export const settledPixels = async (page: Page) => {
+  let last = "";
+  let same = 0;
+  await expect
+    .poll(
+      async () => {
+        const now = await canvasPixels(result(page));
+        same = now === last ? same + 1 : 0;
+        last = now;
+        return same;
+      },
+      { intervals: [200] },
+    )
+    .toBeGreaterThan(2);
+  return last;
+};
 export const canvasPixels = (canvas: Locator) =>
   canvas.evaluate((node: HTMLCanvasElement) => (node.width ? node.toDataURL() : ""));
 

@@ -136,7 +136,10 @@ const readStroke = (raw: unknown, at: number, layer: Layer, width: number, heigh
     0.5,
     width,
   );
-  const dither = stroke.dither as { pattern?: unknown; shade?: unknown } | undefined;
+  // The name of a pattern alone will do.
+  const dither = (
+    typeof stroke.dither === "string" ? { pattern: stroke.dither } : stroke.dither
+  ) as { pattern?: unknown; shade?: unknown } | undefined;
   return {
     kind: tool,
     color: colorOf(stroke.color ?? "#000000", `${where}color`),
@@ -356,6 +359,7 @@ export const drawingTools = (bindings: WebMCPBindings, prefix: string): WebMCPTo
           const source = args.url ?? args.dataUrl;
           if ((source === undefined) === (args.text === undefined))
             throw new Error("A new layer needs either text, or a url or dataUrl of a picture");
+          if (source === undefined && !String(args.text).trim()) throw new Error("text is empty");
           if (source === undefined)
             layer = { ...base, kind: "text", text: "", color: "#000000", size: 0.12, font: "sans" };
           else {

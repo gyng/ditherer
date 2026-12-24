@@ -83,6 +83,14 @@ into controls, including palettes, colours, curves and threshold previews.
 - A layer is painted on a canvas in its own coordinates, which can reach beyond the picture (`regionOf` in
   `src/utils/layers.ts`), so moving it paints nothing anew
 - `src/utils/selection.ts` — a selected part of a layer: a `cut` stroke, a held image layer, then a `stamp` stroke
+- `src/utils/frames.ts` — drawing frame by frame. A layer with a `frame` is only on that one. Use `layersAt(layers,
+  frameNow(state))` for what shows, but pass on the whole `state.layers`. `LayerTools/FrameStrip` shows them, and
+  `App/useFramePlayer` plays them on a still. Over a video or in an export the time chooses the frame
+- A layer can `blend`, and lie `above` the filters: `onPicture` and `onResult` (`layers.ts`) tell the two apart
+- `src/utils/symmetry.ts` repeats strokes, `smudge.ts` drags paint, and `LayerTools/savedBrushes.ts` keeps brushes
+- `src/utils/reframe.ts`, `Shell/ResizeDialog` — crops or scales the picture with its drawing. Undo steps name the
+  picture they belong to, which `useHistory.notePicture` holds
+- `SaveAs/export/animatedGif.ts`, `animatedPng.ts` — our own writers, as every frame must come out exactly
 - `Shell/NewCanvasDialog` — an empty picture. While drawing, a pasted picture becomes a layer (`src/utils/layerImages.ts`)
 - `src/utils/ditherPattern.ts` — dither patterns of the pencil
 - `src/webmcp/` — the tools browser agents use (`npm run test:e2e:webmcp`, Chrome 159+). Drawing is in

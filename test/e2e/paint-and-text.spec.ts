@@ -13,6 +13,7 @@ import {
   runCommand,
   setSlider,
   test,
+  settledPixels,
 } from "./app";
 
 const openTools = async (page: Page) => {
@@ -103,7 +104,7 @@ test("paint stays through moving, scaling, and undo in the middle of a stroke", 
   await tools.getByRole("button", { name: "Move" }).click();
   await stroke(page, [0.5, 0.5], [0.8, 0.5]);
   await expect.poll(pixels).not.toBe(painted);
-  const moved = await pixels();
+  const moved = await settledPixels(page);
   await tools.getByRole("button", { name: "Brush", exact: true }).click();
   await stroke(page, [0.05, 0.9], [0.2, 0.9]);
   await expect.poll(pixels).not.toBe(moved);

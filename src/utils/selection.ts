@@ -26,7 +26,8 @@ export const cutStroke = (
     color: "#000000",
     size: 0.01,
     points: points.map((point, index) => point - place[index % 2]),
-    ...(hasWholePixels(width, height) ? { grid: [width, height] as [number, number] } : {}),
+    // By whole pixels, as they are taken, or their edges would not fit together again.
+    grid: [width, height],
   };
 };
 
@@ -38,7 +39,7 @@ export const pieceOf = (
   height: number,
 ): ImageLayer | null => {
   const sharp = hasWholePixels(width, height);
-  const mask = maskOf(points, width, height, sharp);
+  const mask = maskOf(points, width, height, true);
   if (!mask) return null;
   const { canvas, left, top } = mask;
   const context = canvas.getContext("2d");

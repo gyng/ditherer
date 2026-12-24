@@ -95,6 +95,8 @@ const newPaint = (strokes: Stroke[]): PaintLayer => ({
 /** Painting and writing on the picture: the tool in hand, and changes to the layers. */
 export const useLayerTools = (
   picture: (CanvasImageSource & { width: number; height: number }) | null,
+  /** Tells the person why nothing happened. */
+  onSay: (message: string) => void,
 ) => {
   const { state, actions } = useCalmFilter();
   const { layers, chain, activeIndex, animation } = state;
@@ -252,10 +254,20 @@ export const useLayerTools = (
       putDown();
       if (piece && !piece.from) setActiveId(null);
     };
-    const source = active?.kind === "paint" ? active : null;
-    const takeOut = () =>
-      selection && pieceOf(selection, { layer: source, picture }, pictureWidth, pictureHeight);
-    const without = (points: number[]) =>
+    const topPaint = [...visible]
+      .reverse()
+      .find((layer): layer is PaintLayer => layer.kind === "paint" && !layer.hidden);
+    /** The chosen layer, or the topmost with paint, and the picture where that has none. */
+    const takeOut = () => {
+      if (!selection) return null;
+      const layer = active?.kind === "paint" ? active : (topPaint ?? null);
+      const take = (from: PaintLayer | null) => {
+        const taken = pieceOf(selection, { layer: from, picture }, pictureWidth, pictureHeight);
+        return taken && { taken, source: from };
+      };
+      return take(layer) ?? (layer && layer !== active ? take(null) : null);
+    };
+    const without = (points: number[], source: PaintLayer | null) =>
       source
         ? layers.map((layer) =>
             layer.id === source.id
@@ -292,21 +304,27 @@ export const useLayerTools = (
       putDown: letGo,
       /** Lifts what is selected, as it is or as a copy. Null if nothing is there. */
       lift: (copy: boolean): { layers: Layer[]; piece: ImageLayer } | null => {
-        const taken = selection && !isFull ? takeOut() : null;
-        if (!taken || !selection) return null;
+        const found = selection && !isFull ? takeOut() : null;
+        if (!found || !selection) {
+          onSay(isFull ? "No room for another layer" : "Nothing is painted there");
+          return null;
+        }
+        const { taken, source } = found;
         const lifted = source || frame === null ? taken : { ...taken, frame };
-        const rest = copy ? layers : without(selection);
+        const rest = copy ? layers : without(selection, source);
         const at = source ? rest.findIndex(({ id }) => id === source.id) + 1 : rest.length;
         return { layers: [...rest.slice(0, at), lifted, ...rest.slice(at)], piece: lifted };
       },
       canDelete:
         tool === "select" || tool === "move"
-          ? Boolean(piece ?? (selection && source) ?? active)
+          ? Boolean(piece ?? (selection && (active ?? topPaint)) ?? active)
           : false,
       /** What is selected or held, or the layer that Move would move. */
       deletePiece: () => {
         if (selection) {
-          if (source) setLayers(without(selection));
+          const source = takeOut()?.source;
+          if (source) setLayers(without(selection, source));
+          else onSay("Nothing is painted there");
           setSelection(null);
         } else if (active) setLayers(layers.filter(({ id }) => id !== active.id));
       },
@@ -319,8 +337,9 @@ export const useLayerTools = (
       },
       /** The pixels of what is selected or held. */
       pieceToCopy: () => {
-        const taken = piece ?? takeOut();
-        return taken && layerImage(taken.image);
+        // With the tools closed it is the result that is meant.
+        const taken = open ? (piece ?? takeOut()?.taken) : null;
+        return taken ? layerImage(taken.image) : null;
       },
       duplicatePiece: () => {
         if (!piece || isFull) return;
@@ -531,6 +550,7 @@ export const useLayerTools = (
     };
   }, [
     layers,
+    onSay,
     visible,
     frame,
     onion,

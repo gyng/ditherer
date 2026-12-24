@@ -42,6 +42,8 @@ export type WebMCPBindings = {
   newCanvas?: (size: { width: number; height: number; color: string | null }) => void;
   /** What is drawn is kept, and what opens next is another drawing. */
   beforeOpen?: () => void;
+  /** Names what was opened. */
+  afterOpen?: (filename: string) => void;
   /** Returns false if there is nothing to undo. */
   undo?: () => boolean;
   /** Keeps a playing video at full quality until the returned call. */
@@ -582,6 +584,7 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
       const previousState = bindings.getState();
       bindings.beforeOpen?.();
       await actions.loadMediaAsync(file, volume, playbackRate);
+      bindings.afterOpen?.(file.name);
       await bindings.waitForMediaReady?.({
         inputImage: previousState.inputImage,
         outputImage: previousState.outputImage,

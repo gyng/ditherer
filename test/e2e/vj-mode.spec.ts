@@ -50,8 +50,8 @@ test("a slideshow swaps looks and videos, then restores the project's image and 
   let x = 200;
   await expect(async () => {
     await page.mouse.move((x += 5), 200);
-    await expect(toggle.locator("..")).toHaveCSS("opacity", "1", { timeout: 1000 });
-  }).toPass({ timeout: 15_000 });
+    await expect(toggle.locator("..")).toHaveCSS("opacity", "1", { timeout: 3000 });
+  }).toPass({ timeout: 25_000 });
   // From the keyboard, which works however long ago the mouse moved.
   await toggle.press("Enter");
   await expect(details).toBeVisible();

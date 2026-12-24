@@ -58,8 +58,26 @@ const isTiny = (points: number[] | null, [columns, rows]: [number, number]) => {
   );
 };
 
+const SMALL_SIDE = 40;
+
 const press01 = ({ pressure }: { pressure: number }) =>
   Math.round(Math.max(0.05, pressure) * 100) / 100;
+
+/** Whether a place is over the middle of a layer whose handles leave no room between them. */
+const isOnSmall = (
+  layer: Layer,
+  x: number,
+  y: number,
+  { width, height }: { width: number; height: number },
+) => {
+  if (layer.kind !== "image" && layer.kind !== "text") return false;
+  const box = boxOf(layer, width, height);
+  if (Math.min(box.width * width, box.height * height) > SMALL_SIDE) return false;
+  return (
+    Math.abs(x - box.x - box.width / 2) * width <= Math.max(5, (box.width * width) / 2 - 3) &&
+    Math.abs(y - box.y - box.height / 2) * height <= Math.max(5, (box.height * height) / 2 - 3)
+  );
+};
 
 type Held = {
   pointerId: number;
@@ -369,8 +387,13 @@ export const DrawSurface = ({
           if (!moved.shiftKey && signX !== 0 && signY !== 0)
             growX = growY =
               ((across * signX * wide + down * signY * high) * reach) / (wide * wide + high * high);
-          const newWide = Math.max(2, wide * growX);
-          const newHigh = Math.max(2, high * growY);
+          // Pixel art stays in whole pixels as long as it is upright.
+          const whole = (size: number, count: number, room: number) =>
+            layer.sharp && turn === 0
+              ? (Math.max(1, Math.round((size / room) * count)) / count) * room
+              : size;
+          const newWide = whole(Math.max(2, wide * growX), grid[0], box.width);
+          const newHigh = whole(Math.max(2, high * growY), grid[1], box.height);
           const [backX, backY] = both
             ? [0, 0]
             : rotate((signX * newWide) / 2, (signY * newHigh) / 2, turn);
@@ -427,13 +450,19 @@ export const DrawSurface = ({
     }
     const object = objectAt(tools.visible, x, y, box.width, box.height);
     if (blocked) return;
-    const handle = event.target instanceof HTMLElement ? event.target.dataset.handle : undefined;
+    const grabbed = event.target instanceof HTMLElement ? event.target.dataset.handle : undefined;
+    // On a small piece they meet in the middle, which is there to move it.
+    const handle = active && grabbed && isOnSmall(active, x, y, box) ? undefined : grabbed;
     if (handle && active?.kind === "image")
       startTransform(event, active, HANDLES[Number(handle)].handle);
     else if (handle && active?.kind === "text")
       startTextSize(event, active, HANDLES[Number(handle)].handle);
     else if (tool === "select") {
-      if (active?.kind === "image" && object?.id === active.id) startMove(event, active);
+      if (
+        active?.kind === "image" &&
+        (object?.id === active.id || (grabbed && handle === undefined))
+      )
+        startMove(event, active);
       else if (tools.selection && isInside(tools.selection, x, y)) {
         const lifted = tools.lift(event.altKey);
         if (lifted) {

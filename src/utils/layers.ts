@@ -199,7 +199,7 @@ const validStroke = (value: unknown): Stroke[] => {
       // Of a pencil never less than a pixel, and never made more.
       size: numberIn(
         value.size,
-        hasGrid ? 1 / columns : 0.0005,
+        hasGrid ? 1 / columns : value.kind === "stamp" ? 0.00005 : 0.0005,
         value.kind === "stamp" ? 64 : 4,
         0.01,
       ),
@@ -283,7 +283,7 @@ export const validLayers = (value: unknown): Layer[] => {
           ...base,
           kind: "image",
           image: entry.image,
-          size: numberIn(entry.size, 0.0005, FARTHEST, 0.5),
+          size: numberIn(entry.size, 0.00005, FARTHEST, 0.5),
           ratio: numberIn(entry.ratio, 0.001, 1000, 1),
           ...(entry.sharp === true ? { sharp: true } : {}),
           ...(entry.flip === true ? { flip: true } : {}),

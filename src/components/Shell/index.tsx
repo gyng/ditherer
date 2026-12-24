@@ -63,7 +63,9 @@ const NOTICE_MS = 3000;
 const Shell = ({ app }: { app: ShellApp }) => {
   const { state, actions } = useFilter();
   const editor = useChainEditor();
-  const tools = useLayerTools(state.inputImage);
+  const [noticed, setNoticed] = useState<{ notice: string | null }>({ notice: null });
+  const setNotice = useCallback((notice: string | null) => setNoticed({ notice }), []);
+  const tools = useLayerTools(state.inputImage, setNotice);
   const toolsRef = useRef(tools);
   toolsRef.current = tools;
   const { media, exporting, menu, canvas } = app;
@@ -75,10 +77,8 @@ const Shell = ({ app }: { app: ShellApp }) => {
   const [dialog, setDialog] = useState<ShellDialog | null>(null);
   const [looksQuery, setLooksQuery] = useState("");
   const [dropping, setDropping] = useState(false);
-  const [noticed, setNoticed] = useState<{ notice: string | null }>({ notice: null });
   const { notice } = noticed;
   /** Afresh each time, so that a message that comes again stays as long. */
-  const setNotice = useCallback((notice: string | null) => setNoticed({ notice }), []);
   const [blockedLink, setBlockedLink] = useState<string | null>(null);
   const [menuStart, setMenuStart] = useState<string | null>(null);
   const [shown, setShown] = useState<Shown | null>(null);

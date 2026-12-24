@@ -454,6 +454,7 @@ export const useSourceMedia = ({
           const file = new File([blob], "filtered.webm", { type: mimeType });
           void withInputLoading("LOADING VIDEO", async () => {
             await actions.loadMediaAsync(file, state.videoVolume, state.videoPlaybackRate);
+            startAnother();
             // The new picture has them already.
             forgetLayers();
             setInputFilename(file.name);
@@ -501,6 +502,8 @@ export const useSourceMedia = ({
             const image = new Image();
             image.onload = () => {
               syncSharedTestMediaUrl(null);
+              // The drawing stays in the list with its layers.
+              startAnother();
               actions.loadImage(image);
               forgetLayers();
               actions.setScale(1);
@@ -514,7 +517,14 @@ export const useSourceMedia = ({
     }
   };
 
+  /** For a file that came without this hook. */
+  const nameOpened = useCallback((name: string) => {
+    setInputFilename(name);
+    syncSharedTestMediaUrl(null);
+  }, []);
+
   return {
+    nameOpened,
     preserveInputWidthOnNewMedia,
     setPreserveInputWidthOnNewMedia,
     inputLoadingLabel,

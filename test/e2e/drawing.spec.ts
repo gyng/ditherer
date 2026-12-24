@@ -10,6 +10,7 @@ import {
   result,
   runCommand,
   setSlider,
+  settledPixels,
   test,
 } from "./app";
 
@@ -757,4 +758,112 @@ test("a drawing is animated frame by frame, and exported as it loops", async ({ 
 
   await page.reload();
   await expect(frames).toHaveCount(3);
+});
+
+test("what is selected on a large canvas comes back pixel for pixel", async ({ page }) => {
+  await openApp(page);
+  await newCanvas(page, /^Tiny pixels/);
+  await page.keyboard.press("Shift+N");
+  const dialog = page.getByRole("dialog", { name: "New canvas" });
+  await dialog.getByRole("textbox", { name: "Width" }).fill("2600");
+  await dialog.getByRole("textbox", { name: "Height" }).fill("1800");
+  await dialog.getByRole("button", { name: "Create" }).click();
+  await expect
+    .poll(() => result(page).evaluate((canvas: HTMLCanvasElement) => canvas.width))
+    .toBe(2600);
+  await page.keyboard.press("p");
+  await draw(page, [0.1, 0.1], [0.9, 0.85]);
+  await draw(page, [0.1, 0.8], [0.9, 0.3]);
+  await expect.poll(async () => (await colors(page))[RED] ?? 0).toBeGreaterThan(100);
+  const before = await settledPixels(page);
+
+  const panel = page.getByRole("group", { name: "Selection", exact: true });
+  const thereAndBack = async () => {
+    await draw(page, [0.5, 0.5], [0.6, 0.5]);
+    await expect.poll(() => canvasPixels(result(page))).not.toBe(before);
+    await draw(page, [0.6, 0.5], [0.5, 0.5]);
+    await panel.getByRole("button", { name: "Done" }).click();
+    await expect.poll(() => canvasPixels(result(page))).toBe(before);
+  };
+  await page.keyboard.press("ControlOrMeta+a");
+  await thereAndBack();
+  await panel.getByRole("button", { name: "Lasso" }).click();
+  await draw(page, [0.3, 0.3], [0.7, 0.25], [0.8, 0.7], [0.4, 0.75], [0.3, 0.3]);
+  await thereAndBack();
+});
+
+test("a small piece moves by its middle, and keeps its size with undo", async ({ page }) => {
+  await openApp(page);
+  await newCanvas(page, /^Square/);
+  await page.keyboard.press("b");
+  await draw(page, [0.2, 0.2], [0.8, 0.8]);
+  await expect.poll(async () => (await colors(page))[RED] ?? 0).toBeGreaterThan(1000);
+  await page.keyboard.press("a");
+  await draw(page, [0.5, 0.5], [0.52, 0.52]);
+  await draw(page, [0.51, 0.51], [0.6, 0.3]);
+  const piece = page.locator("[data-turns=true]");
+  const size = async () => {
+    const { width, height } = (await piece.boundingBox())!;
+    return [Math.round(width), Math.round(height)];
+  };
+  await expect(piece).toBeVisible();
+  const before = await size();
+  const place = (await piece.boundingBox())!;
+  await draw(page, [0.6, 0.3], [0.3, 0.6]);
+  await expect.poll(async () => (await piece.boundingBox())!.x).toBeLessThan(place.x - 50);
+  expect(await size()).toEqual(before);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(async () => (await piece.boundingBox())!.x).toBeCloseTo(place.x, 0);
+  expect(await size()).toEqual(before);
+});
+
+test("Select takes the drawing also after a reload, and Copy image the result once the tools are closed", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await openApp(page);
+  await newCanvas(page, /^Tiny pixels/);
+  const red = async () => (await colors(page))[RED] ?? 0;
+  await page.keyboard.press("p");
+  await draw(page, [4.5 / 32, 8.5 / 32], [9.5 / 32, 8.5 / 32]);
+  await expect.poll(red).toBe(6);
+  await expect.poll(() => kept(page)).toEqual([["Canvas", 1]]);
+  await page.reload();
+  await expect.poll(red).toBe(6);
+  await page.keyboard.press("b");
+  await page.keyboard.press("a");
+  await draw(page, [4.2 / 32, 8.2 / 32], [6.8 / 32, 8.8 / 32]);
+  await page.keyboard.press("Delete");
+  await expect.poll(red).toBe(3);
+
+  await draw(page, [7.2 / 32, 8.2 / 32], [9.8 / 32, 8.8 / 32]);
+  await draw(page, [8.5 / 32, 8.5 / 32], [8.5 / 32, 20.5 / 32]);
+  await expect(page.locator("[data-handle]").first()).toBeVisible();
+  // By a corner, to twice the size and a bit.
+  const corner = (await page.locator("[data-handle='2']").boundingBox())!;
+  const box = (await surface(page).boundingBox())!;
+  await page.mouse.move(corner.x + corner.width / 2, corner.y + corner.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + (box.width * 14.3) / 32, box.y + (box.height * 22.4) / 32);
+  await page.mouse.up();
+  await expect
+    .poll(async () => Object.keys(await colors(page)).sort())
+    .toEqual([RED, WHITE].sort());
+
+  // Once to put the piece down, and once to close the tools.
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(surface(page)).toHaveCount(0);
+  await runCommand(page, "Copy image");
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const [item] = await navigator.clipboard.read();
+        // Until it is there, what was copied before is.
+        if (!item?.types.includes("image/png")) return 0;
+        return (await createImageBitmap(await item.getType("image/png"))).width;
+      }),
+    )
+    .toBe(32);
 });
