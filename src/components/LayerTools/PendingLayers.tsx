@@ -2,19 +2,31 @@ import { useLayoutEffect, useRef } from "react";
 import { drawLayers, type Layer } from "utils/layers";
 import s from "./styles.module.css";
 
-/** Without automatic filtering, shows changed layers over the last result until the next one. */
-export const PendingLayers = ({ layers, result }: { layers: Layer[]; result: unknown }) => {
+/** Browsers give up on a canvas as large as a picture zoomed far in. */
+const MOST = 2048;
+
+/** Without automatic filtering, shows layers over a result that was made without them. */
+export const PendingLayers = ({
+  layers,
+  applied,
+}: {
+  layers: Layer[];
+  applied: Layer[] | null;
+}) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const appliedRef = useRef({ layers, result });
+  const isPending = applied !== null && applied !== layers && layers.length > 0;
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    if (appliedRef.current.result !== result) appliedRef.current = { layers, result };
-    const isPending = appliedRef.current.layers !== layers;
-    canvas.width = isPending ? Math.max(1, canvas.clientWidth * devicePixelRatio) : 1;
-    canvas.height = isPending ? Math.max(1, canvas.clientHeight * devicePixelRatio) : 1;
+    const width = canvas.clientWidth * devicePixelRatio;
+    const height = canvas.clientHeight * devicePixelRatio;
+    const scale = Math.min(1, MOST / Math.max(1, width, height));
+    canvas.width = Math.max(1, width * scale);
+    canvas.height = Math.max(1, height * scale);
     const context = canvas.getContext("2d");
-    if (isPending && context) drawLayers(context, layers, true);
-  }, [layers, result]);
-  return <canvas ref={canvasRef} className={s.pending} aria-hidden="true" />;
+    if (context) drawLayers(context, layers, { changing: true });
+  }, [layers, isPending]);
+  return isPending ? (
+    <canvas ref={canvasRef} className={s.pending} data-pending aria-hidden="true" />
+  ) : null;
 };

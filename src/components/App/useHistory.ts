@@ -138,7 +138,9 @@ export const useHistory = (state: FilterState, actionsRef: RefObject<FilterActio
 
   /** For when they have become part of the picture, which undo does not bring back. */
   const forgetLayers = useCallback(() => {
-    const without = (snapshot: string) => JSON.stringify({ ...JSON.parse(snapshot), y: [] });
+    const without = (snapshot: string) =>
+      // As `exportState` writes it, or the present state would not match its own step.
+      JSON.stringify({ ...JSON.parse(snapshot), y: [] }, null, 2);
     const kept: string[] = [];
     let index = -1;
     historyRef.current.forEach((snapshot, at) => {

@@ -21,7 +21,9 @@ import useSlowFrameWarning from "./useSlowFrameWarning";
 import { useSourceMedia } from "./useSourceMedia";
 import { useVideoTransport } from "./useVideoTransport";
 
-import { drawLayers, type Layer } from "utils/layers";
+import { GLINTS, glintAt } from "utils/bling";
+import { drawLayers, layersMove, type Layer } from "utils/layers";
+import { useGlint } from "./useGlint";
 
 type PreviousCanvasProps = {
   inputImage?: CanvasImageSource | null;
@@ -30,6 +32,7 @@ type PreviousCanvasProps = {
   time?: number | null;
   layers?: Layer[];
   scalingAlgorithm?: string;
+  glint?: number;
 };
 
 const App = () => {
@@ -290,6 +293,9 @@ const App = () => {
   // Draw to canvas when input/output changes.
   const prevPropsRef = useRef<PreviousCanvasProps>({});
   const layers = state.layersDraft ?? state.layers;
+  const glitters = layersMove(layers);
+  const glint = glitters ? (glintAt(state.time ?? 0) + state.glint) % GLINTS : 0;
+  useGlint({ state, actions, moves: glitters });
 
   // Before the next frame, which may filter the canvas. A pass over the old
   // pixels would leave its first steps in the cache for the new image.
@@ -313,7 +319,7 @@ const App = () => {
       if (ctx) {
         ctx.imageSmoothingEnabled = state.scalingAlgorithm === SCALING_ALGORITHM.AUTO;
         ctx.drawImage(image, 0, 0, finalWidth, finalHeight);
-        if (layers) drawLayers(ctx, layers, state.layersDraft !== null);
+        if (layers) drawLayers(ctx, layers, { changing: state.layersDraft !== null, glint });
       }
     };
 
@@ -326,7 +332,7 @@ const App = () => {
     if (
       inputCanvasRef.current &&
       state.inputImage &&
-      (newTime || newInput || newScale || newLayers || newScaling)
+      (newTime || newInput || newScale || newLayers || newScaling || glint !== prev.glint)
     ) {
       drawToCanvas(inputCanvasRef.current, state.inputImage, state.scale, layers);
     }
@@ -362,9 +368,11 @@ const App = () => {
       time: state.time,
       layers,
       scalingAlgorithm: state.scalingAlgorithm,
+      glint,
     };
   }, [
     layers,
+    glint,
     comparisonEnabled,
     showsOriginal,
     state.inputImage,
@@ -383,6 +391,7 @@ const App = () => {
     });
   }, [
     layers,
+    state.glint,
     state.chain,
     state.linearize,
     state.wasmAcceleration,

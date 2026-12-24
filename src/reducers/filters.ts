@@ -3,6 +3,7 @@ const LOAD_STATE = "LOAD_STATE";
 const FILTER_IMAGE = "FILTER_IMAGE";
 const SELECT_FILTER = "SELECT_FILTER";
 const SET_LAYERS = "SET_LAYERS";
+const SET_GLINT = "SET_GLINT";
 const SET_GRAYSCALE = "SET_GRAYSCALE";
 const SET_REAL_TIME_FILTERING = "SET_REAL_TIME_FILTERING";
 const SET_INPUT_CANVAS = "SET_INPUT_CANVAS";
@@ -256,6 +257,8 @@ export const initialState = {
   layers: [] as Layer[],
   /** The same while a stroke or a move goes on, which undo does not see. */
   layersDraft: null as Layer[] | null,
+  /** Counts up while glitter in the layers moves. */
+  glint: 0,
   time: null as number | null,
   inputFrameToken: 0,
   outputFrameToken: 0,
@@ -263,6 +266,8 @@ export const initialState = {
   outputReduced: false,
   /** The chain as it was when the result was made. */
   outputChain: null as ChainEntry[] | null,
+  /** The layers that were on the picture for this result. */
+  outputLayers: null as Layer[] | null,
   outputTime: null as number | null,
   video: null as HTMLVideoElement | null,
   videoVolume: localStorage.getItem("ditherer-mute") === "1" ? 0 : 1,
@@ -463,6 +468,7 @@ type FilterOptionAction =
     };
 
 type ImageAction =
+  | { type: typeof SET_GLINT; glint: number; frameToken: number }
   | { type: typeof SET_LAYERS; layers: Layer[]; draft?: boolean; frameToken: number }
   | {
       type: typeof LOAD_IMAGE;
@@ -482,6 +488,7 @@ type ImageAction =
       stepTimes?: StepTime[] | null;
       reduced?: boolean;
       chain?: ChainEntry[];
+      layers?: Layer[];
     };
 
 type ScalarStateAction =
@@ -907,6 +914,8 @@ const filterReducer = (
       // The auto-filter effect in App.tsx picks up inputImage/time changes
       return newState;
     }
+    case SET_GLINT:
+      return { ...state, glint: action.glint, inputFrameToken: action.frameToken };
     case SET_LAYERS:
       return {
         ...state,
@@ -931,6 +940,7 @@ const filterReducer = (
         outputTime: action.time ?? state.outputTime,
         outputReduced: action.reduced ?? false,
         outputChain: action.chain ?? null,
+        outputLayers: action.layers ?? null,
         frameTime: action.frameTime ?? state.frameTime,
         passTime: action.passTime ?? state.passTime,
         stepTimes: action.stepTimes ?? state.stepTimes,

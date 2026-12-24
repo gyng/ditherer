@@ -11,6 +11,17 @@ Simple editing on the picture, from a floating toolbar that is one button until 
 - **They belong to the picture.** Undo and project files have them. Links, looks and saved chains do
   not, and loading one leaves them alone. Opening another file keeps them.
 
+## Bling
+
+Glitter, stickers and frames in the manner of the glitter graphics of the 2000s (`src/utils/bling.ts`).
+
+- A color has a finish: plain, glitter or rainbow. It holds for the brush, shapes, text and stickers.
+- Stickers and frames are strokes of a paint layer, so undo, the eraser, moving and saving need
+  nothing of their own. "Bling it" makes one layer with a frame, stickers and sparkles, and again
+  replaces it.
+- It moves in a loop of ten steps and one second. On a still `useGlint` moves it on, at the pace of
+  the filters and not with reduced motion. A video and an export take the step from the time.
+
 ## Left out
 
 Selections, fills, blend modes, images as layers, layers over the filters, and layers that change

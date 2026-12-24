@@ -77,7 +77,7 @@ type Shell = {
   view: ShellView;
   setView: (view: ShellView) => void;
   zoom: ZoomControl;
-  tools: Pick<LayerTools, "open" | "setOpen">;
+  tools: Pick<LayerTools, "open" | "setOpen" | "blingIt">;
   /** Shows the file at its own size. */
   actualSize: () => void;
   timings: boolean;
@@ -599,6 +599,14 @@ export const useCommands = (shell: Shell): Command[] => {
       value: tools.open ? "On" : "Off",
       disabled: !state.inputImage,
       run: () => tools.setOpen(!tools.open),
+    },
+    {
+      id: "bling",
+      group: "Source",
+      label: "Bling it",
+      keywords: "blingee glitter stickers sparkle frame gif random",
+      disabled: !state.inputImage,
+      run: tools.blingIt,
     },
     {
       id: "undo",

@@ -12,6 +12,7 @@ import {
 import { PickColor } from "@src/ui/controls/ColorControl";
 import { RangeControl } from "@src/ui/controls/RangeControl";
 import { cx } from "@src/ui/cx";
+import { SHAPES, type Finish, type Shape } from "utils/bling";
 import { FONTS, layerName, type TextFont, type TextLayer } from "utils/layers";
 import type { LayerTools as Tools, Tool } from "./useLayerTools";
 import s from "./styles.module.css";
@@ -23,6 +24,7 @@ const TOOLS: { tool: Tool; icon: IconName; label: string }[] = [
   { tool: "line", icon: "line", label: "Line" },
   { tool: "box", icon: "box", label: "Rectangle" },
   { tool: "text", icon: "text", label: "Text" },
+  { tool: "sticker", icon: "sticker", label: "Stickers" },
 ];
 
 const FONT_OPTIONS = Object.entries(FONTS).map(([value, { label }]) => ({ value, label }));
@@ -65,6 +67,45 @@ const TextSettings = ({ layer, tools }: { layer: TextLayer; tools: Tools }) => {
   );
 };
 
+const FINISHES: { value: Finish | null; label: string }[] = [
+  { value: null, label: "Plain" },
+  { value: "glitter", label: "Glitter" },
+  { value: "rainbow", label: "Rainbow" },
+];
+
+const StickerSettings = ({ tools }: { tools: Tools }) => (
+  <div className={s.text}>
+    <div className={s.shapes} role="group" aria-label="Sticker">
+      {(Object.keys(SHAPES) as Shape[]).map((shape) => {
+        const { label, path, ...more } = SHAPES[shape];
+        return (
+          <button
+            key={shape}
+            type="button"
+            className={s.shape}
+            aria-label={label}
+            aria-pressed={tools.shape === shape}
+            onClick={() => tools.setShape(shape)}
+          >
+            <svg viewBox="-1.25 -1.25 2.5 2.5" aria-hidden="true">
+              <path d={path} fill={tools.color} />
+              {"detail" in more ? <path className={s.detail} d={more.detail} /> : null}
+            </svg>
+          </button>
+        );
+      })}
+    </div>
+    <div className={s.adds}>
+      <Button variant="solid" onClick={tools.blingIt}>
+        Bling it
+      </Button>
+      <Button disabled={tools.isFull} onClick={tools.addFrame}>
+        Add frame
+      </Button>
+    </div>
+  </div>
+);
+
 const LayerList = ({ tools }: { tools: Tools }) => {
   const { layers, active } = tools;
   const listRef = useRef<HTMLDivElement>(null);
@@ -78,7 +119,8 @@ const LayerList = ({ tools }: { tools: Tools }) => {
   );
   return (
     <div ref={listRef} className={s.panel} data-part="surface" role="group" aria-label="Layers">
-      {active?.kind === "text" ? (
+      {tools.tool === "sticker" ? <StickerSettings tools={tools} /> : null}
+      {active?.kind === "text" && tools.tool !== "sticker" ? (
         <TextSettings key={active.id} layer={active} tools={tools} />
       ) : null}
       {shown.length === 0 ? (
@@ -157,6 +199,7 @@ export const LayerTools = ({ tools }: { tools: Tools }) => {
   const { open, tool, color } = tools;
   const toggleRef = useRef<HTMLButtonElement>(null);
   const [sizing, setSizing] = useState(false);
+  const sizeLabel = tool === "sticker" ? "Sticker size" : "Brush size";
   const wasOpenRef = useRef(open);
   useEffect(() => {
     // What had the focus went away with the tools.
@@ -196,7 +239,10 @@ export const LayerTools = ({ tools }: { tools: Tools }) => {
                 label={label}
                 className={s.tool}
                 aria-pressed={tool === one}
-                onClick={() => tools.setTool(one)}
+                onClick={() => {
+                  tools.setTool(one);
+                  if (one === "sticker") tools.setListOpen(true);
+                }}
               />
             ))}
             <Popover
@@ -209,14 +255,27 @@ export const LayerTools = ({ tools }: { tools: Tools }) => {
                   aria-label={`Color, ${color}`}
                   data-tip="Color"
                 >
-                  <span style={{ background: color }} />
+                  <span data-finish={tools.finish} style={{ background: color }} />
                 </button>
               }
             >
               <PickColor label="Color" hex={color} onChange={tools.setColor} />
+              <div className={s.finishes} role="group" aria-label="Finish">
+                {FINISHES.map(({ value, label }) => (
+                  <button
+                    key={label}
+                    type="button"
+                    className={s.finish}
+                    aria-pressed={tools.finish === value}
+                    onClick={() => tools.setFinish(value)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             </Popover>
             <Popover
-              label="Brush size"
+              label={sizeLabel}
               side="right"
               open={sizing}
               onOpenChange={setSizing}
@@ -224,19 +283,23 @@ export const LayerTools = ({ tools }: { tools: Tools }) => {
                 <button
                   type="button"
                   className={s.color}
-                  aria-label="Brush size"
-                  data-tip="Brush size"
+                  aria-label={sizeLabel}
+                  data-tip={sizeLabel}
                 >
-                  <i style={{ width: `${Math.min(18, 3 + tools.size * 100)}px` }} />
+                  <i
+                    style={{
+                      width: `${Math.min(18, 3 + tools.size * (tool === "sticker" ? 40 : 100))}px`,
+                    }}
+                  />
                 </button>
               }
             >
               <div className={s.size}>
                 <RangeControl
-                  label="Brush size"
+                  label={sizeLabel}
                   value={Math.round(tools.size * 1000) / 10}
                   min={0.2}
-                  max={20}
+                  max={tool === "sticker" ? 60 : 20}
                   step={0.2}
                   onChange={(size) => tools.setSize(Math.max(0.002, size / 100))}
                 />

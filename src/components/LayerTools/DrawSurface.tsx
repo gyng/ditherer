@@ -23,7 +23,7 @@ export const DrawSurface = ({ tools, aspect }: { tools: LayerTools; aspect: numb
   const cursorRef = useRef<HTMLSpanElement>(null);
   const heldRef = useRef<Held | null>(null);
   const frameRef = useRef(0);
-  const { tool, layers, active, size, color } = tools;
+  const { tool, layers, active, size, color, finish } = tools;
   const paints = tool !== "move" && tool !== "text";
 
   // Escape, or another tool, can take the surface away in the middle of a stroke.
@@ -90,13 +90,18 @@ export const DrawSurface = ({ tools, aspect }: { tools: LayerTools; aspect: numb
     const target = tools.paintTarget(kind);
     if (!target) return;
     const { x, y, box } = placeOf(event);
+    const sticker = kind === "sticker";
     const shape = kind === "line" || kind === "box";
+    const look = {
+      ...(finish && kind !== "eraser" ? { finish } : {}),
+      ...(sticker ? { shape: tools.shape, turn: round((Math.random() - 0.5) * 0.7) } : {}),
+    };
     const start = [round(x - target.x), round(y - target.y)];
     let points = shape ? [...start, ...start] : start;
     let last = event as { clientX: number; clientY: number };
     const update = () => {
       if (heldRef.current)
-        heldRef.current.next = tools.withStroke(target, { kind, color, size, points });
+        heldRef.current.next = tools.withStroke(target, { kind, color, size, points, ...look });
       show();
     };
     heldRef.current = {
@@ -105,7 +110,7 @@ export const DrawSurface = ({ tools, aspect }: { tools: LayerTools; aspect: numb
       targetId: target.id,
       move: (moved) => {
         const native = moved.nativeEvent;
-        const steps = shape ? [native] : (native.getCoalescedEvents?.() ?? []);
+        const steps = shape || sticker ? [native] : (native.getCoalescedEvents?.() ?? []);
         for (const step of steps.length > 0 ? steps : [native]) {
           if (
             !shape &&
@@ -128,7 +133,9 @@ export const DrawSurface = ({ tools, aspect }: { tools: LayerTools; aspect: numb
               start[1] + (flat ? 0 : (Math.sign(down) * most) / box.height),
             ];
           }
-          points = shape ? [...start, ...end.map(round)] : [...points, ...end.map(round)];
+          // Until it is let go of, a sticker follows the pointer.
+          if (sticker) points = end.map(round);
+          else points = shape ? [...start, ...end.map(round)] : [...points, ...end.map(round)];
         }
         update();
       },

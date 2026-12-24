@@ -400,7 +400,8 @@ export const useSaveAsExportHandlers = ({
           kind: "still",
           input: inputCanvas,
           outputScale,
-          renderFrameForExport: actions.renderFrameForExport,
+          renderFrameForExport: (canvas, frame) =>
+            actions.renderFrameForExport(canvas, { ...frame, withLayers: true }),
           clearExportSession: actions.clearExportSession,
         };
       }

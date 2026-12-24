@@ -67,7 +67,8 @@ into controls, including palettes, colours, curves and threshold previews.
   `holdQuality`, or it may save a reduced one
 - `LayerTools` — paint, text and layers on the picture. They are drawn before the filters
   (`src/utils/layers.ts`), onto the input canvas and onto each frame of an export. Undo steps and
-  project files have them, links and looks do not
+  project files have them, links and looks do not. Glitter, stickers and frames (`src/utils/bling.ts`)
+  loop in one second
 - `src/webmcp/` — the tools browser agents use (`npm run test:e2e:webmcp`, Chrome 159+). Return a failure as
   `{ error }`: Chrome does not pass on what a thrown error says
 - `ContextMenu` (`src/ui`) — right-click menus; `Shell/StageMenu` is the picture's

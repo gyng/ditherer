@@ -114,6 +114,8 @@ export interface FilterActions {
   ) => string;
   /** A `draft` is shown, but is not an edit yet. */
   setLayers: (layers: Layer[], draft?: boolean) => void;
+  /** Moves the glitter in the layers on. */
+  setGlint: (glint: number) => void;
   /**
    * The picture after a filter. While a video plays, asking keeps them coming with each frame, or
    * with `once` brings one more, as each is a full picture to copy.
@@ -137,11 +139,13 @@ export const FRAME_KEYS = [
   "inputImage",
   "time",
   "layersDraft",
+  "glint",
   "inputFrameToken",
   "outputImage",
   "outputFrameToken",
   "outputReduced",
   "outputChain",
+  "outputLayers",
   "outputTime",
   "frameTime",
   "passTime",

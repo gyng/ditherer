@@ -25,6 +25,8 @@ const PATHS = {
   line: "M3 13 13 3",
   box: "M2.5 3.5h11v9h-11Z",
   text: "M3 4.8V3h10v1.8M8 3v10M6 13h4",
+  sticker:
+    "M7 2.5q.5 4.5 5 5-4.5.5-5 5-.5-4.5-5-5 4.5-.5 5-5ZM12.5 1.5v3M11 3h3M12.5 11.5v3M11 13h3",
   layers: "m8 2 6 3.2L8 8.4 2 5.2ZM2.4 8.2 8 11.2l5.6-3M2.4 11 8 14l5.6-3",
   trash: "M2.5 4.5h11M6 4.5v-2h4v2M4 4.5l.6 9h6.8l.6-9M6.75 7v4M9.25 7v4",
   /* Two of them on a line, for a whole chain. */

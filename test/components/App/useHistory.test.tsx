@@ -3,9 +3,15 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { useHistory } from "components/App/useHistory";
 import type { FilterActions, FilterState } from "context/filterContextValue";
+import type { Layer } from "utils/layers";
 import { getGlobalAudioVizModulation, setGlobalAudioVizModulation } from "utils/audioVizBridge";
 
-type Look = { steps: string[]; scale: number; randomCycleSeconds?: number | null };
+type Look = {
+  steps: string[];
+  scale: number;
+  layers?: Layer[];
+  randomCycleSeconds?: number | null;
+};
 
 beforeAll(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -17,27 +23,36 @@ let root: Root;
 
 const render = () => act(() => root.render(<Probe />));
 const actions = {
-  exportState: ({ chain, scale }: FilterState) =>
-    JSON.stringify({
-      steps: chain.map((entry) => entry.displayName),
-      scale,
-      mix: getGlobalAudioVizModulation("chain"),
-    }),
+  // Indented, as the app writes it.
+  exportState: ({ chain, scale, layers }: FilterState) =>
+    JSON.stringify(
+      {
+        steps: chain.map((entry) => entry.displayName),
+        scale,
+        y: layers,
+        mix: getGlobalAudioVizModulation("chain"),
+      },
+      null,
+      2,
+    ),
+  setLayers: (layers: Layer[]) => {
+    look = { ...look, layers };
+  },
   importState: (snapshot: string) => {
-    const { mix, ...rest } = JSON.parse(snapshot);
-    look = rest;
+    const { mix, y, ...rest } = JSON.parse(snapshot);
+    look = { ...rest, ...(y?.length ? { layers: y } : {}) };
     setGlobalAudioVizModulation("chain", mix);
   },
 } as unknown as FilterActions;
 
-const NO_LAYERS: never[] = [];
+const NO_LAYERS: Layer[] = [];
 const Probe = () => {
-  const { steps, ...settings } = look;
+  const { steps, layers = NO_LAYERS, ...settings } = look;
   // Loading a snapshot gives steps new ids, as the app does.
   const chain = steps.map((displayName) => ({ id: displayName, displayName, enabled: true }));
   const state = {
     ...settings,
-    layers: NO_LAYERS,
+    layers,
     chain: useStable(chain),
   } as unknown as FilterState;
   history = useHistory(state, { current: actions });
@@ -111,6 +126,25 @@ describe("useHistory", () => {
     expect(look).toEqual({ steps: ["A"], scale: 2 });
     undo();
     expect(look).toEqual({ steps: ["A"], scale: 1 });
+  });
+
+  it("forgets layers in every step, and keeps the rest to undo and redo", () => {
+    edit({ layers: [{ id: "a", kind: "paint", x: 0, y: 0, strokes: [] }] });
+    edit({ scale: 2 });
+    wait(1000);
+    edit({ scale: 3 });
+    wait(1000);
+    undo();
+    act(() => history.forgetLayers());
+    render();
+    wait(1000);
+    expect(history.canRedo).toBe(true);
+    undo();
+    expect(look).toEqual({ steps: ["A"], scale: 1 });
+    expect(history.canUndo).toBe(false);
+    redo();
+    redo();
+    expect(look).toEqual({ steps: ["A"], scale: 3 });
   });
 
   it("says whether there was anything to undo, also for an edit that has not settled", () => {

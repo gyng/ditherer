@@ -184,6 +184,77 @@
   resize: vertical;
 }
 
+.shapes {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  padding-bottom: 4px;
+}
+
+.shape {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  border-radius: var(--ui-radius);
+}
+
+.shape svg {
+  width: 28px;
+  overflow: visible;
+  stroke: var(--ui-mute);
+  stroke-width: 0.08;
+  transition: scale var(--ui-bounce);
+}
+
+.shape .detail {
+  fill: none;
+}
+
+.shape:hover svg {
+  scale: 1.15;
+  rotate: -6deg;
+}
+
+.shape:active svg {
+  scale: 0.85;
+}
+
+.shape[aria-pressed="true"] {
+  background: var(--ui-fill);
+  box-shadow: inset 0 0 0 1px var(--ui-fg);
+}
+
+.finishes {
+  display: flex;
+  gap: 4px;
+  padding: 4px 8px 8px;
+}
+
+.finish {
+  flex: 1;
+  min-height: 32px;
+  border-radius: var(--ui-radius);
+  color: var(--ui-mute);
+}
+
+.finish:hover {
+  color: var(--ui-fg);
+}
+
+.finish[aria-pressed="true"] {
+  background: var(--ui-fill);
+  color: var(--ui-fg);
+}
+
+.color > [data-finish="glitter"] {
+  background-image: radial-gradient(circle, #fff 22%, transparent 28%);
+  background-size: 5px 5px;
+}
+
+.color > [data-finish="rainbow"] {
+  background-image: conic-gradient(red, #ff0, #0f0, #0ff, #00f, #f0f, red);
+}
+
 .note {
   padding-block: 6px;
   color: var(--ui-mute);
@@ -298,6 +369,10 @@
 }
 
 @media (max-width: 960px), (pointer: coarse) {
+  .finish {
+    min-height: 44px;
+  }
+
   .bar button {
     width: 44px;
     height: 44px;

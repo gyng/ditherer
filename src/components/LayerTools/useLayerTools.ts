@@ -1,8 +1,17 @@
 import { useCallback, useMemo, useState } from "react";
 import { useCalmFilter } from "context/useFilter";
-import { MAX_LAYERS, type Layer, type PaintLayer, type Stroke, type TextLayer } from "utils/layers";
+import type { Finish, Shape } from "utils/bling";
+import { makeBling } from "./makeBling";
+import {
+  BLING_ID,
+  MAX_LAYERS,
+  type Layer,
+  type PaintLayer,
+  type Stroke,
+  type TextLayer,
+} from "utils/layers";
 
-export type Tool = "move" | Stroke["kind"] | "text";
+export type Tool = "move" | Exclude<Stroke["kind"], "frame"> | "text";
 
 const newPaint = (strokes: Stroke[]): PaintLayer => ({
   id: crypto.randomUUID(),
@@ -20,7 +29,12 @@ export const useLayerTools = () => {
   const [listOpen, setListOpen] = useState(false);
   const [tool, setTool] = useState<Tool>("brush");
   const [color, setColor] = useState("#ff3b30");
-  const [size, setSize] = useState(0.02);
+  const [brushSize, setBrushSize] = useState(0.02);
+  const [stickerSize, setStickerSize] = useState(0.18);
+  const [size, setSize] =
+    tool === "sticker" ? [stickerSize, setStickerSize] : [brushSize, setBrushSize];
+  const [finish, setFinish] = useState<Finish | null>(null);
+  const [shape, setShape] = useState<Shape>("heart");
   const [activeId, setActiveId] = useState<string | null>(null);
   /** Counts the texts begun, as each moves focus to its field. */
   const [writing, setWriting] = useState(0);
@@ -37,6 +51,11 @@ export const useLayerTools = () => {
   );
 
   return useMemo(() => {
+    const recolors = active?.kind === "text" && (tool === "text" || tool === "move");
+    const add = (layer: Layer) => {
+      setLayers([...layers, layer]);
+      setActiveId(layer.id);
+    };
     /** Where a stroke goes: the chosen layer, or a new one if that takes no paint. */
     const paintTarget = (kind: Stroke["kind"]) => {
       if (active?.kind === "paint") return active;
@@ -79,13 +98,40 @@ export const useLayerTools = () => {
       /** Also recolors the chosen text. */
       setColor: (next: string) => {
         setColor(next);
-        if (active?.kind === "text" && (tool === "text" || tool === "move"))
-          change(active.id, { color: next });
+        if (recolors) change(active.id, { color: next });
+      },
+      finish,
+      setFinish: (next: Finish | null) => {
+        setFinish(next);
+        if (!recolors) return;
+        const changed: TextLayer = { ...active, ...(next ? { finish: next } : {}) };
+        if (!next) delete changed.finish;
+        setLayers(layers.map((layer) => (layer.id === active.id ? changed : layer)));
+      },
+      shape,
+      setShape,
+      addFrame: () =>
+        add(
+          newPaint([
+            {
+              kind: "frame",
+              color,
+              size: stickerSize * 0.7,
+              points: [0, 0],
+              shape,
+              ...(finish ? { finish } : {}),
+            },
+          ]),
+        ),
+      /** Stickers and a frame at random, in place of the last ones. */
+      blingIt: () => {
+        const others = layers.filter(({ id }) => id !== BLING_ID);
+        if (others.length >= MAX_LAYERS) return;
+        setLayers([...others, { ...newPaint(makeBling()), id: BLING_ID }]);
+        setActiveId(BLING_ID);
       },
       addPaint: () => {
-        const layer = newPaint([]);
-        setLayers([...layers, layer]);
-        setActiveId(layer.id);
+        add(newPaint([]));
         if (tool === "text" || tool === "move") setTool("brush");
       },
       addText: (x = 0.1, y = 0.1) => {
@@ -97,11 +143,11 @@ export const useLayerTools = () => {
           y,
           text: "Text",
           color,
+          ...(finish ? { finish } : {}),
           size: 0.12,
           font: "sans",
         };
-        setLayers([...layers, layer]);
-        setActiveId(layer.id);
+        add(layer);
         setTool("text");
         setListOpen(true);
         setWriting((count) => count + 1);
@@ -114,7 +160,23 @@ export const useLayerTools = () => {
         setLayers(next);
       },
     };
-  }, [layers, open, listOpen, tool, color, size, active, isFull, writing, change, setLayers]);
+  }, [
+    layers,
+    open,
+    listOpen,
+    tool,
+    color,
+    size,
+    setSize,
+    stickerSize,
+    finish,
+    shape,
+    active,
+    isFull,
+    writing,
+    change,
+    setLayers,
+  ]);
 };
 
 export type LayerTools = ReturnType<typeof useLayerTools>;

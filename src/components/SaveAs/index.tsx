@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { useFilter } from "context/useFilter";
 import { filterList, hasTemporalBehavior, SCALING_ALGORITHM } from "@gyng/ditherer-filters";
+import { layersMove } from "utils/layers";
 import { GIF_MEMORY_LIMIT, PREVIEW_SIZE, type CaptureMode } from "./constants";
 import { getReliableVideoSupport, type ReliableVideoSupport } from "./export/offlineVideoEncode";
 import { ExportDialog } from "./ui/ExportDialog";
@@ -32,7 +33,7 @@ const SaveAs = ({ outputCanvasRef, onClose, marks, setMarks, renderSeekBar }: Sa
   const hasTemporalFilter = (state.chain || []).some(
     (entry) => entry.enabled !== false && temporalFilterNamesRef.current.has(entry.filter?.name),
   );
-  const isAnimated = !!state.video || actions.isAnimating();
+  const isAnimated = !!state.video || actions.isAnimating() || layersMove(state.layers);
   // A shared screen has no start to render from, so it is recorded as it plays.
   const sourceVideo = isLiveVideo(state.video) ? null : state.video;
   const showVideoTab = isAnimated || hasTemporalFilter || state.realtimeFiltering;

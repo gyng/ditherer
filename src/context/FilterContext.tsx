@@ -6,9 +6,11 @@ import filterReducer, {
   type FilterReducerState,
 } from "reducers/filters";
 import type { Resolutions } from "utils/adaptiveResolution";
-import { drawLayers } from "utils/layers";
+import { glintAt } from "utils/bling";
+import { drawLayers, type Layer } from "utils/layers";
 import { serializeOptions } from "utils/serializeOptions";
 import {
+  SCALING_ALGORITHM,
   clearMotionVectorsState,
   createReadbackCanvas,
   disposeSharedFilterResources,
@@ -839,6 +841,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     sourceTime: number,
     reduced: boolean,
     chain: ChainEntry[],
+    layers: Layer[],
   ) => {
     frameCountRef.current += 1;
     filteringRef.current = false;
@@ -852,6 +855,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       stepTimes,
       reduced,
       chain,
+      layers,
     });
     if (pendingFilterRef.current) {
       pendingFilterRef.current = false;
@@ -882,6 +886,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     const sourceFrameToken = curState.inputFrameToken ?? 0;
     const sourceTime = curState.time ?? 0;
     const chain = curState.chain;
+    const layers = curState.layersDraft ?? curState.layers;
     const isAnimating = Boolean(
       animLoopRef.current != null ||
       degaussAnimRef.current != null ||
@@ -1144,6 +1149,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
               sourceTime,
               reduced,
               curState.chain,
+              layers,
             );
           } finally {
             if (!transactionCommitted) {
@@ -1199,6 +1205,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
             sourceTime,
             reduced,
             curState.chain,
+            layers,
           );
         })
         .catch((fallbackError) => {
@@ -1250,6 +1257,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
             sourceTime,
             reduced,
             curState.chain,
+            layers,
           );
         } catch (error) {
           releasePreprocessingCanvas();
@@ -1394,8 +1402,13 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     try {
       const exportCtx = exportCanvas.getContext("2d", { willReadFrequently: true });
       if (!exportCtx) return null;
-      exportCtx.drawImage(inputCanvas, 0, 0);
-      if (withLayers) drawLayers(exportCtx, stateRef.current.layers);
+      const { inputImage, layers, scalingAlgorithm } = stateRef.current;
+      if (withLayers && !video && inputImage) {
+        // The canvas of a still has its layers already, as they were at one moment.
+        exportCtx.imageSmoothingEnabled = scalingAlgorithm === SCALING_ALGORITHM.AUTO;
+        exportCtx.drawImage(inputImage, 0, 0, exportCanvas.width, exportCanvas.height);
+      } else exportCtx.drawImage(inputCanvas, 0, 0);
+      if (withLayers) drawLayers(exportCtx, layers, { glint: glintAt(time) });
 
       let canvas = exportCanvas;
       const exportState = {
@@ -1760,6 +1773,8 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       const frameToken = ++videoFrameTokenRef.current;
       dispatch({ type: "SET_LAYERS", layers, draft, frameToken });
     },
+    setGlint: (glint) =>
+      dispatch({ type: "SET_GLINT", glint, frameToken: ++videoFrameTokenRef.current }),
     getIntermediatePreview: (entryId: string, once = false): HTMLCanvasElement | null => {
       if (once) stepsOnceRef.current = true;
       else stepsAskedAtRef.current = performance.now();

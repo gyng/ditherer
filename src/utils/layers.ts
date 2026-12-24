@@ -1,15 +1,22 @@
+import { drawFrame, drawSticker, paintOf, SHAPES, type Finish, type Shape } from "./bling";
+
 /**
  * Paint and text that lie on the picture before the filters. Places and sizes are shares of the
  * picture, so that a layer looks the same at any scale: `x` and every size of its width, `y` of
  * its height.
  */
-export type StrokeKind = "brush" | "eraser" | "line" | "box";
+export type StrokeKind = "brush" | "eraser" | "line" | "box" | "sticker" | "frame";
 export type Stroke = {
   kind: StrokeKind;
   color: string;
   size: number;
-  /** x and y in turn. A line or a box has its two ends. */
+  /** x and y in turn. A line or a box has its two ends, and a sticker its middle. */
   points: number[];
+  finish?: Finish;
+  /** Of a sticker, or of those along a frame. */
+  shape?: Shape;
+  /** Of a sticker, in radians. */
+  turn?: number;
 };
 type LayerBase = { id: string; x: number; y: number; hidden?: boolean; opacity?: number };
 export type PaintLayer = LayerBase & { kind: "paint"; strokes: Stroke[] };
@@ -17,12 +24,15 @@ export type TextLayer = LayerBase & {
   kind: "text";
   text: string;
   color: string;
+  finish?: Finish;
   size: number;
   font: TextFont;
 };
 export type Layer = PaintLayer | TextLayer;
 
 export const MAX_LAYERS = 20;
+/** The layer that "Bling it" makes, and makes again. */
+export const BLING_ID = "bling";
 export const FONTS = {
   sans: { label: "Sans", css: '700 1px "Geist", system-ui, sans-serif' },
   serif: { label: "Serif", css: "700 1px Georgia, serif" },
@@ -44,7 +54,12 @@ const numberIn = (value: unknown, min: number, max: number, fallback: number) =>
 const colorOf = (value: unknown) =>
   typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value) ? value : "#000000";
 
-const KINDS: readonly unknown[] = ["brush", "eraser", "line", "box"];
+const finishOf = (value: unknown): { finish?: Finish } =>
+  value === "glitter" || value === "rainbow" ? { finish: value } : {};
+const shapeOf = (value: unknown): Shape =>
+  typeof value === "string" && Object.keys(SHAPES).includes(value) ? (value as Shape) : "star";
+
+const KINDS: readonly unknown[] = ["brush", "eraser", "line", "box", "sticker", "frame"];
 const validStroke = (value: unknown): Stroke[] => {
   if (!isRecord(value) || !KINDS.includes(value.kind) || !Array.isArray(value.points)) return [];
   const points = value.points.filter((point): point is number => Number.isFinite(point));
@@ -55,6 +70,11 @@ const validStroke = (value: unknown): Stroke[] => {
       color: colorOf(value.color),
       size: numberIn(value.size, 0.0005, 1, 0.01),
       points,
+      ...finishOf(value.finish),
+      ...(value.kind === "sticker" || value.kind === "frame"
+        ? { shape: shapeOf(value.shape) }
+        : {}),
+      ...(typeof value.turn === "number" ? { turn: numberIn(value.turn, -7, 7, 0) } : {}),
     },
   ];
 };
@@ -86,6 +106,7 @@ export const validLayers = (value: unknown): Layer[] => {
           kind: "text",
           text: entry.text.slice(0, 2000),
           color: colorOf(entry.color),
+          ...finishOf(entry.finish),
           size: numberIn(entry.size, 0.005, 1, 0.1),
           font:
             typeof entry.font === "string" && Object.keys(FONTS).includes(entry.font)
@@ -99,14 +120,24 @@ export const validLayers = (value: unknown): Layer[] => {
 
 const paintStroke = (
   ctx: Context,
-  { kind, color, size, points }: Stroke,
+  { kind, color, size, points, finish, shape = "star", turn }: Stroke,
   width: number,
   height: number,
+  glint: number,
 ) => {
   const at = (index: number) => [points[index] * width, points[index + 1] * height] as const;
   const last = points.length - 2;
   ctx.globalCompositeOperation = kind === "eraser" ? "destination-out" : "source-over";
-  ctx.strokeStyle = ctx.fillStyle = color;
+  if (kind === "frame") {
+    drawFrame(ctx, { shape, color, finish, size: size * width }, glint, width, height);
+    return;
+  }
+  if (kind === "sticker") {
+    const [x, y] = at(0);
+    drawSticker(ctx, { shape, color, finish, x, y, size: size * width, turn }, glint, width);
+    return;
+  }
+  ctx.strokeStyle = ctx.fillStyle = paintOf(ctx, color, finish, glint, width);
   ctx.lineWidth = Math.max(1, size * width);
   ctx.lineCap = "round";
   ctx.lineJoin = kind === "box" ? "miter" : "round";
@@ -140,6 +171,15 @@ const paintStroke = (
 };
 
 type Painted = { canvas: HTMLCanvasElement; place: string };
+const moves = ({ kind, finish }: Stroke) =>
+  kind === "sticker" || kind === "frame" || (Boolean(finish) && kind !== "eraser");
+/** Glitter or stickers show, so the layers change with time. */
+export const layersMove = (layers: Layer[]) =>
+  layers.some(
+    (layer) =>
+      !layer.hidden && (layer.kind === "text" ? Boolean(layer.finish) : layer.strokes.some(moves)),
+  );
+
 /** Strokes stay the same object until they are changed, so each is painted once. */
 const painted = new WeakMap<Stroke[], Painted>();
 let scratch: HTMLCanvasElement | null = null;
@@ -149,9 +189,10 @@ const paintLayer = (
   width: number,
   height: number,
   keep: boolean,
+  glint: number,
 ) => {
   const known = painted.get(strokes);
-  const place = [width, height, x, y].join();
+  const place = [width, height, x, y, strokes.some(moves) ? glint : 0].join();
   if (known?.place === place) return known.canvas;
   const canvas = keep
     ? document.createElement("canvas")
@@ -162,7 +203,7 @@ const paintLayer = (
   if (!ctx) return null;
   // Moved here, as a stroke may start outside the place the layer was moved to.
   ctx.translate(x * width, y * height);
-  for (const stroke of strokes) paintStroke(ctx, stroke, width, height);
+  for (const stroke of strokes) paintStroke(ctx, stroke, width, height, glint);
   if (keep) painted.set(strokes, { canvas, place });
   return canvas;
 };
@@ -171,7 +212,11 @@ const fontOf = ({ font, size }: TextLayer, width: number) =>
   FONTS[font].css.replace("1px", `${Math.max(1, size * width)}px`);
 
 /** Lays the layers over a picture. `changing` is for ones still being drawn. */
-export const drawLayers = (ctx: Context, layers: Layer[], changing = false) => {
+export const drawLayers = (
+  ctx: Context,
+  layers: Layer[],
+  { changing = false, glint = 0 }: { changing?: boolean; glint?: number } = {},
+) => {
   const { width, height } = ctx.canvas;
   for (const layer of layers) {
     if (layer.hidden) continue;
@@ -179,15 +224,22 @@ export const drawLayers = (ctx: Context, layers: Layer[], changing = false) => {
     ctx.globalAlpha = layer.opacity ?? 1;
     if (layer.kind === "text") {
       ctx.font = fontOf(layer, width);
-      ctx.fillStyle = layer.color;
+      ctx.fillStyle = paintOf(ctx, layer.color, layer.finish, glint, width);
       ctx.textBaseline = "top";
       layer.text.split("\n").forEach((line, index) => {
         const down = layer.y * height + index * layer.size * width * LINE;
+        if (layer.finish) {
+          // Like the edge of a sticker, as glitter alone is hard to read on a picture.
+          ctx.strokeStyle = "#ffffff";
+          ctx.lineJoin = "round";
+          ctx.lineWidth = layer.size * width * 0.14;
+          ctx.strokeText(line, layer.x * width, down);
+        }
         ctx.fillText(line, layer.x * width, down);
       });
     } else if (layer.strokes.length > 0) {
       // On a canvas of its own, as the eraser must not reach what lies below.
-      const canvas = paintLayer(layer, width, height, !changing);
+      const canvas = paintLayer(layer, width, height, !changing, glint);
       if (canvas) ctx.drawImage(canvas, 0, 0);
     }
     ctx.restore();
@@ -223,4 +275,6 @@ export const textAt = (layers: Layer[], x: number, y: number, width: number, hei
 export const layerName = (layer: Layer, layers: Layer[]) =>
   layer.kind === "text"
     ? layer.text.trim().split("\n")[0] || "Empty text"
-    : `Paint ${layers.filter(({ kind }) => kind === "paint").indexOf(layer) + 1}`;
+    : layer.id === BLING_ID
+      ? "Bling"
+      : `Paint ${layers.filter(({ kind }) => kind === "paint").indexOf(layer) + 1}`;

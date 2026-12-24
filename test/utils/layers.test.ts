@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { drawLayers, layerName, validLayers, type Layer, type PaintLayer } from "utils/layers";
+import {
+  drawLayers,
+  layerName,
+  layersMove,
+  validLayers,
+  type Layer,
+  type PaintLayer,
+  type Stroke,
+} from "utils/layers";
 
 const paint = (id: string, more: Partial<PaintLayer> = {}): PaintLayer => ({
   id,
@@ -26,6 +34,21 @@ describe("saved layers", () => {
       },
     ];
     expect(validLayers(JSON.parse(JSON.stringify(layers)))).toEqual(layers);
+  });
+
+  it("keep their glitter and stickers, and drop finishes and shapes that do not exist", () => {
+    const stroke = { color: "#ff0000", size: 0.1, points: [0.5, 0.5] };
+    const strokes: Stroke[] = [
+      { ...stroke, kind: "brush", finish: "glitter" },
+      { ...stroke, kind: "sticker", shape: "heart", turn: 0.2 },
+      { ...stroke, kind: "frame", shape: "bow", finish: "rainbow" },
+    ];
+    const layers = [paint("a", { strokes })];
+    expect(validLayers(JSON.parse(JSON.stringify(layers)))).toEqual(layers);
+    const odd = { ...stroke, kind: "sticker", shape: "toString", finish: "gold" };
+    expect(validLayers([{ ...paint("a"), strokes: [odd] }])[0]).toEqual(
+      paint("a", { strokes: [{ ...stroke, kind: "sticker", shape: "star" }] }),
+    );
   });
 
   it("lose only what cannot be read", () => {
@@ -89,4 +112,12 @@ it("numbers the paint layers, and names a text by its first line", () => {
     paint("b"),
   ];
   expect(layers.map((layer) => layerName(layer, layers))).toEqual(["Paint 1", "One", "Paint 2"]);
+});
+
+it("moves only while glitter or stickers show", () => {
+  const stroke = { color: "#ff0000", size: 0.1, points: [0.5, 0.5] };
+  const sticker = paint("a", { strokes: [{ ...stroke, kind: "sticker", shape: "gem" }] });
+  expect(layersMove([paint("a")])).toBe(false);
+  expect(layersMove([sticker])).toBe(true);
+  expect(layersMove([{ ...sticker, hidden: true }])).toBe(false);
 });

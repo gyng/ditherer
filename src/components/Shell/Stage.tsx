@@ -292,7 +292,7 @@ export const Stage = ({
           </>
         ) : null}
         {!state.realtimeFiltering && state.inputImage && !original ? (
-          <PendingLayers layers={state.layersDraft ?? state.layers} result={state.outputImage} />
+          <PendingLayers layers={state.layersDraft ?? state.layers} applied={state.outputLayers} />
         ) : null}
         {tools.open && state.inputImage && !original && !canvas.fullscreen ? (
           <DrawSurface tools={tools} aspect={size.width / Math.max(1, size.height)} />

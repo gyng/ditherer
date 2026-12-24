@@ -133,6 +133,67 @@ test("Space pans while drawing, and a stroke shows before it is applied", async 
   await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeDisabled();
 });
 
+test("paint that is not applied yet shows until it is, also zoomed far in", async ({ page }) => {
+  await openApp(page);
+  await runCommand(page, "Apply automatically");
+  await closeMenu(page);
+  await openTools(page);
+  await stroke(page, [0.3, 0.6], [0.6, 0.6]);
+  const pending = page.locator("[data-pending]");
+  await expect(pending).toBeVisible();
+  const showOriginal = page.getByRole("button", { name: "Show original" });
+  await showOriginal.click();
+  await expect(pending).toHaveCount(0);
+  await showOriginal.click();
+  await expect(pending).toBeVisible();
+  const zoomIn = page.getByRole("button", { name: "Zoom in" });
+  for (let step = 0; step < 12; step += 1) await zoomIn.click();
+  await stroke(page, [0.5, 0.5], [0.501, 0.501]);
+  expect(
+    await pending.evaluate((canvas: HTMLCanvasElement) => Math.max(canvas.width, canvas.height)),
+  ).toBeLessThanOrEqual(2048);
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  await expect(pending).toHaveCount(0);
+});
+
+test("Bling it moves on the picture, and its export loops without a seam", async ({ page }) => {
+  await openApp(page);
+  const pixels = () => canvasPixels(result(page));
+  const blank = await pixels();
+  const tools = await openTools(page);
+  await tools.getByRole("button", { name: "Stickers" }).click();
+  await page.getByRole("button", { name: "Bling it", exact: true }).click();
+  await expect(layerNames(page)).toHaveText(["Bling"]);
+  await expect.poll(pixels).not.toBe(blank);
+  const first = await pixels();
+  await expect.poll(pixels).not.toBe(first);
+  await expectAccessible(page, "stickers");
+  // Again gives another, in place of the last.
+  await page.getByRole("button", { name: "Bling it", exact: true }).click();
+  await expect(layerNames(page)).toHaveText(["Bling"]);
+
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Export", exact: true });
+  await dialog.getByRole("radio", { name: "Image sequence", exact: true }).check();
+  await dialog.getByRole("button", { name: "Render", exact: true }).click();
+  await expect(dialog.getByText(/^Image sequence ready/)).toBeVisible({ timeout: 60_000 });
+  const downloadEvent = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  const files = unzipSync(await readFile(await (await downloadEvent).path()));
+  const frames = Object.keys(files)
+    .filter((name) => name.endsWith(".png"))
+    .sort()
+    .map((name) => Buffer.from(files[name]).toString("base64"));
+  // Ten a second, and a loop of one second.
+  expect(frames).toHaveLength(30);
+  expect(new Set(frames.slice(0, 10)).size).toBe(10);
+  expect(frames.slice(10, 20)).toEqual(frames.slice(0, 10));
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("button", { name: "Remove Bling" }).click();
+  await expect.poll(pixels).toBe(blank);
+});
+
 test("a video is exported with its paint", async ({ page }) => {
   test.slow();
   await openApp(page, "video:akiyo.mp4");
@@ -150,7 +211,8 @@ test("a video is exported with its paint", async ({ page }) => {
   await tools.getByRole("button", { name: "Brush size" }).click();
   await page.getByRole("slider", { name: "Brush size" }).press("End");
   await page.keyboard.press("Escape");
-  for (const y of [0.1, 0.35, 0.6, 0.85]) await stroke(page, [0, y], [1, y]);
+  // From beside the toolbar.
+  for (const y of [0.1, 0.35, 0.6, 0.85]) await stroke(page, [0.06, y], [1, y]);
   // Nearly all of the picture is painted over.
   await expect.poll(greenOnStage).toBeGreaterThan(bare + 40);
   const painted = await greenOnStage();
