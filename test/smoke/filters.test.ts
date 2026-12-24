@@ -54,10 +54,7 @@ describe("smoke: run each filter on a test image", () => {
   for (const entry of filterList) {
     const name = entry.displayName;
 
-    if (skipFilters.has(name)) {
-      it.skip(`${name} (async/special)`, () => {});
-      continue;
-    }
+    if (skipFilters.has(name)) continue;
 
     it(`${name} runs without throwing`, () => {
       const input = cloneCanvas(canvas, true);
@@ -234,14 +231,8 @@ describe("linearize safety: every filter produces opaque output with _linearize=
   };
 
   for (const [name, filter] of Object.entries(filterIndex)) {
-    if (hardSkip.has(name)) {
-      it.skip(`${name} (hard-skip)`, () => {});
-      continue;
-    }
-    if ((filter as { requiresGL?: boolean }).requiresGL) {
-      it.skip(`${name} (requiresGL, covered by gl-smoke)`, () => {});
-      continue;
-    }
+    // The WebGL sweep covers the ones that need it.
+    if (hardSkip.has(name) || (filter as { requiresGL?: boolean }).requiresGL) continue;
 
     it(`${name}: alpha preserved with _linearize=true`, () => {
       checkAlpha(name, filter, { ...filter.defaults, _linearize: true });

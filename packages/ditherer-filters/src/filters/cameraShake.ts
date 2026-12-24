@@ -261,7 +261,8 @@ uniform int   u_paletteLevels;
 ${PALETTE_NEAREST_GLSL}
 
 void main() {
-  vec2 p = v_uv * u_resolution;
+  // Whole numbers at pixel centers, as the center and the rounding below expect.
+  vec2 p = v_uv * u_resolution - 0.5;
   vec2 d = (p - u_centerPx) * u_invZoom;
   // [c -s; s c] * d  matches the JS: srcX = cx + dx*c - dy*s + offX
   vec2 samplePx = u_centerPx + vec2(d.x * u_cosA - d.y * u_sinA, d.x * u_sinA + d.y * u_cosA) + u_offsetPx;

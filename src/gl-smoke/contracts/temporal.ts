@@ -1,0 +1,183 @@
+import { filterIndex, type FilterDefinition } from "@gyng/ditherer-filters";
+
+type Rgba = [number, number, number, number];
+type Result = { ok: true } | { ok: false; reason: string };
+type Step = { color: Rgba; options?: Record<string, unknown> };
+
+const SIZE = 4;
+const grey = (level: number): Step => ({ color: [level, level, level, 255] });
+
+const solid = ([r, g, b, a]: Rgba) => {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = SIZE;
+  const context = canvas.getContext("2d", { willReadFrequently: true })!;
+  context.fillStyle = `rgba(${r}, ${g}, ${b}, ${a / 255})`;
+  context.fillRect(0, 0, SIZE, SIZE);
+  return canvas;
+};
+const gradient = () => {
+  const canvas = solid([0, 0, 0, 255]);
+  const context = canvas.getContext("2d")!;
+  for (let y = 0; y < SIZE; y += 1)
+    for (let x = 0; x < SIZE; x += 1) {
+      context.fillStyle = `rgb(${x * 60}, ${y * 60}, ${(x + y) * 30})`;
+      context.fillRect(x, y, 1, 1);
+    }
+  return canvas;
+};
+const pixels = (canvas: HTMLCanvasElement) => [
+  ...canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data,
+];
+const bytes = (color: Rgba) =>
+  Uint8ClampedArray.from({ length: SIZE * SIZE * 4 }, (_, i) => color[i % 4]);
+const floats = (color: Rgba) =>
+  Float32Array.from({ length: SIZE * SIZE * 4 }, (_, i) => color[i % 4]);
+
+const draw = (
+  filter: FilterDefinition,
+  input: HTMLCanvasElement,
+  options: Record<string, unknown>,
+) => pixels(filter.func(input, { ...filter.defaults, ...options }) as HTMLCanvasElement);
+
+/** Runs frames of one color through a filter, and returns the first pixel of each result. */
+const play = (name: string, frames: Step[], options: Record<string, unknown> = {}) =>
+  frames.map(({ color, options: own }, frame) =>
+    draw(filterIndex[name], solid(color), {
+      ...options,
+      ...own,
+      _frameIndex: frame,
+      _isAnimating: true,
+    }).slice(0, 4),
+  );
+
+/** Halfway between two levels in linear light, as light adds up on film. */
+const mixLight = (a: number, b: number) => {
+  const toLinear = (v: number) =>
+    v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4;
+  const mean = (toLinear(a) + toLinear(b)) / 2;
+  return 255 * (mean <= 0.0031308 ? mean * 12.92 : 1.055 * mean ** (1 / 2.4) - 0.055);
+};
+const near = (value: number, wanted: number) => Math.abs(value - wanted) <= 2;
+
+/** What filters that work over time do with small, known frames. */
+const CASES: Record<string, () => boolean> = {
+  "ABA Bounce shows the first frame's change again on the third beat": () => {
+    const out = play("ABA Bounce", [grey(10), grey(120), grey(240)], { strength: 1 });
+    return near(out[0][0], 10) && near(out[1][0], 120) && near(out[2][0], 0);
+  },
+  "ABA Ghost mixes the first two beats": () => {
+    const options = { ghostMix: 0.5, persistence: 0, flash: 1 };
+    return near(play("ABA Ghost", [grey(0), grey(100), grey(200)], options)[2][0], 50);
+  },
+  "ABA Ghost lingers into the next round": () => {
+    const options = { ghostMix: 1, persistence: 0.9, flash: 1 };
+    return play("ABA Ghost", [grey(0), grey(100), grey(200), grey(0)], options)[3][0] > 0;
+  },
+  "ABA Rebound overshoots": () =>
+    play("ABA Rebound", [grey(20), grey(40), grey(100)], { strength: 2, threshold: 0 })[2][0] >=
+    150,
+  "Flicker mixes the live picture with the last beat": () => {
+    const options = { mode: "LIVE_GHOST", amount: 0.5, flash: 1 };
+    return near(play("Flicker", [grey(0), grey(60), grey(200)], options)[2][0], 100);
+  },
+  "Long Exposure blends with its last output": () => {
+    const [[r, g, b]] = play("Long Exposure", [{ color: [200, 100, 50, 255] }], {
+      mode: "BLEND",
+      blendFactor: 0.5,
+      _prevOutput: bytes([100, 50, 0, 255]),
+    });
+    return near(r, mixLight(200, 100)) && near(g, mixLight(100, 50)) && near(b, mixLight(50, 0));
+  },
+  "Scene Separation keeps what moves": () => {
+    const [[r, , , a]] = play("Scene Separation", [{ color: [200, 50, 50, 255] }], {
+      mode: "FOREGROUND",
+      background: "TRANSPARENT",
+      threshold: 20,
+      feather: 0,
+      _ema: floats([0, 0, 0, 255]),
+    });
+    return near(r, 200) && a === 255;
+  },
+  "Scene Separation finds the background": () => {
+    const [[r, g, b]] = play("Scene Separation", [grey(220)], {
+      mode: "BACKGROUND",
+      threshold: 10,
+      feather: 0,
+      learnRate: 0.02,
+      _ema: floats([20, 30, 40, 255]),
+    });
+    return r < 100 && g < 110 && b < 120;
+  },
+  "Motion Analysis shows the difference": () => {
+    const [[r, g, b]] = play("Motion Analysis", [grey(100)], {
+      source: "PREVIOUS_FRAME",
+      renderMode: "DIFFERENCE",
+      threshold: 5,
+      _prevInput: bytes([0, 0, 0, 255]),
+    });
+    return r > 64 && r === g && g === b;
+  },
+  "Motion Analysis gathers heat": () => {
+    const [[r, g, b]] = play("Motion Analysis", [grey(255)], {
+      renderMode: "ACCUMULATED_HEAT",
+      colorMap: "HOT",
+      accumRate: 0.1,
+      coolRate: 0.01,
+      _ema: floats([0, 0, 0, 255]),
+      _prevOutput: bytes([0, 0, 0, 255]),
+    });
+    return r + g + b > 0;
+  },
+  "Ink Drying leaves a trace": () => {
+    const options = {
+      inkThreshold: 220,
+      darkenAmount: 1,
+      paperBleed: 0.5,
+      dryRate: 0.05,
+      edgeShrink: 0.4,
+    };
+    const out = play("Ink Drying", [grey(0), grey(255)], options);
+    return out[0][0] < 50 && out[1][0] < 255;
+  },
+  "Ink Drying has distinct pens": () => {
+    const [pen, marker] = ["FOUNTAIN_PEN", "MARKER_BLEED"].map((style) =>
+      play("Ink Drying", [grey(0), grey(255)], { style })[1].join(),
+    );
+    return pen !== marker;
+  },
+  "Poster Hold holds a band": () => {
+    const options = { levels: 2, holdThreshold: 0, releaseSpeed: 0.25 };
+    return play("Poster Hold", [grey(0), grey(255)], options).every(([r]) => r === 0);
+  },
+  "CRT Degauss leaves the picture alone until it is triggered": () => {
+    const input = gradient();
+    const before = pixels(input).join();
+    return [
+      { _frameIndex: 0, _isAnimating: false },
+      { _frameIndex: 3, _isAnimating: true, triggerMode: "MANUAL" },
+    ].every((options) => draw(filterIndex["CRT Degauss"], input, options).join() === before);
+  },
+  "Camera Shake moves from frame to frame": () => {
+    const options = { amountX: 30, amountY: 24, rotation: 8, inertia: 0.2, frequency: 4 };
+    const [first, later] = [0, 9].map((_frameIndex) =>
+      draw(filterIndex["Camera Shake"], gradient(), { ...options, _frameIndex }).join(),
+    );
+    return first !== later;
+  },
+  "Camera Shake without any shake leaves the picture alone": () => {
+    const options = { amountX: 0, amountY: 0, rotation: 0, zoomJitter: 0, _frameIndex: 5 };
+    const input = gradient();
+    return draw(filterIndex["Camera Shake"], input, options).join() === pixels(input).join();
+  },
+};
+
+export const runTemporalBehavior = (): Result => {
+  const wrong = Object.entries(CASES).flatMap(([name, check]) => {
+    try {
+      return check() ? [] : [name];
+    } catch (error) {
+      return [`${name} (${String(error)})`];
+    }
+  });
+  return wrong.length === 0 ? { ok: true } : { ok: false, reason: `Not true: ${wrong.join("; ")}` };
+};

@@ -269,7 +269,7 @@ uniform int   u_paletteLevels;
 ${PALETTE_NEAREST_GLSL}
 
 vec3 readChannel(vec2 px) {
-  vec2 snapped = clamp(floor(px + 0.5) + 0.5, vec2(0.5), u_resolution - vec2(0.5));
+  vec2 snapped = clamp(floor(px) + 0.5, vec2(0.5), u_resolution - vec2(0.5));
   return texture(u_source, snapped / u_resolution).rgb * 255.0;
 }
 

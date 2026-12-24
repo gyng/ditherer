@@ -88,36 +88,4 @@ describe("cameraShake", () => {
 
     expect(frameA).toEqual(frameB);
   });
-
-  // Pixel-level assertion. cameraShake is now requiresGL: true, so the
-  // dispatcher returns a stub canvas in jsdom. Cover with a Playwright /
-  // headed-Chrome test if you want to verify actual warp output.
-  it.skip("changes its whole-frame sampling across frames", () => {
-    __testing.resetRigState();
-    const input = makeCanvas(5, 5, (x, y) => [x * 40, y * 40, (x + y) * 20, 255]);
-    const frame0 = runAndCapture(input, {
-      ...cameraShake.defaults,
-      amountX: 8,
-      amountY: 6,
-      rotation: 2,
-      zoomJitter: 0.03,
-      frequency: 1,
-      inertia: 0.7,
-      tremor: 0.4,
-      _frameIndex: 0,
-    });
-    const frame1 = runAndCapture(input, {
-      ...cameraShake.defaults,
-      amountX: 8,
-      amountY: 6,
-      rotation: 2,
-      zoomJitter: 0.03,
-      frequency: 1,
-      inertia: 0.7,
-      tremor: 0.4,
-      _frameIndex: 1,
-    });
-
-    expect(frame0).not.toEqual(frame1);
-  });
 });

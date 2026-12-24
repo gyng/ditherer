@@ -61,22 +61,6 @@ const runAndCapture = (input, options): Uint8ClampedArray | null => {
 };
 
 describe("CRT Degauss", () => {
-  // Pixel-shape assertion. crtDegauss is now requiresGL: true and the
-  // dispatcher returns a stub canvas in jsdom, so the ImageData proxy
-  // captures nothing. Cover with a Playwright/headed-Chrome test.
-  it.skip("passes the source through unchanged while idle", () => {
-    const input = makeGradientCanvas(4, 4);
-    const original = input.getContext("2d")!.getImageData(0, 0, 4, 4).data;
-
-    const result = runAndCapture(input, {
-      ...crtDegauss.defaults,
-      _frameIndex: 0,
-      _isAnimating: false,
-    });
-
-    expect(result).toEqual(original);
-  });
-
   it("disturbs the frame while the pulse is active", () => {
     const input = makeGradientCanvas(4, 4);
     const original = input.getContext("2d")!.getImageData(0, 0, 4, 4).data;
@@ -130,21 +114,6 @@ describe("CRT Degauss", () => {
     });
 
     expect(active).not.toEqual(original);
-  });
-
-  // Pixel-shape assertion — see note above.
-  it.skip("stays idle on video when still in manual mode", () => {
-    const input = makeGradientCanvas(4, 4);
-    const original = input.getContext("2d")!.getImageData(0, 0, 4, 4).data;
-
-    const result = runAndCapture(input, {
-      ...crtDegauss.defaults,
-      triggerMode: "MANUAL",
-      _frameIndex: 3,
-      _isAnimating: true,
-    });
-
-    expect(result).toEqual(original);
   });
 
   it("wires the action button to a bounded burst", () => {

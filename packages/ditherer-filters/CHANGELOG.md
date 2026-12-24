@@ -22,6 +22,11 @@ package follows semantic versioning.
 - **FFT Log-Polar**, nearly the same as FFT Magnitude Plot.
 - **Woodcut (Ukiyo-e)**: use Woodcut with other ink and paper colors.
 
+### Fixed
+
+- **Camera Shake** and a **CRT Degauss** pulse moved the whole picture by one pixel, even with
+  nothing to shake.
+
 ## [0.6.0] - 2026-07-24
 
 ### Added
