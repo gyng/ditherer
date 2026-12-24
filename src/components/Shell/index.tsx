@@ -34,8 +34,10 @@ import { Wordmark } from "./Wordmark";
 import type { ShellApp } from "./types";
 import { onLayerImage } from "utils/layerImages";
 import { imagesOf } from "utils/layers";
+import { downloadBlob } from "components/SaveAs/helpers";
+import { fileNameOf } from "utils/projectFile";
 import { HistoryPanel } from "./HistoryPanel";
-import { DrawingOffer, DrawingsDialog } from "./Drawings";
+import { DrawingOffer, ProjectsDialog } from "./Drawings";
 import { NewCanvasDialog } from "./NewCanvasDialog";
 import { ResizeDialog } from "./ResizeDialog";
 import { FrameStrip } from "components/LayerTools/FrameStrip";
@@ -183,6 +185,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
     void openDropped(dropped, {
       loadFile: media.loadFile,
       importState: actions.importState,
+      openProject: media.drawings.openProjectFile,
       say: setNotice,
     });
   useLaunchedFiles(Boolean(state.inputImage) && !media.loading, (file) => openAny({ file }));
@@ -205,6 +208,14 @@ const Shell = ({ app }: { app: ShellApp }) => {
       timings,
       setTimings,
       openDialog: setDialog,
+      saveProjectFile: () =>
+        void media.drawings.projectFile().then(
+          ({ file, title }) => downloadBlob(file, fileNameOf(title)),
+          (error: unknown) => {
+            console.warn("Could not save the project:", error);
+            setNotice("The project could not be saved to a file");
+          },
+        ),
       showHistory: () => {
         if (panel !== "history") openPanel("history");
       },
@@ -541,10 +552,11 @@ const Shell = ({ app }: { app: ShellApp }) => {
           ref={media.fileInputRef}
           className={s.fileInput}
           type="file"
-          accept="image/*,video/*"
-          aria-label="Image or video file"
+          accept="image/*,video/*,.ditherer,.json"
+          aria-label="Image, video or project file"
           onChange={(event) => {
-            media.loadFile(event.target.files?.[0]);
+            const [file] = event.target.files ?? [];
+            if (file) openAny({ file });
             event.target.value = "";
           }}
         />
@@ -611,7 +623,15 @@ const Shell = ({ app }: { app: ShellApp }) => {
         />
       ) : null}
       {dialog === "drawings" ? (
-        <DrawingsDialog drawings={media.drawings} onClose={closeDialog} />
+        <ProjectsDialog
+          drawings={media.drawings}
+          canSave={Boolean(state.inputImage)}
+          onOpenFile={() => {
+            closeDialog();
+            media.fileInputRef.current?.click();
+          }}
+          onClose={closeDialog}
+        />
       ) : null}
       {dialog === "shortcuts" ? <ShortcutsDialog onClose={closeDialog} /> : null}
       {dialog === "import" ? <ImportDialog onClose={closeDialog} /> : null}

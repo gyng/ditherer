@@ -5,7 +5,7 @@ import type { Command } from "./commands";
 const SECTIONS = [
   ["link", "copy-image"],
   ["share-link", "share-image"],
-  ["export", "export-json"],
+  ["export", "project-file"],
 ];
 
 /** The Share group of the Menu, behind a button of its own. */

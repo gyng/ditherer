@@ -97,6 +97,7 @@ type Shell = {
   setTimings: (on: boolean) => void;
   openDialog: (dialog: ShellDialog) => void;
   showHistory: () => void;
+  saveProjectFile: () => void;
   copyLink: () => void;
   copyImage: () => void;
   /** Through the apps of the device, where the browser can. */
@@ -262,8 +263,9 @@ export const useCommands = (shell: Shell): Command[] => {
     {
       id: "drawings",
       group: "Source",
-      label: "Recent drawings",
-      keywords: "autosave restore reopen history last kept",
+      label: "Projects",
+      value: media.drawings.title ?? undefined,
+      keywords: "save name open recent drawings autosave restore reopen last kept",
       run: () => shell.openDialog("drawings"),
     },
     {
@@ -628,8 +630,17 @@ export const useCommands = (shell: Shell): Command[] => {
       run: app.exporting.show,
     },
     {
+      id: "project-file",
+      group: "Share",
+      label: "Save project to a file",
+      keywords: "download backup export picture layers filters",
+      disabled: !state.inputImage,
+      run: shell.saveProjectFile,
+    },
+    {
       id: "export-json",
       group: "Share",
+      searchOnly: true,
       label: "Export project JSON",
       run: () => shell.openDialog("json"),
     },

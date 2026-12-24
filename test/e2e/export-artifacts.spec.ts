@@ -237,7 +237,9 @@ test("every frame of a video is exported once, in order", async ({ page }) => {
   const errors = watchErrors(page);
   await openApp(page);
   // 90 frames at 29.97 a second, which no timer could hit by chance.
-  await page.getByLabel("Image or video file").setInputFiles("test/fixtures/numbered-frames.webm");
+  await page
+    .getByLabel("Image, video or project file")
+    .setInputFiles("test/fixtures/numbered-frames.webm");
   await expect(playback(page)).toBeVisible();
   const dialog = await openExport(page, "Video");
   const every = Array.from({ length: 90 }, (_, index) => index);

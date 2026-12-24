@@ -386,7 +386,7 @@
   .panelMark {
     top: 4px;
     right: 12px;
-    translate: calc((max(var(--at), 0) - 2) * 48px) 0;
+    translate: calc((max(var(--at), 0) - 3) * 48px) 0;
   }
 
   .transport {

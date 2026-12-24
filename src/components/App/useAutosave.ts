@@ -1,17 +1,20 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import type { FilterActions, FilterState } from "context/filterContextValue";
 import {
+  deleteDrawing,
   drawingOfTab,
   keepDrawing,
   listDrawings,
   noteUnsaved,
   readDrawing,
+  renameDrawing,
   setDrawingOfTab,
   withUnsaved,
   type Drawing,
   type DrawingEntry,
 } from "utils/drawings";
 import { isInstalled } from "@src/pwa/install";
+import { readProjectFile, writeProjectFile } from "utils/projectFile";
 import { imagesOf } from "utils/layers";
 import { keepLayerImage, layerImageBlob } from "utils/layerImages";
 
@@ -40,13 +43,13 @@ const copyOf = (source: HTMLCanvasElement, most = Number.POSITIVE_INFINITY) => {
   return canvas;
 };
 
-/** The file of a video, or its frame when there is none to be had. */
-const sourceOf = async (state: FilterState): Promise<Blob | null> => {
+/** The file of a video, or its frame when there is none to be had or it is too large. */
+const sourceOf = async (state: FilterState, most = MOST_BYTES): Promise<Blob | null> => {
   const { video, inputImage } = state;
   if (video && !video.srcObject && video.currentSrc) {
     try {
       const blob = await (await fetch(video.currentSrc)).blob();
-      if (blob.size <= MOST_BYTES) return blob;
+      if (blob.size <= most) return blob;
     } catch {
       // Its frame will do.
     }
@@ -81,6 +84,13 @@ export const useAutosave = ({
 }: AutosaveInputs) => {
   const [offer, setOffer] = useState<DrawingEntry | null>(null);
   const [failed, setFailed] = useState(false);
+  /** The name of the project that is open, if it is one. */
+  const [title, setTitle] = useState<string | null>(null);
+  const titleRef = useRef(title);
+  const nameProject = useCallback((next: string | null) => {
+    titleRef.current = next;
+    setTitle(next);
+  }, []);
   const idRef = useRef<string | null>(null);
   /** When what this tab knows of the drawing was saved. */
   const knownRef = useRef<number | null>(null);
@@ -95,28 +105,28 @@ export const useAutosave = ({
   const isPending = useCallback(() => changesRef.current !== savedRef.current, []);
   const savingRef = useRef<Promise<void>>(Promise.resolve());
 
-  const save = useCallback(() => {
-    const run = async () => {
+  /** All of what is open now, or null if there is nothing. */
+  const collect = useCallback(
+    async (id: string, titled: string | null): Promise<Drawing | null> => {
       const { state: now, filename: name } = latestRef.current;
-      if (restoringRef.current || pausedRef.current || !now.inputImage) return;
-      const changes = changesRef.current;
-      const id = (idRef.current ??= crypto.randomUUID());
+      if (!now.inputImage) return null;
       const project = actionsRef.current.exportState(now, { forUndo: true });
       const output = outputCanvasRef.current;
       const thumb = output?.width ? copyOf(output, THUMB) : null;
       const from = now.video ?? now.inputImage;
       if (sourceRef.current?.from !== from) sourceRef.current = { from, blob: sourceOf(now) };
       const source = await sourceRef.current.blob;
-      if (!source || idRef.current !== id) return;
+      if (!source) return null;
       const images: Record<string, Blob> = {};
       for (const image of imagesOf(now.layers)) {
         const blob = await layerImageBlob(image);
         if (blob) images[image] = blob;
       }
-      const drawing = {
+      return {
         id,
         saved: Date.now(),
         name: name ?? "Drawing",
+        ...(titled === null ? {} : { title: titled }),
         href: window.location.href,
         project,
         scale: now.scale,
@@ -125,6 +135,19 @@ export const useAutosave = ({
         images,
         thumbnail: thumb ? await toBlob(thumb, "image/webp", 0.8) : null,
       };
+    },
+    [actionsRef, outputCanvasRef],
+  );
+
+  const save = useCallback(() => {
+    // Something else may be open by the time it is its turn.
+    const titled = titleRef.current;
+    const run = async () => {
+      if (restoringRef.current || pausedRef.current || !latestRef.current.state.inputImage) return;
+      const changes = changesRef.current;
+      const id = (idRef.current ??= crypto.randomUUID());
+      const drawing = await collect(id, titled);
+      if (!drawing || idRef.current !== id) return;
       const keptId = await keepDrawing(drawing, knownRef.current);
       if (idRef.current !== id) return;
       idRef.current = keptId;
@@ -143,7 +166,7 @@ export const useAutosave = ({
       },
     );
     return savingRef.current;
-  }, [actionsRef, outputCanvasRef, pausedRef, isPending]);
+  }, [collect, pausedRef, isPending]);
 
   const { layers, layersDraft, chain, scale, outputScale, inputImage, video } = state;
   // A playing video has a new picture with each frame.
@@ -152,7 +175,7 @@ export const useAutosave = ({
   const hadLayersRef = useRef(false);
   if (isDrawing) hadLayersRef.current = true;
   // Also once the last layer is removed, or it would come back with a reload.
-  const isWorth = isDrawing || (hadLayersRef.current && idRef.current !== null);
+  const isWorth = isDrawing || title !== null || (hadLayersRef.current && idRef.current !== null);
   useEffect(() => {
     if (!isWorth || layersDraft || restoringRef.current || pausedRef.current) return;
     changesRef.current += 1;
@@ -161,6 +184,9 @@ export const useAutosave = ({
     return () => clearTimeout(timer);
   }, [
     isWorth,
+    title,
+    state.convertGrayscale,
+    state.linearize,
     state.animation,
     layers,
     layersDraft,
@@ -207,6 +233,7 @@ export const useAutosave = ({
         );
         idRef.current = drawing.id;
         knownRef.current = drawing.saved;
+        nameProject(drawing.title ?? null);
         setDrawingOfTab(drawing.id);
         const actions = actionsRef.current;
         actions.setScale(drawing.scale);
@@ -217,7 +244,7 @@ export const useAutosave = ({
         restoringRef.current = false;
       }
     },
-    [actionsRef, forgetHistory, openFile],
+    [actionsRef, forgetHistory, openFile, nameProject],
   );
 
   /** After a reload. False if there is nothing of this tab to go on with. */
@@ -247,9 +274,10 @@ export const useAutosave = ({
       savedRef.current = changesRef.current;
     });
     hadLayersRef.current = false;
+    nameProject(null);
     setOffer(null);
     setDrawingOfTab(null);
-  }, [save, pausedRef, isPending]);
+  }, [save, pausedRef, isPending, nameProject]);
 
   const open = useCallback(
     async (id: string) => {
@@ -264,7 +292,90 @@ export const useAutosave = ({
     [restore, save, isPending],
   );
 
+  /** Gives what is open a name, which keeps it. Or keeps a copy under another name, and goes on
+   * with that. Tells whether all of it could be kept. */
+  const saveProject = useCallback(
+    async (name: string): Promise<"kept" | "frame" | "failed"> => {
+      if (titleRef.current !== null) {
+        if (isPending()) await save();
+        else await savingRef.current;
+        idRef.current = null;
+        knownRef.current = null;
+      }
+      const before = titleRef.current;
+      nameProject(name);
+      changesRef.current += 1;
+      await save();
+      if (isPending()) {
+        nameProject(before);
+        return "failed";
+      }
+      const { video } = latestRef.current.state;
+      const source = await sourceRef.current?.blob;
+      return video && !source?.type.startsWith("video/") ? "frame" : "kept";
+    },
+    [save, isPending, nameProject],
+  );
+  const renameProject = useCallback(
+    async (id: string, name: string) => {
+      // First, so that a save that comes in between has it.
+      if (idRef.current === id) nameProject(name);
+      await savingRef.current;
+      await renameDrawing(id, name);
+    },
+    [nameProject],
+  );
+  /** As a file, of one that is kept or of what is open. */
+  const projectFile = useCallback(
+    async (id?: string) => {
+      if (id && id === idRef.current && isPending()) await save();
+      const drawing = id
+        ? await readDrawing(id)
+        : await collect(crypto.randomUUID(), titleRef.current);
+      if (!drawing) throw new Error("There is nothing to save");
+      return { file: await writeProjectFile(drawing), title: drawing.title ?? drawing.name };
+    },
+    [collect, save, isPending],
+  );
+  const openProjectFile = useCallback(
+    async (file: File) => {
+      const drawing = await readProjectFile(file);
+      startAnother();
+      // Without room for it, it still opens.
+      const isKept = await keepDrawing(drawing, null).then(
+        () => true,
+        () => false,
+      );
+      await restore(drawing);
+      if (!isKept) knownRef.current = null;
+    },
+    [restore, startAnother],
+  );
+  /** One that is deleted while it is open goes on without a name. */
+  const forget = useCallback(
+    async (id: string) => {
+      if (idRef.current === id) {
+        // First, so that no save brings it back.
+        nameProject(null);
+        hadLayersRef.current = false;
+        idRef.current = null;
+        knownRef.current = null;
+        savedRef.current = changesRef.current;
+        setDrawingOfTab(null);
+      }
+      await savingRef.current;
+      await deleteDrawing(id);
+    },
+    [nameProject],
+  );
+
   return {
+    title,
+    saveProject,
+    renameProject,
+    projectFile,
+    openProjectFile,
+    forget,
     offer: isDrawing ? null : offer,
     dismissOffer: useCallback(() => setOffer(null), []),
     failed,

@@ -5,7 +5,10 @@
 export type Drawing = {
   id: string;
   saved: number;
+  /** Of the file under it. */
   name: string;
+  /** What a person called it. It is a project then, and stays until it is deleted. */
+  title?: string;
   /** The address then. Another one opens something else, which comes first. */
   href: string;
   /** Layers, filters and settings, as an undo step has them. */
@@ -18,7 +21,7 @@ export type Drawing = {
   images: Record<string, Blob>;
   thumbnail: Blob | null;
 };
-export type DrawingEntry = Pick<Drawing, "id" | "saved" | "name" | "thumbnail">;
+export type DrawingEntry = Pick<Drawing, "id" | "saved" | "name" | "title" | "thumbnail">;
 
 const STORE = "drawings";
 const MOST = 12;
@@ -60,7 +63,13 @@ export const listDrawings = async (): Promise<DrawingEntry[]> => {
     const all = await settle<Drawing[]>((await store("readonly")).getAll());
     return all
       .sort((one, other) => other.saved - one.saved)
-      .map(({ id, saved, name, thumbnail }) => ({ id, saved, name, thumbnail }));
+      .map(({ id, saved, name, title, thumbnail }) => ({
+        id,
+        saved,
+        name,
+        ...(title === undefined ? {} : { title }),
+        thumbnail,
+      }));
   } catch {
     return [];
   }
@@ -78,6 +87,12 @@ export const deleteDrawing = async (id: string) => {
   await settle((await store("readwrite")).delete(id));
 };
 
+export const renameDrawing = async (id: string, title: string) => {
+  const drawings = await store("readwrite");
+  const drawing = await settle<Drawing | undefined>(drawings.get(id));
+  if (drawing) await settle(drawings.put({ ...drawing, title }));
+};
+
 /** Whether this browser keeps anything at all. */
 export const canKeep = () =>
   open().then(
@@ -86,7 +101,7 @@ export const canKeep = () =>
   );
 
 /**
- * Keeps it in place of its last state, and lets go of the oldest of too many. `known` is when
+ * Keeps it in place of its last state, and lets go of the oldest of too many without a title. `known` is when
  * the last state was saved, as far as this tab knows. If another tab has gone on with it since,
  * both are kept. Gives the id it is kept under.
  */
@@ -105,7 +120,10 @@ export const keepDrawing = async (drawing: Drawing, known: number | null): Promi
       drawings.put({ ...drawing, id });
     };
   });
-  for (const { id: old } of (await listDrawings()).slice(MOST)) await deleteDrawing(old);
+  for (const { id: old } of (await listDrawings())
+    .filter(({ title }) => title === undefined)
+    .slice(MOST))
+    await deleteDrawing(old);
   return id;
 };
 

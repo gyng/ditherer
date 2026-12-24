@@ -20,7 +20,8 @@ export const SHORTCUT_GROUPS: { label: string; shortcuts: Shortcut[] }[] = [
       { id: "camera", label: "Use the camera", keys: ["Shift+V"] },
       { id: "export", label: "Export", keys: ["Mod+S"], typing: true },
       { id: "copy-image", label: "Copy image", keys: ["Mod+C"] },
-      { id: "export-json", label: "Export project", keys: ["Mod+Shift+S"], typing: true },
+      { id: "project-file", label: "Save project to a file", keys: ["Mod+Shift+S"], typing: true },
+      { id: "drawings", label: "Projects", keys: ["Shift+O"] },
     ],
   },
   {
@@ -107,7 +108,10 @@ const STORAGE_KEY = "ditherer-shortcuts";
 export const IS_MAC =
   typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
-const FORMER_IDS: Record<string, string> = { "frame-play": "play" };
+const FORMER_IDS: Record<string, string> = {
+  "frame-play": "play",
+  "export-json": "project-file",
+};
 
 const read = (): Record<string, string[]> => {
   try {

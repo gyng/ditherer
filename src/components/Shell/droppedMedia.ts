@@ -1,10 +1,12 @@
 import { assertProject } from "context/shareStateTypes";
+import { isProjectFile } from "utils/projectFile";
 
 /** What can be opened from a drag: a file, or a picture or link from another page. */
 export type Dropped = { file: File } | { url: string };
 
-const isProject = ({ name, type }: File) => type === "application/json" || /\.json$/i.test(name);
-const opens = (file: File) => /^(image|video)\//.test(file.type) || isProject(file);
+const isJson = ({ name, type }: File) => type === "application/json" || /\.json$/i.test(name);
+const opens = (file: File) =>
+  /^(image|video)\//.test(file.type) || isJson(file) || isProjectFile(file);
 
 /** Whether to take a drag, before the browser lets its content be read. */
 export const canDrop = ({ types }: DataTransfer) =>
@@ -40,10 +42,14 @@ const fetchMedia = async (url: string) => {
 type Handlers = {
   loadFile: (file: File) => void;
   importState: (json: string) => void;
+  openProject: (file: File) => Promise<void>;
   say: (message: string) => void;
 };
 
-export const openDropped = async (dropped: Dropped, { loadFile, importState, say }: Handlers) => {
+export const openDropped = async (
+  dropped: Dropped,
+  { loadFile, importState, openProject, say }: Handlers,
+) => {
   if ("url" in dropped) {
     try {
       loadFile(await fetchMedia(dropped.url));
@@ -52,7 +58,16 @@ export const openDropped = async (dropped: Dropped, { loadFile, importState, say
     }
     return;
   }
-  if (!isProject(dropped.file)) {
+  if (isProjectFile(dropped.file)) {
+    try {
+      await openProject(dropped.file);
+    } catch (cause) {
+      console.warn("Could not open the project:", cause);
+      say(cause instanceof Error ? cause.message : "That project could not be opened");
+    }
+    return;
+  }
+  if (!isJson(dropped.file)) {
     loadFile(dropped.file);
     return;
   }

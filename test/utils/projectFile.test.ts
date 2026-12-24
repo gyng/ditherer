@@ -1,0 +1,61 @@
+import { strToU8, zipSync } from "fflate";
+import { describe, expect, it } from "vitest";
+import type { Drawing } from "utils/drawings";
+import { fileNameOf, readProjectFile, writeProjectFile } from "utils/projectFile";
+
+const drawing: Drawing = {
+  id: "one",
+  saved: 1,
+  name: "pepper.png",
+  title: "My art",
+  href: "http://localhost/",
+  project: JSON.stringify({ v: 2, chain: [], y: [{ id: "layer", kind: "image" }] }, null, 2),
+  scale: 0.5,
+  outputScale: 2,
+  source: new Blob([new Uint8Array([1, 2, 3])], { type: "video/webm" }),
+  images: { "a-1": new Blob([new Uint8Array([4, 5])], { type: "image/png" }) },
+  thumbnail: null,
+};
+const asFile = (blob: Blob | Uint8Array) => new File([blob as BlobPart], "x.ditherer");
+const pack = (contents: object) =>
+  asFile(
+    zipSync({ "project.json": strToU8(JSON.stringify(contents)), source: new Uint8Array([1]) }),
+  );
+const bytes = async (blob: Blob) => [...new Uint8Array(await blob.arrayBuffer())];
+
+describe("a project file", () => {
+  it("has all that is needed to go on, under an id of its own", async () => {
+    const read = await readProjectFile(asFile(await writeProjectFile(drawing)));
+    expect(read).toMatchObject({
+      name: "pepper.png",
+      title: "My art",
+      project: drawing.project,
+      scale: 0.5,
+      outputScale: 2,
+    });
+    expect(read.id).not.toBe(drawing.id);
+    expect(read.source.type).toBe("video/webm");
+    expect(await bytes(read.source)).toEqual([1, 2, 3]);
+    expect(await bytes(read.images["a-1"])).toEqual([4, 5]);
+  });
+
+  it("refuses what is not one, and says why", async () => {
+    const project = { chain: [] };
+    await expect(readProjectFile(asFile(new Uint8Array([1, 2])))).rejects.toThrow("damaged");
+    await expect(readProjectFile(pack({ some: "zip" }))).rejects.toThrow("not a Ditherer project");
+    await expect(readProjectFile(pack({ ditherer: 99, project }))).rejects.toThrow("newer version");
+  });
+
+  it("takes only pictures and videos from a file, and sizes that make sense", async () => {
+    const read = await readProjectFile(
+      pack({ project: { chain: [] }, source: { type: "text/html" }, scale: 1e9 }),
+    );
+    expect(read.source.type).toBe("image/png");
+    expect(read.scale).toBe(1);
+  });
+
+  it("is named so that every system takes it", () => {
+    expect(fileNameOf('A/B: "C"?')).toBe("A B C.ditherer");
+    expect(fileNameOf("//")).toBe("Project.ditherer");
+  });
+});

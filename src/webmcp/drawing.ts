@@ -219,7 +219,7 @@ export const drawingTools = (bindings: WebMCPBindings, prefix: string): WebMCPTo
       name: `${prefix}newCanvas`,
       title: "Start an empty picture",
       description:
-        "Open an empty picture to draw on, in place of the one that is open. What was drawn on that stays in Recent drawings. Small sizes such as 64 by 64 suit pixel art.",
+        "Open an empty picture to draw on, in place of the one that is open. What was drawn on that stays in Projects. Small sizes such as 64 by 64 suit pixel art.",
       inputSchema: {
         type: "object",
         required: ["width", "height"],

@@ -175,7 +175,7 @@ test("shortcuts: Export, and changing one in Settings", async ({ page }) => {
     .click();
   // One that is taken is given up by the other.
   await page.keyboard.press("b");
-  await expect(dialog.getByRole("status")).toContainText("was for Brush");
+  await expect(dialog.getByRole("status")).toContainText("B from Brush");
   await dialog.getByRole("searchbox", { name: "Search shortcuts" }).fill("brush");
   await expect(
     dialog.getByRole("button", { name: "Brush: no shortcut", exact: true }),

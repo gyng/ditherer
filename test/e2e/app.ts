@@ -67,7 +67,7 @@ export const expectDrawn = (canvas: Locator) => expect.poll(() => isDrawn(canvas
 
 /** The name of the open file. Not shown on phones. */
 export const source = (page: Page) => page.locator('[data-tip="Open a file"]');
-export const fileInput = (page: Page) => page.getByLabel("Image or video file");
+export const fileInput = (page: Page) => page.getByLabel("Image, video or project file");
 export const sharedMedia = (page: Page) => new URL(page.url()).searchParams.get("testMedia");
 
 /** Opens the app on a bundled file, as "image:name" or "video:name", and waits for its result. */

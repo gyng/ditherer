@@ -58,7 +58,8 @@
       "action": "./",
       "accept": {
         "image/*": [".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif", ".bmp", ".svg"],
-        "video/*": [".mp4", ".webm", ".mov", ".m4v"]
+        "video/*": [".mp4", ".webm", ".mov", ".m4v"],
+        "application/x-ditherer": [".ditherer"]
       },
       "launch_type": "single-client"
     }

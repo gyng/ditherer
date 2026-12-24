@@ -58,6 +58,35 @@
   margin: 0 0 16px;
 }
 
+.save {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.save > input {
+  flex: 1;
+  min-width: 0;
+}
+
+.message:empty {
+  display: none;
+}
+
+.message {
+  margin: 0 0 16px;
+}
+
+.group {
+  margin: 0 0 8px;
+  font-size: inherit;
+  font-weight: 600;
+}
+
+section + section > .group {
+  margin-top: 24px;
+}
+
 .list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
@@ -71,7 +100,7 @@
   position: relative;
 }
 
-.item > :last-child {
+.more {
   position: absolute;
   top: 4px;
   right: 4px;
