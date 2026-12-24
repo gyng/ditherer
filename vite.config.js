@@ -3,6 +3,7 @@ import { configDefaults } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import { readFileSync } from "node:fs";
 import path from "path";
+import { serviceWorker } from "./scripts/service-worker-plugin.mjs";
 
 const repositoryRoot = import.meta.dirname;
 const filterPackageSource = path.resolve(repositoryRoot, "packages/ditherer-filters/src");
@@ -85,7 +86,7 @@ const inlineStyles = () => ({
 });
 
 export default defineConfig({
-  plugins: [react({ include: /\.(jsx|tsx)$/ }), inlineStyles()],
+  plugins: [react({ include: /\.(jsx|tsx)$/ }), inlineStyles(), serviceWorker()],
   css: {
     // Lightning CSS compiles CSS modules natively. postcss-modules re-inlined
     // every `composes ... from` target into each importing module.

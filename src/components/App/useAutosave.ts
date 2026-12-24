@@ -11,6 +11,7 @@ import {
   type Drawing,
   type DrawingEntry,
 } from "utils/drawings";
+import { isInstalled } from "@src/pwa/install";
 import { imagesOf } from "utils/layers";
 import { keepLayerImage, layerImageBlob } from "utils/layerImages";
 
@@ -130,6 +131,8 @@ export const useAutosave = ({
       knownRef.current = drawing.saved;
       setDrawingOfTab(keptId);
       savedRef.current = changes;
+      // Or the browser may delete them when space is short. Some ask, which an installed app may.
+      if (isInstalled()) void navigator.storage?.persist?.().catch(() => {});
       if (!isPending()) noteUnsaved(null);
     };
     savingRef.current = savingRef.current.then(run).then(

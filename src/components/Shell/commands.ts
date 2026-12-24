@@ -11,6 +11,7 @@ import { formatFrameRate } from "utils/frameTiming";
 import { canCaptureScreen, isLiveVideo } from "utils/liveVideo";
 import { markEnd, markStart } from "utils/marks";
 import { shortcutLabel, useShortcuts } from "utils/shortcuts";
+import { useInstall } from "@src/pwa/install";
 import type { Frames } from "components/LayerTools/useFrames";
 import type { LayerTools } from "components/LayerTools/useLayerTools";
 import type { ShellApp } from "./types";
@@ -129,6 +130,7 @@ export const useCommands = (shell: Shell): Command[] => {
   const { app, editor, tools, frames } = shell;
   const { media, compare, canvas, history } = app;
   const [hasGL] = useState(glAvailable);
+  const install = useInstall();
   const length = state.video?.duration ?? 0;
   const duration = Number.isFinite(length) ? length : 0;
   const now = () => state.video?.currentTime ?? 0;
@@ -615,6 +617,17 @@ export const useCommands = (shell: Shell): Command[] => {
       keywords: `appearance palette color skin ${THEMES.map((theme) => theme.label).join(" ")}`,
       run: () => shell.openDialog("settings"),
     },
+    ...(install
+      ? [
+          {
+            id: "install",
+            group: "Settings" as const,
+            label: "Install app",
+            keywords: "pwa offline desktop home screen download",
+            run: install,
+          },
+        ]
+      : []),
     {
       id: "shortcuts",
       group: "Settings",

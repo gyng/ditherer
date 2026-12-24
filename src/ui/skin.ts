@@ -43,4 +43,11 @@ export const applyTheme = (theme: string) => {
   const root = document.documentElement;
   root.dataset.skin = THEMES.find((option) => option.value === theme)?.skin ?? "modern";
   root.dataset.theme = theme;
+  // The title bar of the installed app, and that of a phone's browser, which index.html sets for
+  // light and dark.
+  const color = theme === DEFAULT_THEME ? "" : getComputedStyle(document.body).backgroundColor;
+  for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) {
+    meta.dataset.own ??= meta.content;
+    meta.content = color || meta.dataset.own;
+  }
 };

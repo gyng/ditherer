@@ -45,7 +45,8 @@ import { useDockBottom } from "./useDockBottom";
 import { isTyping, useShortcutKeys } from "./useShortcutKeys";
 import { withViewTransition } from "@src/ui/viewTransition";
 import { useContextMenu } from "@src/ui";
-import { canDrop, openDropped, readDrop } from "./droppedMedia";
+import { canDrop, openDropped, readDrop, type Dropped } from "./droppedMedia";
+import { useLaunchedFiles } from "@src/pwa/useLaunchedFiles";
 import { useSlowed, useSteady, useSteadyTree } from "@src/hooks/useSteady";
 import { StageMenu } from "./StageMenu";
 import { useZoom } from "./useZoom";
@@ -75,6 +76,14 @@ const Shell = ({ app }: { app: ShellApp }) => {
   const [timings, setTimings] = useState(() => localStorage.getItem(TIMINGS_KEY) === "on");
   const [panel, setPanel] = useState<Exclude<Panel, "mixer"> | null>("filters");
   const [dialog, setDialog] = useState<ShellDialog | null>(null);
+  useEffect(() => {
+    // From the menu of the installed app's icon.
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("new")) return;
+    url.searchParams.delete("new");
+    history.replaceState(null, "", url);
+    setDialog("new-canvas");
+  }, []);
   const [looksQuery, setLooksQuery] = useState("");
   const [dropping, setDropping] = useState(false);
   const { notice } = noticed;
@@ -168,6 +177,13 @@ const Shell = ({ app }: { app: ShellApp }) => {
   const stageMenu = useContextMenu<null>();
   const zoom = useZoom();
   const frames = useFrames();
+  const openAny = (dropped: Dropped) =>
+    void openDropped(dropped, {
+      loadFile: media.loadFile,
+      importState: actions.importState,
+      say: setNotice,
+    });
+  useLaunchedFiles(Boolean(state.inputImage) && !media.loading, (file) => openAny({ file }));
   const commands = useSteadyTree(
     useCommands({
       zoom,
@@ -383,11 +399,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
         setDropping(false);
         const dropped = readDrop(event.dataTransfer);
         if (!dropped) return;
-        void openDropped(dropped, {
-          loadFile: media.loadFile,
-          importState: actions.importState,
-          say: setNotice,
-        });
+        openAny(dropped);
       }}
     >
       <main className={s.stage} data-part="stage" aria-label="Image">

@@ -67,6 +67,8 @@ export default defineConfig({
   },
   use: {
     baseURL: serverUrl,
+    // Every test would fetch the whole app for it. pwa.spec.ts turns it on.
+    serviceWorkers: "block",
     headless: true,
     launchOptions: {
       executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,

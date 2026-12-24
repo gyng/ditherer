@@ -38,5 +38,45 @@
     }
   ],
   "id": "/ditherer/",
-  "categories": ["photo", "entertainment"]
+  "categories": ["photo", "entertainment"],
+  "scope": "./",
+  "shortcuts": [
+    {
+      "name": "New canvas",
+      "url": "./?new",
+      "icons": [
+        {
+          "src": "icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ],
+  "file_handlers": [
+    {
+      "action": "./",
+      "accept": {
+        "image/*": [".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif", ".bmp", ".svg"],
+        "video/*": [".mp4", ".webm", ".mov", ".m4v"]
+      },
+      "launch_type": "single-client"
+    }
+  ],
+  "launch_handler": {
+    "client_mode": "navigate-new"
+  },
+  "share_target": {
+    "action": "./share",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "files": [
+        {
+          "name": "file",
+          "accept": ["image/*", "video/*"]
+        }
+      ]
+    }
+  }
 }

@@ -11,6 +11,7 @@ import App from "components/App";
 import { CrashBoundary } from "components/CrashScreen";
 import { FilterProvider } from "context/FilterContext";
 import { PALETTE, THEMES } from "@gyng/ditherer-filters";
+import { keepForOffline } from "@src/pwa/install";
 
 // Load localStorage palettes
 Object.values(localStorage).forEach((json) => {
@@ -36,6 +37,7 @@ declare global {
 }
 
 window.bootProgress?.(0.9);
+keepForOffline();
 
 /** Takes the loading screen away once the app is on the page. */
 const Started = () => {
