@@ -32,7 +32,11 @@ import { Stage } from "./Stage";
 import { Transport } from "./Transport";
 import { Wordmark } from "./Wordmark";
 import type { ShellApp } from "./types";
+import { onLayerImage } from "utils/layerImages";
+import { NewCanvasDialog } from "./NewCanvasDialog";
+import { ShortcutsDialog } from "./ShortcutsDialog";
 import { useDockBottom } from "./useDockBottom";
+import { useShortcutKeys } from "./useShortcutKeys";
 import { withViewTransition } from "@src/ui/viewTransition";
 import { useContextMenu } from "@src/ui";
 import { canDrop, openDropped, readDrop } from "./droppedMedia";
@@ -53,7 +57,9 @@ const NOTICE_MS = 3000;
 const Shell = ({ app }: { app: ShellApp }) => {
   const { state, actions } = useFilter();
   const editor = useChainEditor();
-  const tools = useLayerTools();
+  const tools = useLayerTools(state.inputImage);
+  const toolsRef = useRef(tools);
+  toolsRef.current = tools;
   const { media, exporting, menu, canvas } = app;
   const [view, setView] = useState<ShellView>(() =>
     localStorage.getItem(VIEW_KEY) === "side" ? "side" : "output",
@@ -142,7 +148,6 @@ const Shell = ({ app }: { app: ShellApp }) => {
   const commands = useSteadyTree(
     useCommands({
       zoom,
-      tools,
       actualSize: () => {
         if (state.inputImage && shown?.width) zoom.to(actualSize(state.inputImage, shown, zoom));
       },
@@ -158,6 +163,19 @@ const Shell = ({ app }: { app: ShellApp }) => {
       timings,
       setTimings,
       openDialog: setDialog,
+      tools,
+      paste: () => {
+        const read = navigator.clipboard?.read?.() ?? Promise.reject(new Error("unavailable"));
+        read
+          .then(async (items) => {
+            for (const item of items) {
+              const type = item.types.find((one) => one.startsWith("image/"));
+              if (type) return takePicture(await item.getType(type));
+            }
+            setNotice("There is no picture on the clipboard");
+          })
+          .catch(() => setNotice("This browser does not allow that. Use the paste shortcut"));
+      },
       copyLink,
       copyImage,
       shareTo: {
@@ -166,6 +184,61 @@ const Shell = ({ app }: { app: ShellApp }) => {
       },
       fitInput: () => media.fitInput(spaceRef.current),
     }),
+  );
+
+  const drawing = Boolean(state.inputImage) && (tools.open || panel === "layers");
+  /** On the open picture while drawing on it, or in its place. */
+  const takePicture = (blob: Blob) => {
+    if (!drawing) {
+      const kind = blob.type.split("/")[1] || "png";
+      media.loadFile(
+        blob instanceof File && blob.name
+          ? blob
+          : new File([blob], `pasted-image.${kind}`, { type: blob.type }),
+      );
+      return;
+    }
+    tools.addImage(blob).then(
+      (added) => setNotice(added ? "Added as a layer" : "There is no room for more layers"),
+      () => setNotice("Could not read that picture"),
+    );
+  };
+  const takePictureRef = useRef(takePicture);
+  takePictureRef.current = takePicture;
+  useEffect(() => {
+    if (!drawing) return;
+    // Before the listener that opens it as a new picture.
+    const onPaste = (event: ClipboardEvent) => {
+      const file = [...(event.clipboardData?.files ?? [])].find(({ type }) =>
+        type.startsWith("image/"),
+      );
+      if (!file || document.querySelector('[data-part="dialog"][aria-modal="true"]')) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      takePictureRef.current(file);
+    };
+    window.addEventListener("paste", onPaste, true);
+    return () => window.removeEventListener("paste", onPaste, true);
+  }, [drawing]);
+
+  useShortcutKeys([
+    ...commands,
+    { id: "menu", group: "Edit", label: "Menu", run: () => openMenu(true) },
+  ]);
+
+  // The pictures of a project are read after its layers, which then need drawing again.
+  useEffect(
+    () =>
+      onLayerImage((id) => {
+        const { layers } = toolsRef.current;
+        if (!layers.some((layer) => layer.kind === "image" && layer.image === id)) return;
+        actions.setLayers(
+          layers.map((layer) =>
+            layer.kind === "image" && layer.image === id ? { ...layer } : layer,
+          ),
+        );
+      }),
+    [actions],
   );
 
   const openMenu = (open: boolean, start: string | null = null) => {
@@ -222,8 +295,9 @@ const Shell = ({ app }: { app: ShellApp }) => {
         return;
       }
       // Docked over the column, it would hide what was asked for.
+      const covered = audio.editing || dialog === "settings";
       if (dialog === "settings") closeDialog();
-      setPanel(audio.editing || next !== panel ? next : null);
+      setPanel(covered || next !== panel ? next : null);
     },
   }).open;
   const areas = tools.layers.filter(({ kind }) => kind === "area");
@@ -294,6 +368,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
               tools={tools}
               chain={state.chain}
               picture={editor.inputCanvas}
+              onAddPicture={takePicture}
               onOpenFilters={() => {
                 // The button that was pressed goes away with the list.
                 flushSync(() => setPanel("filters"));
@@ -434,6 +509,20 @@ const Shell = ({ app }: { app: ShellApp }) => {
       ) : null}
       {dialog === "save" ? <SaveChainDialog editor={editor} onClose={closeDialog} /> : null}
       {dialog === "cycle" ? <CycleDialog editor={editor} onClose={closeDialog} /> : null}
+      {dialog === "new-canvas" ? (
+        <NewCanvasDialog
+          color={tools.color}
+          picture={state.inputImage}
+          onClose={closeDialog}
+          onCreate={({ keepFilters, ...canvasOf }) => {
+            closeDialog();
+            media.newCanvas(canvasOf);
+            if (!keepFilters) editor.clear();
+            tools.take(Math.max(canvasOf.width, canvasOf.height) <= 128 ? "pencil" : "brush");
+          }}
+        />
+      ) : null}
+      {dialog === "shortcuts" ? <ShortcutsDialog onClose={closeDialog} /> : null}
       {dialog === "import" ? <ImportDialog onClose={closeDialog} /> : null}
       {dialog === "json" ? (
         <CopyDialog
@@ -443,7 +532,12 @@ const Shell = ({ app }: { app: ShellApp }) => {
         />
       ) : null}
       {dialog === "settings" ? (
-        <SettingsDialog app={app} onAbout={() => setDialog("about-agents")} onClose={closeDialog} />
+        <SettingsDialog
+          app={app}
+          onAbout={() => setDialog("about-agents")}
+          onShortcuts={() => setDialog("shortcuts")}
+          onClose={closeDialog}
+        />
       ) : null}
       {dialog === "about-agents" ? (
         <AgentsDialog status={app.webMCPStatus} onClose={closeDialog} />

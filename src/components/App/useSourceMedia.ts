@@ -159,6 +159,29 @@ export const useSourceMedia = ({
     ],
   );
 
+  /** Opens an empty picture. What was painted on the last one goes with it. */
+  const newCanvas = useCallback(
+    ({ width, height, color }: { width: number; height: number; color: string | null }) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext("2d");
+      if (context && color) {
+        context.fillStyle = color;
+        context.fillRect(0, 0, width, height);
+      }
+      setInputLoadError(null);
+      pendingLoadedMediaFilterRef.current = true;
+      currentInputIsRandomTestVideoRef.current = false;
+      actions.loadImage(canvas);
+      forgetLayers();
+      actions.setScale(1);
+      setInputFilename("Canvas");
+      syncSharedTestMediaUrl(null);
+    },
+    [actions, forgetLayers],
+  );
+
   useEffect(() => {
     const onPaste = (event: ClipboardEvent) => {
       const clipboardData = event.clipboardData;
@@ -452,6 +475,7 @@ export const useSourceMedia = ({
     loadRandomTestVideo,
     getNextRandomTestVideoSrc,
     copyOutputToInput,
+    newCanvas,
     showLive,
     captureLive,
     stopLive,

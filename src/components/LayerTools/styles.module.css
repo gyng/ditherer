@@ -140,11 +140,52 @@
   scale: 0.88;
 }
 
-.size {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.brushSettings {
+  width: 264px;
+  max-width: 100%;
   padding: 4px 8px;
+}
+
+.tips {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+
+.tip {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 4px 2px;
+  border-radius: var(--ui-radius);
+  color: var(--ui-mute);
+  font-size: 12px;
+}
+
+.tip:hover {
+  color: var(--ui-fg);
+}
+
+.tip[aria-pressed="true"] {
+  background: var(--ui-fill);
+  box-shadow: inset 0 0 0 1px var(--ui-fg);
+  color: var(--ui-fg);
+}
+
+.sample {
+  display: block;
+  width: 100%;
+  height: 28px;
+}
+
+.sample[data-tall="true"] {
+  height: 72px;
+  margin-top: 8px;
+}
+
+.hint {
+  margin: 4px 0 8px;
+  color: var(--ui-mute);
 }
 
 .panel {
@@ -285,6 +326,8 @@
 .draw {
   position: absolute;
   inset: 0;
+  /* A white picture would have no edge on a white page. */
+  outline: 1px solid var(--ui-line);
   cursor: none;
   touch-action: none;
 }
@@ -316,6 +359,54 @@
   translate: -50% -50%;
   opacity: 0;
   pointer-events: none;
+}
+
+.cursor[data-square="true"] {
+  border-radius: 0;
+}
+
+/* Lines on the edges of the picture's pixels, dark and light so that they show on any color. */
+.grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgb(128 128 128 / 0.35) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(128 128 128 / 0.35) 1px, transparent 1px);
+  pointer-events: none;
+  animation: grid-in calc(var(--ui-quick) * 2) var(--ui-ease);
+}
+
+@keyframes grid-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.axis {
+  position: absolute;
+  background: repeating-linear-gradient(var(--along), #fff 0 5px, rgb(0 0 0 / 0.7) 5px 10px);
+  pointer-events: none;
+  animation: axis-in calc(var(--ui-quick) * 2.5) var(--ui-spring);
+}
+
+.axis[data-axis="across"] {
+  --along: to bottom;
+
+  inset: 0 auto 0 50%;
+  width: 1px;
+}
+
+.axis[data-axis="down"] {
+  --along: to right;
+
+  inset: 50% 0 auto;
+  height: 1px;
+}
+
+@keyframes axis-in {
+  from {
+    scale: 0;
+  }
 }
 
 .draw:hover .cursor {

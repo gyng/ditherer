@@ -1,6 +1,7 @@
 import { useEffect, useRef, type KeyboardEvent, type PointerEvent } from "react";
 import { animate, createSpring, hasMotion } from "@src/ui/spring";
-import { textAt, textBox, type Layer, type Stroke } from "utils/layers";
+import { boxOf, objectAt, type Layer, type Stroke } from "utils/layers";
+import { firstOf } from "utils/brushes";
 import type { LayerTools, Tool } from "./useLayerTools";
 import s from "./styles.module.css";
 
@@ -9,7 +10,12 @@ const SPACING = 1.5;
 /** Of an area where it is shown by itself, as in the list of layers. */
 const AREA_COLOR = "#808080";
 const IS_MAC = /Mac/.test(navigator.platform);
-const round = (value: number) => Math.round(value * 10_000) / 10_000;
+const round = (value: number) => Math.round(value * 1e5) / 1e5;
+/** Lines between pixels show once those are this large on screen. */
+const GRID_FROM = 7;
+
+const press01 = ({ pressure }: { pressure: number }) =>
+  Math.round(Math.max(0.05, pressure) * 100) / 100;
 
 type Held = {
   pointerId: number;
@@ -20,12 +26,27 @@ type Held = {
 };
 
 /** Lies over the picture and takes the pointer while the tools are open. */
-export const DrawSurface = ({ tools, aspect }: { tools: LayerTools; aspect: number }) => {
+export const DrawSurface = ({
+  tools,
+  aspect,
+  grid,
+  cell,
+  onPick,
+}: {
+  tools: LayerTools;
+  aspect: number;
+  /** How many pixels the picture is wide and high, and how large one is on screen. */
+  grid: [number, number];
+  cell: number;
+  /** Takes the color of a place. */
+  onPick: (x: number, y: number) => void;
+}) => {
   const surfaceRef = useRef<HTMLDivElement>(null);
   const cursorRef = useRef<HTMLSpanElement>(null);
   const heldRef = useRef<Held | null>(null);
   const frameRef = useRef(0);
-  const { tool, layers, active, size, color, finish } = tools;
+  const { tool, layers, active, color, finish, brush, inPixels } = tools;
+  const size = inPixels ? tools.pixels / grid[0] : tools.size;
   const blocked = tool === "area" && !tools.areaId && !tools.canAddArea;
   const paints = tool !== "move" && tool !== "text" && !blocked;
 
@@ -89,19 +110,45 @@ export const DrawSurface = ({ tools, aspect }: { tools: LayerTools; aspect: numb
     return held;
   };
 
+  /** Only what the tip in hand makes use of. */
+  const tipOf = (kind: Stroke["kind"]): Partial<Stroke> => {
+    if (kind === "eraser")
+      return tools.eraserTip === "round" || tools.eraserTip === "pixel"
+        ? {}
+        : { tip: tools.eraserTip };
+    if (kind !== "brush") return {};
+    const { tip, opacity, load, mix, density } = brush;
+    return {
+      ...(tip === "round" ? {} : { tip }),
+      ...(opacity < 1 ? { opacity } : {}),
+      ...(tip === "oil" ? { load, mix } : {}),
+      ...(tip === "spray" || tip === "chalk" ? { density } : {}),
+      ...(tip === "round" ? {} : { seed: Math.floor(Math.random() * 1e6) }),
+    };
+  };
+
   const startStroke = (event: PointerEvent, held: Exclude<Tool, "move" | "text">) => {
     const target = tools.paintTarget(held);
     const kind: Stroke["kind"] = held === "area" ? "brush" : held;
     if (!target) return;
     const { x, y, box } = placeOf(event);
-    const sticker = kind === "sticker";
+    const sticker = kind === "sticker" || kind === "fill";
     const shape = kind === "line" || kind === "box";
     const look = {
-      ...(finish && kind !== "eraser" && target.kind === "paint" ? { finish } : {}),
-      ...(sticker ? { shape: tools.shape, turn: round((Math.random() - 0.5) * 0.7) } : {}),
+      ...(finish && kind !== "eraser" && kind !== "fill" && target.kind === "paint"
+        ? { finish }
+        : {}),
+      ...(target.kind === "paint" && !inPixels ? tipOf(kind) : {}),
+      ...(target.kind === "paint" && inPixels ? { grid } : {}),
+      ...(kind === "sticker"
+        ? { shape: tools.shape, turn: round((Math.random() - 0.5) * 0.7) }
+        : {}),
     };
     const start = [round(x - target.x), round(y - target.y)];
     let points = shape ? [...start, ...start] : start;
+    // A mouse has none, and gives the same number throughout.
+    let pressure =
+      event.pointerType === "pen" && !shape && !sticker && !inPixels ? [press01(event)] : null;
     let last = event as { clientX: number; clientY: number };
     const update = () => {
       if (heldRef.current)
@@ -110,6 +157,7 @@ export const DrawSurface = ({ tools, aspect }: { tools: LayerTools; aspect: numb
           color: target.kind === "area" ? AREA_COLOR : color,
           size,
           points,
+          ...(pressure && target.kind === "paint" ? { pressure } : {}),
           ...look,
         });
       show();
@@ -124,19 +172,21 @@ export const DrawSurface = ({ tools, aspect }: { tools: LayerTools; aspect: numb
         for (const step of steps.length > 0 ? steps : [native]) {
           if (
             !shape &&
+            !inPixels &&
             Math.hypot(step.clientX - last.clientX, step.clientY - last.clientY) < SPACING
           )
             continue;
           last = step;
           const place = placeOf(step);
           let end = [place.x - target.x, place.y - target.y];
-          if (shape && step.shiftKey) {
+          const straightens = shape || (step.shiftKey && !sticker);
+          if (straightens && step.shiftKey) {
             // A square, or a line that is level, upright or halfway between.
             const across = (end[0] - start[0]) * box.width;
             const down = (end[1] - start[1]) * box.height;
             const most = Math.max(Math.abs(across), Math.abs(down));
             const straight =
-              kind === "line" && Math.min(Math.abs(across), Math.abs(down)) < most * 0.41;
+              kind !== "box" && Math.min(Math.abs(across), Math.abs(down)) < most * 0.41;
             const flat = straight && Math.abs(across) > Math.abs(down);
             end = [
               start[0] + (straight && !flat ? 0 : (Math.sign(across) * most) / box.width),
@@ -145,7 +195,13 @@ export const DrawSurface = ({ tools, aspect }: { tools: LayerTools; aspect: numb
           }
           // Until it is let go of, a sticker follows the pointer.
           if (sticker) points = end.map(round);
-          else points = shape ? [...start, ...end.map(round)] : [...points, ...end.map(round)];
+          else if (straightens) {
+            points = [...start, ...end.map(round)];
+            if (pressure) pressure = [pressure[0], press01(step)];
+          } else {
+            points = [...points, ...end.map(round)];
+            if (pressure) pressure = [...pressure, press01(step)];
+          }
         }
         update();
       },
@@ -183,14 +239,18 @@ export const DrawSurface = ({ tools, aspect }: { tools: LayerTools; aspect: numb
     if (event.ctrlKey && IS_MAC) return;
     if (document.querySelector('[role="menu"][data-state="open"]')) return;
     const { x, y, box } = placeOf(event);
-    const text = textAt(layers, x, y, box.width, box.height);
+    if (event.altKey && paints) {
+      onPick(x, y);
+      return;
+    }
+    const object = objectAt(layers, x, y, box.width, box.height);
     if (blocked) return;
     if (paints) {
       press(0.8);
       startStroke(event, tool);
-    } else if (text) {
-      tools.choose(text.id);
-      startMove(event, text);
+    } else if (object && (tool === "move" || object.kind === "text")) {
+      tools.choose(object.id);
+      startMove(event, object);
     } else if (tool === "text") {
       // Otherwise the press would take focus from the field that opens.
       event.preventDefault();
@@ -232,8 +292,8 @@ export const DrawSurface = ({ tools, aspect }: { tools: LayerTools; aspect: numb
 
   // Any size gives the same shares.
   const chosen =
-    active?.kind === "text" && !active.hidden && !paints
-      ? textBox(active, 1000, 1000 / aspect)
+    (active?.kind === "text" || active?.kind === "image") && !active.hidden && !paints
+      ? boxOf(active, 1000, 1000 / aspect)
       : null;
   return (
     <div
@@ -251,7 +311,12 @@ export const DrawSurface = ({ tools, aspect }: { tools: LayerTools; aspect: numb
       onPointerMove={(event) => {
         const cursor = cursorRef.current;
         if (cursor && event.pointerType === "mouse") {
-          const { x, y } = placeOf(event);
+          const place = placeOf(event);
+          // Over the squares that a press would color.
+          const snap = (share: number, count: number) =>
+            (firstOf(Math.floor(share * count), tools.pixels) + tools.pixels / 2) / count;
+          const x = inPixels ? snap(place.x, grid[0]) : place.x;
+          const y = inPixels ? snap(place.y, grid[1]) : place.y;
           cursor.style.left = `${x * 100}%`;
           cursor.style.top = `${y * 100}%`;
         }
@@ -265,6 +330,15 @@ export const DrawSurface = ({ tools, aspect }: { tools: LayerTools; aspect: numb
       onLostPointerCapture={onPointerEnd}
       onKeyDown={onKeyDown}
     >
+      {inPixels && cell >= GRID_FROM ? (
+        <span
+          className={s.grid}
+          style={{ backgroundSize: `${100 / grid[0]}% ${100 / grid[1]}%` }}
+          aria-hidden="true"
+        />
+      ) : null}
+      {tools.mirror.across && paints ? <span className={s.axis} data-axis="across" /> : null}
+      {tools.mirror.down && paints ? <span className={s.axis} data-axis="down" /> : null}
       {chosen ? (
         <span
           className={s.chosen}
@@ -280,7 +354,8 @@ export const DrawSurface = ({ tools, aspect }: { tools: LayerTools; aspect: numb
         <span
           ref={cursorRef}
           className={s.cursor}
-          style={{ width: `${size * 100}%` }}
+          data-square={inPixels || (tool === "brush" && brush.tip === "square")}
+          style={{ width: `${(tool === "fill" ? 0 : size) * 100}%` }}
           aria-hidden="true"
         />
       ) : null}

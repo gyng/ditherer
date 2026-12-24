@@ -73,6 +73,11 @@ into controls, including palettes, colours, curves and threshold previews.
   (`src/utils/layers.ts`), onto the input canvas and onto each frame of an export. Undo steps and
   project files have them, links and looks do not. Glitter, stickers and frames (`src/utils/bling.ts`)
   loop in one second
+- Brushes are in `src/utils/brushes.ts` and `oilPaint.ts`. A stroke is painted again on undo, resize and
+  export, so it must look the same each time: take chance from `seeded(stroke.seed)`, never `Math.random`
+- `src/utils/shortcuts.ts` — every keyboard shortcut. One runs the command with the same id, through
+  `Shell/useShortcutKeys`; do not add other key listeners for commands. `Shell/ShortcutsDialog` changes them
+- `Shell/NewCanvasDialog` — an empty picture. While drawing, a pasted picture becomes a layer (`src/utils/layerImages.ts`)
 - `src/webmcp/` — the tools browser agents use (`npm run test:e2e:webmcp`, Chrome 159+). Return a failure as
   `{ error }`: Chrome does not pass on what a thrown error says
 - `ContextMenu` (`src/ui`) — right-click menus; `Shell/StageMenu` is the picture's

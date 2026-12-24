@@ -135,6 +135,11 @@ export const Stage = ({
     [onShown, size.width, output.width, output.height],
   );
 
+  // As the filters get the picture.
+  const grid: [number, number] = [
+    Math.max(1, Math.round((state.inputImage?.width ?? 1) * state.scale)),
+    Math.max(1, Math.round((state.inputImage?.height ?? 1) * state.scale)),
+  ];
   const style: CSSProperties = {
     width: size.width,
     height: size.height,
@@ -299,7 +304,27 @@ export const Stage = ({
           <AreaGlow chosen={tools.areaId ? tools.active : null} pointed={tools.pointed} />
         ) : null}
         {tools.open && state.inputImage && !original && !canvas.fullscreen ? (
-          <DrawSurface tools={tools} aspect={size.width / Math.max(1, size.height)} />
+          <DrawSurface
+            tools={tools}
+            aspect={size.width / Math.max(1, size.height)}
+            grid={grid}
+            cell={size.width / grid[0]}
+            onPick={(x, y) => {
+              const result = canvas.outputRef.current;
+              const pixel = result
+                ?.getContext("2d")
+                ?.getImageData(
+                  Math.min(result.width - 1, Math.max(0, Math.floor(x * result.width))),
+                  Math.min(result.height - 1, Math.max(0, Math.floor(y * result.height))),
+                  1,
+                  1,
+                ).data;
+              if (pixel?.[3])
+                tools.setColor(
+                  `#${[...pixel.slice(0, 3)].map((part) => part.toString(16).padStart(2, "0")).join("")}`,
+                );
+            }}
+          />
         ) : null}
         {mark ? (
           <span

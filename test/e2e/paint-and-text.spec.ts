@@ -233,7 +233,7 @@ test("a video is exported with its paint", async ({ page }) => {
   await tools.getByRole("button", { name: /^Color/ }).click();
   await page.getByRole("textbox", { name: "Color hex" }).fill("#00ff00");
   await page.keyboard.press("Escape");
-  await tools.getByRole("button", { name: "Brush size" }).click();
+  await tools.getByRole("button", { name: "Brush settings" }).click();
   await page.getByRole("slider", { name: "Brush size" }).press("End");
   await page.keyboard.press("Escape");
   // From beside the toolbar.

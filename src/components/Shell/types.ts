@@ -30,6 +30,7 @@ export interface ShellApp {
     dismissError: () => void;
     fileInputRef: RefObject<HTMLInputElement | null>;
     loadFile: (file?: File | null) => void;
+    newCanvas: (canvas: { width: number; height: number; color: string | null }) => void;
     images: MediaOption[];
     videos: MediaOption[];
     loadImage: (src: string) => void;

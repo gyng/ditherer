@@ -1,22 +1,31 @@
 import { useEffect, useRef, useState } from "react";
-import { Button, Field, IconButton, Popover, Select, type IconName } from "@src/ui";
+import { Button, Field, IconButton, Popover, Select, Switch, type IconName } from "@src/ui";
 import { PickColor } from "@src/ui/controls/ColorControl";
 import { RangeControl } from "@src/ui/controls/RangeControl";
 import { SHAPES, type Finish, type Shape } from "utils/bling";
-import { FONTS, type TextFont, type TextLayer } from "utils/layers";
+import { ariaKeys, shortcutLabel, useShortcuts } from "utils/shortcuts";
+import { boxOf, FONTS, type ImageLayer, type TextFont, type TextLayer } from "utils/layers";
+import { BrushSettings } from "./BrushSettings";
 import type { LayerTools as Tools, Tool } from "./useLayerTools";
 import s from "./styles.module.css";
 
 const TOOLS: { tool: Tool; icon: IconName; label: string }[] = [
   { tool: "move", icon: "move", label: "Move" },
   { tool: "brush", icon: "brush", label: "Brush" },
+  { tool: "pencil", icon: "pencil", label: "Pencil" },
   { tool: "area", icon: "areaBrush", label: "Filter brush" },
   { tool: "eraser", icon: "eraser", label: "Eraser" },
+  { tool: "fill", icon: "fill", label: "Fill" },
   { tool: "line", icon: "line", label: "Line" },
   { tool: "box", icon: "box", label: "Rectangle" },
   { tool: "text", icon: "text", label: "Text" },
   { tool: "sticker", icon: "sticker", label: "Stickers" },
 ];
+
+const withKey = (label: string, id: string) => {
+  const key = shortcutLabel(id);
+  return key ? `${label} (${key})` : label;
+};
 
 const FONT_OPTIONS = Object.entries(FONTS).map(([value, { label }]) => ({ value, label }));
 
@@ -57,6 +66,37 @@ const TextSettings = ({ layer, tools }: { layer: TextLayer; tools: Tools }) => {
     </div>
   );
 };
+
+const ImageSettings = ({ layer, tools }: { layer: ImageLayer; tools: Tools }) => (
+  <div className={s.text}>
+    <Field label="Size">
+      <RangeControl
+        label="Size"
+        value={Math.round(layer.size * 100)}
+        min={1}
+        max={300}
+        onChange={(percent) => {
+          // From its middle, so that it stays where it is.
+          const size = percent / 100;
+          const { width, height } = boxOf(layer, 1, tools.shapeOfPicture);
+          const grown = size / layer.size;
+          tools.change(layer.id, {
+            size,
+            x: layer.x + (width - width * grown) / 2,
+            y: layer.y + (height - height * grown) / 2,
+          });
+        }}
+      />
+    </Field>
+    <Field label="Sharp pixels">
+      <Switch
+        label="Sharp pixels"
+        checked={Boolean(layer.sharp)}
+        onChange={(sharp) => tools.change(layer.id, { sharp })}
+      />
+    </Field>
+  </div>
+);
 
 const FINISHES: { value: Finish | null; label: string }[] = [
   { value: null, label: "Plain" },
@@ -100,9 +140,11 @@ const StickerSettings = ({ tools }: { tools: Tools }) => (
 /** Floats at the top left of the stage: one button until it is opened. */
 export const LayerTools = ({ tools }: { tools: Tools }) => {
   const { open, tool, color } = tools;
+  // The tips name the keys.
+  useShortcuts();
   const toggleRef = useRef<HTMLButtonElement>(null);
   const [sizing, setSizing] = useState(false);
-  const sizeLabel = tool === "sticker" ? "Sticker size" : "Brush size";
+  const sizeLabel = tool === "sticker" ? "Sticker size" : "Brush settings";
   const wasOpenRef = useRef(open);
   useEffect(() => {
     // What had the focus went away with the tools.
@@ -128,7 +170,7 @@ export const LayerTools = ({ tools }: { tools: Tools }) => {
       >
         <IconButton
           ref={toggleRef}
-          icon={open ? "close" : "pencil"}
+          icon={open ? "close" : "brush"}
           label={open ? "Close paint and text" : "Paint and text"}
           aria-expanded={open}
           onClick={() => tools.setOpen(!open)}
@@ -142,7 +184,8 @@ export const LayerTools = ({ tools }: { tools: Tools }) => {
                 label={label}
                 {...(one === "area" && !tools.canAddArea && !tools.areaId
                   ? { tip: "No room for more filters or layers" }
-                  : {})}
+                  : { tip: withKey(label, `tool-${one}`) })}
+                aria-keyshortcuts={ariaKeys(`tool-${one}`)}
                 className={s.tool}
                 aria-pressed={tool === one}
                 disabled={one === "area" && !tools.canAddArea && !tools.areaId}
@@ -192,22 +235,14 @@ export const LayerTools = ({ tools }: { tools: Tools }) => {
                 >
                   <i
                     style={{
-                      width: `${Math.min(18, 3 + tools.size * (tool === "sticker" ? 40 : 100))}px`,
+                      width: `${Math.min(18, tools.inPixels ? 2 + tools.pixels : 3 + tools.size * (tool === "sticker" ? 40 : 100))}px`,
+                      ...(tools.inPixels ? { borderRadius: 0 } : {}),
                     }}
                   />
                 </button>
               }
             >
-              <div className={s.size}>
-                <RangeControl
-                  label={sizeLabel}
-                  value={Math.round(tools.size * 1000) / 10}
-                  min={0.2}
-                  max={tool === "sticker" ? 60 : 20}
-                  step={0.2}
-                  onChange={(size) => tools.setSize(Math.max(0.002, size / 100))}
-                />
-              </div>
+              <BrushSettings tools={tools} />
             </Popover>
           </div>
         ) : null}
@@ -220,6 +255,11 @@ export const LayerTools = ({ tools }: { tools: Tools }) => {
       {open && (tool === "text" || tool === "move") && tools.active?.kind === "text" ? (
         <div className={s.panel} data-part="surface" role="group" aria-label="Text settings">
           <TextSettings key={tools.active.id} layer={tools.active} tools={tools} />
+        </div>
+      ) : null}
+      {open && tool === "move" && tools.active?.kind === "image" ? (
+        <div className={s.panel} data-part="surface" role="group" aria-label="Image settings">
+          <ImageSettings layer={tools.active} tools={tools} />
         </div>
       ) : null}
     </div>

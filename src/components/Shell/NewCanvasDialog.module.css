@@ -1,0 +1,61 @@
+.sizes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.size {
+  display: grid;
+  justify-items: center;
+  align-content: end;
+  gap: 4px;
+  min-height: 88px;
+  padding: 8px 4px;
+  border-radius: var(--ui-radius);
+  box-shadow: inset 0 0 0 1px var(--ui-line);
+}
+
+.size i {
+  border: 1.5px solid currentcolor;
+  transition: scale var(--ui-bounce);
+}
+
+.size:hover i {
+  scale: 1.12;
+}
+
+.size:active i {
+  scale: 0.88;
+}
+
+.size small {
+  color: var(--ui-mute);
+  font-size: 12px;
+}
+
+.size[aria-pressed="true"] {
+  background: var(--ui-fill);
+  box-shadow: inset 0 0 0 1px var(--ui-fg);
+}
+
+.sides {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.sides > :not(span) {
+  flex: 1;
+  min-width: 0;
+}
+
+.error {
+  margin: 0 0 8px;
+}
+
+.note {
+  margin: 8px 0 0;
+  color: var(--ui-mute);
+}

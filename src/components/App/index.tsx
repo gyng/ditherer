@@ -16,7 +16,6 @@ import { useSlideshow } from "./useSlideshow";
 import { TooltipLayer } from "@src/ui/Tooltip";
 import { withViewTransition } from "@src/ui/viewTransition";
 import { useAdaptiveQuality } from "./useAdaptiveQuality";
-import { markEnd, markStart } from "utils/marks";
 import useSlowFrameWarning from "./useSlowFrameWarning";
 import { useSourceMedia } from "./useSourceMedia";
 import { useVideoTransport } from "./useVideoTransport";
@@ -194,42 +193,6 @@ const App = () => {
   const fullscreen = useOutputFullscreen();
   const { canUndo, canRedo, restoreHistory, mixFollowsChainRef, restoredRef, forgetLayers } =
     useHistory(state, actionsRef);
-
-  useEffect(() => {
-    const handleWorkbenchShortcut = (event: KeyboardEvent) => {
-      if (document.querySelector('[data-part="dialog"][aria-modal="true"]')) return;
-      const target = event.target as HTMLElement | null;
-      const isTyping =
-        target instanceof HTMLInputElement ||
-        target instanceof HTMLTextAreaElement ||
-        target instanceof HTMLSelectElement ||
-        Boolean(target?.isContentEditable);
-      const commandKey = event.ctrlKey || event.metaKey;
-      if (commandKey && event.key.toLowerCase() === "z" && !isTyping) {
-        event.preventDefault();
-        restoreHistory(event.shiftKey ? 1 : -1);
-        return;
-      }
-      const mark = { i: markStart, o: markEnd }[event.key.toLowerCase()];
-      // Lists use letters to find an item.
-      const inList = target?.closest?.(
-        '[role="menu"], [role="listbox"], [role="combobox"], [cmdk-root]',
-      );
-      if (mark && !commandKey && !event.altKey && !isTyping && !inList && !event.defaultPrevented) {
-        const { video } = latestRef.current.state;
-        if (!video || !Number.isFinite(video.duration) || video.duration <= 0) return;
-        event.preventDefault();
-        setMarks((marks) => mark(marks, video.currentTime, video.duration));
-        return;
-      }
-      if ((event.key === "/" || (commandKey && event.key.toLowerCase() === "k")) && !isTyping) {
-        event.preventDefault();
-        setMenuOpen(true);
-      }
-    };
-    window.addEventListener("keydown", handleWorkbenchShortcut);
-    return () => window.removeEventListener("keydown", handleWorkbenchShortcut);
-  }, [restoreHistory]);
 
   // Apply saved theme on mount
   useEffect(() => {
@@ -519,6 +482,7 @@ const App = () => {
       dismissError: () => media.setInputLoadError(null),
       fileInputRef: sourceFileInputRef,
       loadFile: media.loadUserFile,
+      newCanvas: media.newCanvas,
       images: TEST_IMAGE_OPTIONS,
       videos: TEST_VIDEO_OPTIONS,
       loadImage: media.loadTestImageFromSrc,

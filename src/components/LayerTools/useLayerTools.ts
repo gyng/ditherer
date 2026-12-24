@@ -1,14 +1,17 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useCalmFilter } from "context/useFilter";
 import type { Finish, Shape } from "utils/bling";
 import { findFilter } from "components/ChainList/randomLook";
 import { MAX_CHAIN_LENGTH } from "reducers/filters";
+import type { Tip } from "utils/brushes";
+import { addLayerImage } from "utils/layerImages";
 import { makeBling } from "./makeBling";
 import {
   BLING_ID,
   MAX_LAYERS,
   onPicture,
   type AreaLayer,
+  type ImageLayer,
   type Layer,
   type PaintLayer,
   type Stroke,
@@ -17,6 +20,29 @@ import {
 
 /** `area` paints where filters of their own apply. */
 export type Tool = "move" | Exclude<Stroke["kind"], "frame"> | "text" | "area";
+/** The brush: its shape, and what the shape can be told. */
+export type Brush = { tip: Tip; opacity: number; load: number; mix: number; density: number };
+export type EraserTip = "round" | "soft" | "square" | "pixel";
+export type Mirror = { across: boolean; down: boolean };
+
+/** Up to this wide, a picture is taken for pixel art. */
+const SMALL = 128;
+const MOST_PIXELS = 64;
+const round = (value: number) => Math.round(value * 1e6) / 1e6;
+
+/** A stroke and its reflections in the middle lines of the picture. */
+const reflected = (stroke: Stroke, target: Target, { across, down }: Mirror): Stroke[] => {
+  const flip = (one: Stroke, axis: 0 | 1): Stroke => ({
+    ...one,
+    points: one.points.map((point, index) =>
+      index % 2 === axis ? round(1 - 2 * (axis ? target.y : target.x) - point) : point,
+    ),
+    ...(one.turn === undefined ? {} : { turn: -one.turn }),
+  });
+  const sides = across ? [stroke, flip(stroke, 0)] : [stroke];
+  return down ? [...sides, ...sides.map((one) => flip(one, 1))] : sides;
+};
+
 /** What strokes go to. */
 type Target = PaintLayer | AreaLayer;
 
@@ -32,7 +58,7 @@ const newPaint = (strokes: Stroke[]): PaintLayer => ({
 });
 
 /** Painting and writing on the picture: the tool in hand, and changes to the layers. */
-export const useLayerTools = () => {
+export const useLayerTools = (picture: { width: number; height: number } | null) => {
   const { state, actions } = useCalmFilter();
   const { layers, chain, activeIndex } = state;
   const areaId = chain[activeIndex]?.area;
@@ -43,6 +69,17 @@ export const useLayerTools = () => {
   // Wide, as an area is filled rather than drawn.
   const [areaSize, setAreaSize] = useState(0.12);
   const [stickerSize, setStickerSize] = useState(0.18);
+  /** Of the pencil, in pixels of the picture. */
+  const [pixels, setPixels] = useState(1);
+  const [brush, setBrush] = useState<Brush>({
+    tip: "round",
+    opacity: 1,
+    load: 0.6,
+    mix: 0.4,
+    density: 0.5,
+  });
+  const [eraserTip, setEraserTip] = useState<EraserTip>("round");
+  const [mirror, setMirror] = useState<Mirror>({ across: false, down: false });
   const [size, setSize] =
     tool === "sticker"
       ? [stickerSize, setStickerSize]
@@ -94,14 +131,28 @@ export const useLayerTools = () => {
   );
 
   const change = useCallback(
-    (id: string, next: Partial<Omit<TextLayer, "kind">> | Partial<Omit<PaintLayer, "kind">>) =>
+    (id: string, next: Partial<Omit<TextLayer, "kind">> | Partial<Omit<ImageLayer, "kind">>) =>
       setLayers(
         layers.map((layer) => (layer.id === id ? ({ ...layer, ...next } as Layer) : layer)),
       ),
     [layers, setLayers],
   );
 
+  // A row that goes away under the mouse, as with Undo, does not say that the mouse left.
+  const pointsAtNone = pointedId !== null && !layers.some(({ id }) => id === pointedId);
+  useEffect(() => {
+    if (pointsAtNone) setPointedId(null);
+  }, [pointsAtNone]);
+  /** Reading a picture takes a moment, and the layers can change meanwhile. */
+  const layersRef = useRef(layers);
+  layersRef.current = layers;
+  const setLayersRef = useRef(setLayers);
+  setLayersRef.current = setLayers;
+  const pictureWidth = picture?.width ?? 1;
+  const pictureHeight = picture?.height ?? 1;
+
   return useMemo(() => {
+    const inPixels = tool === "pencil" || (tool === "eraser" && eraserTip === "pixel");
     const recolors = active?.kind === "text" && (tool === "text" || tool === "move");
     const add = (layer: Layer) => {
       setLayers([...layers, layer]);
@@ -127,7 +178,8 @@ export const useLayerTools = () => {
       return newPaint([]);
     };
     const withStroke = (target: Target, stroke: Stroke): Layer[] => {
-      const next = { ...target, hidden: false, strokes: [...target.strokes, stroke] };
+      const added = reflected(stroke, target, mirror);
+      const next = { ...target, hidden: false, strokes: [...target.strokes, ...added] };
       return layers.some(({ id }) => id === target.id)
         ? layers.map((layer) => (layer.id === target.id ? next : layer))
         : [...layers, next];
@@ -145,6 +197,30 @@ export const useLayerTools = () => {
       color,
       size,
       setSize,
+      inPixels,
+      /** The height of the picture as a share of its width. */
+      shapeOfPicture: pictureHeight / pictureWidth,
+      pixels,
+      setPixels,
+      brush,
+      changeBrush: (next: Partial<Brush>) => setBrush((now) => ({ ...now, ...next })),
+      eraserTip,
+      setEraserTip,
+      mirror,
+      setMirror,
+      /** One step larger or smaller. */
+      resize: (by: 1 | -1) => {
+        if (inPixels)
+          setPixels((now) =>
+            Math.min(MOST_PIXELS, Math.max(1, Math.round(now + by * (1 + now / 8)))),
+          );
+        else setSize((now) => Math.min(0.6, Math.max(0.002, now * (by > 0 ? 1.25 : 0.8))));
+      },
+      /** For a shortcut or the Menu, which work before the tools are open. */
+      take: (next: Tool) => {
+        setTool(next);
+        setOpen(true);
+      },
       active,
       choose,
       isFull,
@@ -223,6 +299,31 @@ export const useLayerTools = () => {
         setTool("text");
         setWriting((count) => count + 1);
       },
+      /** Lays a picture in the middle, no larger than the one below. */
+      addImage: async (file: Blob) => {
+        const { id, width, height } = await addLayerImage(file);
+        const now = layersRef.current;
+        if (now.length >= MAX_LAYERS) return false;
+        const most = Math.min(1, pictureWidth / width, pictureHeight / height);
+        // Pixel art keeps whole pixels where it fits.
+        const wide = (width * most) / pictureWidth;
+        const tall = (height * most) / pictureHeight;
+        const layer: ImageLayer = {
+          id: crypto.randomUUID(),
+          kind: "image",
+          image: id,
+          x: round((1 - wide) / 2),
+          y: round((1 - tall) / 2),
+          size: wide,
+          ratio: height / width,
+          ...(Math.max(width, height) <= SMALL ? { sharp: true } : {}),
+        };
+        setLayersRef.current([...now, layer]);
+        setActiveId(layer.id);
+        setTool("move");
+        setOpen(true);
+        return true;
+      },
       remove: (id: string) => setLayers(layers.filter((layer) => layer.id !== id)),
       /** Counted from the bottom up. */
       move: (from: number, to: number) => {
@@ -242,6 +343,12 @@ export const useLayerTools = () => {
     color,
     size,
     setSize,
+    pixels,
+    brush,
+    eraserTip,
+    mirror,
+    pictureWidth,
+    pictureHeight,
     stickerSize,
     finish,
     shape,

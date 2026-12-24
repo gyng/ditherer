@@ -25,7 +25,13 @@ export const ImageFields = ({
 }: ImageExportProps & { seekBar: ReactNode }) => (
   <div className={s.fields}>
     <div className={s.screen} data-part="export-preview">
-      <canvas ref={previewRef} className={s.preview} role="img" aria-label="Image to be saved" />
+      <canvas
+        ref={previewRef}
+        className={s.preview}
+        data-small={canvasWidth <= 200 && canvasHeight <= 200}
+        role="img"
+        aria-label="Image to be saved"
+      />
     </div>
     {seekBar}
     <Field label="Format" stacked>

@@ -1,0 +1,186 @@
+import { useEffect, useRef } from "react";
+import { Field, Switch } from "@src/ui";
+import { RangeControl } from "@src/ui/controls/RangeControl";
+import { hasMotion, springEasing } from "@src/ui/spring";
+import { TIPS, type Tip } from "utils/brushes";
+import { drawLayers, type Stroke } from "utils/layers";
+import type { EraserTip, LayerTools } from "./useLayerTools";
+import s from "./styles.module.css";
+
+/** A wave across the sample, as shares of its width and height. */
+const WAVE = Array.from({ length: 33 }, (_, index) => {
+  const x = 0.1 + (0.8 * index) / 32;
+  return [x, 0.5 - Math.sin((index / 32) * Math.PI * 2) * 0.22];
+}).flat();
+const POP = springEasing({ stiffness: 480, damping: 20 });
+
+/** A stroke with the real brush, painted again whenever a setting changes. */
+const Sample = ({ stroke, tall }: { stroke: Partial<Stroke>; tall?: boolean }) => {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const look = JSON.stringify(stroke);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const ratio = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = Math.max(1, canvas.clientWidth * ratio);
+    canvas.height = Math.max(1, canvas.clientHeight * ratio);
+    const context = canvas.getContext("2d");
+    if (!context) return;
+    drawLayers(
+      context,
+      [
+        {
+          id: "sample",
+          kind: "paint",
+          x: 0,
+          y: 0,
+          strokes: [
+            {
+              kind: "brush",
+              color: "#000000",
+              size: 0.1,
+              points: WAVE,
+              seed: 3,
+              ...JSON.parse(look),
+            },
+          ],
+        },
+      ],
+      { changing: true },
+    );
+  }, [look]);
+  return <canvas ref={ref} className={s.sample} data-tall={tall} aria-hidden="true" />;
+};
+
+const ERASER_TIPS: { value: EraserTip; label: string; tip: Tip }[] = [
+  { value: "round", label: "Round", tip: "round" },
+  { value: "soft", label: "Soft", tip: "soft" },
+  { value: "square", label: "Square", tip: "square" },
+  { value: "pixel", label: "Pixels", tip: "square" },
+];
+
+const percent = (value: number) => Math.round(value * 100);
+
+/** What the size button opens: the shape of the brush first, and only what that shape can use. */
+export const BrushSettings = ({ tools }: { tools: LayerTools }) => {
+  const { tool, brush, eraserTip, mirror, inPixels } = tools;
+  const color = getComputedStyle(document.documentElement).getPropertyValue("--ui-fg").trim();
+  const ink = /^#[0-9a-f]{6}$/i.test(color) ? color : "#808080";
+  const tips =
+    tool === "brush"
+      ? (Object.keys(TIPS) as Tip[]).map((tip) => ({ value: tip, label: TIPS[tip].label, tip }))
+      : tool === "eraser"
+        ? ERASER_TIPS
+        : [];
+  const chosen = tool === "eraser" ? eraserTip : brush.tip;
+  const percentage = (
+    label: string,
+    value: number,
+    key: "opacity" | "load" | "mix" | "density",
+    hint?: string,
+  ) => (
+    <Field label={label} {...(hint ? { hint } : {})}>
+      <RangeControl
+        label={label}
+        value={percent(value)}
+        min={key === "opacity" ? 1 : 0}
+        max={100}
+        onChange={(next) => tools.changeBrush({ [key]: next / 100 })}
+      />
+    </Field>
+  );
+  const sizeLabel = tool === "sticker" ? "Sticker size" : "Brush size";
+  return (
+    <div className={s.brushSettings}>
+      {tips.length > 0 ? (
+        <div className={s.tips} role="group" aria-label="Brush shape">
+          {tips.map(({ value, label, tip }) => (
+            <button
+              key={value}
+              type="button"
+              className={s.tip}
+              aria-pressed={chosen === value}
+              onClick={(event) => {
+                if (tool === "eraser") tools.setEraserTip(value as EraserTip);
+                else tools.changeBrush({ tip: value as Tip });
+                const canvas = event.currentTarget.querySelector("canvas");
+                if (canvas && hasMotion(canvas))
+                  canvas.animate?.([{ scale: 0.8 }, { scale: 1 }], POP);
+              }}
+            >
+              <Sample
+                stroke={{ tip, color: ink, size: 0.16, ...(tip === "oil" ? { load: 0.35 } : {}) }}
+              />
+              {label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {tool === "brush" ? (
+        <Sample
+          tall
+          stroke={{
+            ...brush,
+            color: tools.color,
+            size: Math.min(0.16, Math.max(0.02, tools.size * 1.5)),
+          }}
+        />
+      ) : null}
+      {tool === "fill" ? (
+        <p className={s.hint}>
+          Fills an area of the chosen paint layer, up to the lines around it.
+        </p>
+      ) : inPixels ? (
+        <Field label={sizeLabel}>
+          <RangeControl
+            label={sizeLabel}
+            value={tools.pixels}
+            min={1}
+            max={32}
+            onChange={tools.setPixels}
+          />
+        </Field>
+      ) : (
+        <Field label={sizeLabel}>
+          <RangeControl
+            label={sizeLabel}
+            value={Math.round(tools.size * 1000) / 10}
+            min={0.2}
+            max={tool === "sticker" ? 60 : 20}
+            step={0.2}
+            onChange={(size) => tools.setSize(Math.max(0.002, size / 100))}
+          />
+        </Field>
+      )}
+      {tool === "brush" ? percentage("Opacity", brush.opacity, "opacity") : null}
+      {tool === "brush" && brush.tip === "oil" ? (
+        <>
+          {percentage(
+            "Paint",
+            brush.load,
+            "load",
+            "How much the bristles hold before they run dry",
+          )}
+          {percentage("Mixing", brush.mix, "mix", "How much paint they pick up from the layer")}
+        </>
+      ) : null}
+      {tool === "brush" && (brush.tip === "spray" || brush.tip === "chalk")
+        ? percentage("Density", brush.density, "density")
+        : null}
+      <Field label="Mirror sideways">
+        <Switch
+          label="Mirror sideways"
+          checked={mirror.across}
+          onChange={(across) => tools.setMirror({ ...mirror, across })}
+        />
+      </Field>
+      <Field label="Mirror up and down">
+        <Switch
+          label="Mirror up and down"
+          checked={mirror.down}
+          onChange={(down) => tools.setMirror({ ...mirror, down })}
+        />
+      </Field>
+    </div>
+  );
+};

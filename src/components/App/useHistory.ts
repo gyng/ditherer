@@ -60,7 +60,7 @@ export const useHistory = (state: FilterState, actionsRef: RefObject<FilterActio
         ...state.layers.map((layer) => [
           layer.id,
           layer.hidden,
-          layer.kind !== "text" && layer.strokes.length,
+          "strokes" in layer && layer.strokes.length,
         ]),
       ],
     );

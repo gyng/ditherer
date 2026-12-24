@@ -10,6 +10,7 @@ import { THEMES } from "@src/ui/skin";
 import { formatFrameRate } from "utils/frameTiming";
 import { canCaptureScreen, isLiveVideo } from "utils/liveVideo";
 import { markEnd, markStart } from "utils/marks";
+import { shortcutLabel, useShortcuts } from "utils/shortcuts";
 import type { LayerTools } from "components/LayerTools/useLayerTools";
 import type { ShellApp } from "./types";
 
@@ -69,7 +70,9 @@ export type ShellDialog =
   | "import"
   | "json"
   | "settings"
-  | "about-agents";
+  | "about-agents"
+  | "new-canvas"
+  | "shortcuts";
 
 type Shell = {
   app: ShellApp;
@@ -77,7 +80,9 @@ type Shell = {
   view: ShellView;
   setView: (view: ShellView) => void;
   zoom: ZoomControl;
-  tools: Pick<LayerTools, "open" | "setOpen" | "blingIt" | "canBling">;
+  tools: LayerTools;
+  /** Takes a picture from the clipboard: onto the open one while drawing, or in its place. */
+  paste: () => void;
   /** Shows the file at its own size. */
   actualSize: () => void;
   timings: boolean;
@@ -90,7 +95,18 @@ type Shell = {
   fitInput: () => void;
 };
 
-const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+const DRAW_TOOLS = [
+  ["move", "Move layer"],
+  ["brush", "Brush"],
+  ["pencil", "Pencil"],
+  ["area", "Filter brush"],
+  ["eraser", "Eraser"],
+  ["fill", "Fill"],
+  ["line", "Line"],
+  ["box", "Rectangle"],
+  ["text", "Text"],
+  ["sticker", "Stickers"],
+] as const;
 const onOff = (on: boolean) => (on ? "On" : "Off");
 const times = (value: number) => `${Number(value.toFixed(2))}×`;
 
@@ -144,7 +160,8 @@ export const useCommands = (shell: Shell): Command[] => {
   const size = (image: { width: number; height: number } | null | undefined) =>
     image ? `${image.width} × ${image.height}` : "None";
 
-  return [
+  useShortcuts();
+  const list: Command[] = [
     {
       id: "looks",
       group: "Looks",
@@ -209,6 +226,20 @@ export const useCommands = (shell: Shell): Command[] => {
     },
 
     {
+      id: "new-canvas",
+      group: "Source",
+      label: "New canvas",
+      keywords: "blank empty draw paint pixel art create",
+      run: () => shell.openDialog("new-canvas"),
+    },
+    {
+      id: "paste",
+      group: "Source",
+      label: tools.open && state.inputImage ? "Paste picture as a layer" : "Paste picture",
+      keywords: "clipboard image",
+      run: shell.paste,
+    },
+    {
       id: "open",
       group: "Source",
       label: state.inputImage ? "Replace file" : "Open file",
@@ -269,7 +300,6 @@ export const useCommands = (shell: Shell): Command[] => {
       searchOnly: true,
       label: "Set start here",
       keywords: "mark in from range trim export video",
-      shortcut: "I",
       disabled: !duration,
       run: () => app.video.setMarks((marks) => markStart(marks, now(), duration)),
     },
@@ -279,7 +309,6 @@ export const useCommands = (shell: Shell): Command[] => {
       searchOnly: true,
       label: "Set end here",
       keywords: "mark out to range trim export video",
-      shortcut: "O",
       disabled: !duration,
       run: () => app.video.setMarks((marks) => markEnd(marks, now(), duration)),
     },
@@ -553,6 +582,13 @@ export const useCommands = (shell: Shell): Command[] => {
       keywords: `appearance palette color skin ${THEMES.map((theme) => theme.label).join(" ")}`,
       run: () => shell.openDialog("settings"),
     },
+    {
+      id: "shortcuts",
+      group: "Settings",
+      label: "Keyboard shortcuts",
+      keywords: "keys bindings hotkeys",
+      run: () => shell.openDialog("shortcuts"),
+    },
     toggle(
       "Settings",
       "auto",
@@ -600,6 +636,44 @@ export const useCommands = (shell: Shell): Command[] => {
       disabled: !state.inputImage,
       run: () => tools.setOpen(!tools.open),
     },
+    ...DRAW_TOOLS.map(([tool, label]): Command => ({
+      id: `tool-${tool}`,
+      group: "Edit",
+      searchOnly: true,
+      label,
+      keywords: "tool draw paint",
+      disabled: !state.inputImage || (tool === "area" && !tools.canAddArea && !tools.areaId),
+      run: () => tools.take(tool),
+    })),
+    {
+      id: "brush-smaller",
+      group: "Edit",
+      searchOnly: true,
+      label: "Smaller brush",
+      disabled: !tools.open,
+      stay: true,
+      run: () => tools.resize(-1),
+    },
+    {
+      id: "brush-larger",
+      group: "Edit",
+      searchOnly: true,
+      label: "Larger brush",
+      disabled: !tools.open,
+      stay: true,
+      run: () => tools.resize(1),
+    },
+    {
+      id: "mirror",
+      group: "Edit",
+      searchOnly: true,
+      label: "Mirror",
+      keywords: "symmetry reflect draw",
+      value: onOff(tools.mirror.across),
+      disabled: !tools.open,
+      stay: true,
+      run: () => tools.setMirror({ ...tools.mirror, across: !tools.mirror.across }),
+    },
     {
       id: "bling",
       group: "Source",
@@ -612,7 +686,6 @@ export const useCommands = (shell: Shell): Command[] => {
       id: "undo",
       group: "Edit",
       label: "Undo",
-      shortcut: isMac ? "⌘Z" : "Ctrl+Z",
       disabled: !history.canUndo,
       stay: true,
       run: history.undo,
@@ -621,11 +694,14 @@ export const useCommands = (shell: Shell): Command[] => {
       id: "redo",
       group: "Edit",
       label: "Redo",
-      shortcut: isMac ? "⇧⌘Z" : "Ctrl+Shift+Z",
       disabled: !history.canRedo,
       stay: true,
       run: history.redo,
     },
     ...filters,
   ];
+  return list.map((command) => {
+    const shortcut = shortcutLabel(command.id);
+    return shortcut ? { ...command, shortcut } : command;
+  });
 };
