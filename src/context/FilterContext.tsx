@@ -147,6 +147,8 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
   const pendingFilterRef = useRef(false);
   const workerRequestInFlightRef = useRef(false);
   const processingGenerationRef = useRef(0);
+  /** A setting changed during the current run, so what it leaves in the cache is out of date. */
+  const editedDuringRunRef = useRef(false);
   /** Counts on from one file to the next, so that a late result of the last one stays older. */
   const videoFrameTokenRef = useRef(0);
   const mediaLoadGenerationRef = useRef(0);
@@ -183,11 +185,21 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     processingGenerationRef.current += 1;
     filteringRef.current = false;
     pendingFilterRef.current = false;
+    editedDuringRunRef.current = false;
     if (workerRequestInFlightRef.current) {
       workerRequestInFlightRef.current = false;
       disposeFilterWorker();
     }
   }, []);
+
+  /**
+   * For a changed setting. The worker finishes what it is drawing, and the new value comes next:
+   * starting a worker takes longer than most filters, so a dragged slider would show nothing.
+   */
+  const supersedeRun = useCallback(() => {
+    if (workerRequestInFlightRef.current) editedDuringRunRef.current = true;
+    else invalidateProcessingGeneration();
+  }, [invalidateProcessingGeneration]);
 
   const disposeWorkerRealm = useCallback(() => {
     const workerWasActive = workerRequestInFlightRef.current;
@@ -832,6 +844,10 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       return;
     }
     filteringRef.current = true;
+    if (editedDuringRunRef.current) {
+      editedDuringRunRef.current = false;
+      clearCachedOutputs();
+    }
     passStartedRef.current = performance.now();
     const processingGeneration = processingGenerationRef.current;
     const curState = stateRef.current;
@@ -1148,9 +1164,15 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
         .catch((fallbackError) => {
           releasePreprocessingCanvas();
           if (processingGeneration === processingGenerationRef.current) {
+            const drawAgain = pendingFilterRef.current && editedDuringRunRef.current;
             filteringRef.current = false;
             pendingFilterRef.current = false;
             console.error("Main-thread worker fallback failed:", fallbackError);
+            // It was the old setting that failed.
+            if (drawAgain)
+              requestAnimationFrame(() =>
+                filterImageAsyncRef.current?.(stateRef.current.inputCanvas),
+              );
           }
         })
         .finally(releasePinnedPrefix);
@@ -1488,7 +1510,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       dispatch({ type: "SET_SCALING_ALGORITHM", algorithm });
     },
     setFilterOption: (optionName: string, value: FilterOptionValue, chainIndex?: number) => {
-      invalidateProcessingGeneration();
+      supersedeRun();
       const ci = chainIndex ?? stateRef.current.activeIndex;
       evictCachedOutputsFromChainIndex(ci);
       clearMotionVectorsState();
@@ -1500,7 +1522,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       });
     },
     setFilterPaletteOption: (optionName: string, value: FilterOptionValue, chainIndex?: number) => {
-      invalidateProcessingGeneration();
+      supersedeRun();
       const ci = chainIndex ?? stateRef.current.activeIndex;
       evictCachedOutputsFromChainIndex(ci);
       clearMotionVectorsState();
@@ -1512,7 +1534,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       });
     },
     addPaletteColor: (color: number[], chainIndex?: number) => {
-      invalidateProcessingGeneration();
+      supersedeRun();
       const ci = chainIndex ?? stateRef.current.activeIndex;
       evictCachedOutputsFromChainIndex(ci);
       clearMotionVectorsState();
@@ -1601,21 +1623,21 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       maybeStopAutoAnimLoop(nextChain);
     },
     chainSetResolution: (id: string, resolution: number | null) => {
-      invalidateProcessingGeneration();
+      supersedeRun();
       evictCachedOutputsFromChainIndex(
         stateRef.current.chain.findIndex((entry) => entry.id === id),
       );
       dispatch({ type: "CHAIN_SET_RESOLUTION", id, resolution });
     },
     chainSetMix: (id: string, mix: FilterMix | null) => {
-      invalidateProcessingGeneration();
+      supersedeRun();
       evictCachedOutputsFromChainIndex(
         stateRef.current.chain.findIndex((entry) => entry.id === id),
       );
       dispatch({ type: "CHAIN_SET_MIX", id, mix });
     },
     chainSetKeys: (id: string, keys: Keyframes | null) => {
-      invalidateProcessingGeneration();
+      supersedeRun();
       evictCachedOutputsFromChainIndex(
         stateRef.current.chain.findIndex((entry) => entry.id === id),
       );
@@ -1654,7 +1676,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       dispatch({ type: "CHAIN_DUPLICATE", id });
     },
     setChainAudioModulation: (id: string, modulation: EntryAudioModulation | null) => {
-      invalidateProcessingGeneration();
+      supersedeRun();
       const chainIndex = stateRef.current.chain.findIndex((entry) => entry.id === id);
       evictCachedOutputsFromChainIndex(chainIndex);
       clearMotionVectorsState();

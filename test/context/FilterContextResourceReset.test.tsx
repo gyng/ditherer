@@ -125,28 +125,45 @@ describe("FilterProvider processing reset", () => {
     await act(async () => root.unmount());
   });
 
-  it("terminates an active stale worker before applying an option edit", async () => {
+  it("shows the run in progress when a setting changes, and then draws the new value", async () => {
     const root = await mountProvider();
-    let rejectPending: ((error: Error) => void) | undefined;
+    const answer = (level: number) => ({
+      imageData: new Uint8ClampedArray([level, level, level, 255]).buffer,
+      width: 1,
+      height: 1,
+      stepTimes: [],
+      prevOutputs: {},
+      prevInputs: {},
+      emaMaps: {},
+    });
+    let finishFirst: ((value: unknown) => void) | undefined;
     resourceMocks.workerRPC.mockReturnValueOnce(
-      new Promise((_resolve, reject) => {
-        rejectPending = reject;
+      new Promise((resolve) => {
+        finishFirst = resolve;
       }),
     );
+    resourceMocks.workerRPC.mockResolvedValue(answer(20));
     const input = document.createElement("canvas");
     input.width = 1;
     input.height = 1;
+    await act(async () => latest.actions.setInputCanvas(input));
     latest.actions.filterImageAsync(input);
-    expect(resourceMocks.workerRPC).toHaveBeenCalledOnce();
     resourceMocks.disposeFilterWorker.mockClear();
 
-    await act(async () => {
-      latest.actions.setFilterOption("serpentine", false);
-      rejectPending?.(new Error("Filter worker disposed"));
-      await Promise.resolve();
-    });
+    const { id } = latest.state.chain[0];
+    for (const strength of [0.8, 0.5]) {
+      await act(async () => {
+        latest.actions.chainSetMix(id, { strength });
+        latest.actions.filterImageAsync(input);
+      });
+    }
+    expect(resourceMocks.disposeFilterWorker).not.toHaveBeenCalled();
+    expect(resourceMocks.workerRPC).toHaveBeenCalledOnce();
 
-    expect(resourceMocks.disposeFilterWorker).toHaveBeenCalledOnce();
+    await act(async () => finishFirst?.(answer(10)));
+    expect(latest.state.outputImage).toMatchObject({ width: 1, height: 1 });
+    await vi.waitFor(() => expect(resourceMocks.workerRPC).toHaveBeenCalledTimes(2));
+    expect(resourceMocks.workerRPC.mock.calls[1][0].chain[0].mix).toEqual({ strength: 0.5 });
     await act(async () => root.unmount());
   });
 
