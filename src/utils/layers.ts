@@ -1,4 +1,6 @@
 import type { FilterArea } from "@gyng/ditherer-filters";
+import { firstOf, flood, isTip, paintTip, pixelsOf, type Tip } from "./brushes";
+import { layerImage } from "./layerImages";
 import { drawFrame, drawSticker, paintOf, SHAPES, type Finish, type Shape } from "./bling";
 
 /**
@@ -6,7 +8,15 @@ import { drawFrame, drawSticker, paintOf, SHAPES, type Finish, type Shape } from
  * picture, so that a layer looks the same at any scale: `x` and every size of its width, `y` of
  * its height.
  */
-export type StrokeKind = "brush" | "eraser" | "line" | "box" | "sticker" | "frame";
+export type StrokeKind =
+  | "brush"
+  | "pencil"
+  | "eraser"
+  | "fill"
+  | "line"
+  | "box"
+  | "sticker"
+  | "frame";
 export type Stroke = {
   kind: StrokeKind;
   color: string;
@@ -18,6 +28,20 @@ export type Stroke = {
   shape?: Shape;
   /** Of a sticker, in radians. */
   turn?: number;
+  /** Of a brush or eraser. Plain round if there is none. */
+  tip?: Tip;
+  /** One for each point, from a pen. */
+  pressure?: number[];
+  opacity?: number;
+  /** How a tip with chance in it falls. */
+  seed?: number;
+  /** Of oil: how much paint the brush holds, and how much it picks up. */
+  load?: number;
+  mix?: number;
+  /** Of spray and chalk. */
+  density?: number;
+  /** Of a pencil: how many pixels the picture was wide and high. Its size is in those. */
+  grid?: [number, number];
 };
 type LayerBase = { id: string; x: number; y: number; hidden?: boolean; opacity?: number };
 export type PaintLayer = LayerBase & { kind: "paint"; strokes: Stroke[] };
@@ -31,7 +55,17 @@ export type TextLayer = LayerBase & {
 };
 /** Where filters of its own apply. The chain has those, marked with the id of this layer. */
 export type AreaLayer = LayerBase & { kind: "area"; strokes: Stroke[] };
-export type Layer = PaintLayer | TextLayer | AreaLayer;
+/** A picture on the picture, kept in `layerImages`. */
+export type ImageLayer = LayerBase & {
+  kind: "image";
+  image: string;
+  /** Its width, and its height as a share of that. */
+  size: number;
+  ratio: number;
+  /** Small ones keep their pixels sharp. */
+  sharp?: boolean;
+};
+export type Layer = PaintLayer | TextLayer | AreaLayer | ImageLayer;
 
 export const MAX_LAYERS = 20;
 /** The layer that "Bling it" makes, and makes again. */
@@ -62,11 +96,30 @@ const finishOf = (value: unknown): { finish?: Finish } =>
 const shapeOf = (value: unknown): Shape =>
   typeof value === "string" && Object.keys(SHAPES).includes(value) ? (value as Shape) : "star";
 
-const KINDS: readonly unknown[] = ["brush", "eraser", "line", "box", "sticker", "frame"];
+const KINDS: readonly unknown[] = [
+  "brush",
+  "pencil",
+  "eraser",
+  "fill",
+  "line",
+  "box",
+  "sticker",
+  "frame",
+];
+const share = <Key extends string>(key: Key, value: unknown) =>
+  (typeof value === "number" ? { [key]: numberIn(value, 0, 1, 0.5) } : {}) as {
+    [key in Key]?: number;
+  };
 const validStroke = (value: unknown): Stroke[] => {
   if (!isRecord(value) || !KINDS.includes(value.kind) || !Array.isArray(value.points)) return [];
   const points = value.points.filter((point): point is number => Number.isFinite(point));
   if (points.length < 2 || points.length % 2) return [];
+  const pressure = Array.isArray(value.pressure)
+    ? value.pressure.map((one) => numberIn(one, 0, 1, 1))
+    : [];
+  const [columns, rows] = Array.isArray(value.grid) ? value.grid : [];
+  if (value.kind === "pencil" && !(columns >= 1 && rows >= 1 && columns <= 16384 && rows <= 16384))
+    return [];
   return [
     {
       kind: value.kind as StrokeKind,
@@ -74,6 +127,16 @@ const validStroke = (value: unknown): Stroke[] => {
       size: numberIn(value.size, 0.0005, 1, 0.01),
       points,
       ...finishOf(value.finish),
+      ...(isTip(value.tip) ? { tip: value.tip } : {}),
+      ...(pressure.length === points.length / 2 ? { pressure } : {}),
+      ...share("opacity", value.opacity),
+      ...share("load", value.load),
+      ...share("mix", value.mix),
+      ...share("density", value.density),
+      ...(Number.isInteger(value.seed) ? { seed: value.seed as number } : {}),
+      ...(value.kind === "pencil"
+        ? { grid: [Math.round(columns), Math.round(rows)] as [number, number] }
+        : {}),
       ...(value.kind === "sticker" || value.kind === "frame"
         ? { shape: shapeOf(value.shape) }
         : {}),
@@ -102,6 +165,17 @@ export const validLayers = (value: unknown): Layer[] => {
     };
     if ((entry.kind === "paint" || entry.kind === "area") && Array.isArray(entry.strokes))
       return [{ ...base, kind: entry.kind, strokes: entry.strokes.flatMap(validStroke) }];
+    if (entry.kind === "image" && typeof entry.image === "string")
+      return [
+        {
+          ...base,
+          kind: "image",
+          image: entry.image,
+          size: numberIn(entry.size, 0.005, 8, 0.5),
+          ratio: numberIn(entry.ratio, 0.001, 1000, 1),
+          ...(entry.sharp === true ? { sharp: true } : {}),
+        },
+      ];
     if (entry.kind === "text" && typeof entry.text === "string")
       return [
         {
@@ -121,13 +195,76 @@ export const validLayers = (value: unknown): Layer[] => {
   });
 };
 
-const paintStroke = (
-  ctx: Context,
-  { kind, color, size, points, finish, shape = "star", turn }: Stroke,
+let tipCanvas: HTMLCanvasElement | null = null;
+/** A brush with a shape of its own, painted apart so that it can be laid on as one. */
+const paintBrush = (
+  ctx: CanvasRenderingContext2D,
+  stroke: Stroke,
+  offset: { x: number; y: number },
   width: number,
   height: number,
   glint: number,
 ) => {
+  const { color, finish, opacity = 1, tip } = stroke;
+  tipCanvas ??= document.createElement("canvas");
+  tipCanvas.width = width;
+  tipCanvas.height = height;
+  const apart = tipCanvas.getContext("2d");
+  if (!apart) return;
+  apart.translate(offset.x, offset.y);
+  // Read where the layer lies, and the bristles are where the stroke does.
+  paintTip(apart, stroke, width, height, () => {
+    return ctx.getImageData(Math.round(offset.x), Math.round(offset.y), width, height);
+  });
+  apart.setTransform(1, 0, 0, 1, 0, 0);
+  if (tip !== "oil" || finish) {
+    apart.globalCompositeOperation = "source-in";
+    apart.fillStyle = paintOf(apart, color, finish, glint, width);
+    apart.fillRect(0, 0, width, height);
+  }
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = opacity;
+  ctx.drawImage(tipCanvas, 0, 0);
+  ctx.restore();
+};
+
+const paintPixels = (
+  ctx: CanvasRenderingContext2D,
+  { points, size, grid = [1, 1] }: Stroke,
+  offset: { x: number; y: number },
+  width: number,
+  height: number,
+) => {
+  const [columns, rows] = grid;
+  const across = Math.max(1, Math.round(size * columns));
+  ctx.save();
+  // On whole pixels, also where the layer was moved by less than one.
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const left = (column: number) => Math.round((column / columns) * width + offset.x);
+  const top = (row: number) => Math.round((row / rows) * height + offset.y);
+  for (const [column, row] of pixelsOf(points, columns, rows)) {
+    const [x, y] = [firstOf(column, across), firstOf(row, across)];
+    const [startX, startY] = [left(x), top(y)];
+    ctx.fillRect(
+      startX,
+      startY,
+      Math.max(1, left(x + across) - startX),
+      Math.max(1, top(y + across) - startY),
+    );
+  }
+  ctx.restore();
+};
+
+const paintStroke = (
+  ctx: CanvasRenderingContext2D,
+  stroke: Stroke,
+  offset: { x: number; y: number },
+  width: number,
+  height: number,
+  glint: number,
+) => {
+  const { kind, color, size, points, finish, shape = "star", turn, tip, pressure } = stroke;
   const at = (index: number) => [points[index] * width, points[index + 1] * height] as const;
   const last = points.length - 2;
   ctx.globalCompositeOperation = kind === "eraser" ? "destination-out" : "source-over";
@@ -140,7 +277,22 @@ const paintStroke = (
     drawSticker(ctx, { shape, color, finish, x, y, size: size * width, turn }, glint, width);
     return;
   }
+  if (kind === "fill") {
+    const [x, y] = at(0);
+    const picture = ctx.getImageData(0, 0, width, height);
+    if (flood(picture, x + offset.x, y + offset.y, color)) ctx.putImageData(picture, 0, 0);
+    return;
+  }
+  const plain = (!tip || tip === "round") && !pressure && (stroke.opacity ?? 1) >= 1;
+  if ((kind === "brush" || kind === "eraser") && !plain && !stroke.grid) {
+    paintBrush(ctx, stroke, offset, width, height, glint);
+    return;
+  }
   ctx.strokeStyle = ctx.fillStyle = paintOf(ctx, color, finish, glint, width);
+  if (stroke.grid) {
+    paintPixels(ctx, stroke, offset, width, height);
+    return;
+  }
   ctx.lineWidth = Math.max(1, size * width);
   ctx.lineCap = "round";
   ctx.lineJoin = kind === "box" ? "miter" : "round";
@@ -189,6 +341,21 @@ export const layersMove = (layers: Layer[]) =>
 /** Strokes stay the same object until they are changed, so each is painted once. */
 const painted = new WeakMap<Stroke[], Painted>();
 let scratch: HTMLCanvasElement | null = null;
+/** Lately painted strokes, for one that is drawn after them. The newest is last. */
+const starts: (Painted & { strokes: Stroke[] })[] = [];
+const MOST_STARTS = 4;
+const startOf = (strokes: Stroke[], place: string) => {
+  let best: (typeof starts)[number] | null = null;
+  for (const start of starts)
+    if (
+      start.place === place &&
+      start.strokes.length < strokes.length &&
+      start.strokes.length > (best?.strokes.length ?? 0) &&
+      start.strokes.every((stroke, index) => stroke === strokes[index])
+    )
+      best = start;
+  return best;
+};
 
 const paintLayer = (
   { strokes, x, y }: PaintLayer | AreaLayer,
@@ -207,10 +374,37 @@ const paintLayer = (
   canvas.height = height;
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
-  // Moved here, as a stroke may start outside the place the layer was moved to.
-  ctx.translate(x * width, y * height);
-  for (const stroke of strokes) paintStroke(ctx, stroke, width, height, glint);
-  if (keep) painted.set(strokes, { canvas, place });
+  const offset = { x: x * width, y: y * height };
+  const paint = (from: number, to: number) => {
+    ctx.save();
+    // Moved here, as a stroke may start outside the place the layer was moved to.
+    ctx.translate(offset.x, offset.y);
+    for (const stroke of strokes.slice(from, to))
+      paintStroke(ctx, stroke, offset, width, height, glint);
+    ctx.restore();
+  };
+  const remember = (list: Stroke[], from: HTMLCanvasElement) => {
+    starts.push({ strokes: list, canvas: from, place });
+    if (starts.length > MOST_STARTS) starts.shift();
+  };
+  const start = startOf(strokes, place);
+  if (!start && !keep && strokes.length > 1) {
+    // One is being drawn, and will be painted again with each move.
+    paint(0, strokes.length - 1);
+    const copy = document.createElement("canvas");
+    copy.width = width;
+    copy.height = height;
+    copy.getContext("2d")?.drawImage(canvas, 0, 0);
+    remember(strokes.slice(0, -1), copy);
+    paint(strokes.length - 1, strokes.length);
+    return canvas;
+  }
+  if (start) ctx.drawImage(start.canvas, 0, 0);
+  paint(start?.strokes.length ?? 0, strokes.length);
+  if (keep) {
+    painted.set(strokes, { canvas, place });
+    remember(strokes, canvas);
+  }
   return canvas;
 };
 
@@ -250,6 +444,13 @@ export const drawLayers = (
         }
         ctx.fillText(line, layer.x * width, down);
       });
+    } else if (layer.kind === "image") {
+      const image = layerImage(layer.image);
+      if (image) {
+        ctx.imageSmoothingEnabled = !layer.sharp;
+        const across = layer.size * width;
+        ctx.drawImage(image, layer.x * width, layer.y * height, across, across * layer.ratio);
+      }
     } else if (layer.strokes.length > 0) {
       // On a canvas of its own, as the eraser must not reach what lies below.
       const canvas = paintLayer(layer, width, height, !changing, glint);
@@ -277,11 +478,22 @@ export const textBox = (layer: TextLayer, width: number, height: number) => {
   };
 };
 
-/** The topmost text at a place. */
-export const textAt = (layers: Layer[], x: number, y: number, width: number, height: number) =>
-  [...layers].reverse().find((layer): layer is TextLayer => {
-    if (layer.kind !== "text" || layer.hidden) return false;
-    const box = textBox(layer, width, height);
+/** The box around a text or a picture. */
+export const boxOf = (layer: TextLayer | ImageLayer, width: number, height: number) =>
+  layer.kind === "text"
+    ? textBox(layer, width, height)
+    : {
+        x: layer.x,
+        y: layer.y,
+        width: layer.size,
+        height: (layer.size * layer.ratio * width) / height,
+      };
+
+/** The topmost text or picture at a place. */
+export const objectAt = (layers: Layer[], x: number, y: number, width: number, height: number) =>
+  [...layers].reverse().find((layer): layer is TextLayer | ImageLayer => {
+    if ((layer.kind !== "text" && layer.kind !== "image") || layer.hidden) return false;
+    const box = boxOf(layer, width, height);
     return x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height;
   });
 
@@ -313,5 +525,5 @@ export const layerName = (layer: Layer, layers: Layer[]) => {
   if (layer.kind === "text") return layer.text.trim().split("\n")[0] || "Empty text";
   if (layer.id === BLING_ID) return "Bling";
   const place = layers.filter(({ kind }) => kind === layer.kind).indexOf(layer) + 1;
-  return `${layer.kind === "area" ? "Area" : "Paint"} ${place}`;
+  return `${{ area: "Area", paint: "Paint", image: "Image" }[layer.kind]} ${place}`;
 };

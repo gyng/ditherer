@@ -17,6 +17,8 @@ export const leave = (element: HTMLElement | null, to: Keyframe = {}) => {
   originals.forEach((original, index) => {
     const copy = copies[index];
     copy.removeAttribute("id");
+    // Shortcuts wait while a window is open, and this one is not.
+    copy.removeAttribute("aria-modal");
     // Neither is part of a copy.
     if (original instanceof HTMLCanvasElement && original.width && original.height)
       (copy as HTMLCanvasElement).getContext("2d")?.drawImage(original, 0, 0);

@@ -1,0 +1,61 @@
+/**
+ * The pictures of image layers. Layers name them by id, so that an undo step does not hold the
+ * pixels. They stay until the page closes, as undo can bring a layer back.
+ */
+const images = new Map<string, HTMLCanvasElement>();
+const listeners = new Set<(id: string) => void>();
+
+/** Larger pictures are made smaller, as they are stored in project files. */
+const MOST = 2048;
+
+export const layerImage = (id: string) => images.get(id) ?? null;
+
+const keep = (id: string, source: CanvasImageSource, width: number, height: number) => {
+  const scale = Math.min(1, MOST / Math.max(width, height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
+  canvas.getContext("2d")?.drawImage(source, 0, 0, canvas.width, canvas.height);
+  images.set(id, canvas);
+  for (const listener of listeners) listener(id);
+  return canvas;
+};
+
+/** Reads a picture and gives the id it is kept by. */
+export const addLayerImage = async (file: Blob) => {
+  const bitmap = await createImageBitmap(file);
+  const id = crypto.randomUUID();
+  const { width, height } = keep(id, bitmap, bitmap.width, bitmap.height);
+  bitmap.close();
+  return { id, width, height };
+};
+
+/** Called when a picture of a project has been read, so that it can be drawn. */
+export const onLayerImage = (listener: (id: string) => void) => {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+};
+
+export const writeLayerImages = (ids: string[]) =>
+  Object.fromEntries(
+    ids.flatMap((id) => {
+      const canvas = images.get(id);
+      return canvas ? [[id, canvas.toDataURL("image/png")]] : [];
+    }),
+  );
+
+/** Reads the pictures of a project file. Only pictures inside the file, never links. */
+export const readLayerImages = (saved: unknown) => {
+  if (typeof saved !== "object" || saved === null) return;
+  for (const [id, url] of Object.entries(saved)) {
+    if (
+      images.has(id) ||
+      typeof url !== "string" ||
+      !/^data:image\/(png|jpeg|webp);base64,/.test(url)
+    )
+      continue;
+    const image = new Image();
+    image.onload = () => keep(id, image, image.naturalWidth, image.naturalHeight);
+    image.src = url;
+  }
+};

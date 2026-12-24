@@ -80,6 +80,8 @@ export interface ShareStateV2 {
   r?: number;
   /** Paint and text, only in undo steps and project files. */
   y?: unknown;
+  /** The pictures of image layers, by id, as data URLs. */
+  p?: Record<string, string>;
   // Audio viz global modulations keyed by channel ("chain"|"screensaver")
   av?: {
     chain?: SerializedAudioVizChannel;

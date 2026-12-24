@@ -16,6 +16,7 @@ import {
   type ShareStateV1,
   type ShareStateV2,
 } from "./shareStateTypes";
+import { writeLayerImages } from "utils/layerImages";
 
 type SerializableOptions = Record<string, unknown>;
 type SerializedPaletteOption = { name?: string; options?: SerializableOptions };
@@ -67,7 +68,7 @@ const serializeState = (
   // compact shape only when the sole entry is fully representable by that format.
   if (
     !forUndo &&
-    !(withLayers && state.layers.length > 0) &&
+    !withLayers &&
     chain.length === 1 &&
     chain[0].enabled === true &&
     chain[0].resolution === undefined &&
@@ -136,6 +137,7 @@ const serializeState = (
     return result;
   });
 
+  const pictures = state.layers.flatMap((one) => (one.kind === "image" ? [one.image] : []));
   const v2State: ShareStateV2 = {
     v: 2,
     chain: serializedChain,
@@ -143,7 +145,10 @@ const serializeState = (
     l: state.linearize,
     w: state.wasmAcceleration,
     ...(state.randomCycleSeconds != null ? { r: state.randomCycleSeconds } : {}),
-    ...(forUndo || (withLayers && state.layers.length > 0) ? { y: state.layers } : {}),
+    // Without any too, as this tells a project from a look.
+    ...(forUndo || withLayers ? { y: state.layers } : {}),
+    // An undo step finds them where they are kept.
+    ...(withLayers && !forUndo && pictures.length > 0 ? { p: writeLayerImages(pictures) } : {}),
   };
   const av: ShareStateV2["av"] = {};
   if (chainGlobal) av.chain = { m: chainGlobal };

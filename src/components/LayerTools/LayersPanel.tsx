@@ -15,16 +15,20 @@ const THUMB = 72;
 const POP = springEasing({ stiffness: 520, damping: 16 });
 
 /** A layer alone, or the picture where there is none. */
+/** What a thumbnail pops for. Settings change with every step of a slider, and must not. */
+const contentOf = (layer: Layer | undefined) =>
+  !layer ? "" : "strokes" in layer ? layer.strokes.length : layer.kind === "text" ? layer.text : "";
+
 const Thumb = ({ layer, picture }: { layer?: Layer; picture: HTMLCanvasElement | null }) => {
   const ref = useRef<HTMLCanvasElement>(null);
-  const drawnRef = useRef<Layer | undefined>(undefined);
+  const drawnRef = useRef(contentOf(layer));
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas || !picture?.width) return;
     // It gives a little when something is painted on the layer.
-    if (layer && drawnRef.current && drawnRef.current !== layer && hasMotion(canvas))
+    if (drawnRef.current !== contentOf(layer) && hasMotion(canvas))
       canvas.animate?.([{ scale: 0.86 }, { scale: 1 }], POP);
-    drawnRef.current = layer;
+    drawnRef.current = contentOf(layer);
     const scale = THUMB / Math.max(picture.width, picture.height);
     canvas.width = Math.max(1, Math.round(picture.width * scale));
     canvas.height = Math.max(1, Math.round(picture.height * scale));
@@ -47,13 +51,16 @@ export const LayersPanel = ({
   chain,
   picture,
   onOpenFilters,
+  onAddPicture,
 }: {
   tools: LayerTools;
   /** The filters of the picture and of every area. */
   chain: ChainEntry[];
   picture: HTMLCanvasElement | null;
   onOpenFilters: () => void;
+  onAddPicture: (file: File) => void;
 }) => {
+  const fileRef = useRef<HTMLInputElement>(null);
   const { layers, active, areaId } = tools;
   const listRef = useSettle(layers.map(({ id }) => id).join());
   // Its row may go away under the mouse.
@@ -167,6 +174,21 @@ export const LayersPanel = ({
         <Button disabled={tools.isFull} onClick={() => tools.addText()}>
           Add text
         </Button>
+        <Button disabled={tools.isFull} onClick={() => fileRef.current?.click()}>
+          Add picture
+        </Button>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/*"
+          hidden
+          aria-label="Picture to add as a layer"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) onAddPicture(file);
+          }}
+        />
       </div>
       {layers.some(({ kind }) => kind === "area") ? null : (
         <p className={s.note}>

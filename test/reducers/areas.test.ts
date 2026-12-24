@@ -124,3 +124,10 @@ describe("filters of areas", () => {
     expect(run(picture, { type: "LOAD_STATE", data }).convertGrayscale).toBe(false);
   });
 });
+
+it("a project without layers is not taken for a look", () => {
+  const project = JSON.parse(serializeStateJson(initialState, false, false, true));
+  const state = run(twoAreas(), { type: "LOAD_STATE", data: { ...project, g: true } });
+  expect(names(state)).toEqual(names(initialState));
+  expect(state.convertGrayscale).toBe(true);
+});

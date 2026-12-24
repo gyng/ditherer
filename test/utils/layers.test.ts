@@ -121,3 +121,31 @@ it("moves only while glitter or stickers show", () => {
   expect(layersMove([sticker])).toBe(true);
   expect(layersMove([{ ...sticker, hidden: true }])).toBe(false);
 });
+
+it("reads brushes, pencils and pictures, and drops what makes no sense", () => {
+  const oil = {
+    kind: "brush",
+    color: "#112233",
+    size: 0.1,
+    points: [0.1, 0.1, 0.2, 0.2],
+    tip: "oil",
+    pressure: [0.5, 1],
+    seed: 7,
+    load: 0.4,
+    mix: 0.2,
+  };
+  const pencil = { kind: "pencil", color: "#112233", size: 0.1, points: [0, 0], grid: [16, 16] };
+  const picture = { id: "p", kind: "image", x: 0, y: 0, image: "one", size: 0.5, ratio: 1.5 };
+  const strokes = [
+    oil,
+    pencil,
+    { ...oil, tip: "laser", pressure: [1] },
+    { ...pencil, grid: undefined },
+  ];
+  const [layer, image] = validLayers([{ id: "a", kind: "paint", x: 0, y: 0, strokes }, picture]);
+  const plain: Partial<typeof oil> = { ...oil };
+  delete plain.tip;
+  delete plain.pressure;
+  expect("strokes" in layer && layer.strokes).toEqual([oil, pencil, plain]);
+  expect(image).toEqual(picture);
+});

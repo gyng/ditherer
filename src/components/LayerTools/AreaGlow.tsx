@@ -49,5 +49,5 @@ export const AreaGlow = ({ chosen, pointed }: { chosen: Layer | null; pointed: L
     );
     return () => animation?.cancel();
   }, [area?.id, pointed]);
-  return <canvas ref={ref} className={s.glow} aria-hidden="true" />;
+  return <canvas ref={ref} className={s.glow} data-pointed={Boolean(pointed)} aria-hidden="true" />;
 };

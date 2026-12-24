@@ -68,7 +68,8 @@ import { filtersThatStay, mixBeside, withFreeIds } from "./loadIntoGroup";
 import { useOutputCache } from "./useOutputCache";
 import { getShareHash, getShareUrl } from "./shareUrl";
 import { getShareableTestMediaSearch } from "utils/testMediaShare";
-import { type SerializedFilterState } from "./shareStateTypes";
+import { isShareStateV2, type SerializedFilterState } from "./shareStateTypes";
+import { readLayerImages } from "utils/layerImages";
 
 const grayscale = filterIndex.Grayscale;
 // Audio modulation math lives in src/utils/autoViz.ts so it can be unit
@@ -1661,6 +1662,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       const given = JSON.parse(json) as SerializedFilterState;
       const staying = filtersThatStay(stateRef.current, given);
       const deserialized = withFreeIds(given, staying);
+      if (isShareStateV2(deserialized)) readLayerImages(deserialized.p);
       invalidateProcessingGeneration();
       prevOutputMapRef.current.clear();
       prevInputMapRef.current.clear();
