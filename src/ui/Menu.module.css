@@ -48,3 +48,10 @@
   position: fixed;
   pointer-events: none;
 }
+
+/* There are no keys to press there. */
+@media (hover: none) {
+  kbd.shortcut {
+    display: none;
+  }
+}

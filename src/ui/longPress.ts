@@ -1,14 +1,21 @@
 const HOLD_MS = 450;
 const STILL = 8;
 
-/** The click that ends a press must not do what a tap does. */
+/** The click that ends a drag must not do what a tap does. That of a new press must. */
 export const swallowClick = () => {
   const swallow = (click: MouseEvent) => {
     click.preventDefault();
     click.stopPropagation();
+    stop();
   };
-  window.addEventListener("click", swallow, { capture: true, once: true });
-  window.setTimeout(() => window.removeEventListener("click", swallow, true), 50);
+  const stop = () => {
+    window.clearTimeout(timer);
+    window.removeEventListener("click", swallow, true);
+    window.removeEventListener("pointerdown", stop, true);
+  };
+  const timer = window.setTimeout(stop, 50);
+  window.addEventListener("click", swallow, true);
+  window.addEventListener("pointerdown", stop, true);
 };
 
 /**
