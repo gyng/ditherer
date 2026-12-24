@@ -271,3 +271,11 @@ and skins with `--ui-quick: 0ms` have none of it.
   click, or with I and O. A new video clears it. A playing video repeats that part too
   (`App/useMarkedLoop`), and its ends can be dragged.
 - A slider only drags with the main button, as a context menu swallows the release of the other.
+- A docked dialog lies exactly over the filter column (`--ui-column`) and ends above the lines at the
+  bottom (`Shell/useDockBottom`), so opening it moves nothing.
+- Each filter has a strength and a mask by brightness or color (`utils/mix.ts` in the package, mixed
+  after the filter runs, on the main thread and in the worker). They are in a closed section of its
+  settings. A filter that keeps its last output still gets its own, not the mix.
+- A number setting, and the strength, can have keyframes over a video (`utils/keyframes.ts`), started
+  with Animate behind its label. `FilterContext` resolves them for the time of each frame, live and
+  in exports, before sound is added. Still images and live capture ignore them.

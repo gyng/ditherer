@@ -149,7 +149,9 @@ export const useChainEditor = (): ChainEditor => {
   const reset = (id: string) => {
     const entry = findEntry(id);
     const match = entry && findFilter(entry.displayName);
-    if (match) actions.chainReplace(id, entry.displayName, match.filter);
+    if (!match) return;
+    actions.chainReplace(id, entry.displayName, match.filter);
+    actions.chainSetMix(id, null);
   };
 
   const reroll = (id: string) => {

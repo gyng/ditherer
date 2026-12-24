@@ -3,6 +3,7 @@ import { useFilter } from "context/useFilter";
 import { ContextMenu, MenuItem, MenuSeparator, Slider, useContextMenu } from "@src/ui";
 import { clearMark, markEnd, markStart, type Mark } from "utils/marks";
 import { formatTime } from "./formatTime";
+import { SeekKeys } from "./SeekKeys";
 import { MarkedBand, SeekMarks } from "./SeekMarks";
 import type { ShellApp } from "./types";
 import s from "./SeekBar.module.css";
@@ -74,6 +75,9 @@ export const SeekBar = ({
           timeAt={timeAt}
           onMenu={(event, mark) => menu.open(event, { mark })}
         />
+      ) : null}
+      {duration && !disabled ? (
+        <SeekKeys video={video} duration={duration} timeAt={timeAt} />
       ) : null}
       {menu.at && target ? (
         <ContextMenu at={menu.at} onClose={menu.close} label="Marks">

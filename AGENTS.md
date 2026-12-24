@@ -59,6 +59,8 @@ into controls, including palettes, colours, curves and threshold previews.
 - `App/AudioMixer`, `App/AudioGraph`, `App/useMidiLinks`, `AudioVizControls` — audio and MIDI input
   and mapping; the sound analysis is `src/utils/audioAnalysis.ts`, and the inputs
   are opened in `src/utils/audioSources.ts`
+- `ChainColumn/EntrySettings` — a filter's settings, with its strength, mask (`MixControls`) and
+  keyframes (`src/utils/keyframes.ts`, `src/ui/controls/RangeField`, `Shell/SeekKeys`)
 - `Shell/useZoom`, `Shell/useZoomGestures` — zoom and pan of the picture on the stage
 - `Shell/QualityButton` — scale, frame rates and the resolution each filter works at,
   which `App/useAdaptiveQuality.ts` chooses while it is on Auto. Anything that saves the picture must first await

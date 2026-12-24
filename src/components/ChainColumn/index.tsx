@@ -30,9 +30,8 @@ import { Icon } from "@src/ui/Icon";
 import { IconButton } from "@src/ui/IconButton";
 import { randomFilter } from "components/filterCatalog";
 import { glAvailable } from "@gyng/ditherer-filters";
-import { FilterControls } from "@src/ui/controls";
 import { resolutionChoices } from "./resolutionChoices";
-import { MixControls } from "./MixControls";
+import { EntrySettings } from "./EntrySettings";
 import { StepPreview } from "./StepPreview";
 import type { Resolutions } from "utils/adaptiveResolution";
 import { useSettle } from "./useSettle";
@@ -438,8 +437,7 @@ export const ChainColumn = memo(function ChainColumn({
                     {entry.filter.description ? (
                       <p className={s.description}>{entry.filter.description}</p>
                     ) : null}
-                    <FilterControls key={name} inputCanvas={editor.inputCanvas} />
-                    <MixControls mix={entry.mix} onChange={(mix) => editor.setMix(entryId, mix)} />
+                    <EntrySettings key={name} entry={entry} editor={editor} />
                   </div>
                 ) : null}
               </li>

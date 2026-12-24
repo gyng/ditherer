@@ -1,0 +1,37 @@
+/* Filled where there is a key at this moment. */
+.key {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: var(--ui-row);
+}
+
+.key::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--ui-fg);
+  rotate: 45deg;
+  transition:
+    scale var(--ui-bounce),
+    background-color var(--ui-quick);
+}
+
+.key:hover::before {
+  scale: 1.3;
+}
+
+.key:active::before {
+  scale: 0.8;
+}
+
+.key[aria-pressed="true"]::before {
+  background: var(--ui-fg);
+}
+
+@media (pointer: coarse) {
+  .key {
+    width: 44px;
+  }
+}

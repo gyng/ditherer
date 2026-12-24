@@ -4,7 +4,7 @@ import { useFieldDescription } from "../Field";
 import { Slider } from "../Slider";
 import s from "./FilterControls.module.css";
 
-type RangeControlProps = {
+export type RangeControlProps = {
   label: string;
   value: number;
   min: number;
@@ -13,6 +13,7 @@ type RangeControlProps = {
   /** Lets a typed value pass the slider, up to this far from zero. */
   entryLimit?: number;
   onChange: (value: number) => void;
+  onHold?: ((held: boolean) => void) | undefined;
 };
 
 /** Without the noise of binary fractions, as in 1.4000000000000001. */
@@ -26,6 +27,7 @@ export const RangeControl = ({
   step,
   entryLimit,
   onChange,
+  onHold,
 }: RangeControlProps) => {
   const [draft, setDraft] = useState(format(value));
   const entryMin = entryLimit ? -entryLimit : min;
@@ -46,7 +48,15 @@ export const RangeControl = ({
   return (
     <>
       <div className={s.slider}>
-        <Slider label={label} value={value} min={min} max={max} step={step} onChange={onChange} />
+        <Slider
+          label={label}
+          value={value}
+          min={min}
+          max={max}
+          step={step}
+          onChange={onChange}
+          onHold={onHold}
+        />
       </div>
       <input
         type="number"

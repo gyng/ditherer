@@ -114,7 +114,12 @@
   white-space: pre-line;
 }
 
-.about p + button {
+.choices {
+  display: flex;
+  gap: 16px;
+}
+
+.about p + .choices:not(:empty) {
   margin-top: 4px;
 }
 

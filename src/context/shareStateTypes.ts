@@ -44,6 +44,8 @@ export interface SerializedChainEntry {
   s?: number;
   /** Strength and mask, where not all of the filter shows. */
   x?: unknown;
+  /** Keyframes. */
+  k?: unknown;
 }
 
 export interface ShareStateV1 {

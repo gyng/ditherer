@@ -33,7 +33,7 @@ import { Switch } from "../Switch";
 import { ColorControl } from "./ColorControl";
 import { CurveControl } from "./CurveControl";
 import { PaletteColors } from "./PaletteColors";
-import { RangeControl } from "./RangeControl";
+import { AnimationContext, RangeField } from "./RangeField";
 import { ThresholdPattern } from "./ThresholdPattern";
 import s from "./FilterControls.module.css";
 
@@ -153,16 +153,16 @@ export const FilterControls = memo(function FilterControls(props: FilterControls
           case RANGE: {
             const range = option as RangeOptionDefinition;
             return (
-              <Field key={name} {...field}>
-                <RangeControl
-                  label={label}
-                  value={typeof value === "number" ? value : Number(value ?? 0)}
-                  min={range.range[0]}
-                  max={range.range[1]}
-                  step={range.step}
-                  onChange={set}
-                />
-              </Field>
+              <RangeField
+                key={name}
+                name={name}
+                {...field}
+                value={typeof value === "number" ? value : Number(value ?? 0)}
+                min={range.range[0]}
+                max={range.range[1]}
+                step={range.step}
+                onChange={set}
+              />
             );
           }
           case BOOL:
@@ -263,16 +263,19 @@ export const FilterControls = memo(function FilterControls(props: FilterControls
                     options={paletteOptions}
                   />
                 </Field>
-                <FilterControls
-                  {...(inputCanvas !== undefined ? { inputCanvas } : {})}
-                  optionTypes={palette.optionTypes ?? {}}
-                  options={palette.options ?? {}}
-                  onAddPaletteColor={onAddPaletteColor}
-                  onSetPaletteOption={onSetPaletteOption}
-                  onSetFilterOption={onSetPaletteOption}
-                  onSaveColorPalette={onSaveColorPalette}
-                  onDeleteColorPalette={onDeleteColorPalette}
-                />
+                {/* Only the settings of the filter itself have keyframes. */}
+                <AnimationContext value={null}>
+                  <FilterControls
+                    {...(inputCanvas !== undefined ? { inputCanvas } : {})}
+                    optionTypes={palette.optionTypes ?? {}}
+                    options={palette.options ?? {}}
+                    onAddPaletteColor={onAddPaletteColor}
+                    onSetPaletteOption={onSetPaletteOption}
+                    onSetFilterOption={onSetPaletteOption}
+                    onSaveColorPalette={onSaveColorPalette}
+                    onDeleteColorPalette={onDeleteColorPalette}
+                  />
+                </AnimationContext>
               </div>
             );
           }

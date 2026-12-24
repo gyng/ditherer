@@ -82,6 +82,42 @@
   pointer-events: none;
 }
 
+/* Under the line, in step with the middle of the thumb. */
+.keys {
+  position: absolute;
+  inset: calc(50% + 5px) 5.5px auto;
+  height: 0;
+}
+
+.keyframe {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  margin-left: -7px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.keyframe::before {
+  content: "";
+  position: absolute;
+  inset: 3px 4px 5px;
+  background: var(--ui-fg);
+  rotate: 45deg;
+  transition: scale var(--ui-bounce);
+  animation: key-in var(--ui-bounce) backwards;
+}
+
+.keyframe:is(:hover, :focus-visible, [data-held])::before {
+  scale: 1.5;
+}
+
+@keyframes key-in {
+  from {
+    scale: 0;
+  }
+}
+
 @keyframes mark-in {
   from {
     scale: 1 0;
@@ -92,5 +128,10 @@
   .mark {
     --wide: 28px;
     --tall: 44px;
+  }
+
+  /* Too small for a finger, and too close to the line. The settings do the same. */
+  .keys {
+    pointer-events: none;
   }
 }

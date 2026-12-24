@@ -41,7 +41,8 @@ import {
 } from "utils/audioVizBridge";
 import { applyAudioModulationToOptions as applyAudioModulationToOptionsPure } from "utils/autoViz";
 import { holdPlayback } from "utils/holdPlayback";
-import { stopLiveVideo } from "utils/liveVideo";
+import { mixAt, optionsAt, type Keyframes } from "utils/keyframes";
+import { isLiveVideo, stopLiveVideo } from "utils/liveVideo";
 import { recordFilterStepMs } from "utils/slowFilterRegistry";
 import { disposeFilterWorker, workerRPC, USE_WORKER } from "@gyng/ditherer-filters/client";
 import { useSteady } from "@src/hooks/useSteady";
@@ -110,11 +111,13 @@ const applyAudioModulationToOptions = (
 
 const STEPS_ASKED_MS = 1000;
 
-const withAudioModulatedOptions = (entry: ChainEntry) => {
-  if (!entry.filter.optionTypes || !entry.filter.options) return entry.filter.options;
+/** What a filter runs with at a time in the video: its keyframes, then what sound adds. */
+const optionsNow = (entry: ChainEntry, time: number | null) => {
+  const options = optionsAt(entry, time);
+  if (!entry.filter.optionTypes || !options) return options;
   const snapshot = getActiveAudioVizSnapshot();
-  if (!snapshot.enabled || snapshot.status !== "live") return entry.filter.options;
-  let nextOptions: Record<string, unknown> = { ...entry.filter.options };
+  if (!snapshot.enabled || snapshot.status !== "live") return options;
+  let nextOptions: Record<string, unknown> = { ...options };
   if (entry.audioMod) {
     nextOptions = applyAudioModulationToOptions(
       nextOptions,
@@ -134,6 +137,15 @@ const withAudioModulatedOptions = (entry: ChainEntry) => {
   }
   return nextOptions;
 };
+/** Null without a video, or for a live one, which has no place in time to go back to. */
+const videoTimeOf = ({ video, time }: Pick<FilterReducerState, "video" | "time">) =>
+  video && !isLiveVideo(video) ? time : null;
+
+const mixNow = (entry: ChainEntry, time: number | null) => {
+  const mix = mixAt(entry, time);
+  return mix ? { mix } : {};
+};
+
 type FilterRunner = (input: HTMLCanvasElement | OffscreenCanvas | null) => void;
 type AnimationParams = { inputCanvas: HTMLCanvasElement | null; fps: number };
 
@@ -162,6 +174,7 @@ const serializeState = (state: typeof initialState, forUndo = false): Serialized
     chain[0].enabled === true &&
     chain[0].resolution === undefined &&
     !chain[0].mix &&
+    !chain[0].keys &&
     !singleEntryAudioMod &&
     !chainGlobal &&
     !screensaverGlobal
@@ -218,6 +231,7 @@ const serializeState = (state: typeof initialState, forUndo = false): Serialized
     if (!entry.enabled) result.e = false;
     if (entry.resolution !== undefined) result.s = entry.resolution;
     if (entry.mix) result.x = entry.mix;
+    if (entry.keys) result.k = entry.keys;
     const audioMod = serializeAudioModulation(entry.audioMod);
     if (audioMod) result.m = audioMod;
     return result;
@@ -990,6 +1004,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     dispatchOverride = dispatch,
     cacheOutputs = true,
     expectedGeneration?: number,
+    time = videoTimeOf(curState),
   ) => {
     const stagedOutputs = new Map<string, HTMLCanvasElement>();
     const ownedRunOutputs = new Set<HTMLCanvasElement>();
@@ -998,7 +1013,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       filter: entry.filter,
       displayName: entry.displayName,
       resolution: resolutionOf(entry),
-      ...(entry.mix ? { mix: entry.mix } : {}),
+      ...mixNow(entry, time),
       ...(entry.filter.options ? { options: entry.filter.options } : {}),
     }));
     const libraryTemporalState: TemporalFilterState = {
@@ -1027,7 +1042,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
           startIndex: startIdx,
           dispatch: dispatchOverride,
           temporalState: libraryTemporalState,
-          resolveOptions: (_entry, index) => withAudioModulatedOptions(enabledEntries[index]),
+          resolveOptions: (_entry, index) => optionsNow(enabledEntries[index], time),
           onStep: (step) => {
             const generationCurrent =
               expectedGeneration === undefined ||
@@ -1196,6 +1211,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     };
 
     const entriesToRun = enabledEntries.slice(startIdx);
+    const time = videoTimeOf(curState);
     const useWorker = USE_WORKER;
 
     if (useWorker && entriesToRun.length > 0) {
@@ -1220,9 +1236,9 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
           id: e.id,
           filterName: e.filter.name,
           displayName: e.displayName,
-          options: serializeOptions(withAudioModulatedOptions(e)),
+          options: serializeOptions(optionsNow(e, time)),
           resolution: resolutionOf(e),
-          ...(e.mix ? { mix: e.mix } : {}),
+          ...mixNow(e, time),
         }));
 
         const serializedPrevOutputs: Record<string, ArrayBuffer> = {};
@@ -1749,6 +1765,9 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
         session,
         () => {},
         false,
+        undefined,
+        // It draws without the video itself, but at a place in it.
+        videoTimeOf({ video: stateRef.current.video, time }),
       );
       resultCanvas = result.canvas;
       session.frameIndex += 1;
@@ -1998,6 +2017,13 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
         stateRef.current.chain.findIndex((entry) => entry.id === id),
       );
       dispatch({ type: "CHAIN_SET_MIX", id, mix });
+    },
+    chainSetKeys: (id: string, keys: Keyframes | null) => {
+      invalidateProcessingGeneration();
+      evictCachedOutputsFromChainIndex(
+        stateRef.current.chain.findIndex((entry) => entry.id === id),
+      );
+      dispatch({ type: "CHAIN_SET_KEYS", id, keys });
     },
     setAutoResolutions,
     chainReplace: (id: string, displayName: string, filter) => {

@@ -7,6 +7,8 @@ package follows semantic versioning.
 
 ### Added
 
+- **Strength and masks**: a chain entry takes `mix`, which shows part of a filter, or only on dark,
+  light or one-colored parts of the picture.
 - **Median filter** has a threshold, which removes specks and keeps detail.
 
 ### Removed

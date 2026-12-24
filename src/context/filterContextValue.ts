@@ -1,4 +1,5 @@
 import type { FilterMix } from "@gyng/ditherer-filters";
+import type { Keyframes } from "utils/keyframes";
 import type { Resolutions } from "utils/adaptiveResolution";
 import { createContext } from "react";
 import { filterIndex, filterList, type FilterDefinition } from "@gyng/ditherer-filters";
@@ -89,6 +90,7 @@ export interface FilterActions {
   chainSetResolution: (id: string, resolution: number | null) => void;
   /** How much of a filter shows, and where. Null shows all of it. */
   chainSetMix: (id: string, mix: FilterMix | null) => void;
+  chainSetKeys: (id: string, keys: Keyframes | null) => void;
   /** What filters without a resolution of their own work at. Those left out, at full size. */
   setAutoResolutions: (resolutions: Resolutions) => void;
   chainReplace: (id: string, displayName: string, filter: FilterDefinition) => void;

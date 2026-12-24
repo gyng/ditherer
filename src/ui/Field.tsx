@@ -63,11 +63,13 @@ export type FieldProps = {
   hint?: string | undefined;
   /** Pass only while the value differs from its default. */
   onReset?: (() => void) | undefined;
+  /** Something more to do with it, offered with the explanation. */
+  extra?: { label: string; run: () => void } | undefined;
   /** Puts the control under the label, at full width. */
   stacked?: boolean | undefined;
 };
 
-export const Field = ({ label, children, hint, onReset, stacked }: FieldProps) => {
+export const Field = ({ label, children, hint, onReset, extra, stacked }: FieldProps) => {
   const hintId = useId();
   const { open, onOpenChange, popover, label: labelProps } = useExplanation(Boolean(hint));
   const controlRef = useRef<HTMLDivElement>(null);
@@ -75,7 +77,7 @@ export const Field = ({ label, children, hint, onReset, stacked }: FieldProps) =
     <DescriptionContext value={hint ? hintId : undefined}>
       <div data-part="field" className={cx(s.field, stacked && s.stacked)}>
         <div className={s.heading}>
-          {hint || onReset || open ? (
+          {hint || onReset || extra || open ? (
             <Popover
               label={`About ${label}`}
               open={open}
@@ -95,22 +97,34 @@ export const Field = ({ label, children, hint, onReset, stacked }: FieldProps) =
             >
               <div className={s.about}>
                 {hint ? <p>{hint}</p> : null}
-                {onReset ? (
-                  <Button
-                    aria-label={`Reset ${label}`}
-                    onClick={() => {
-                      onReset();
-                      onOpenChange(false);
-                      // Without a hint the label stops being a button, so it cannot take focus back.
-                      if (!hint)
-                        controlRef.current
-                          ?.querySelector<HTMLElement>("button, input, textarea, [tabindex='0']")
-                          ?.focus();
-                    }}
-                  >
-                    Reset
-                  </Button>
-                ) : null}
+                <div className={s.choices}>
+                  {onReset ? (
+                    <Button
+                      aria-label={`Reset ${label}`}
+                      onClick={() => {
+                        onReset();
+                        onOpenChange(false);
+                        // Without a hint the label stops being a button, so it cannot take focus back.
+                        if (!hint)
+                          controlRef.current
+                            ?.querySelector<HTMLElement>("button, input, textarea, [tabindex='0']")
+                            ?.focus();
+                      }}
+                    >
+                      Reset
+                    </Button>
+                  ) : null}
+                  {extra ? (
+                    <Button
+                      onClick={() => {
+                        extra.run();
+                        onOpenChange(false);
+                      }}
+                    >
+                      {extra.label}
+                    </Button>
+                  ) : null}
+                </div>
               </div>
             </Popover>
           ) : (

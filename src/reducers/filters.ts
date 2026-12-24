@@ -25,6 +25,7 @@ const CHAIN_SET_ACTIVE = "CHAIN_SET_ACTIVE";
 const CHAIN_TOGGLE = "CHAIN_TOGGLE";
 const CHAIN_SET_RESOLUTION = "CHAIN_SET_RESOLUTION";
 const CHAIN_SET_MIX = "CHAIN_SET_MIX";
+const CHAIN_SET_KEYS = "CHAIN_SET_KEYS";
 const CHAIN_REPLACE = "CHAIN_REPLACE";
 const CHAIN_DUPLICATE = "CHAIN_DUPLICATE";
 
@@ -50,6 +51,7 @@ import {
 import type { EntryAudioModulation } from "utils/audioVizBridge";
 import { isLiveVideo, stopLiveVideo } from "utils/liveVideo";
 import { RESOLUTIONS } from "utils/adaptiveResolution";
+import { validKeyframes, type Keyframes } from "utils/keyframes";
 import { resolveRegisteredFilter } from "utils/registeredFilters";
 
 type FilterOptionMap = FilterOptionValues;
@@ -69,6 +71,8 @@ export type ChainEntry = {
   resolution?: number;
   /** How much of it shows, and where. Left out, all of it. */
   mix?: FilterMix;
+  /** Settings that change over the time of a video. */
+  keys?: Keyframes;
 };
 
 export type SelectedFilterState = {
@@ -89,6 +93,11 @@ const isResolution = (value: unknown): value is number =>
 const withMix = (value: unknown) => {
   const mix = validMix(value);
   return mix ? { mix } : {};
+};
+
+const withKeyframes = (value: unknown, filter: FilterDefinition) => {
+  const keys = validKeyframes(value, filter);
+  return keys ? { keys } : {};
 };
 
 const makeChainEntry = (displayName: string, filter: FilterDefinition): ChainEntry => ({
@@ -476,6 +485,11 @@ type ScalarStateAction =
       mix: FilterMix | null;
     }
   | {
+      type: typeof CHAIN_SET_KEYS;
+      id: string;
+      keys: Keyframes | null;
+    }
+  | {
       type: typeof SET_REAL_TIME_FILTERING;
       enabled: boolean;
     }
@@ -583,6 +597,7 @@ const filterReducer = (
             audioMod: deserializeAudioMod(entry.m),
             ...(isResolution(entry.s) ? { resolution: entry.s } : {}),
             ...withMix(entry.x),
+            ...withKeyframes(entry.k, localFilter),
           });
         }
         if (chain.length === 0) return state;
@@ -698,11 +713,23 @@ const filterReducer = (
       });
       return withSelected({ ...state, chain });
     }
+    case CHAIN_SET_KEYS: {
+      const chain = state.chain.map((entry: ChainEntry) => {
+        if (entry.id !== action.id) return entry;
+        const next = { ...entry, ...withKeyframes(action.keys, entry.filter) };
+        if (!action.keys) delete next.keys;
+        return next;
+      });
+      return withSelected({ ...state, chain });
+    }
     case CHAIN_REPLACE: {
       const idx = state.chain.findIndex((e: ChainEntry) => e.id === action.id);
       if (idx === -1) return state;
+      // Its keyframes were for the settings it had.
+      const kept = { ...state.chain[idx] };
+      delete kept.keys;
       const chain = state.chain.map((e: ChainEntry, i: number) =>
-        i === idx ? { ...e, displayName: action.displayName, filter: action.filter } : e,
+        i === idx ? { ...kept, displayName: action.displayName, filter: action.filter } : e,
       );
       return withSelected({ ...state, chain });
     }
@@ -718,6 +745,7 @@ const filterReducer = (
         enabled: source.enabled,
         ...(source.resolution === undefined ? {} : { resolution: source.resolution }),
         ...withMix(source.mix),
+        ...withKeyframes(source.keys, source.filter),
         audioMod: source.audioMod
           ? {
               connections: source.audioMod.connections.map((connection) => ({ ...connection })),
