@@ -53,7 +53,8 @@ type MenuPoint = { x: number; y: number; from: HTMLElement | null };
 
 /**
  * For the menu of a right click. Call `open` in `onContextMenu`, and give
- * `at` to `ContextMenu`. A long press keeps its own meaning, as it also drags.
+ * `at` to `ContextMenu`. With `data-long-press` around it, a long press opens it too. Leave that
+ * out where holding drags.
  */
 export const useContextMenu = <Target,>() => {
   const [at, setAt] = useState<(MenuPoint & { target: Target }) | null>(null);

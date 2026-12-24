@@ -290,6 +290,18 @@ export const BrushSettings = ({ tools }: { tools: LayerTools }) => {
         ? percentage("Density", brush.density, "density")
         : null}
       {tool === "brush" ? <SavedBrushes tools={tools} /> : null}
+      {tools.hasPen ? (
+        <Field
+          label="Draw with fingers"
+          hint="Off, a finger moves the picture and only the pen draws"
+        >
+          <Switch
+            label="Draw with fingers"
+            checked={!tools.fingersPan}
+            onChange={(draws) => tools.setFingersPan(!draws)}
+          />
+        </Field>
+      ) : null}
       <Disclosure label="Symmetry" summary={symmetryOf(mirror)}>
         <Field label="Mirror sideways">
           <Switch

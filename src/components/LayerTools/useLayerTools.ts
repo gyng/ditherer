@@ -104,6 +104,9 @@ export const useLayerTools = (
   /** Those of the frame that is chosen. */
   const visible = layersAt(layers, frame);
   const [onion, setOnion] = useState(true);
+  /** From the first use of a pen, a finger moves the picture. Null while there was none. */
+  const [fingersPan, setFingersPan] = useState<boolean | null>(null);
+  const notePen = useCallback(() => setFingersPan((now) => now ?? true), []);
   const areaId = chain[activeIndex]?.area;
   const [open, setOpen] = useState(false);
   const [tool, setTool] = useState<Tool>("brush");
@@ -532,6 +535,10 @@ export const useLayerTools = (
       },
       onion,
       setOnion,
+      fingersPan: fingersPan === true,
+      hasPen: fingersPan !== null,
+      setFingersPan,
+      notePen,
       setAbove: (above: boolean) => {
         if (!active) return;
         const next = { ...active, ...(above ? { above } : {}) };
@@ -554,6 +561,8 @@ export const useLayerTools = (
     visible,
     frame,
     onion,
+    fingersPan,
+    notePen,
     open,
     tool,
     selection,

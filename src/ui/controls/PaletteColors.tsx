@@ -335,6 +335,7 @@ export const PaletteColors = ({
             data-tip={`${color.join(", ")}\nClick to edit, ${COMMAND_KEY}-click to remove, Shift-click to select several.`}
             aria-label={`Color ${index + 1}, ${color.join(" ")}`}
             {...selection.swatchProps(index)}
+            data-long-press
             onContextMenu={(event) => {
               contextMenu.open(event, index);
               event.stopPropagation();

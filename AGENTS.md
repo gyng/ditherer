@@ -93,6 +93,11 @@ into controls, including palettes, colours, curves and threshold previews.
 - `SaveAs/export/animatedGif.ts`, `animatedPng.ts` — our own writers, as every frame must come out exactly
 - `Shell/NewCanvasDialog` — an empty picture. While drawing, a pasted picture becomes a layer (`src/utils/layerImages.ts`)
 - `src/utils/ditherPattern.ts` — dither patterns of the pencil
+- `src/pwa/` — installing and offline use. `serviceWorker.js` becomes `sw.js` in a build
+  (`scripts/service-worker-plugin.mjs` lists the files). A new version takes over once all pages of the last are closed.
+  Browser specs block it; `pwa.spec.ts` does not. `useLaunchedFiles` opens what other apps share
+- Touch: `src/ui/longPress.ts` opens right-click menus inside `[data-long-press]`. While drawing, two fingers zoom, a
+  tap of two undoes and of three redoes, holding takes a color, and after the first use of a pen a finger pans
 - `src/webmcp/` — the tools browser agents use (`npm run test:e2e:webmcp`, Chrome 159+). Drawing is in
   `drawing.ts`. A new feature that agents could use needs a tool or a field there. Return a failure as
   `{ error }`: Chrome does not pass on what a thrown error says

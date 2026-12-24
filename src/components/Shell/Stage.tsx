@@ -190,6 +190,12 @@ export const Stage = ({
         ? { x: box.left + box.width / 2 - x, y: box.top + box.height / 2 - y }
         : { x: 0, y: 0 };
     },
+    (fingers) => {
+      // As in other drawing apps.
+      if (!tools.open) return;
+      if (fingers === 2) app.history.undo();
+      else if (fingers === 3) app.history.redo();
+    },
   );
   const resetZoom = zoom.reset;
   useEffect(resetZoom, [resetZoom, opened, sideBySide]);
@@ -214,6 +220,7 @@ export const Stage = ({
       data-panning={panning}
       // The browser would drag what is selected, and the picture would stay behind.
       onDragStart={(event) => event.preventDefault()}
+      data-long-press
       onContextMenu={canvas.fullscreen || !state.inputImage ? undefined : onContextMenu}
       onPointerDownCapture={() => {
         dismissesRef.current = Boolean(
@@ -330,7 +337,7 @@ export const Stage = ({
             aspect={size.width / Math.max(1, size.height)}
             grid={grid}
             cell={size.width / grid[0]}
-            onPick={(x, y) => {
+            colorAt={(x, y) => {
               const result = canvas.outputRef.current;
               const pixel = result
                 ?.getContext("2d")
@@ -340,10 +347,9 @@ export const Stage = ({
                   1,
                   1,
                 ).data;
-              if (pixel?.[3])
-                tools.setColor(
-                  `#${[...pixel.slice(0, 3)].map((part) => part.toString(16).padStart(2, "0")).join("")}`,
-                );
+              return pixel?.[3]
+                ? `#${[...pixel.slice(0, 3)].map((part) => part.toString(16).padStart(2, "0")).join("")}`
+                : null;
             }}
           />
         ) : null}

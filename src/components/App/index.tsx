@@ -13,6 +13,7 @@ import { useAudioMapping } from "./useAudioMapping";
 import { useHistory } from "./useHistory";
 import { useOutputFullscreen } from "./useOutputFullscreen";
 import { useSlideshow } from "./useSlideshow";
+import { watchLongPress } from "@src/ui/longPress";
 import { TooltipLayer } from "@src/ui/Tooltip";
 import { withViewTransition } from "@src/ui/viewTransition";
 import { useAdaptiveQuality } from "./useAdaptiveQuality";
@@ -291,6 +292,7 @@ const App = () => {
   const glint = glitters ? (glintAt(state.time ?? 0) + state.glint) % GLINTS : 0;
   useGlint({ state, actions, moves: glitters });
   useFramePlayer(state, actions);
+  useEffect(() => watchLongPress(), []);
 
   // Before the next frame, which may filter the canvas. A pass over the old
   // pixels would leave its first steps in the cache for the new image.

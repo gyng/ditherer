@@ -21,6 +21,7 @@ Also useful for lightweight VJing and live visuals too: swap sources, keep outpu
 - Share looks through URL state or exported JSON
 - Pick a minimal modern look, a palette such as Solarized or Dracula, or a retro skin: Windows 98, XP, Aero or Mac OS X Aqua
 - Export processed output as images, GIFs, or video
+- Install it as an app that also opens without a network, and draw with a mouse, a pen or fingers
 - Explore a large built-in library of filters, palettes, and curated presets
 
 ## Highlights

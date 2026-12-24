@@ -77,3 +77,10 @@ returns once its result is on screen.
 
 - What is cut and what is taken are the same whole pixels at every size, and a piece is never made smaller, so putting it
   back restores the drawing exactly.
+
+## Touch and pen
+
+- A menu that a right click opens needs a long press on touch. iOS sends no event for one, so it is made in one place.
+  Rows that can be dragged keep holding for that; their menu is behind the gear.
+- Once a pen has drawn, a finger moves the picture, as the hand rests on it. "Draw with fingers" in the brush settings
+  turns that off.

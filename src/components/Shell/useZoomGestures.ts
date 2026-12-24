@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from "react";
+import { swallowClick } from "@src/ui/longPress";
 import type { ZoomControl } from "./useZoom";
 
 const DRAG_DISTANCE = 4;
+const TAP_DISTANCE = 12;
+const TAP_MS = 350;
 const TYPING = "input:not([type='range']), textarea, select, [contenteditable]";
 const CONTROLS =
-  "button, input, textarea, select, a, [role='slider'], [contenteditable], [data-draws]";
+  "button, input, textarea, select, a, [role='slider'], [contenteditable], [data-draws]:not([data-pans])";
 
 /** Safari's own events for a pinch on a touchpad. */
 type GestureEvent = UIEvent & { scale: number; clientX: number; clientY: number };
@@ -44,16 +47,6 @@ const trackSpeed = () => {
   };
 };
 
-/** The click that ends a drag must not play or pause. */
-const swallowClick = () => {
-  const swallow = (click: MouseEvent) => {
-    click.preventDefault();
-    click.stopPropagation();
-  };
-  window.addEventListener("click", swallow, { capture: true, once: true });
-  window.setTimeout(() => window.removeEventListener("click", swallow, true), 50);
-};
-
 /**
  * Pinch or turn the wheel to zoom at the pointer. Scroll with two fingers, drag, or hold
  * Space and drag to pan. `centerOf` gives the middle of the picture under an event.
@@ -63,10 +56,12 @@ export const useZoomGestures = (
   control: ZoomControl,
   enabled: boolean,
   centerOf: (target: EventTarget | null) => { x: number; y: number },
+  /** Two or more fingers that touched and left, without moving. */
+  onTap?: (fingers: number) => void,
 ) => {
   const [space, setSpace] = useState(false);
   const [panning, setPanning] = useState(false);
-  const latest = { control, enabled, centerOf, space };
+  const latest = { control, enabled, centerOf, space, onTap };
   const latestRef = useRef(latest);
   latestRef.current = latest;
 
@@ -108,21 +103,28 @@ export const useZoomGestures = (
 
     const touches = new Map<number, { x: number; y: number }>();
     let touched = false;
+    /** Of a tap: when it began, with how many fingers, and where they were. */
+    let tap = { time: 0, fingers: 0, places: new Map<number, { x: number; y: number }>() };
     let flick = trackSpeed();
     const onTouchDown = (event: PointerEvent) => {
       if (event.pointerType !== "touch" || !latestRef.current.enabled) return;
       if (touches.size === 0) {
         touched = false;
+        tap = { time: event.timeStamp, fingers: 0, places: new Map() };
         latestRef.current.control.hold();
       }
       flick = trackSpeed();
       touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      tap.fingers = Math.max(tap.fingers, touches.size);
+      tap.places.set(event.pointerId, { x: event.clientX, y: event.clientY });
     };
     /** One finger pans, and two also zoom. The divider keeps a single finger. */
     const onTouchMove = (event: PointerEvent) => {
       const from = touches.get(event.pointerId);
       if (!from) return;
       const to = { x: event.clientX, y: event.clientY };
+      const began = tap.places.get(event.pointerId);
+      if (!began || Math.hypot(to.x - began.x, to.y - began.y) > TAP_DISTANCE) tap.fingers = 0;
       const { control } = latestRef.current;
       const other = [...touches].find(([id]) => id !== event.pointerId)?.[1];
       if (!other) {
@@ -145,7 +147,19 @@ export const useZoomGestures = (
       touches.set(event.pointerId, to);
     };
     const onTouchEnd = (event: PointerEvent) => {
-      if (!touches.delete(event.pointerId) || touches.size > 0 || !touched) return;
+      if (!touches.delete(event.pointerId) || touches.size > 0) return;
+      if (
+        event.type === "pointerup" &&
+        tap.fingers > 1 &&
+        event.timeStamp - tap.time < TAP_MS &&
+        latestRef.current.onTap
+      ) {
+        latestRef.current.control.release({ x: 0, y: 0 });
+        swallowClick();
+        latestRef.current.onTap(tap.fingers);
+        return;
+      }
+      if (!touched) return;
       latestRef.current.control.release(flick.at(event));
       swallowClick();
     };

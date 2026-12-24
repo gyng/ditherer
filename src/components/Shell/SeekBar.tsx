@@ -38,6 +38,7 @@ export const SeekBar = ({
     <div
       ref={ref}
       className={s.seek}
+      data-long-press
       onContextMenu={(event) => {
         if (!duration || disabled) return;
         // From the keyboard there is no place, so it is where the video is.

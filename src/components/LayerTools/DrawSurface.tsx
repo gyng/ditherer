@@ -59,6 +59,8 @@ const isTiny = (points: number[] | null, [columns, rows]: [number, number]) => {
 };
 
 const SMALL_SIDE = 40;
+const PICK_MS = 600;
+const PICK_STILL = 6;
 
 const press01 = ({ pressure }: { pressure: number }) =>
   Math.round(Math.max(0.05, pressure) * 100) / 100;
@@ -95,15 +97,15 @@ export const DrawSurface = ({
   aspect,
   grid,
   cell,
-  onPick,
+  colorAt,
 }: {
   tools: LayerTools;
   aspect: number;
   /** How many pixels the picture is wide and high, and how large one is on screen. */
   grid: [number, number];
   cell: number;
-  /** Takes the color of a place. */
-  onPick: (x: number, y: number) => void;
+  /** What a place shows, or null where nothing is. */
+  colorAt: (x: number, y: number) => string | null;
 }) => {
   const surfaceRef = useRef<HTMLDivElement>(null);
   const cursorRef = useRef<HTMLSpanElement>(null);
@@ -113,6 +115,12 @@ export const DrawSurface = ({
   const size = inPixels ? tools.pixels / grid[0] : tools.size;
   const blocked = tool === "area" && !tools.areaId && !tools.canAddArea;
   const paints = tool !== "move" && tool !== "text" && tool !== "select";
+  /** Of a finger that has not moved, which then takes the color below it. */
+  const holdRef = useRef(0);
+  const startRef = useRef([0, 0]);
+  const letGo = () => window.clearTimeout(holdRef.current);
+  const pick = (color: string | null) => color && tools.setColor(color);
+  useEffect(() => letGo, []);
 
   // Escape, or another tool, can take the surface away in the middle of a stroke.
   const previewRef = useRef(tools.preview);
@@ -434,6 +442,7 @@ export const DrawSurface = ({
   const moveHeld = (event: PointerEvent) => heldRef.current?.move(event);
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    letGo();
     if (heldRef.current) {
       // A second finger zooms or pans, so the first was not a stroke.
       if (drop()?.next) tools.preview(null);
@@ -443,9 +452,12 @@ export const DrawSurface = ({
     // The first opens the right-click menu, and the second is the click that closes one.
     if (event.ctrlKey && IS_MAC) return;
     if (document.querySelector('[role="menu"][data-state="open"]')) return;
+    if (event.pointerType === "pen") tools.notePen();
+    // The hand rests on the picture while the pen draws. One finger moves it then.
+    else if (event.pointerType === "touch" && tools.fingersPan) return;
     const { x, y, box } = placeOf(event);
     if (event.altKey && paints) {
-      onPick(x, y);
+      pick(colorAt(x, y));
       return;
     }
     const object = objectAt(tools.visible, x, y, box.width, box.height);
@@ -476,8 +488,22 @@ export const DrawSurface = ({
         return;
       } else startSelection(event);
     } else if (paints) {
+      // Before the stroke covers it.
+      const below = event.pointerType === "touch" && tool !== "eraser" ? colorAt(x, y) : null;
       press(0.8);
       startStroke(event, tool);
+      if (below) {
+        const { clientX, clientY } = event;
+        const held = heldRef.current;
+        holdRef.current = window.setTimeout(() => {
+          if (!held || heldRef.current !== held) return;
+          drop();
+          tools.preview(null);
+          pick(below);
+          navigator.vibrate?.(8);
+        }, PICK_MS);
+        startRef.current = [clientX, clientY];
+      }
     } else if (object && (tool === "move" || object.kind === "text")) {
       tools.choose(object.id);
       startMove(event, object);
@@ -493,6 +519,7 @@ export const DrawSurface = ({
   };
 
   const onPointerEnd = (event: PointerEvent) => {
+    letGo();
     if (event.pointerId !== heldRef.current?.pointerId) return;
     const held = drop();
     if (!held?.next) {
@@ -540,6 +567,7 @@ export const DrawSurface = ({
       ref={surfaceRef}
       className={s.draw}
       data-draws
+      data-pans={tools.fingersPan || undefined}
       data-tool={tool}
       data-blocked={blocked}
       role="application"
@@ -560,6 +588,8 @@ export const DrawSurface = ({
           cursor.style.left = `${x * 100}%`;
           cursor.style.top = `${y * 100}%`;
         }
+        const [startX, startY] = startRef.current;
+        if (Math.hypot(event.clientX - startX, event.clientY - startY) > PICK_STILL) letGo();
         if (event.pointerId !== heldRef.current?.pointerId) return;
         // The release can be missed, such as over another window.
         if (event.buttons === 0) onPointerEnd(event);
