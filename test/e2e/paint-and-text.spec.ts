@@ -194,6 +194,22 @@ test("Bling it moves on the picture, and its export loops without a seam", async
   await expect.poll(pixels).toBe(blank);
 });
 
+test("what is painted after Bling it stays when it is pressed again", async ({ page }) => {
+  await openApp(page);
+  const tools = await openTools(page);
+  await tools.getByRole("button", { name: "Stickers", exact: true }).click();
+  const bling = page.getByRole("button", { name: "Bling it", exact: true });
+  await bling.click();
+  await expect(layerNames(page)).toHaveText(["Bling"]);
+  await tools.getByRole("button", { name: "Brush", exact: true }).click();
+  await stroke(page, [0.5, 0.5], [0.7, 0.5]);
+  const both = await layerNames(page).allTextContents();
+  expect(both).toHaveLength(2);
+  await tools.getByRole("button", { name: "Stickers", exact: true }).click();
+  await bling.click();
+  await expect(layerNames(page)).toHaveText(both);
+});
+
 test("a video is exported with its paint", async ({ page }) => {
   test.slow();
   await openApp(page, "video:akiyo.mp4");

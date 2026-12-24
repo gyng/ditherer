@@ -1402,8 +1402,9 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     try {
       const exportCtx = exportCanvas.getContext("2d", { willReadFrequently: true });
       if (!exportCtx) return null;
-      const { inputImage, layers, scalingAlgorithm } = stateRef.current;
-      if (withLayers && !video && inputImage) {
+      const { inputImage, layers, scalingAlgorithm, video: openVideo } = stateRef.current;
+      // A frame of a video file comes without the video, but it is not a still.
+      if (withLayers && !openVideo && inputImage) {
         // The canvas of a still has its layers already, as they were at one moment.
         exportCtx.imageSmoothingEnabled = scalingAlgorithm === SCALING_ALGORITHM.AUTO;
         exportCtx.drawImage(inputImage, 0, 0, exportCanvas.width, exportCanvas.height);

@@ -6,7 +6,7 @@
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  max-height: calc(100% - 24px);
+  height: calc(100% - 24px);
   pointer-events: none;
 }
 
@@ -386,7 +386,7 @@
     left: 8px;
     flex-direction: column;
     max-width: calc(100% - 16px);
-    max-height: calc(100% - 16px);
+    height: calc(100% - 16px);
   }
 
   .bar {

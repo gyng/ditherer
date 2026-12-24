@@ -40,6 +40,7 @@ export const useLayerTools = () => {
   const [writing, setWriting] = useState(0);
   const active = layers.find(({ id }) => id === activeId) ?? null;
   const isFull = layers.length >= MAX_LAYERS;
+  const canBling = !isFull || layers.some(({ id }) => id === BLING_ID);
   const { setLayers } = actions;
 
   const change = useCallback(
@@ -58,10 +59,14 @@ export const useLayerTools = () => {
     };
     /** Where a stroke goes: the chosen layer, or a new one if that takes no paint. */
     const paintTarget = (kind: Stroke["kind"]) => {
-      if (active?.kind === "paint") return active;
+      // The next bling would take away what is painted on the last.
+      if (active?.kind === "paint" && (active.id !== BLING_ID || kind === "eraser")) return active;
       const top = [...layers]
         .reverse()
-        .find((layer): layer is PaintLayer => layer.kind === "paint");
+        .find(
+          (layer): layer is PaintLayer =>
+            layer.kind === "paint" && (layer.id !== BLING_ID || kind === "eraser"),
+        );
       // There is nothing to rub out on a new one.
       if (kind === "eraser" || isFull) return top ?? null;
       return newPaint([]);
@@ -86,6 +91,7 @@ export const useLayerTools = () => {
       active,
       setActiveId,
       isFull,
+      canBling,
       writing,
       change,
       paintTarget,
@@ -125,10 +131,17 @@ export const useLayerTools = () => {
         ),
       /** Stickers and a frame at random, in place of the last ones. */
       blingIt: () => {
-        const others = layers.filter(({ id }) => id !== BLING_ID);
-        if (others.length >= MAX_LAYERS) return;
-        setLayers([...others, { ...newPaint(makeBling()), id: BLING_ID }]);
-        setActiveId(BLING_ID);
+        if (!canBling) return;
+        const strokes = makeBling();
+        const known = layers.some(({ id }) => id === BLING_ID);
+        // In the place it has, as it may have been moved or put below others.
+        setLayers(
+          known
+            ? layers.map((layer) =>
+                layer.id === BLING_ID ? ({ ...layer, hidden: false, strokes } as Layer) : layer,
+              )
+            : [...layers, { ...newPaint(strokes), id: BLING_ID }],
+        );
       },
       addPaint: () => {
         add(newPaint([]));
@@ -173,6 +186,7 @@ export const useLayerTools = () => {
     shape,
     active,
     isFull,
+    canBling,
     writing,
     change,
     setLayers,

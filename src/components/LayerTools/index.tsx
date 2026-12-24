@@ -96,7 +96,7 @@ const StickerSettings = ({ tools }: { tools: Tools }) => (
       })}
     </div>
     <div className={s.adds}>
-      <Button variant="solid" onClick={tools.blingIt}>
+      <Button variant="solid" disabled={!tools.canBling} onClick={tools.blingIt}>
         Bling it
       </Button>
       <Button disabled={tools.isFull} onClick={tools.addFrame}>
