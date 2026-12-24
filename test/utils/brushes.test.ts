@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { firstOf, flood, pixelsOf, samplesOf, seeded } from "utils/brushes";
-import { mixPaint, oilStroke } from "utils/oilPaint";
+import { mixPaint, oilInHand, oilStroke } from "utils/oilPaint";
 
 const image = (rows: string[], colors: Record<string, number[]>) => {
   const width = rows[0].length;
@@ -92,6 +92,36 @@ describe("a stroke of oil paint", () => {
     const stroke = paint(1);
     expect(stroke.image.data).toEqual(paint(1).image.data);
     expect(partOf(stroke, 0.4, 0.6).count).toBeGreaterThan(80 * 24);
+  });
+
+  it("in hand, comes out as if painted at once, but for its end", () => {
+    const points = Array.from({ length: 40 }, (_, at) => [0.05 + at * 0.02, 0.5]).flat();
+    const until = (count: number) =>
+      samplesOf(points.slice(0, count * 2), undefined, 400, 60, 1, true);
+    const oil = () => ({
+      color: [0, 90, 200] as [number, number, number],
+      load: 0.5,
+      mix: 0,
+      random: seeded(3),
+      grainAt: () => 0.5,
+    });
+    const picture = (steps: number[]) => {
+      const goOn = oilInHand(until(steps[0]), 15, 400, 60, oil(), null)!;
+      const whole = new Uint8ClampedArray(400 * 60 * 4);
+      for (const count of steps) {
+        const part = goOn(until(count));
+        if (!part) continue;
+        const { image, left, top } = part;
+        for (let row = 0; row < image.height; row += 1)
+          whole.set(
+            image.data.subarray(row * image.width * 4, (row + 1) * image.width * 4),
+            ((top + row) * 400 + left) * 4,
+          );
+      }
+      return whole;
+    };
+    expect(picture([5, 6, 11, 25, 26, 40])).toEqual(picture([40]));
+    expect(oilInHand(until(3), 100, 400, 60, oil(), null)).toBeNull();
   });
 
   it("runs dry with little paint", () => {

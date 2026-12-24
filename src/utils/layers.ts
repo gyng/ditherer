@@ -204,6 +204,7 @@ const paintBrush = (
   width: number,
   height: number,
   glint: number,
+  drawing: boolean,
 ) => {
   const { color, finish, opacity = 1, tip } = stroke;
   tipCanvas ??= document.createElement("canvas");
@@ -213,9 +214,9 @@ const paintBrush = (
   if (!apart) return;
   apart.translate(offset.x, offset.y);
   // Read where the layer lies, and the bristles are where the stroke does.
-  paintTip(apart, stroke, width, height, () => {
-    return ctx.getImageData(Math.round(offset.x), Math.round(offset.y), width, height);
-  });
+  const readUnder = () =>
+    ctx.getImageData(Math.round(offset.x), Math.round(offset.y), width, height);
+  paintTip(apart, stroke, width, height, readUnder, drawing);
   apart.setTransform(1, 0, 0, 1, 0, 0);
   if (tip !== "oil" || finish) {
     apart.globalCompositeOperation = "source-in";
@@ -263,6 +264,7 @@ const paintStroke = (
   width: number,
   height: number,
   glint: number,
+  drawing: boolean,
 ) => {
   const { kind, color, size, points, finish, shape = "star", turn, tip, pressure } = stroke;
   const at = (index: number) => [points[index] * width, points[index + 1] * height] as const;
@@ -285,7 +287,7 @@ const paintStroke = (
   }
   const plain = (!tip || tip === "round") && !pressure && (stroke.opacity ?? 1) >= 1;
   if ((kind === "brush" || kind === "eraser") && !plain && !stroke.grid) {
-    paintBrush(ctx, stroke, offset, width, height, glint);
+    paintBrush(ctx, stroke, offset, width, height, glint, drawing);
     return;
   }
   ctx.strokeStyle = ctx.fillStyle = paintOf(ctx, color, finish, glint, width);
@@ -380,7 +382,7 @@ const paintLayer = (
     // Moved here, as a stroke may start outside the place the layer was moved to.
     ctx.translate(offset.x, offset.y);
     for (const stroke of strokes.slice(from, to))
-      paintStroke(ctx, stroke, offset, width, height, glint);
+      paintStroke(ctx, stroke, offset, width, height, glint, !keep);
     ctx.restore();
   };
   const remember = (list: Stroke[], from: HTMLCanvasElement) => {

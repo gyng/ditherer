@@ -78,33 +78,27 @@ const dab = ({ x, y, pressure }: Sample, radius: number, angle: number): Sample[
     angle,
   }));
 
-/** The painted stroke, and where its picture begins. Null when nothing of it can be seen. */
-export const oilStroke = (
-  path: Sample[],
+type Bounds = { left: number; top: number; columns: number; rows: number };
+
+/** Which way a stroke sets off. Unknown until it has gone a little. */
+const setsOff = (samples: Sample[], radius: number) => {
+  const [first] = samples;
+  const ahead = samples.find(({ x, y }) => Math.hypot(x - first.x, y - first.y) > radius * 0.5);
+  return ahead ? Math.atan2(ahead.y - first.y, ahead.x - first.x) : null;
+};
+
+/** A brush that is set down. Give it the places it goes to, then take the picture. */
+const setDown = (
   radius: number,
-  width: number,
-  height: number,
+  { left, top, columns, rows }: Bounds,
   { color, load, mix, random, grainAt }: Oil,
   under: ImageData | null,
 ) => {
-  const samples = path.length === 1 ? dab(path[0], radius, random() * TURN) : path;
-  const reach = radius + 3;
-  let [left, top, right, bottom] = [width, height, 0, 0];
-  for (const { x, y } of samples) {
-    left = Math.min(left, x - reach);
-    right = Math.max(right, x + reach);
-    top = Math.min(top, y - reach);
-    bottom = Math.max(bottom, y + reach);
-  }
-  left = Math.floor(Math.max(0, left));
-  top = Math.floor(Math.max(0, top));
-  const columns = Math.ceil(Math.min(width, right)) - left;
-  const rows = Math.ceil(Math.min(height, bottom)) - top;
-  if (columns < 1 || rows < 1) return null;
-
-  const image = new ImageData(columns, rows);
-  const { data } = image;
+  /** Color and cover, before the light. */
+  const data = new Uint8ClampedArray(columns * rows * 4);
   const thickness = new Float32Array(columns * rows);
+  /** What was painted since the last picture. */
+  const fresh = { left: columns, top: rows, right: -1, bottom: -1 };
 
   const count = Math.max(5, Math.ceil(radius * 2 * 1.35));
   // As wide as a few pixels at least, or the light would find only noise.
@@ -135,22 +129,14 @@ export const oilStroke = (
     for (let part = 0; part < 3; part += 1) mixed[part][hair] = own[part];
   }
 
-  // The way it goes is known only after a little of it.
-  const ahead = samples.find(
-    ({ x, y }) => Math.hypot(x - samples[0].x, y - samples[0].y) > radius * 0.5,
-  );
-  const towards = ahead ?? samples[samples.length - 1];
-  let angle = Math.atan2(towards.y - samples[0].y, towards.x - samples[0].x);
-  let length = 0;
-  for (let index = 1; index < samples.length; index += 1)
-    length += Math.hypot(
-      samples[index].x - samples[index - 1].x,
-      samples[index].y - samples[index - 1].y,
-    );
   // With the most paint it hardly runs dry, and with the least after a few widths.
   const lasts = radius * (7 + 110 * load * load);
   const body = 0.55 + 0.6 * load;
   let gone = 0;
+  let angle = 0;
+  /** Of the whole stroke. Endless while it is in hand. */
+  let length = Number.POSITIVE_INFINITY;
+  let from: Sample | null = null;
 
   const lay = (x: number, y: number, pressure: number, moved: number) => {
     const half = radius * (0.5 + 0.5 * pressure);
@@ -202,7 +188,12 @@ export const oilStroke = (
         smooth(0, 2.5, since + 0.5) *
         (left01 > 0 ? 1 : 0);
       if (cover <= 0.01) continue;
-      const at = (row - top) * columns + column - left;
+      const [inX, inY] = [column - left, row - top];
+      fresh.left = Math.min(fresh.left, inX);
+      fresh.right = Math.max(fresh.right, inX);
+      fresh.top = Math.min(fresh.top, inY);
+      fresh.bottom = Math.max(fresh.bottom, inY);
+      const at = inY * columns + inX;
       const to = at * 4;
       const before = data[to + 3] / 255;
       const share = before === 0 ? 1 : cover;
@@ -218,13 +209,16 @@ export const oilStroke = (
     }
   };
 
-  let from = samples[0];
-  lay(from.x, from.y, from.pressure, 0);
-  for (let index = 1; index < samples.length; index += 1) {
-    const next = samples[index];
-    const [acrossX, acrossY] = [next.x - from.x, next.y - from.y];
+  const go = (next: Sample) => {
+    if (!from) {
+      from = next;
+      lay(next.x, next.y, next.pressure, 0);
+      return;
+    }
+    const { x, y, pressure } = from;
+    const [acrossX, acrossY] = [next.x - x, next.y - y];
     const moved = Math.hypot(acrossX, acrossY);
-    if (moved === 0) continue;
+    if (moved === 0) return;
     const turn =
       turnTo(angle, Math.atan2(acrossY, acrossX)) * (1 - Math.exp((-moved * 1.6) / radius));
     // The outer hairs go further than the middle, and may leave no holes.
@@ -235,42 +229,114 @@ export const oilStroke = (
       angle = started + turn * share;
       gone += moved / steps;
       lay(
-        from.x + acrossX * share,
-        from.y + acrossY * share,
-        from.pressure + (next.pressure - from.pressure) * share,
+        x + acrossX * share,
+        y + acrossY * share,
+        pressure + (next.pressure - pressure) * share,
         moved / steps,
       );
     }
     from = next;
-  }
+  };
 
-  // Hairs lie on whole pixels. This takes the steps off the outline.
-  const solid = new Uint8ClampedArray(columns * rows);
-  for (let at = 0; at < solid.length; at += 1) solid[at] = data[at * 4 + 3];
-  for (let row = 1; row < rows - 1; row += 1)
-    for (let column = 1; column < columns - 1; column += 1) {
-      const at = row * columns + column;
-      if (solid[at] === 0) continue;
-      const around = solid[at - 1] + solid[at + 1] + solid[at - columns] + solid[at + columns];
-      if (around < 1020) data[at * 4 + 3] = (solid[at] * 2 + around) / 6;
-    }
-
-  // Light on the ridges. Thickness is in shares of what the brush can lay.
   const depth = Math.min(1.7, 0.75 + radius / 45);
-  for (let row = 0; row < rows; row += 1)
-    for (let column = 0; column < columns; column += 1) {
-      const at = row * columns + column;
-      if (data[at * 4 + 3] === 0) continue;
-      const leftOf = column > 0 ? at - 1 : at;
-      const rightOf = column < columns - 1 ? at + 1 : at;
-      const above = row > 0 ? at - columns : at;
-      const below = row < rows - 1 ? at + columns : at;
-      const slope =
-        (thickness[rightOf] - thickness[leftOf]) * 0.6 + (thickness[below] - thickness[above]);
-      const lit = Math.max(-0.42, Math.min(0.5, slope * depth * 0.55));
-      const shine = Math.max(0, lit - 0.14) * 190;
-      for (let part = at * 4; part < at * 4 + 3; part += 1)
-        data[part] = data[part] * (1 + lit * 0.62) + shine;
-    }
-  return { image, left, top };
+  /** The part that has changed, in the light, and where it belongs. */
+  const picture = () => {
+    // Light and outline look at the pixels around.
+    const [startX, startY] = [Math.max(0, fresh.left - 1), Math.max(0, fresh.top - 1)];
+    const endX = Math.min(columns, fresh.right + 2);
+    const endY = Math.min(rows, fresh.bottom + 2);
+    Object.assign(fresh, { left: columns, top: rows, right: -1, bottom: -1 });
+    if (endX <= startX || endY <= startY) return null;
+    const image = new ImageData(endX - startX, endY - startY);
+    for (let row = startY; row < endY; row += 1)
+      for (let column = startX; column < endX; column += 1) {
+        const at = row * columns + column;
+        const cover = data[at * 4 + 3];
+        if (cover === 0) continue;
+        const leftOf = column > 0 ? at - 1 : at;
+        const rightOf = column < columns - 1 ? at + 1 : at;
+        const above = row > 0 ? at - columns : at;
+        const below = row < rows - 1 ? at + columns : at;
+        // Thickness is in shares of what the brush can lay.
+        const slope =
+          (thickness[rightOf] - thickness[leftOf]) * 0.6 + (thickness[below] - thickness[above]);
+        const lit = Math.max(-0.42, Math.min(0.5, slope * depth * 0.55));
+        const shine = Math.max(0, lit - 0.14) * 190;
+        const to = ((row - startY) * image.width + column - startX) * 4;
+        for (let part = 0; part < 3; part += 1)
+          image.data[to + part] = data[at * 4 + part] * (1 + lit * 0.62) + shine;
+        // Hairs lie on whole pixels. This takes the steps off the outline.
+        const around =
+          data[leftOf * 4 + 3] + data[rightOf * 4 + 3] + data[above * 4 + 3] + data[below * 4 + 3];
+        image.data[to + 3] = around < 1020 ? (cover * 2 + around) / 6 : cover;
+      }
+    return { image, left: left + startX, top: top + startY };
+  };
+
+  return {
+    paint: (samples: Sample[]) => samples.forEach(go),
+    /** Before the first place, if the whole stroke is known. */
+    aim: (to: number, whole = Number.POSITIVE_INFINITY) => {
+      angle = to;
+      length = whole;
+    },
+    picture,
+  };
+};
+
+/** A whole stroke. Null when nothing of it can be seen. */
+export const oilStroke = (
+  path: Sample[],
+  radius: number,
+  width: number,
+  height: number,
+  oil: Oil,
+  under: ImageData | null,
+) => {
+  const samples = path.length === 1 ? dab(path[0], radius, oil.random() * TURN) : path;
+  const reach = radius + 3;
+  let [left, top, right, bottom] = [width, height, 0, 0];
+  let length = 0;
+  samples.forEach(({ x, y }, index) => {
+    left = Math.min(left, x - reach);
+    right = Math.max(right, x + reach);
+    top = Math.min(top, y - reach);
+    bottom = Math.max(bottom, y + reach);
+    if (index > 0) length += Math.hypot(x - samples[index - 1].x, y - samples[index - 1].y);
+  });
+  left = Math.floor(Math.max(0, left));
+  top = Math.floor(Math.max(0, top));
+  const columns = Math.ceil(Math.min(width, right)) - left;
+  const rows = Math.ceil(Math.min(height, bottom)) - top;
+  if (columns < 1 || rows < 1) return null;
+  const brush = setDown(radius, { left, top, columns, rows }, oil, under);
+  const [first] = samples;
+  const last = samples[samples.length - 1];
+  brush.aim(setsOff(samples, radius) ?? Math.atan2(last.y - first.y, last.x - first.x), length);
+  brush.paint(samples);
+  return brush.picture();
+};
+
+/**
+ * A stroke that is still being drawn. Each call goes on from the last, as painting a long
+ * one again with every move would hold up the hand. Null until it is clear where it goes.
+ */
+export const oilInHand = (
+  samples: Sample[],
+  radius: number,
+  width: number,
+  height: number,
+  oil: Oil,
+  under: ImageData | null,
+) => {
+  const angle = samples.length > 0 ? setsOff(samples, radius) : null;
+  if (angle === null) return null;
+  const brush = setDown(radius, { left: 0, top: 0, columns: width, rows: height }, oil, under);
+  brush.aim(angle);
+  let done = 0;
+  return (all: Sample[]) => {
+    brush.paint(all.slice(done));
+    done = all.length;
+    return brush.picture();
+  };
 };

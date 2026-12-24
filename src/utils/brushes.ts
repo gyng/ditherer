@@ -1,5 +1,5 @@
 import type { Stroke } from "./layers";
-import { oilStroke } from "./oilPaint";
+import { oilInHand, oilStroke } from "./oilPaint";
 
 type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -40,6 +40,8 @@ export const samplesOf = (
   width: number,
   height: number,
   spacing: number,
+  /** Leaves out the end, which changes when there is one more point. */
+  open = false,
 ): Sample[] => {
   const count = points.length / 2;
   const at = (index: number) => ({
@@ -48,6 +50,7 @@ export const samplesOf = (
     pressure: pressureAt(pressure, index),
   });
   const first = at(0);
+  if (open && count < 3) return [];
   if (count === 1) return [{ ...first, angle: 0 }];
   const samples: Sample[] = [];
   let from = first;
@@ -95,6 +98,7 @@ export const samplesOf = (
     }
     start = end;
   }
+  if (open) return samples;
   reach(at(count - 1));
   return samples.length > 0 ? samples : [{ ...first, angle: 0 }];
 };
@@ -245,23 +249,75 @@ const paintChalk = (
 };
 
 type Under = ImageData | null;
+type InHand = {
+  stroke: Stroke;
+  width: number;
+  height: number;
+  /** Once it is known to be in hand, as most strokes are painted whole. */
+  goOn?: ReturnType<typeof oilInHand>;
+  canvas?: HTMLCanvasElement;
+};
+/** Strokes that were painted last and may go on. The newest is last. */
+const inHand: InHand[] = [];
+/** One, and its reflections. */
+const MOST_IN_HAND = 4;
+const goesOn = (from: Stroke, to: Stroke) =>
+  (["seed", "color", "size", "load", "mix"] as const).every((key) => from[key] === to[key]) &&
+  from.points.length <= to.points.length &&
+  from.points.every((value, index) => value === to.points[index]);
+
+const putOn = (
+  canvas: HTMLCanvasElement,
+  painted: { image: ImageData; left: number; top: number },
+) => canvas.getContext("2d")?.putImageData(painted.image, painted.left, painted.top);
+
 let oilCanvas: HTMLCanvasElement | undefined;
 const paintOil = (
   ctx: Context,
-  samples: Sample[],
+  stroke: Stroke,
   radius: number,
-  { color, seed = 1, load = 0.6, mix = 0.4 }: Stroke,
-  under: Under,
+  readUnder: () => Under,
   width: number,
   height: number,
+  /** It may still go on. */
+  drawing: boolean,
 ) => {
-  const oil = { color: toRgb(color), load, mix, random: seeded(seed), grainAt };
-  const painted = oilStroke(samples, radius, width, height, oil, under);
+  const { points, pressure, color, seed = 1, load = 0.6, mix = 0.4 } = stroke;
+  const spacing = Math.max(1, radius * 0.06);
+  const oil = () => ({ color: toRgb(color), load, mix, random: seeded(seed), grainAt });
+  const under = () => (mix === 0 ? null : readUnder());
+  const index = inHand.findIndex(
+    (one) => one.width === width && one.height === height && goesOn(one.stroke, stroke),
+  );
+  const known = inHand[index];
+  if (drawing && known && known.stroke.points.length < points.length) {
+    known.stroke = stroke;
+    const samples = samplesOf(points, pressure, width, height, spacing, true);
+    known.goOn ??= oilInHand(samples, radius, width, height, oil(), under());
+    if (known.goOn) {
+      if (!known.canvas) {
+        known.canvas = document.createElement("canvas");
+        known.canvas.width = width;
+        known.canvas.height = height;
+      }
+      const more = known.goOn(samples);
+      if (more) putOn(known.canvas, more);
+      ctx.drawImage(known.canvas, 0, 0);
+      return;
+    }
+  } else {
+    // It is finished, or another begins.
+    if (known) inHand.splice(index, 1);
+    else if (drawing) inHand.push({ stroke, width, height });
+    if (inHand.length > MOST_IN_HAND) inHand.shift();
+  }
+  const samples = samplesOf(points, pressure, width, height, spacing);
+  const painted = oilStroke(samples, radius, width, height, oil(), under());
   if (!painted) return;
   oilCanvas ??= document.createElement("canvas");
   oilCanvas.width = painted.image.width;
   oilCanvas.height = painted.image.height;
-  oilCanvas.getContext("2d")?.putImageData(painted.image, 0, 0);
+  putOn(oilCanvas, { ...painted, left: 0, top: 0 });
   ctx.drawImage(oilCanvas, painted.left, painted.top);
 };
 
@@ -273,6 +329,8 @@ export const paintTip = (
   height: number,
   /** Reads what lies on the layer, for a tip that picks it up. */
   readUnder: () => Under,
+  /** The stroke may still go on, and is not the one to keep. */
+  drawing = false,
 ) => {
   const { tip = "round", points, pressure, size, seed = 1, density = 0.5 } = stroke;
   const radius = Math.max(0.5, (size * width) / 2);
@@ -287,10 +345,8 @@ export const paintTip = (
   else if (tip === "ink") paintInk(ctx, stroke, width, height, radius);
   else if (tip === "spray") paintSpray(ctx, along(0.25, 1), radius, seeded(seed), density, dot);
   else if (tip === "chalk") paintChalk(ctx, along(0.3, 1), radius, seeded(seed), density, dot);
-  else if (tip === "oil") {
-    const under = stroke.mix === 0 ? null : readUnder();
-    paintOil(ctx, along(0.06, 1), radius, stroke, under, width, height);
-  } else paintDots(ctx, along(0.1), radius);
+  else if (tip === "oil") paintOil(ctx, stroke, radius, readUnder, width, height, drawing);
+  else paintDots(ctx, along(0.1), radius);
 };
 
 /** The squares of a pencil line from one to the next, without gaps. */
