@@ -319,7 +319,10 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  margin-bottom: 16px;
+}
+
+.starters > :last-child {
+  margin-top: 16px;
 }
 
 .starters button {

@@ -257,6 +257,7 @@ export const ChainColumn = memo(function ChainColumn({
               {preset.name}
             </Button>
           ))}
+          <p className={s.hint}>Or add a filter:</p>
         </div>
       ) : (
         <ol

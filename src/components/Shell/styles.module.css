@@ -227,7 +227,7 @@
 /* Belongs to the name before it. */
 .showOriginal {
   flex: none;
-  margin-left: -16px;
+  margin-left: -8px;
   color: var(--ui-mute);
 }
 
@@ -242,9 +242,7 @@
 .fileName {
   min-width: 0;
   overflow: hidden;
-  text-decoration: underline 1px;
   text-overflow: ellipsis;
-  text-underline-offset: 4px;
   white-space: nowrap;
 }
 
