@@ -1,5 +1,15 @@
 import { expect, type Page } from "@playwright/test";
-import { canvasPixels, expectAccessible, openApp, original, result, test } from "./app";
+import {
+  addButton,
+  canvasPixels,
+  choose,
+  expectAccessible,
+  openApp,
+  original,
+  pickFilter,
+  result,
+  test,
+} from "./app";
 
 const surface = (page: Page) => page.locator("[data-draws]");
 const layers = (page: Page) =>
@@ -515,4 +525,28 @@ test("what is drawn shows while every filter is off", async ({ page }) => {
   const before = await red();
   await draw(page, [0.4, 0.6], [0.6, 0.6]);
   await expect.poll(red).toBeGreaterThan(before + 20);
+});
+
+test("a layer above the filters keeps its colors, and mixes as it is told", async ({ page }) => {
+  await openApp(page);
+  await newCanvas(page, /^Tiny pixels/);
+  await page.keyboard.press("p");
+  await draw(page, [8.5 / 32, 8.5 / 32], [15.5 / 32, 8.5 / 32]);
+  await addButton(page).click();
+  await pickFilter(page, "Invert");
+  const count = async (color: string) => (await colors(page))[color] ?? 0;
+  await expect.poll(() => count(RED)).toBe(0);
+  await page.getByRole("button", { name: "Layers", exact: true }).click();
+  await page.getByRole("switch", { name: "Above the filters" }).click();
+  await expect.poll(() => count(RED)).toBe(8);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(() => count(RED)).toBe(0);
+  await page.keyboard.press("ControlOrMeta+Shift+z");
+  await expect.poll(() => count(RED)).toBe(8);
+
+  // The paper is black by now, and multiplying leaves it so.
+  await choose(page, "Blend", "Multiply");
+  await expect.poll(() => count(RED)).toBe(0);
+  await choose(page, "Blend", "Screen");
+  await expect.poll(() => count(RED)).toBe(8);
 });

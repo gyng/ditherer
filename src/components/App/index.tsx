@@ -23,7 +23,15 @@ import { useVideoTransport } from "./useVideoTransport";
 
 import { GLINTS, glintAt } from "utils/bling";
 import { useSteady } from "@src/hooks/useSteady";
-import { areasOf, drawLayers, layersMove, type Layer } from "utils/layers";
+import {
+  areasOf,
+  drawLayers,
+  layersMove,
+  onPicture,
+  onResult,
+  sameLayers,
+  type Layer,
+} from "utils/layers";
 import { useGlint } from "./useGlint";
 
 type PreviousCanvasProps = {
@@ -312,14 +320,18 @@ const App = () => {
       state.inputImage &&
       (newTime || newInput || newScale || newLayers || newScaling || glint !== prev.glint)
     ) {
-      drawToCanvas(inputCanvasRef.current, state.inputImage, state.scale, layers);
+      drawToCanvas(inputCanvasRef.current, state.inputImage, state.scale, onPicture(layers));
     }
 
     // With every filter off, the result is the input canvas itself, which was just drawn anew.
+    const top = onResult(layers);
     const newOutput =
-      state.outputImage !== prev.outputImage || state.outputImage === inputCanvasRef.current;
+      state.outputImage !== prev.outputImage ||
+      state.outputImage === inputCanvasRef.current ||
+      !sameLayers(top, onResult(prev.layers ?? [])) ||
+      (top.length > 0 && glint !== prev.glint);
     if (outputCanvasRef.current && state.outputImage && newOutput) {
-      drawToCanvas(outputCanvasRef.current, state.outputImage, state.outputScale);
+      drawToCanvas(outputCanvasRef.current, state.outputImage, state.outputScale, top);
     }
 
     if (comparisonCanvasRef.current && inputCanvasRef.current) {

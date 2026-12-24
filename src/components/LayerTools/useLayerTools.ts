@@ -11,7 +11,8 @@ import { makeBling } from "./makeBling";
 import {
   BLING_ID,
   MAX_LAYERS,
-  onPicture,
+  stacked,
+  type Blend,
   type AreaLayer,
   type ImageLayer,
   type Layer,
@@ -160,14 +161,12 @@ export const useLayerTools = (
   const { chainSetActive } = actions;
   const setLayers = useCallback(
     (next: Layer[], draft = false) => {
-      // They are laid over the result, so they are above the rest.
-      const sorted = [...onPicture(next), ...next.filter(({ kind }) => kind === "area")];
       const added = next.find(
         ({ id, kind }) => kind === "area" && !layers.some((l) => l.id === id),
       );
       const first = added && findFilter(FIRST_FILTER);
       actions.setLayers(
-        sorted,
+        stacked(next),
         draft,
         first ? { id: added.id, displayName: FIRST_FILTER, filter: first.filter } : undefined,
       );
@@ -481,6 +480,18 @@ export const useLayerTools = (
         setTool("move");
         setOpen(true);
         return true;
+      },
+      setBlend: (blend: Blend | null) => {
+        if (!active) return;
+        const next = { ...active, ...(blend ? { blend } : {}) };
+        if (!blend) delete next.blend;
+        setLayers(layers.map((layer) => (layer.id === active.id ? next : layer)));
+      },
+      setAbove: (above: boolean) => {
+        if (!active) return;
+        const next = { ...active, ...(above ? { above } : {}) };
+        if (!above) delete next.above;
+        setLayers(layers.map((layer) => (layer.id === active.id ? next : layer)));
       },
       remove: (id: string) => setLayers(layers.filter((layer) => layer.id !== id)),
       /** Counted from the bottom up. */

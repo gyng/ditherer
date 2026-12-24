@@ -4,12 +4,14 @@ import { TIPS } from "utils/brushes";
 import { PATTERNS } from "utils/ditherPattern";
 import { addLayerImage } from "utils/layerImages";
 import {
+  BLENDS,
   boxOf,
   FONTS,
   layerName,
   MAX_LAYERS,
-  onPicture,
+  stacked,
   validLayers,
+  type Blend,
   type Layer,
   type PaintLayer,
 } from "utils/layers";
@@ -68,6 +70,8 @@ export const describeLayers = (state: FilterState) => {
       ...(layer.kind === "text" && { text: layer.text, color: layer.color, font: layer.font }),
       ...("strokes" in layer && { strokes: layer.strokes.length }),
       opacity: Math.round((layer.opacity ?? 1) * 100),
+      ...(layer.blend && { blend: layer.blend }),
+      ...(layer.above && { aboveFilters: true }),
       visible: !layer.hidden,
     };
   });
@@ -173,9 +177,7 @@ export const drawingTools = (bindings: WebMCPBindings, prefix: string): WebMCPTo
   /** One undo step, and back once it shows. */
   const apply = async (layers: Layer[], id?: string) => {
     const previous = bindings.getState();
-    // Areas are laid over the result, so they come last.
-    const sorted = [...onPicture(layers), ...layers.filter(({ kind }) => kind === "area")];
-    bindings.getActions().setLayers(sorted);
+    bindings.getActions().setLayers(stacked(layers));
     const rendered = await bindings.waitForResult?.(previous);
     return {
       ...(id && { layer: id }),
@@ -283,6 +285,11 @@ export const drawingTools = (bindings: WebMCPBindings, prefix: string): WebMCPTo
           height: { type: "number", description: "Of a picture. Keeps its shape if left out." },
           turn: { type: "number", description: "Of a picture, clockwise in degrees." },
           opacity: { type: "number", minimum: 0, maximum: 100, description: "Percent." },
+          blend: { type: "string", enum: ["normal", ...Object.keys(BLENDS)] },
+          aboveFilters: {
+            type: "boolean",
+            description: "Draws the layer on the result, so that no filter changes it.",
+          },
           visible: { type: "boolean" },
           position: { type: "integer", minimum: 0, description: "0 is the bottom." },
           remove: { type: "boolean", description: "Takes the layer away." },
@@ -337,6 +344,16 @@ export const drawingTools = (bindings: WebMCPBindings, prefix: string): WebMCPTo
         if (args.opacity !== undefined)
           layer.opacity = numberOf(args.opacity, "opacity", 0, 100) / 100;
         if (args.visible !== undefined) layer.hidden = !args.visible;
+        if (args.blend !== undefined) {
+          const blend = oneOf(args.blend, "blend", ["normal", ...Object.keys(BLENDS)]);
+          if (blend === "normal") delete layer.blend;
+          else layer.blend = blend as Blend;
+        }
+        if (args.aboveFilters !== undefined) {
+          if (layer.kind === "area") throw new Error("A filter area cannot lie above the filters");
+          if (args.aboveFilters) layer.above = true;
+          else delete layer.above;
+        }
         for (const name of ["text", "font", "color", "fontSize"])
           if (args[name] !== undefined) only(name, "text");
         for (const name of ["width", "height", "turn"])

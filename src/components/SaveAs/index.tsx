@@ -212,7 +212,8 @@ const SaveAs = ({ outputCanvasRef, onClose, marks, setMarks, renderSeekBar }: Sa
   const hasFrameResult = frameResult?.format === videoFormat;
   // Until something is rendered, the window shows what is on the stage.
   useEffect(() => {
-    const current = state.outputImage ?? outputCanvasRef.current;
+    // Not the result alone, as some layers are drawn on it.
+    const current = outputCanvasRef.current ?? state.outputImage;
     const asSaved = !exporting && activeTab === "image" && format !== "png";
     if (!asSaved) dropSaved();
     if (exporting || !(current instanceof HTMLCanvasElement)) return;

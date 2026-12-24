@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
-import { drawLayers, type Layer } from "utils/layers";
+import { drawLayers, sameLayers, type Layer } from "utils/layers";
 import s from "./styles.module.css";
 
 /** Browsers give up on a canvas as large as a picture zoomed far in. */
@@ -14,7 +14,15 @@ export const PendingLayers = ({
   applied: Layer[] | null;
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const isPending = applied !== null && applied !== layers && layers.length > 0;
+  // Those above the filters are on the result at once.
+  const waiting = layers.filter(({ above }) => !above);
+  const isPending =
+    applied !== null &&
+    waiting.length > 0 &&
+    !sameLayers(
+      waiting,
+      applied.filter(({ above }) => !above),
+    );
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -24,7 +32,7 @@ export const PendingLayers = ({
     canvas.width = Math.max(1, width * scale);
     canvas.height = Math.max(1, height * scale);
     const context = canvas.getContext("2d");
-    if (context) drawLayers(context, layers, { changing: true, areas: true });
+    if (context) drawLayers(context, waiting, { changing: true, areas: true });
   }, [layers, isPending]);
   return isPending ? (
     <canvas ref={canvasRef} className={s.pending} data-pending aria-hidden="true" />

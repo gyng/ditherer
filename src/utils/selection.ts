@@ -66,6 +66,8 @@ export const pieceOf = (
     ...(layer ? { from: layer.id } : {}),
     // It looks as it did where it was.
     ...(layer?.opacity === undefined ? {} : { opacity: layer.opacity }),
+    ...(layer?.blend ? { blend: layer.blend } : {}),
+    ...(layer?.above ? { above: true } : {}),
   };
 };
 

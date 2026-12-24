@@ -68,7 +68,31 @@ export type Stroke = {
   sharp?: boolean;
   flip?: boolean;
 };
-type LayerBase = { id: string; x: number; y: number; hidden?: boolean; opacity?: number };
+/** How a layer mixes with what lies below it. */
+export const BLENDS = {
+  multiply: "Multiply",
+  screen: "Screen",
+  overlay: "Overlay",
+  darken: "Darken",
+  lighten: "Lighten",
+  difference: "Difference",
+  "color-dodge": "Dodge",
+  "color-burn": "Burn",
+  luminosity: "Luminosity",
+  color: "Color",
+} as const;
+export type Blend = keyof typeof BLENDS;
+type LayerBase = {
+  id: string;
+  x: number;
+  y: number;
+  hidden?: boolean;
+  opacity?: number;
+  /** Normal if there is none. */
+  blend?: Blend;
+  /** Drawn on the result, so that no filter changes it. */
+  above?: boolean;
+};
 export type PaintLayer = LayerBase & { kind: "paint"; strokes: Stroke[] };
 export type TextLayer = LayerBase & {
   kind: "text";
@@ -226,6 +250,10 @@ export const validLayers = (value: unknown): Layer[] => {
       y: numberIn(entry.y, -4, 4, 0),
       ...(entry.hidden === true ? { hidden: true } : {}),
       ...(typeof entry.opacity === "number" ? { opacity: numberIn(entry.opacity, 0, 1, 1) } : {}),
+      ...(typeof entry.blend === "string" && Object.keys(BLENDS).includes(entry.blend)
+        ? { blend: entry.blend as Blend }
+        : {}),
+      ...(entry.above === true && entry.kind !== "area" ? { above: true } : {}),
     };
     if ((entry.kind === "paint" || entry.kind === "area") && Array.isArray(entry.strokes))
       return [{ ...base, kind: entry.kind, strokes: entry.strokes.flatMap(validStroke) }];
@@ -737,7 +765,18 @@ export const drawLayers = (
     if (layer.hidden || (layer.kind === "area" && !areas)) continue;
     ctx.save();
     ctx.globalAlpha = layer.kind === "area" ? 0.8 : (layer.opacity ?? 1);
-    if (layer.kind === "text") {
+    ctx.globalCompositeOperation = layer.blend ?? "source-over";
+    if (layer.kind === "text" && layer.finish && (layer.blend || (layer.opacity ?? 1) < 1)) {
+      // Its edge and its middle mix with the picture as one.
+      const whole = document.createElement("canvas");
+      whole.width = width;
+      whole.height = height;
+      const plain: TextLayer = { ...layer, opacity: 1 };
+      delete plain.blend;
+      const context = whole.getContext("2d");
+      if (context) drawLayers(context, [plain], { glint });
+      ctx.drawImage(whole, 0, 0);
+    } else if (layer.kind === "text") {
       ctx.font = fontOf(layer, width);
       ctx.fillStyle = paintOf(ctx, layer.color, layer.finish, glint, width);
       ctx.textBaseline = "top";
@@ -821,7 +860,21 @@ export const objectAt = (layers: Layer[], x: number, y: number, width: number, h
   });
 
 /** Only what is on the picture before the filters. */
-export const onPicture = (layers: Layer[]) => layers.filter(({ kind }) => kind !== "area");
+export const onPicture = (layers: Layer[]) =>
+  layers.filter(({ kind, above }) => kind !== "area" && !above);
+
+/** What is drawn on the result. */
+export const onResult = (layers: Layer[]) => layers.filter(({ above }) => above);
+
+/** From the bottom up: the picture's own, then areas, which are laid over the result, then the rest. */
+export const stacked = (layers: Layer[]) => [
+  ...onPicture(layers),
+  ...layers.filter(({ kind }) => kind === "area"),
+  ...onResult(layers),
+];
+
+export const sameLayers = (one: Layer[], other: Layer[]) =>
+  one.length === other.length && one.every((layer, index) => layer === other[index]);
 
 const filterAreaOf = ({ id, x, y, opacity, strokes }: AreaLayer): FilterArea => ({
   id,

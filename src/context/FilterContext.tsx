@@ -8,7 +8,7 @@ import filterReducer, {
 } from "reducers/filters";
 import type { Resolutions } from "utils/adaptiveResolution";
 import { glintAt } from "utils/bling";
-import { areasOf, drawLayers, onPicture, type Layer } from "utils/layers";
+import { areasOf, drawLayers, onPicture, onResult, sameLayers, type Layer } from "utils/layers";
 import { serializeOptions } from "utils/serializeOptions";
 import {
   SCALING_ALGORITHM,
@@ -126,9 +126,6 @@ type AnimationParams = { inputCanvas: HTMLCanvasElement | null; fps: number };
 
 /** How long a run may go on after its setting has changed. */
 const SUPERSEDED_MS = 2500;
-
-const sameLayers = (one: Layer[], other: Layer[]) =>
-  one.length === other.length && one.every((layer, index) => layer === other[index]);
 
 type Areas = ReturnType<typeof areasOf>;
 /** The filters that are on, without those of an area that does not show. */
@@ -1468,7 +1465,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
         exportCtx.imageSmoothingEnabled = scalingAlgorithm === SCALING_ALGORITHM.AUTO;
         exportCtx.drawImage(inputImage, 0, 0, exportCanvas.width, exportCanvas.height);
       } else exportCtx.drawImage(inputCanvas, 0, 0);
-      if (withLayers) drawLayers(exportCtx, layers, { glint: glintAt(time) });
+      if (withLayers) drawLayers(exportCtx, onPicture(layers), { glint: glintAt(time) });
 
       let canvas = exportCanvas;
       const exportState = {
@@ -1504,7 +1501,17 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       resultCanvas = result.canvas;
       session.frameIndex += 1;
       session.outputCanvas = result.canvas instanceof HTMLCanvasElement ? result.canvas : null;
-      return result.canvas;
+      const top = withLayers ? onResult(layers) : [];
+      if (top.length === 0) return result.canvas;
+      // On a copy, as the next frame may start from this one.
+      const finished = document.createElement("canvas");
+      finished.width = result.canvas.width;
+      finished.height = result.canvas.height;
+      const finishedContext = finished.getContext("2d", { willReadFrequently: true });
+      if (!finishedContext) return result.canvas;
+      finishedContext.drawImage(result.canvas, 0, 0);
+      drawLayers(finishedContext, top, { glint: glintAt(time) });
+      return finished;
     } catch (error) {
       session.prevOutputMap.clear();
       session.prevInputMap.clear();

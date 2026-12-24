@@ -1,12 +1,12 @@
 import { useEffect, useRef } from "react";
-import { Button, Field, Heading, IconButton, SortGrip, useSortable } from "@src/ui";
+import { Button, Field, Heading, IconButton, Select, SortGrip, Switch, useSortable } from "@src/ui";
 import { RangeControl } from "@src/ui/controls/RangeControl";
 import { cx } from "@src/ui/cx";
 import { enter } from "@src/ui/enter";
 import { hasMotion, springEasing } from "@src/ui/spring";
 import { withViewTransition } from "@src/ui/viewTransition";
 import { useSettle } from "components/ChainColumn/useSettle";
-import { drawLayers, layerName, type Layer } from "utils/layers";
+import { BLENDS, drawLayers, layerName, type Blend, type Layer } from "utils/layers";
 import type { ChainEntry } from "reducers/filters";
 import type { LayerTools } from "./useLayerTools";
 import s from "./LayersPanel.module.css";
@@ -14,11 +14,11 @@ import s from "./LayersPanel.module.css";
 const THUMB = 72;
 const POP = springEasing({ stiffness: 520, damping: 16 });
 
-/** A layer alone, or the picture where there is none. */
 /** What a thumbnail pops for. Settings change with every step of a slider, and must not. */
 const contentOf = (layer: Layer | undefined) =>
   !layer ? "" : "strokes" in layer ? layer.strokes.length : layer.kind === "text" ? layer.text : "";
 
+/** A layer alone, or the picture where there is none. */
 const Thumb = ({ layer, picture }: { layer?: Layer; picture: HTMLCanvasElement | null }) => {
   const ref = useRef<HTMLCanvasElement>(null);
   const drawnRef = useRef(contentOf(layer));
@@ -113,6 +113,8 @@ export const LayersPanel = ({
                   <span className={s.title}>{name}</span>
                   {layer.kind === "area" ? (
                     <span className={s.filters}>{namesOf(chain, layer.id)}</span>
+                  ) : layer.above ? (
+                    <span className={s.filters}>Above filters</span>
                   ) : null}
                 </button>
               </div>
@@ -163,6 +165,31 @@ export const LayersPanel = ({
             onChange={(opacity) => tools.change(active.id, { opacity: opacity / 100 })}
           />
         </Field>
+      ) : null}
+      {active && active.kind !== "area" ? (
+        <>
+          <Field label="Blend" hint="How the layer mixes with what lies below it.">
+            <Select
+              label="Blend"
+              value={active.blend ?? "normal"}
+              options={[
+                { value: "normal", label: "Normal" },
+                ...Object.entries(BLENDS).map(([value, label]) => ({ value, label })),
+              ]}
+              onChange={(value) => tools.setBlend(value === "normal" ? null : (value as Blend))}
+            />
+          </Field>
+          <Field
+            label="Above the filters"
+            hint="Draws the layer on the result, so that text and lines stay sharp."
+          >
+            <Switch
+              label="Above the filters"
+              checked={Boolean(active.above)}
+              onChange={tools.setAbove}
+            />
+          </Field>
+        </>
       ) : null}
       <div className={s.adds}>
         <Button variant="solid" onClick={onOpenFilters}>
