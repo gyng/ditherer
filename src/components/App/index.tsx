@@ -230,9 +230,6 @@ const App = () => {
     applyTheme(theme);
   }, []);
 
-  const undoRef = useRef({ canUndo, restoreHistory });
-  undoRef.current = { canUndo, restoreHistory };
-
   const waitForResult = useCallback(
     (previous: typeof state) =>
       new Promise<boolean>((resolve) => {
@@ -270,17 +267,13 @@ const App = () => {
         getOutputCanvas: () => outputCanvasRef.current,
         getSource: () => latestRef.current.state.inputImage as CanvasImageSource | null,
         waitForResult,
-        undo: () => {
-          if (!undoRef.current.canUndo) return false;
-          undoRef.current.restoreHistory(-1);
-          return true;
-        },
+        undo: () => restoreHistory(-1),
         holdQuality,
         waitForMediaReady: waitForWebMCPMediaReady,
       },
       { onStatus: setWebMCPStatus },
     );
-  }, [waitForWebMCPMediaReady, waitForResult, holdQuality]);
+  }, [waitForWebMCPMediaReady, waitForResult, holdQuality, restoreHistory]);
 
   // Register input canvas with state
   useEffect(() => {

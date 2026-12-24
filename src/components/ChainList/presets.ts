@@ -1,6 +1,9 @@
+import type { FilterMix } from "@gyng/ditherer-filters";
+
 export interface PresetFilterEntry {
   name: string;
   options?: Record<string, unknown>;
+  mix?: FilterMix | undefined;
 }
 
 export interface ChainPreset {
@@ -73,6 +76,7 @@ export const getChainSignature = (
     displayName: string;
     filter: { options?: Record<string, unknown>; defaults?: Record<string, unknown> };
     mix?: unknown;
+    keys?: unknown;
   }>,
   resolveDefaults?: DefaultsResolver,
 ) =>
@@ -85,6 +89,7 @@ export const getChainSignature = (
         resolveDefaults,
       ),
       ...(entry.mix ? { mix: entry.mix } : {}),
+      ...(entry.keys ? { keys: entry.keys } : {}),
     })),
   );
 

@@ -1,4 +1,5 @@
 import type { FilterDefinition, FilterMix, FilterOptionValues } from "@gyng/ditherer-filters";
+import { isLiveVideo } from "utils/liveVideo";
 
 /** A setting's value at a time in the video, in seconds. */
 export type Keyframe = { t: number; v: number };
@@ -7,6 +8,21 @@ export type Keyframes = Record<string, Keyframe[]>;
 
 /** The strength is not a setting of the filter itself, so no filter can have one by this name. */
 export const STRENGTH = "@strength";
+
+/**
+ * Filters multiply all the time so far by these. A change over time would move
+ * what already happened, and make the picture jump or run backwards.
+ */
+export const canAnimate = (name: string) => !/speed$|^frequency$/i.test(name);
+
+/** Null without a video, or for a live one, which has no place in time to go back to. */
+export const videoTimeOf = ({
+  video,
+  time,
+}: {
+  video: HTMLVideoElement | null;
+  time: number | null;
+}) => (video && !isLiveVideo(video) ? time : null);
 
 /** Closer together than this is the same place. It is less than a frame. */
 const SAME = 0.015;
@@ -72,7 +88,7 @@ export const validKeyframes = (value: unknown, filter: FilterDefinition): Keyfra
   if (typeof value !== "object" || value === null) return null;
   const all: Keyframes = {};
   for (const [name, keys] of Object.entries(value)) {
-    if (!Array.isArray(keys)) continue;
+    if (!Array.isArray(keys) || !canAnimate(name)) continue;
     const range =
       name === STRENGTH ? [0, 1] : (filter.optionTypes?.[name] as { range?: number[] })?.range;
     if (!range) continue;

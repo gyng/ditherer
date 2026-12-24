@@ -1,6 +1,6 @@
 import { createContext, useContext, useRef, useState } from "react";
 import { useFilter } from "context/useFilter";
-import { isAt, removeKey, setKey, valueAt, type Keyframe } from "utils/keyframes";
+import { canAnimate, isAt, removeKey, setKey, valueAt, type Keyframe } from "utils/keyframes";
 import { Field, type FieldProps } from "../Field";
 import { RangeControl, type RangeControlProps } from "./RangeControl";
 import s from "./RangeField.module.css";
@@ -89,7 +89,7 @@ export const RangeField = (props: RangeFieldProps) => {
       hint={hint}
       onReset={onReset}
       extra={
-        animation
+        animation && canAnimate(name)
           ? {
               label: "Animate",
               run: () => animation.setKeys(name, setKey([], animation.now(), range.value / scale)),

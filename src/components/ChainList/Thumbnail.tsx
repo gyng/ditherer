@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { renderPreview } from "utils/renderPreview";
-import type { FilterDefinition, FilterOptionValues } from "@gyng/ditherer-filters";
+import type { FilterDefinition, FilterMix, FilterOptionValues } from "@gyng/ditherer-filters";
 
 type FilterEntry = { displayName: string; filter: FilterDefinition; category: string };
 
-export type ThumbChainStep = { name: string; options?: Record<string, unknown> | undefined };
+export type ThumbChainStep = {
+  name: string;
+  options?: Record<string, unknown> | undefined;
+  mix?: FilterMix | undefined;
+};
 
 type ThumbSource = HTMLImageElement | HTMLCanvasElement;
 export type ThumbSize = { width: number; height: number };
@@ -122,7 +126,7 @@ const renderThumbnail = async (
   try {
     const drawing = renderPreview({
       input: work,
-      steps: chain.flatMap(({ name, options }) => {
+      steps: chain.flatMap(({ name, options, mix }) => {
         const match = filterByName.get(name);
         return match
           ? {
@@ -132,6 +136,7 @@ const renderThumbnail = async (
                 match.filter,
                 options as FilterOptionValues | undefined,
               ),
+              mix: mix ?? null,
             }
           : [];
       }),

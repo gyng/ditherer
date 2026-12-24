@@ -108,12 +108,13 @@ export const useHistory = (state: FilterState, actionsRef: RefObject<FilterActio
     state.webglAcceleration,
   ]);
 
+  /** False if there is nothing to go to. */
   const restoreHistory = useCallback((offset: -1 | 1) => {
     // An edit made just before is the one to undo.
     if (pendingSnapshotRef.current !== null) commitSnapshotRef.current(pendingSnapshotRef.current);
     const nextIndex = historyIndexRef.current + offset;
     const snapshot = historyRef.current[nextIndex];
-    if (!snapshot) return;
+    if (!snapshot) return false;
     historyIndexRef.current = nextIndex;
     historyApplyingRef.current = true;
     pendingSnapshotRef.current = null;
@@ -123,6 +124,7 @@ export const useHistory = (state: FilterState, actionsRef: RefObject<FilterActio
     actionsRef.current.importState(snapshot);
     setGlobalAudioVizModulation("screensaver", slideshowMix);
     setHistoryVersion((version) => version + 1);
+    return true;
   }, []);
 
   const canUndo = historyVersion >= 0 && historyIndexRef.current > 0;

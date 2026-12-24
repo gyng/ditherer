@@ -232,13 +232,11 @@ test("a picture that fits can be dragged too, and Fit puts it back", async ({ pa
   await page.getByRole("button", { name: "Fit", exact: true }).click();
   await expect.poll(place).toEqual(fitted);
 
-  await picture.hover();
-  await page.mouse.down();
   await page.mouse.move(fitted.x + 60, fitted.y + 60);
-  const from = await place();
+  await page.mouse.down();
   await page.mouse.move(fitted.x + 130, fitted.y + 100, { steps: 5 });
   await page.mouse.up();
-  await expect.poll(place).toEqual({ x: from.x + 70, y: from.y + 40 });
+  await expect.poll(place).toEqual({ x: fitted.x + 70, y: fitted.y + 40 });
 
   await page.getByRole("button", { name: "Fit", exact: true }).click();
   await expect.poll(place).toEqual(fitted);

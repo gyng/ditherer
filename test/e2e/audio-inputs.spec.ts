@@ -382,7 +382,7 @@ test("the audio dialog leaves the image and shortcuts usable on a wide screen", 
   await closeMenu(page);
   await expect(audio).toBeVisible();
 
-  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.setViewportSize({ width: 900, height: 768 });
   await expect(audio).toHaveAttribute("aria-modal", "true");
   await expect(audio).toBeInViewport();
 });

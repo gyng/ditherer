@@ -3,6 +3,7 @@ import type { FilterDefinition, FilterListEntry, FilterMix } from "@gyng/dithere
 import { CHAIN_PRESETS } from "components/ChainList/presets";
 import type { FilterActions, FilterState } from "context/filterContextValue";
 import { MAX_CHAIN_LENGTH } from "reducers/filters";
+import { mixAt, optionsAt, setKey, STRENGTH, videoTimeOf } from "utils/keyframes";
 import { renderPreview, type PreviewHistory } from "utils/renderPreview";
 import {
   blobToDataUrl,
@@ -216,21 +217,32 @@ const drawPreview = async (source: CanvasImageSource, steps: Step[], size: numbe
   return output;
 };
 
+/** With keyframes, the values are those at the video's current time. */
 const describeChain = (state: FilterState) =>
   state.chain.map((entry, index) => {
+    const time = videoTimeOf(state);
+    const mix = mixAt(entry, time);
     const definitions = entry.filter?.optionTypes ?? {};
     return {
       index,
       name: entry.displayName,
       enabled: entry.enabled !== false,
-      strength: Math.round((entry.mix?.strength ?? 1) * 100),
-      ...(entry.mix?.mask && { mask: entry.mix.mask }),
+      strength: Math.round((mix?.strength ?? 1) * 100),
+      ...(mix?.mask && { mask: mix.mask }),
       options: Object.fromEntries(
-        Object.entries(entry.filter?.options ?? {}).map(([name, value]) => [
+        Object.entries(optionsAt(entry, time) ?? {}).map(([name, value]) => [
           name,
           describeOptionValue(value, definitions[name]),
         ]),
       ),
+      ...(entry.keys && {
+        keyframes: Object.fromEntries(
+          Object.entries(entry.keys).map(([name, keys]) => [
+            name === STRENGTH ? "strength" : name,
+            keys.map(({ t, v }) => ({ time: t, value: name === STRENGTH ? v * 100 : v })),
+          ]),
+        ),
+      }),
     };
   });
 
@@ -372,9 +384,12 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
       const steps = isCurrent
         ? bindings.getState().chain.map((entry) => ({
             name: entry.displayName,
-            filter: entry.filter,
+            filter: {
+              ...entry.filter,
+              options: optionsAt(entry, videoTimeOf(bindings.getState())),
+            } as FilterDefinition,
             enabled: entry.enabled !== false,
-            mix: entry.mix ?? null,
+            mix: mixAt(entry, videoTimeOf(bindings.getState())) ?? null,
           }))
         : readSteps(bindings.getFilterList(), args);
       const source = bindings.getSource();
@@ -444,11 +459,22 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
       const options = readOptions(entry, args.options);
       const strength = args.strength === undefined ? null : readStrength(args.strength);
       const actions = bindings.getActions();
+      // As the sliders do, one with keyframes gets a keyframe at the current time.
+      const time = videoTimeOf(previous);
+      let keys = entry.keys;
+      const animate = (name: string, value: number) => {
+        if (time === null || !keys?.[name]) return false;
+        keys = { ...keys, [name]: setKey(keys[name], time, value) };
+        return true;
+      };
       for (const [name, value] of Object.entries(options))
-        actions.setFilterOption(name, value as never, args.index);
+        if (!animate(name, value as number))
+          actions.setFilterOption(name, value as never, args.index);
       if (args.enabled !== undefined && args.enabled !== (entry.enabled !== false))
         actions.chainToggle(entry.id);
-      if (strength !== null) actions.chainSetMix(entry.id, validMix({ ...entry.mix, strength }));
+      if (strength !== null && !animate(STRENGTH, strength))
+        actions.chainSetMix(entry.id, validMix({ ...entry.mix, strength }));
+      if (keys && keys !== entry.keys) actions.chainSetKeys(entry.id, keys);
       const rendered = await bindings.waitForResult?.(previous);
       return {
         name: entry.displayName,

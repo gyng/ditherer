@@ -86,10 +86,11 @@ export const usePreview = ({
       try {
         const result = renderPreview({
           input: work,
-          steps: steps.map(({ entry, options }, index) => ({
+          steps: steps.map(({ entry, options, mix }, index) => ({
             name: entry.displayName,
             filter: entry.filter,
             options: modulate?.(options, index) ?? options,
+            mix: mix ?? null,
           })),
           history,
           frameIndex,

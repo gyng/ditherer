@@ -108,6 +108,21 @@ describe("useHistory", () => {
     expect(look).toEqual({ steps: ["A"], scale: 1 });
   });
 
+  it("says whether there was anything to undo, also for an edit that has not settled", () => {
+    const tryUndo = () => {
+      let undone = false;
+      act(() => {
+        undone = history.restoreHistory(-1);
+      });
+      render();
+      return undone;
+    };
+    expect(tryUndo()).toBe(false);
+    edit({ scale: 2 });
+    expect(tryUndo()).toBe(true);
+    expect(look.scale).toBe(1);
+  });
+
   it("undoes an edit that has not settled yet", () => {
     edit({ scale: 2 });
     undo();

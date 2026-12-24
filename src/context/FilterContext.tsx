@@ -39,8 +39,8 @@ import {
 import { applyAudioModulationToOptions as applyAudioModulationToOptionsPure } from "utils/autoViz";
 import { playDegaussSound } from "utils/degaussSound";
 import { holdPlayback } from "utils/holdPlayback";
-import { mixAt, optionsAt, type Keyframes } from "utils/keyframes";
-import { isLiveVideo, stopLiveVideo } from "utils/liveVideo";
+import { mixAt, optionsAt, videoTimeOf, type Keyframes } from "utils/keyframes";
+import { stopLiveVideo } from "utils/liveVideo";
 import { recordFilterStepMs } from "utils/slowFilterRegistry";
 import { disposeFilterWorker, workerRPC, USE_WORKER } from "@gyng/ditherer-filters/client";
 import { useSteady } from "@src/hooks/useSteady";
@@ -109,10 +109,6 @@ const optionsNow = (entry: ChainEntry, time: number | null) => {
   }
   return nextOptions;
 };
-/** Null without a video, or for a live one, which has no place in time to go back to. */
-const videoTimeOf = ({ video, time }: Pick<FilterReducerState, "video" | "time">) =>
-  video && !isLiveVideo(video) ? time : null;
-
 const mixNow = (entry: ChainEntry, time: number | null) => {
   const mix = mixAt(entry, time);
   return mix ? { mix } : {};

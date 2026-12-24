@@ -81,6 +81,7 @@ const makeHarness = async () => {
     setFilterOption: vi.fn(),
     chainToggle: vi.fn(),
     chainSetMix: vi.fn(),
+    chainSetKeys: vi.fn(),
     loadMediaAsync: vi.fn().mockResolvedValue(undefined),
   };
   const waitForMediaReady = vi.fn().mockResolvedValue(undefined);
@@ -91,7 +92,8 @@ const makeHarness = async () => {
     outputImage: null,
     videoVolume: 0.4,
     videoPlaybackRate: 1.25,
-    video: null,
+    video: null as object | null,
+    time: null as number | null,
   };
   const filterList = [
     { displayName: "Alpha", category: "Color", description: "First filter", filter: noopFilter },
@@ -287,6 +289,32 @@ describe("WebMCP tool contracts", () => {
     await harness.execute("updateFilter", { index: 0, enabled: true, strength: 100 });
     expect(chainToggle).not.toHaveBeenCalled();
     expect(chainSetMix).toHaveBeenLastCalledWith("one", null);
+  });
+
+  it("sets a keyframe where a setting has them, and reports its value now", async () => {
+    const harness = await makeHarness();
+    const first = { t: 0, v: 2 };
+    const strength = [
+      { t: 0, v: 0 },
+      { t: 4, v: 1 },
+    ];
+    harness.state.video = {};
+    harness.state.time = 2;
+    harness.state.chain = [
+      { ...chainEntry, keys: { amount: [first], "@strength": strength } } as typeof chainEntry,
+    ];
+    await expect(harness.execute("getCurrentChain")).resolves.toMatchObject({
+      chain: [
+        { strength: 50, options: { amount: 2 }, keyframes: { amount: [{ time: 0, value: 2 }] } },
+      ],
+    });
+    await harness.execute("updateFilter", { index: 0, options: { amount: 7 }, strength: 80 });
+    expect(harness.actions.setFilterOption).not.toHaveBeenCalled();
+    expect(harness.actions.chainSetMix).not.toHaveBeenCalled();
+    expect(harness.actions.chainSetKeys).toHaveBeenCalledWith("one", {
+      amount: [first, { t: 2, v: 7 }],
+      "@strength": [strength[0], { t: 2, v: 0.8 }, strength[1]],
+    });
   });
 
   it("sets a whole chain, or nothing if any of it is wrong", async () => {

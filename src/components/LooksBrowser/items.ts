@@ -1,5 +1,5 @@
 import { ACTION, glAvailable, hasTemporalBehavior } from "@gyng/ditherer-filters";
-import type { FilterDefinition, FilterOptionValues } from "@gyng/ditherer-filters";
+import type { FilterDefinition, FilterMix, FilterOptionValues } from "@gyng/ditherer-filters";
 import {
   CHAIN_PRESETS,
   FEATURED_PRESETS,
@@ -10,6 +10,7 @@ import type { ThumbChainStep } from "components/ChainList/Thumbnail";
 import { allFilters, filterByName, type FilterEntry } from "components/filterCatalog";
 import type { SerializedFilterState } from "context/shareStateTypes";
 import filterReducer, { initialState } from "reducers/filters";
+import { mixAt, optionsAt } from "utils/keyframes";
 
 export type View = "looks" | "filters";
 
@@ -132,7 +133,7 @@ const FILTER_ITEMS = allFilters.map((entry): FilterItem => ({
 }));
 
 // Loading through the reducer restores palettes and migrates old options, so
-// the preview shows exactly what loading the chain would.
+// the preview shows exactly what loading the chain would. Keyframes are at their start.
 const savedFilters = (stateJson: string | undefined): ChainPreset["filters"] => {
   if (!stateJson) return [];
   try {
@@ -142,7 +143,11 @@ const savedFilters = (stateJson: string | undefined): ChainPreset["filters"] => 
     );
     return chain
       .filter((step) => step.enabled)
-      .map((step) => ({ name: step.displayName, options: step.filter.options ?? {} }));
+      .map((step) => ({
+        name: step.displayName,
+        options: optionsAt(step, 0) ?? {},
+        mix: mixAt(step, 0),
+      }));
   } catch {
     return [];
   }
@@ -203,12 +208,18 @@ export const findFilters = (
     return category === ALL || entry.category === category;
   });
 
-export type PreviewStep = { entry: FilterEntry; options: FilterOptionValues };
+export type PreviewStep = {
+  entry: FilterEntry;
+  options: FilterOptionValues;
+  mix?: FilterMix | undefined;
+};
 
 export const previewSteps = (item: Item, overrides?: FilterOptionValues): PreviewStep[] =>
   item.kind === "filter"
     ? [{ entry: item.entry, options: resolveFilterOptions(item.entry.filter, overrides) }]
     : item.preset.filters.flatMap((step) => {
         const entry = filterByName.get(step.name);
-        return entry ? [{ entry, options: resolveFilterOptions(entry.filter, step.options) }] : [];
+        return entry
+          ? [{ entry, options: resolveFilterOptions(entry.filter, step.options), mix: step.mix }]
+          : [];
       });

@@ -4,6 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { filterList, hasTemporalBehavior } from "@gyng/ditherer-filters";
 import { CHAIN_PRESETS } from "components/ChainList/presets";
 import LooksBrowser from "components/LooksBrowser";
+import { previewSteps, savedLookItems } from "components/LooksBrowser/items";
 import { installDomStubs } from "../ui/domStubs";
 
 vi.mock("context/useFilter", () => ({ useCalmFilter: () => ({ state: {}, actions: {} }) }));
@@ -56,6 +57,26 @@ describe("LooksBrowser", () => {
     );
     expect(names()).toEqual(expect.arrayContaining(using.map((preset) => preset.name)));
     expect(names().length).toBeLessThan(CHAIN_PRESETS.length);
+  });
+
+  it("previews a saved chain with its strength, and as its keyframes start", () => {
+    const stateJson = JSON.stringify({
+      v: 2,
+      chain: [
+        { n: "Invert", x: { strength: 0.2 } },
+        {
+          n: "Invert",
+          k: {
+            "@strength": [
+              { t: 0, v: 0.4 },
+              { t: 2, v: 1 },
+            ],
+          },
+        },
+      ],
+    });
+    const [item] = savedLookItems([{ name: "Weak", stateJson }]);
+    expect(previewSteps(item).map((step) => step.mix?.strength)).toEqual([0.2, 0.4]);
   });
 
   it("applies the look reached with the arrow keys and closes", () => {
