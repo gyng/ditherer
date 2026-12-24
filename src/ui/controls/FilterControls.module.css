@@ -96,3 +96,10 @@
     width: clamp(96px, 32vw, 240px);
   }
 }
+
+/* Leaves the label room for a word such as "Strength" beside a keyframe button. */
+@media (max-width: 340px) {
+  .slider {
+    width: 84px;
+  }
+}
