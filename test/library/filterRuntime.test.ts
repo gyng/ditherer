@@ -60,6 +60,36 @@ describe("browser filter library runtime", () => {
     });
   });
 
+  it("lets a filter work at a lower resolution, and hands on the full size", async () => {
+    const seen: Array<{ size: number[]; previous: number | null }> = [];
+    const definition: FilterDefinition = {
+      name: "Sized",
+      temporal: true,
+      func: (input, options = {}) => {
+        const { _prevOutput: previous } = options as { _prevOutput: Uint8ClampedArray | null };
+        seen.push({ size: [input.width, input.height], previous: previous?.length ?? null });
+        const output = canvas(input.width, input.height);
+        output.getContext("2d")?.drawImage(input as HTMLCanvasElement, 0, 0);
+        return output;
+      },
+    };
+    const session = createFilterSession([
+      { id: "low", filter: definition, resolution: 0.5 },
+      { id: "full", filter: definition },
+    ]);
+    const input = canvas(40, 20);
+    await session.process(input);
+    const result = await session.process(input);
+    expect([result.canvas.width, result.canvas.height]).toEqual([40, 20]);
+    // What it drew last is kept at the size it works at.
+    expect(seen).toEqual([
+      { size: [20, 10], previous: null },
+      { size: [40, 20], previous: null },
+      { size: [20, 10], previous: 20 * 10 * 4 },
+      { size: [40, 20], previous: 40 * 20 * 4 },
+    ]);
+  });
+
   it("owns previous-frame input, output, EMA, and frame indexes in a session", async () => {
     const observed: Array<{
       frame: unknown;

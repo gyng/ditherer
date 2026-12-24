@@ -5,6 +5,8 @@ export interface WorkerChainEntry {
   filterName: string;
   displayName: string;
   options: SerializedOptionMap | undefined;
+  /** The share of the full size to work at, 1 if left out. */
+  resolution?: number;
 }
 
 export interface WorkerFilterRequest {
@@ -14,6 +16,9 @@ export interface WorkerFilterRequest {
   chain: WorkerChainEntry[];
   frameIndex: number;
   isAnimating: boolean;
+  /** False leaves out the picture after each step, except where a filter needs it next time. */
+  stepOutputs?: boolean;
+  hasVideoInput?: boolean;
   linearize: boolean;
   wasmAcceleration: boolean;
   webglAcceleration: boolean;
@@ -36,11 +41,14 @@ export interface WorkerFilterRequest {
 
 export interface WorkerPrevOutputFrame {
   imageData: ArrayBuffer;
+  /** What the filter itself drew, where it worked at a lower resolution. */
+  worked?: ArrayBuffer;
   width: number;
   height: number;
 }
 
 export interface WorkerStepTime {
+  id?: string;
   // User-visible label for the chain entry (may differ from the canonical
   // filter name when a chain entry has been renamed).
   name: string;

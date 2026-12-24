@@ -441,9 +441,21 @@ export const optionTypes = {
       { name: "Hatch 4×4", value: HATCH_4X4 },
       { name: "Alternate 3×3", value: ALTERNATE_3X3 },
       { name: "Hatch 2×2 ×3", value: PATTERN_5X5 },
-      { name: "Blue Noise 16×16", value: BLUE_NOISE_16X16 },
-      { name: "Blue Noise 64×64", value: BLUE_NOISE_64X64 },
-      { name: "White Noise 64×64", value: WHITE_NOISE_64X64 },
+      {
+        name: "Blue Noise 16×16",
+        value: BLUE_NOISE_16X16,
+        desc: "Even grain with no visible grid. Repeats every 16 pixels.",
+      },
+      {
+        name: "Blue Noise 64×64",
+        value: BLUE_NOISE_64X64,
+        desc: "Even grain with no visible grid. Repeats less often.",
+      },
+      {
+        name: "White Noise 64×64",
+        value: WHITE_NOISE_64X64,
+        desc: "Rough, uneven grain, like static.",
+      },
     ],
     default: HATCH_2X2,
     desc: "Dither pattern — larger matrices produce smoother gradients",
@@ -451,8 +463,16 @@ export const optionTypes = {
   thresholdPolarity: {
     type: ENUM,
     options: [
-      { name: "Shadow-preserving", value: THRESHOLD_POLARITY.SHADOW },
-      { name: "Classic bright", value: THRESHOLD_POLARITY.CLASSIC },
+      {
+        name: "Shadow-preserving",
+        value: THRESHOLD_POLARITY.SHADOW,
+        desc: "Keeps dark areas dark.",
+      },
+      {
+        name: "Classic bright",
+        value: THRESHOLD_POLARITY.CLASSIC,
+        desc: "The traditional look, which lifts near-black areas.",
+      },
     ],
     default: THRESHOLD_POLARITY.SHADOW,
     desc: "Threshold polarity. Classic Bayer brightens near-black regions; shadow-preserving keeps the existing darker bias.",
@@ -491,10 +511,12 @@ export const optionTypes = {
     step: 1,
     default: 15,
     desc: "Preview animation frame rate",
+    visibleWhen: (opts: OrderedOptions) => (opts.temporalPhases ?? 1) > 1,
   },
   animate: {
     type: ACTION,
-    label: "Play / Stop",
+    label: "Animate",
+    toggle: true,
     desc: "Start or stop cycling the temporal threshold phases",
     action: (actions: any, inputCanvas: any, _f: any, options: any) => {
       if (actions.isAnimating()) {
@@ -503,6 +525,7 @@ export const optionTypes = {
         actions.startAnimLoop(inputCanvas, options.animSpeed || 15);
       }
     },
+    visibleWhen: (opts: OrderedOptions) => (opts.temporalPhases ?? 1) > 1,
   },
   palette: {
     type: PALETTE,

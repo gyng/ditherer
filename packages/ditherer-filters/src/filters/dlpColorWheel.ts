@@ -68,7 +68,8 @@ export const optionTypes = {
   },
   animate: {
     type: ACTION,
-    label: "Play / Stop",
+    label: "Animate",
+    toggle: true,
     desc: "Advance the sequential illumination and micromirror phase",
     action: (actions: any, inputCanvas: any, _filterFunc: any, options: any) => {
       if (actions.isAnimating()) actions.stopAnimLoop();

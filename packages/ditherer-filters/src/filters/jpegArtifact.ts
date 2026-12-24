@@ -69,9 +69,9 @@ export const optionTypes = {
     type: ENUM,
     default: "420",
     options: [
-      { name: "4:4:4 (none)", value: "444" },
-      { name: "4:2:2", value: "422" },
-      { name: "4:2:0", value: "420" },
+      { name: "4:4:4 (none)", value: "444", desc: "Full color detail." },
+      { name: "4:2:2", value: "422", desc: "Half the color detail across." },
+      { name: "4:2:0", value: "420", desc: "Half the color detail both ways. The most common." },
     ],
     desc: "Chroma resolution: full, half-horizontal, or half-horizontal-and-vertical",
   },

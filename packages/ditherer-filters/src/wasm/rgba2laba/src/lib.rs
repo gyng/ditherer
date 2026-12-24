@@ -580,15 +580,18 @@ fn is_prime(n: i32) -> bool {
     true
 }
 
+// Must match thueMorse in errorDiffusingFilterFactory.ts.
 #[inline]
-fn bit_reverse_parity(y: i32, h: i32) -> i32 {
-    let mut bits: i32 = 1;
-    while (1i32 << bits) < h { bits += 1; }
-    let mut r: i32 = 0;
-    for b in 0..bits {
-        if (y & (1 << b)) != 0 { r |= 1 << (bits - 1 - b); }
-    }
-    r & 1
+fn thue_morse(y: i32) -> bool {
+    y.count_ones() & 1 == 1
+}
+
+// Must match randomRow in errorDiffusingFilterFactory.ts.
+#[inline]
+fn random_row(y: i32) -> bool {
+    let mut hash = (y as u32 ^ 0x9e3779b9).wrapping_mul(0x85ebca6b);
+    hash = (hash ^ (hash >> 13)).wrapping_mul(0xc2b2ae35);
+    hash >> 31 == 1
 }
 
 #[inline]
@@ -597,7 +600,7 @@ fn triangular_segment(y: i32) -> i32 {
 }
 
 #[inline]
-fn row_reverse(y: i32, h: i32, alt: u32) -> bool {
+fn row_reverse(y: i32, alt: u32) -> bool {
     match alt {
         ROW_ALT_REVERSE    => (y & 1) == 0,
         ROW_ALT_BLOCK2     => ((y >> 1) & 1) == 1,
@@ -606,9 +609,9 @@ fn row_reverse(y: i32, h: i32, alt: u32) -> bool {
         ROW_ALT_BLOCK8     => ((y >> 3) & 1) == 1,
         ROW_ALT_TRIANGULAR => (triangular_segment(y) & 1) == 1,
         ROW_ALT_GRAYCODE   => ((y ^ (y >> 1)) & 1) == 1,
-        ROW_ALT_BITREVERSE => bit_reverse_parity(y, h) == 1,
+        ROW_ALT_BITREVERSE => thue_morse(y),
         ROW_ALT_PRIME      => is_prime(y),
-        ROW_ALT_RANDOM     => ((y as u32).wrapping_mul(2654435761) & 1) == 1,
+        ROW_ALT_RANDOM     => random_row(y),
         ROW_ALT_BOUSTROPHEDON | _ => (y & 1) == 1,
     }
 }
@@ -1153,7 +1156,7 @@ pub fn error_diffuse_buffer(
     let step_f32 = if levels > 1 { 255.0 / (levels as f32 - 1.0) } else { 255.0 };
 
     for y in 0..h_i {
-        let reverse = serpentine && row_reverse(y, h_i, row_alt);
+        let reverse = serpentine && row_reverse(y, row_alt);
         let (x_start, x_end, x_step): (i32, i32, i32) =
             if reverse { (w_i - 1, -1, -1) } else { (0, w_i, 1) };
         let mut x = x_start;

@@ -55,7 +55,8 @@ export const optionTypes = {
   },
   animate: {
     type: ACTION,
-    label: "Play / Stop",
+    label: "Animate",
+    toggle: true,
     desc: "Start or stop frame-varying interlace tearing",
     action: (actions: any, inputCanvas: any, _filterFunc: any, options: any) => {
       if (actions.isAnimating()) {

@@ -91,7 +91,8 @@ export const optionTypes = {
   animSpeed: { type: RANGE, range: [1, 30], step: 1, default: 25, desc: "Preview field rate" },
   animate: {
     type: ACTION,
-    label: "Play / Stop",
+    label: "Animate",
+    toggle: true,
     desc: "Advance field phase and channel noise",
     action: (actions: any, inputCanvas: any, _filterFunc: any, options: any) => {
       if (actions.isAnimating()) actions.stopAnimLoop();

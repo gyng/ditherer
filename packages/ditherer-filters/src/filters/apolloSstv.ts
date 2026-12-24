@@ -95,7 +95,8 @@ export const optionTypes = {
   },
   animate: {
     type: ACTION,
-    label: "Play / Stop",
+    label: "Animate",
+    toggle: true,
     desc: "Advance the slow raster, field conversion and frame hold",
     action: (actions: any, inputCanvas: any, _filterFunc: any, options: any) => {
       if (actions.isAnimating()) actions.stopAnimLoop();

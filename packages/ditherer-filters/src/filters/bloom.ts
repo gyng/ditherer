@@ -24,8 +24,16 @@ export const optionTypes = {
   thresholdMode: {
     type: ENUM,
     options: [
-      { name: "Absolute (0–255)", value: THRESHOLD_ABSOLUTE },
-      { name: "Relative (% of max)", value: THRESHOLD_RELATIVE },
+      {
+        name: "Absolute (0–255)",
+        value: THRESHOLD_ABSOLUTE,
+        desc: "Glows above a fixed brightness.",
+      },
+      {
+        name: "Relative (% of max)",
+        value: THRESHOLD_RELATIVE,
+        desc: "Glows above a share of the brightest pixel.",
+      },
     ],
     default: THRESHOLD_ABSOLUTE,
   },

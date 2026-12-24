@@ -1,4 +1,4 @@
-import { ACTION, COLOR, ENUM, RANGE } from "../constants/controlTypes";
+import { COLOR, ENUM, RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { logFilterBackend } from "../utils/index";
 import {
@@ -22,9 +22,13 @@ export const optionTypes = {
   mode: {
     type: ENUM,
     options: [
-      { name: "Foreground", value: MODE.FOREGROUND },
-      { name: "Background", value: MODE.BACKGROUND },
-      { name: "Freeze still areas", value: MODE.FREEZE_STILL },
+      { name: "Foreground", value: MODE.FOREGROUND, desc: "Keeps only what moves." },
+      { name: "Background", value: MODE.BACKGROUND, desc: "Removes what moves." },
+      {
+        name: "Freeze still areas",
+        value: MODE.FREEZE_STILL,
+        desc: "Freezes everything except movement.",
+      },
     ],
     default: MODE.FOREGROUND,
     desc: "Keep moving subjects, reveal the stable background, or freeze still regions while motion stays live",
@@ -79,21 +83,6 @@ export const optionTypes = {
     desc: "Reference image used for frozen regions in freeze-still mode (Average uses the EMA background model)",
     visibleWhen: (options: BackgroundSubtractionOptions) => options.mode === MODE.FREEZE_STILL,
   },
-  animSpeed: {
-    type: RANGE,
-    range: [1, 30],
-    step: 1,
-    default: 15,
-    desc: "Playback speed when using the built-in animation toggle",
-  },
-  animate: {
-    type: ACTION,
-    label: "Play / Stop",
-    action: (actions: any, inputCanvas: any, _f: any, options: any) => {
-      if (actions.isAnimating()) actions.stopAnimLoop();
-      else actions.startAnimLoop(inputCanvas, options.animSpeed || 15);
-    },
-  },
 };
 
 export const defaults = {
@@ -104,7 +93,6 @@ export const defaults = {
   bgColor: optionTypes.bgColor.default,
   learnRate: optionTypes.learnRate.default,
   frozenFrame: optionTypes.frozenFrame.default,
-  animSpeed: optionTypes.animSpeed.default,
 };
 
 type BackgroundSubtractionOptions = FilterOptionValues & {
@@ -115,7 +103,6 @@ type BackgroundSubtractionOptions = FilterOptionValues & {
   bgColor?: number[];
   learnRate?: number;
   frozenFrame?: string;
-  animSpeed?: number;
   _ema?: Float32Array | null;
   _frameIndex?: number;
 };

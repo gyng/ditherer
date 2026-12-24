@@ -1,4 +1,4 @@
-import { RANGE, ENUM, BOOL, ACTION } from "../constants/controlTypes";
+import { RANGE, ENUM, BOOL } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { logFilterBackend } from "../utils/index";
 import {
@@ -42,19 +42,7 @@ export const optionTypes = {
       { name: "Right / Bottom", value: SCAN.RIGHT },
     ],
     default: SCAN.CENTER,
-    desc: "Which column/row captures the live slice",
-  },
-  animSpeed: { type: RANGE, range: [1, 30], step: 1, default: 15 },
-  animate: {
-    type: ACTION,
-    label: "Play / Stop",
-    action: (actions: any, inputCanvas: any, _f: any, options: any) => {
-      if (actions.isAnimating()) {
-        actions.stopAnimLoop();
-      } else {
-        actions.startAnimLoop(inputCanvas, options.animSpeed || 15);
-      }
-    },
+    desc: "Where the present is. Time runs back from there.",
   },
 };
 
@@ -63,7 +51,6 @@ export const defaults = {
   depth: optionTypes.depth.default,
   reverse: optionTypes.reverse.default,
   scanLine: optionTypes.scanLine.default,
-  animSpeed: optionTypes.animSpeed.default,
 };
 
 type SlitScanOptions = FilterOptionValues & {
@@ -71,7 +58,6 @@ type SlitScanOptions = FilterOptionValues & {
   depth?: number;
   reverse?: boolean;
   scanLine?: string;
-  animSpeed?: number;
   _frameIndex?: number;
 };
 
@@ -87,14 +73,18 @@ uniform int u_capacity;
 uniform int u_head;       // next-write index modulo capacity
 uniform int u_horizontal; // 1 horizontal, 0 vertical
 uniform int u_reverse;
+uniform int u_live;       // where the newest slice is: 0 start, 1 centre, 2 end
 uniform vec2 u_resolution;
 
 void main() {
   if (u_filled <= 0) { fragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
   float slicePos = u_horizontal == 1 ? floor(v_uv.x * u_resolution.x) : floor(v_uv.y * u_resolution.y);
   float slices   = u_horizontal == 1 ? u_resolution.x : u_resolution.y;
-  int frameOffset = int(floor(slicePos * float(u_filled - 1) / max(1.0, slices - 1.0)));
-  int idx = u_reverse == 1 ? frameOffset : (u_filled - 1 - frameOffset);
+  float along = slicePos / max(1.0, slices - 1.0);
+  if (u_horizontal == 0) along = 1.0 - along;
+  float age = u_live == 0 ? along : u_live == 2 ? 1.0 - along : abs(along * 2.0 - 1.0);
+  if (u_reverse == 1) age = 1.0 - age;
+  int idx = int(floor(age * float(u_filled - 1) + 0.5));
   // Newest layer = (head - 1) mod capacity. Reading idx frames back:
   int newest = (u_head - 1 + u_capacity) - (((u_head - 1 + u_capacity) / u_capacity) * u_capacity);
   int layerSigned = newest - idx;
@@ -105,6 +95,8 @@ void main() {
 
 let _prog: Program | null = null;
 let _arrTex: WebGLTexture | null = null;
+/** Width, height and depth that the texture was made with. */
+let _arrSize = "";
 let _ringW = 0;
 let _ringH = 0;
 let _ringDepth = 0;
@@ -120,14 +112,17 @@ const getProg = (gl: WebGL2RenderingContext): Program => {
     "u_head",
     "u_horizontal",
     "u_reverse",
+    "u_live",
     "u_resolution",
   ] as const);
   return _prog;
 };
 
 const ensureArrayTex = (gl: WebGL2RenderingContext, w: number, h: number, depth: number) => {
-  if (_arrTex && _ringW === w && _ringH === h && _ringDepth === depth) return _arrTex;
+  const size = `${w}x${h}x${depth}`;
+  if (_arrTex && _arrSize === size) return _arrTex;
   if (_arrTex) gl.deleteTexture(_arrTex);
+  _arrTex = null;
   const tex = gl.createTexture();
   if (!tex) return null;
   gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
@@ -137,12 +132,14 @@ const ensureArrayTex = (gl: WebGL2RenderingContext, w: number, h: number, depth:
   gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, w, h, depth, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
   _arrTex = tex;
+  _arrSize = size;
   return tex;
 };
 
 const slitScan = (input: any, options: SlitScanOptions = defaults) => {
   const direction = String(options.direction ?? defaults.direction);
   const reverse = Boolean(options.reverse ?? defaults.reverse);
+  const scanLine = String(options.scanLine ?? defaults.scanLine);
   let depth = Number(options.depth ?? defaults.depth);
   const frameIndex = Number(options._frameIndex ?? 0);
   const W = input.width,
@@ -205,6 +202,10 @@ const slitScan = (input: any, options: SlitScanOptions = defaults) => {
       gl.uniform1i(prog.uniforms.u_head, _ringHead);
       gl.uniform1i(prog.uniforms.u_horizontal, direction === DIR.HORIZONTAL ? 1 : 0);
       gl.uniform1i(prog.uniforms.u_reverse, reverse ? 1 : 0);
+      gl.uniform1i(
+        prog.uniforms.u_live,
+        scanLine === SCAN.LEFT ? 0 : scanLine === SCAN.RIGHT ? 2 : 1,
+      );
       gl.uniform2f(prog.uniforms.u_resolution, W, H);
     },
     vao,

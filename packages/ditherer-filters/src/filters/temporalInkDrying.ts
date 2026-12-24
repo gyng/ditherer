@@ -1,4 +1,4 @@
-import { ACTION, ENUM, RANGE } from "../constants/controlTypes";
+import { ENUM, RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { logFilterBackend } from "../utils/index";
 import {
@@ -73,21 +73,6 @@ export const optionTypes = {
     default: 0.5,
     desc: "Warm paper tone that blooms around wet edges as the ink dries",
   },
-  animSpeed: {
-    type: RANGE,
-    range: [1, 30],
-    step: 1,
-    default: 15,
-    desc: "Playback speed when using the built-in animation toggle",
-  },
-  animate: {
-    type: ACTION,
-    label: "Play / Stop",
-    action: (actions: any, inputCanvas: any, _filterFunc: any, options: any) => {
-      if (actions.isAnimating()) actions.stopAnimLoop();
-      else actions.startAnimLoop(inputCanvas, options.animSpeed || 15);
-    },
-  },
 };
 
 export const defaults = {
@@ -98,7 +83,6 @@ export const defaults = {
   edgeShrink: optionTypes.edgeShrink.default,
   paperBleed: optionTypes.paperBleed.default,
   paperWarmth: optionTypes.paperWarmth.default,
-  animSpeed: optionTypes.animSpeed.default,
 };
 
 type TemporalInkDryingOptions = FilterOptionValues & {
@@ -109,7 +93,6 @@ type TemporalInkDryingOptions = FilterOptionValues & {
   edgeShrink?: number;
   paperBleed?: number;
   paperWarmth?: number;
-  animSpeed?: number;
   _frameIndex?: number;
 };
 

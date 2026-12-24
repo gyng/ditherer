@@ -73,7 +73,8 @@ export const optionTypes = {
   },
   animate: {
     type: ACTION,
-    label: "Play / Stop",
+    label: "Animate",
+    toggle: true,
     desc: "Start or stop frame-varying randomization of the frequency phases",
     action: (actions: any, inputCanvas: any, _f: any, options: any) => {
       if (actions.isAnimating()) actions.stopAnimLoop();

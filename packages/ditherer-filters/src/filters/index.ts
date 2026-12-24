@@ -80,6 +80,9 @@ import kmeans from "./kmeans";
 import mavicaFd7 from "./mavicaFd7";
 import eink from "./eink";
 import gameboyCamera from "./gameboyCamera";
+import vectorDisplay from "./vectorDisplay";
+import vectorscope from "./vectorscope";
+import blackGlassVectorscope from "./blackGlassVectorscope";
 import oscilloscope from "./oscilloscope";
 import teletext from "./teletext";
 import datamosh from "./datamosh";
@@ -104,7 +107,6 @@ import smoothPosterize from "./smoothPosterize";
 import flowField from "./flowField";
 import lensFlare from "./lensFlare";
 import dodgeBurn from "./dodgeBurn";
-import despeckle from "./despeckle";
 import smudge from "./smudge";
 import ditherGradient from "./ditherGradient";
 import rotate from "./rotate";
@@ -127,7 +129,6 @@ import fftPhaseOnly from "./fftPhaseOnly";
 import fftHomomorphic from "./fftHomomorphic";
 import fftRadialProfile from "./fftRadialProfile";
 import fftCepstrum from "./fftCepstrum";
-import fftLogPolar from "./fftLogPolar";
 import fftPolarHeatmap from "./fftPolarHeatmap";
 import fftDeconvolve from "./fftDeconvolve";
 import bilateralBlur from "./bilateralBlur";
@@ -294,6 +295,7 @@ import cameraMonitor from "./cameraMonitor";
 import heightfieldRaymarch from "./heightfieldRaymarch";
 import silhouetteExtrusion from "./silhouetteExtrusion";
 import voxelLandscape from "./voxelLandscape";
+import liquidGlass from "./liquidGlass";
 import glassSurface from "./glassSurface";
 import reliefReflections from "./reliefReflections";
 import volumetricLight from "./volumetricLight";
@@ -458,6 +460,10 @@ export { default as cameraMonitor } from "./cameraMonitor";
 export { default as heightfieldRaymarch } from "./heightfieldRaymarch";
 export { default as silhouetteExtrusion } from "./silhouetteExtrusion";
 export { default as voxelLandscape } from "./voxelLandscape";
+export { default as liquidGlass } from "./liquidGlass";
+export { default as vectorDisplay } from "./vectorDisplay";
+export { default as vectorscope } from "./vectorscope";
+export { default as blackGlassVectorscope } from "./blackGlassVectorscope";
 export { default as glassSurface } from "./glassSurface";
 export { default as reliefReflections } from "./reliefReflections";
 export { default as volumetricLight } from "./volumetricLight";
@@ -1430,19 +1436,6 @@ export const filterList = [
     description: "High-contrast relief with carved line texture following edge contours",
   },
   {
-    displayName: "Woodcut (Ukiyo-e)",
-    category: "Stylize",
-    description: "Woodcut with Japanese woodblock print colors — sumi ink on cream paper",
-    filter: {
-      ...woodcut,
-      options: {
-        ...woodcut.options,
-        inkColor: THEMES.UKIYO_E[0].slice(0, 3),
-        paperColor: THEMES.UKIYO_E[6].slice(0, 3),
-      },
-    },
-  },
-  {
     displayName: "Zigzag",
     filter: zigzag,
     category: "Stylize",
@@ -2073,6 +2066,24 @@ export const filterList = [
       "PCD8544-style 84×48 two-state LCD with display-grid ordered dithering and preserved green optical states",
   },
   {
+    displayName: "Vector Display",
+    filter: vectorDisplay,
+    category: "Simulate",
+    description: "Redraws the image with glowing beam strokes, like a Vectrex or Asteroids screen",
+  },
+  {
+    displayName: "Vectorscope",
+    filter: vectorscope,
+    category: "Simulate",
+    description: "Plots the image's hues and color strength on a broadcast vectorscope",
+  },
+  {
+    displayName: "Vectorscope (Black Glass)",
+    filter: blackGlassVectorscope,
+    category: "Simulate",
+    description: "Plots the image's colors on a black-glass cockpit display with live readouts",
+  },
+  {
     displayName: "Oscilloscope",
     filter: oscilloscope,
     category: "Simulate",
@@ -2326,12 +2337,6 @@ export const filterList = [
     },
   },
   {
-    displayName: "Despeckle",
-    filter: despeckle,
-    category: "Blur & Edges",
-    description: "Adaptive noise removal — smooths noisy areas while preserving structured detail",
-  },
-  {
     displayName: "Dilate / Erode",
     filter: morphology,
     category: "Advanced",
@@ -2354,7 +2359,7 @@ export const filterList = [
     filter: medianFilter,
     category: "Blur & Edges",
     description:
-      "Non-linear noise removal — replaces each pixel with the median of its neighborhood",
+      "Non-linear noise removal — replaces each pixel, or only specks, with the median of its neighborhood",
   },
   {
     displayName: "Motion blur",
@@ -2590,6 +2595,12 @@ export const filterList = [
     description: "Raycast source-colored voxel columns into a tiny image-derived landscape",
   },
   {
+    displayName: "Liquid Glass",
+    filter: liquidGlass,
+    category: "Advanced",
+    description: "Clear glass that bends, magnifies and tints the image behind it",
+  },
+  {
     displayName: "Glass Surface",
     filter: glassSurface,
     category: "Advanced",
@@ -2815,13 +2826,6 @@ export const filterList = [
     category: "Advanced",
     description:
       "Cepstrum = IFFT(log |FFT|). Repeating patterns / echoes show up as bright points at their spatial period",
-  },
-  {
-    displayName: "FFT Log-Polar",
-    filter: fftLogPolar,
-    category: "Advanced",
-    description:
-      "Log-polar remap of the FFT magnitude — rotation/scale invariance up to translation",
   },
   {
     displayName: "FFT Polar Heatmap",

@@ -32,9 +32,9 @@ export const optionTypes = {
   mode: {
     type: ENUM,
     options: [
-      { name: "Low-pass", value: MODE.LOW },
-      { name: "High-pass", value: MODE.HIGH },
-      { name: "Band-pass", value: MODE.BAND },
+      { name: "Low-pass", value: MODE.LOW, desc: "Keeps broad shapes and blurs detail." },
+      { name: "High-pass", value: MODE.HIGH, desc: "Keeps edges and fine detail." },
+      { name: "Band-pass", value: MODE.BAND, desc: "Keeps detail of a chosen size." },
     ],
     default: MODE.HIGH,
     desc: "Which frequency band to keep",

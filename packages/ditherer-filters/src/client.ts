@@ -1,4 +1,9 @@
-export { disposeFilterWorker, USE_WORKER, workerRPC } from "./workers/workerRPC";
+export {
+  createFilterWorker,
+  disposeFilterWorker,
+  USE_WORKER,
+  workerRPC,
+} from "./workers/workerRPC";
 export type {
   WorkerChainEntry,
   WorkerFilterRequest,

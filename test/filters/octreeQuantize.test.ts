@@ -167,3 +167,20 @@ describe("Octree Quantize", () => {
     expect(distinctColors(out).size).toBeLessThanOrEqual(6);
   });
 });
+
+describe("reduce mode", () => {
+  // Many shades of blue, and one small red corner.
+  const mostlyBlue = (x: number, y: number): [number, number, number] =>
+    x < 2 && y < 2 ? [250, 20, 20] : [x * 4, y * 4, 160 + ((x * y) % 96)];
+  const reddest = (reduceMode: string) =>
+    Math.max(
+      ...[...distinctColors(run({ levels: 4, sampleRate: 1, reduceMode }, mostlyBlue))].map(
+        (color) => Number(color.split(",")[0]),
+      ),
+    );
+
+  it("keeps rare colours by merging, and drops them by popularity", () => {
+    expect(reddest("MERGE")).toBeGreaterThan(200);
+    expect(reddest("POPULARITY")).toBeLessThan(100);
+  });
+});

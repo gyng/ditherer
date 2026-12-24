@@ -14,7 +14,7 @@ import {
   optionTypes,
 } from "filters/errorDiffusingFilterFactory";
 
-const makeFixture = (width = 7, height = 6) => {
+const makeFixture = (width: number, height: number) => {
   const data = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
@@ -38,8 +38,8 @@ const makeFixture = (width = 7, height = 6) => {
   } as unknown as HTMLCanvasElement;
 };
 
-const run = (overrides: Record<string, unknown>, includeDefaults = true) => {
-  const input = makeFixture();
+const run = (overrides: Record<string, unknown>, includeDefaults = true, height = 6) => {
+  const input = makeFixture(7, height);
   let captured: Uint8ClampedArray | null = null;
   const OriginalImageData = globalThis.ImageData;
   globalThis.ImageData = new Proxy(OriginalImageData, {
@@ -80,6 +80,13 @@ describe("error diffusion scan conformance", () => {
       }
       expectValidQuantizedFrame(run({ scanOrder, serpentine: false }));
     }
+  });
+
+  it("gives every direction policy a pattern of its own", () => {
+    const results = Object.values(ROW_ALT).map((rowAlternation) =>
+      run({ scanOrder: ORDER.HORIZONTAL, rowAlternation, serpentine: true }, true, 24).join(),
+    );
+    expect(new Set(results).size).toBe(results.length);
   });
 
   it("exercises every custom topology and error strategy in sRGB and linear light", () => {

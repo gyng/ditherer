@@ -1,5 +1,5 @@
 // Shared, framework-free math for the optical-convolution stylizers
-// (Despeckle, Sharpen, Bloom, Bokeh). Every function here is pure and
+// (Sharpen, Bloom, Bokeh). Every function here is pure and
 // unit-tested. The GLSL chunk mirrors the sRGB EOTF so the shaders can work in
 // linear light without each re-pasting the transfer functions (there is no
 // shared colour-space shader chunk elsewhere in the repo).
@@ -34,24 +34,6 @@ export const gaussianKernel1D = (radius: number, sigma?: number): number[] => {
   }
   return weights.map((w) => w / total);
 };
-
-/** Median of a numeric list (mid element of the sorted copy). */
-export const channelMedian = (values: number[]): number => {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = sorted.length >> 1;
-  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-};
-
-/**
- * Edge-preserving despeckle pick: replace the centre value with the window
- * median only when it deviates from the median by more than `threshold`
- * (an impulse); otherwise keep it, so edges and detail survive.
- */
-export const thresholdedMedianPick = (center: number, median: number, threshold: number): number =>
-  Math.abs(finite(center) - finite(median)) > Math.max(0, finite(threshold))
-    ? finite(median)
-    : finite(center);
 
 /**
  * Linear-light bright-pass response: energy above the threshold, soft-kneed so

@@ -72,7 +72,11 @@ export const optionTypes = {
       { name: "Black fill", value: CONCEAL.BLACK },
       { name: "Hold previous frame", value: CONCEAL.HOLD },
       { name: "Copy previous row", value: CONCEAL.PREV_ROW },
-      { name: "Nearest valid", value: CONCEAL.NEAREST_VALID },
+      {
+        name: "Nearest valid",
+        value: CONCEAL.NEAREST_VALID,
+        desc: "Stretches in the closest good pixels.",
+      },
     ],
     desc: "Error concealment used for rejected regions",
   },
@@ -86,7 +90,8 @@ export const optionTypes = {
   animSpeed: { type: RANGE, range: [1, 30], step: 1, default: 12 },
   animate: {
     type: ACTION,
-    label: "Play / Stop",
+    label: "Animate",
+    toggle: true,
     action: (actions: any, inputCanvas: any, _filterFunc: any, options: any) => {
       if (actions.isAnimating()) actions.stopAnimLoop();
       else actions.startAnimLoop(inputCanvas, options.animSpeed || 12);

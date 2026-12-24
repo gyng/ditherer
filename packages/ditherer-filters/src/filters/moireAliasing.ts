@@ -79,7 +79,8 @@ export const optionTypes = {
   animSpeed: { type: RANGE, range: [1, 30], step: 1, default: 12, desc: "Preview frame rate" },
   animate: {
     type: ACTION,
-    label: "Play / Stop",
+    label: "Animate",
+    toggle: true,
     desc: "Preview sampling-lattice motion at the selected frame rate",
     action: (actions: any, inputCanvas: any, _f: any, options: any) => {
       if (actions.isAnimating()) actions.stopAnimLoop();

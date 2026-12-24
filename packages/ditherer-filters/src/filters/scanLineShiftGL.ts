@@ -160,7 +160,10 @@ export const renderScanLineShiftGL = (
       gl.uniform1f(cache.prog.uniforms.u_chance, chance);
       gl.uniform1i(cache.prog.uniforms.u_colorShift, colorShift ? 1 : 0);
       gl.uniform1i(cache.prog.uniforms.u_wrap, wrap ? 1 : 0);
-      gl.uniform1f(cache.prog.uniforms.u_frameSeed, frameIndex * 7919 + 31337);
+      gl.uniform1f(
+        cache.prog.uniforms.u_frameSeed, // Kept small: sin() has too few digits left for a large one.
+        ((frameIndex + 1) * 0.618034) % 1,
+      );
       gl.uniform1f(cache.prog.uniforms.u_levels, levels);
     },
     vao,

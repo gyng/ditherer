@@ -77,7 +77,12 @@ export const optionTypes = {
     default: 42,
     desc: "Deterministic scanner and transmission fault seed",
   },
-  palette: { type: PALETTE, default: nearest, desc: "Optional output palette quantization" },
+  // Two levels, the usual default, would turn the yellowed paper back to white.
+  palette: {
+    type: PALETTE,
+    default: { ...nearest, options: { levels: 256 } },
+    desc: "Optional output palette quantization",
+  },
 };
 
 export const defaults = {
@@ -89,7 +94,7 @@ export const defaults = {
   scanNoise: optionTypes.scanNoise.default,
   yellowing: optionTypes.yellowing.default,
   randomSeed: optionTypes.randomSeed.default,
-  palette: { ...optionTypes.palette.default, options: { levels: 2 } },
+  palette: optionTypes.palette.default,
 };
 
 type FaxOptions = FilterOptionValues &

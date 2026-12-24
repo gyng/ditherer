@@ -34,8 +34,12 @@ export const optionTypes = {
   conductance: {
     type: ENUM,
     options: [
-      { name: "Exponential (sharp edges)", value: CONDUCTANCE_EXP },
-      { name: "Quadratic (wide edges)", value: CONDUCTANCE_QUADRATIC },
+      { name: "Exponential (sharp edges)", value: CONDUCTANCE_EXP, desc: "Protects strong edges." },
+      {
+        name: "Quadratic (wide edges)",
+        value: CONDUCTANCE_QUADRATIC,
+        desc: "Favors large smooth areas over small ones.",
+      },
     ],
     default: CONDUCTANCE_EXP,
     desc: "Edge-stopping function shape",

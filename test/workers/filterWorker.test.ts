@@ -50,6 +50,53 @@ describe("runWorkerFilterRequest", () => {
     expect(typeof document).toBe("object");
   });
 
+  it("returns full-size steps from a filter at a lower resolution", async () => {
+    const result = await runWorkerFilterRequest(
+      {
+        ...baseRequest(),
+        imageData: seedImageData(8, 6),
+        width: 8,
+        height: 6,
+        chain: [
+          {
+            id: "low",
+            filterName: "Grayscale",
+            displayName: "Grayscale",
+            options: filterIndex.Grayscale.defaults,
+            resolution: 0.5,
+          },
+        ],
+      },
+      makeCanvas,
+    );
+    expect([result.width, result.height]).toEqual([8, 6]);
+    expect(result.prevOutputs.low).toMatchObject({ width: 8, height: 6 });
+    expect(result.prevOutputs.low.imageData.byteLength).toBe(8 * 6 * 4);
+    expect(result.stepTimes[0].id).toBe("low");
+  });
+
+  it("leaves out step pictures that nobody asked for", async () => {
+    const step = (id: string, filterName: string) => ({
+      id,
+      filterName,
+      displayName: filterName,
+      options: filterIndex[filterName].defaults,
+    });
+    const result = await runWorkerFilterRequest(
+      {
+        ...baseRequest(),
+        stepOutputs: false,
+        imageData: seedImageData(4, 4),
+        width: 4,
+        height: 4,
+        chain: [step("plain", "Grayscale")],
+      },
+      makeCanvas,
+    );
+    expect(result.prevOutputs).not.toHaveProperty("plain");
+    expect(result.imageData.byteLength).toBe(64);
+  });
+
   it("runs a non-GL chain end-to-end and reports step timings", async () => {
     const result = await runWorkerFilterRequest(
       {

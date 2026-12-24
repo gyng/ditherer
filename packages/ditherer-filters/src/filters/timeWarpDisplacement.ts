@@ -1,4 +1,4 @@
-import { RANGE, ENUM, ACTION } from "../constants/controlTypes";
+import { RANGE, ENUM } from "../constants/controlTypes";
 import { cloneCanvas, getBufferIndex, logFilterBackend, logFilterWasmStatus } from "../utils/index";
 import { defineFilter } from "./types";
 import {
@@ -58,25 +58,12 @@ export const optionTypes = {
     default: DIRECTION.BRIGHT_RECENT,
     desc: "How the driver maps into older or newer history",
   },
-  animSpeed: { type: RANGE, range: [1, 30], step: 1, default: 15 },
-  animate: {
-    type: ACTION,
-    label: "Play / Stop",
-    action: (actions: any, inputCanvas: any, _f: any, options: any) => {
-      if (actions.isAnimating()) {
-        actions.stopAnimLoop();
-      } else {
-        actions.startAnimLoop(inputCanvas, options.animSpeed || 15);
-      }
-    },
-  },
 };
 
 export const defaults = {
   depth: optionTypes.depth.default,
   source: optionTypes.source.default,
   direction: optionTypes.direction.default,
-  animSpeed: optionTypes.animSpeed.default,
 };
 
 const TW_FS = `#version 300 es

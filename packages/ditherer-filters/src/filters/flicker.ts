@@ -25,9 +25,13 @@ export const optionTypes = {
     type: ENUM,
     default: MODE.LIVE_GHOST,
     options: [
-      { name: "Live ghost", value: MODE.LIVE_GHOST },
-      { name: "Strobe", value: MODE.STROBE },
-      { name: "Hold flash", value: MODE.HOLD_FLASH },
+      { name: "Live ghost", value: MODE.LIVE_GHOST, desc: "Blends in a held frame." },
+      { name: "Strobe", value: MODE.STROBE, desc: "Pulses the brightness only." },
+      {
+        name: "Hold flash",
+        value: MODE.HOLD_FLASH,
+        desc: "Pulses the brightness and blends in a held frame.",
+      },
     ],
     desc: "Flicker model: live ghosting, hard strobe brightness, or held-frame flashing",
   },
@@ -54,7 +58,8 @@ export const optionTypes = {
   },
   animate: {
     type: ACTION,
-    label: "Play / Stop",
+    label: "Animate",
+    toggle: true,
     action: (actions: any, inputCanvas: any, _filterFunc: any, options: any) => {
       if (actions.isAnimating()) actions.stopAnimLoop();
       else actions.startAnimLoop(inputCanvas, options.animSpeed || 15);

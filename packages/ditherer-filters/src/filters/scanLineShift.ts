@@ -45,8 +45,9 @@ export const optionTypes = {
   },
   animate: {
     type: ACTION,
-    label: "Play / Stop",
-    desc: "Start or stop frame-varying scan-line block shifts",
+    label: "Animate",
+    toggle: true,
+    desc: "Shift other blocks on every frame",
     action: (actions: any, inputCanvas: any, _filterFunc: any, options: any) => {
       if (actions.isAnimating()) {
         actions.stopAnimLoop();

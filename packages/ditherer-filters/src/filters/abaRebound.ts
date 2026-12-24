@@ -1,4 +1,4 @@
-import { ACTION, RANGE } from "../constants/controlTypes";
+import { RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { cloneCanvas, logFilterBackend } from "../utils/index";
 import {
@@ -35,28 +35,12 @@ export const optionTypes = {
     default: 0.45,
     desc: "How much the emphasized rebound beat wanders between strict ABA timing and a looser variable-frame cadence",
   },
-  animSpeed: {
-    type: RANGE,
-    range: [1, 30],
-    step: 1,
-    default: 15,
-    desc: "Playback speed when using the built-in animation toggle",
-  },
-  animate: {
-    type: ACTION,
-    label: "Play / Stop",
-    action: (actions: any, inputCanvas: any, _f: any, options: any) => {
-      if (actions.isAnimating()) actions.stopAnimLoop();
-      else actions.startAnimLoop(inputCanvas, options.animSpeed || 15);
-    },
-  },
 };
 
 export const defaults = {
   strength: optionTypes.strength.default,
   threshold: optionTypes.threshold.default,
   cadenceDrift: optionTypes.cadenceDrift.default,
-  animSpeed: optionTypes.animSpeed.default,
 };
 
 type AbaReboundOptions = FilterOptionValues &

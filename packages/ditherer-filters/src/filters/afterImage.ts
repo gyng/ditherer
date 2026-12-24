@@ -1,4 +1,4 @@
-import { RANGE, ACTION } from "../constants/controlTypes";
+import { RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { cloneCanvas, logFilterBackend, logFilterWasmStatus } from "../utils/index";
 import {
@@ -29,30 +29,16 @@ export const optionTypes = {
     default: 20,
     desc: "Minimum scene change before a ghost appears",
   },
-  animSpeed: { type: RANGE, range: [1, 30], step: 1, default: 15 },
-  animate: {
-    type: ACTION,
-    label: "Play / Stop",
-    action: (actions: any, inputCanvas: any, _f: any, options: any) => {
-      if (actions.isAnimating()) {
-        actions.stopAnimLoop();
-      } else {
-        actions.startAnimLoop(inputCanvas, options.animSpeed || 15);
-      }
-    },
-  },
 };
 
 export const defaults = {
   strength: optionTypes.strength.default,
   threshold: optionTypes.threshold.default,
-  animSpeed: optionTypes.animSpeed.default,
 };
 
 type AfterImageOptions = FilterOptionValues & {
   strength?: number;
   threshold?: number;
-  animSpeed?: number;
   _ema?: Float32Array | null;
   _webglAcceleration?: boolean;
 };

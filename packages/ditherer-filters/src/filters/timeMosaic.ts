@@ -1,4 +1,4 @@
-import { RANGE, ENUM, ACTION } from "../constants/controlTypes";
+import { RANGE, ENUM } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { cloneCanvas, getBufferIndex } from "../utils/index";
 
@@ -42,8 +42,12 @@ export const optionTypes = {
   behavior: {
     type: ENUM,
     options: [
-      { name: "Delay map", value: BEHAVIOR.DELAY_MAP },
-      { name: "Stabilizer", value: BEHAVIOR.STABILIZER },
+      { name: "Delay map", value: BEHAVIOR.DELAY_MAP, desc: "Each tile shows a different moment." },
+      {
+        name: "Stabilizer",
+        value: BEHAVIOR.STABILIZER,
+        desc: "Each tile holds still until something in it moves or its hold time ends.",
+      },
     ],
     default: BEHAVIOR.DELAY_MAP,
     desc: "Use a fixed per-tile delay map or hold tiles until motion forces them to refresh",
@@ -66,7 +70,11 @@ export const optionTypes = {
     type: ENUM,
     options: [
       { name: "Random", value: PATTERN.RANDOM },
-      { name: "Checkerboard", value: PATTERN.CHECKERBOARD },
+      {
+        name: "Checkerboard",
+        value: PATTERN.CHECKERBOARD,
+        desc: "Alternates live and delayed tiles.",
+      },
       { name: "Radial (center live)", value: PATTERN.RADIAL },
       { name: "Gradient (left→right)", value: PATTERN.GRADIENT },
     ],
@@ -91,18 +99,6 @@ export const optionTypes = {
     desc: "Maximum number of quiet frames a stabilizer tile can hold before it refreshes",
     visibleWhen: (options: TimeMosaicOptions) => options.behavior === BEHAVIOR.STABILIZER,
   },
-  animSpeed: { type: RANGE, range: [1, 30], step: 1, default: 15 },
-  animate: {
-    type: ACTION,
-    label: "Play / Stop",
-    action: (actions: any, inputCanvas: any, _f: any, options: any) => {
-      if (actions.isAnimating()) {
-        actions.stopAnimLoop();
-      } else {
-        actions.startAnimLoop(inputCanvas, options.animSpeed || 15);
-      }
-    },
-  },
 };
 
 export const defaults = {
@@ -112,7 +108,6 @@ export const defaults = {
   pattern: optionTypes.pattern.default,
   motionThreshold: optionTypes.motionThreshold.default,
   holdFrames: optionTypes.holdFrames.default,
-  animSpeed: optionTypes.animSpeed.default,
 };
 
 // Simple hash for deterministic per-tile delay
@@ -129,7 +124,6 @@ type TimeMosaicOptions = FilterOptionValues & {
   pattern?: string;
   motionThreshold?: number;
   holdFrames?: number;
-  animSpeed?: number;
   _prevInput?: Uint8ClampedArray | null;
   _frameIndex?: number;
 };

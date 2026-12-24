@@ -1,4 +1,4 @@
-import { RANGE, BOOL, ACTION } from "../constants/controlTypes";
+import { RANGE, BOOL } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { logFilterBackend } from "../utils/index";
 import {
@@ -41,18 +41,6 @@ export const optionTypes = {
     default: 0.08,
     desc: "How fast accumulated edges fade",
   },
-  animSpeed: { type: RANGE, range: [1, 30], step: 1, default: 15 },
-  animate: {
-    type: ACTION,
-    label: "Play / Stop",
-    action: (actions: any, inputCanvas: any, _f: any, options: any) => {
-      if (actions.isAnimating()) {
-        actions.stopAnimLoop();
-      } else {
-        actions.startAnimLoop(inputCanvas, options.animSpeed || 15);
-      }
-    },
-  },
 };
 
 export const defaults = {
@@ -60,7 +48,6 @@ export const defaults = {
   sensitivity: optionTypes.sensitivity.default,
   accumulate: optionTypes.accumulate.default,
   decayRate: optionTypes.decayRate.default,
-  animSpeed: optionTypes.animSpeed.default,
 };
 
 type TemporalEdgeOptions = FilterOptionValues & {
@@ -68,7 +55,6 @@ type TemporalEdgeOptions = FilterOptionValues & {
   sensitivity?: number;
   accumulate?: boolean;
   decayRate?: number;
-  animSpeed?: number;
   _prevInput?: Uint8ClampedArray | null;
   _prevOutput?: Uint8ClampedArray | null;
 };

@@ -1,4 +1,4 @@
-import { ACTION, RANGE } from "../constants/controlTypes";
+import { RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { logFilterBackend } from "../utils/index";
 import {
@@ -29,33 +29,16 @@ export const optionTypes = {
     default: 0.65,
     desc: "How strongly the held keyframe drags into the in-between frames",
   },
-  animSpeed: {
-    type: RANGE,
-    range: [1, 30],
-    step: 1,
-    default: 15,
-    desc: "Playback speed when using the built-in animation toggle",
-  },
-  animate: {
-    type: ACTION,
-    label: "Play / Stop",
-    action: (actions: any, inputCanvas: any, _filterFunc: any, options: any) => {
-      if (actions.isAnimating()) actions.stopAnimLoop();
-      else actions.startAnimLoop(inputCanvas, options.animSpeed || 15);
-    },
-  },
 };
 
 export const defaults = {
   keyframeInterval: optionTypes.keyframeInterval.default,
   smear: optionTypes.smear.default,
-  animSpeed: optionTypes.animSpeed.default,
 };
 
 type KeyframeSmearOptions = FilterOptionValues & {
   keyframeInterval?: number;
   smear?: number;
-  animSpeed?: number;
   _frameIndex?: number;
 };
 

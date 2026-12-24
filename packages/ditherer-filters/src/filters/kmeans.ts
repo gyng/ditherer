@@ -34,8 +34,16 @@ export const optionTypes = {
   colorSpace: {
     type: ENUM,
     options: [
-      { name: "Perceptual CIE Lab", value: COLOR_SPACE.LAB },
-      { name: "Legacy RGB", value: COLOR_SPACE.RGB },
+      {
+        name: "Perceptual CIE Lab",
+        value: COLOR_SPACE.LAB,
+        desc: "Groups colors as people see them.",
+      },
+      {
+        name: "Legacy RGB",
+        value: COLOR_SPACE.RGB,
+        desc: "Groups by RGB values, as older versions did.",
+      },
     ],
     default: COLOR_SPACE.LAB,
     desc: "Space used for centroid averaging and nearest-cluster distance",

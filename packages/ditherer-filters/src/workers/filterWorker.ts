@@ -10,12 +10,14 @@ import {
   logFilterBackend,
 } from "../utils/index";
 import { glAvailable, glUnavailableStub } from "../gl/index";
+import { ofSize, restoreFromFilter, shrinkForFilter, validResolution } from "../utils/resolution";
 import type {
   SerializedOptionMap,
   WorkerFilterRequest,
   WorkerFilterResult,
   WorkerPrevOutputFrame,
   WorkerRequestMessage,
+  WorkerStepTime,
 } from "./types";
 
 type SerializedPaletteOption = Partial<SerializedPalette> & {
@@ -68,6 +70,8 @@ export const runWorkerFilterRequest = async (
     chain,
     frameIndex,
     isAnimating,
+    stepOutputs = true,
+    hasVideoInput = false,
     linearize,
     wasmAcceleration,
     webglAcceleration,
@@ -96,7 +100,7 @@ export const runWorkerFilterRequest = async (
       }
     }
 
-    const stepTimes: { name: string; filterName?: string; ms: number; backend?: string }[] = [];
+    const stepTimes: WorkerStepTime[] = [];
     const newPrevOutputs: Record<string, WorkerPrevOutputFrame> = {};
     const newPrevInputs: Record<string, ArrayBuffer> = {};
     const newEmaMaps: Record<string, ArrayBuffer> = {};
@@ -108,9 +112,13 @@ export const runWorkerFilterRequest = async (
       if (!filter || typeof filter.func !== "function") continue;
 
       const history = getFilterHistory(filter);
+      const shrinkStarted = performance.now();
+      const work = shrinkForFilter(canvas, validResolution(entry.resolution)) as WorkerCanvasLike;
+      const shrinkMs = performance.now() - shrinkStarted;
       const opts = deserializeOptions(entry.options);
       opts._frameIndex = frameIndex;
       opts._isAnimating = isAnimating;
+      opts._hasVideoInput = hasVideoInput;
       opts._linearize = linearize;
       opts._wasmAcceleration = wasmAcceleration;
       opts._webglAcceleration = webglAcceleration;
@@ -120,21 +128,24 @@ export const runWorkerFilterRequest = async (
           : null;
       opts._prevInput =
         history.prevInput && prevInputs?.[entry.id]
-          ? new Uint8ClampedArray(prevInputs[entry.id])
+          ? ofSize(new Uint8ClampedArray(prevInputs[entry.id]), work)
           : null;
-      opts._ema = history.ema && emaMaps?.[entry.id] ? new Float32Array(emaMaps[entry.id]) : null;
+      opts._ema =
+        history.ema && emaMaps?.[entry.id]
+          ? ofSize(new Float32Array(emaMaps[entry.id]), work)
+          : null;
       opts._degaussFrame = degaussFrame;
 
       // Capture input BEFORE the filter runs — same semantics as the main-
       // thread path: this frame's input becomes next frame's prev-input,
       // and feeds the EMA update after the filter finishes.
       let inputSnapshot: Uint8ClampedArray | null = null;
-      const inCtx = canvas.getContext("2d", { willReadFrequently: true }) as
+      const inCtx = work.getContext("2d", { willReadFrequently: true }) as
         | OffscreenCanvasRenderingContext2D
         | CanvasRenderingContext2D
         | null;
       if (inCtx && (history.prevInput || history.ema)) {
-        inputSnapshot = inCtx.getImageData(0, 0, canvas.width, canvas.height).data;
+        inputSnapshot = inCtx.getImageData(0, 0, work.width, work.height).data;
       }
 
       if (opts.palette?.options) {
@@ -150,11 +161,11 @@ export const runWorkerFilterRequest = async (
       const t0 = performance.now();
       let output: FilterCanvas | undefined;
       if (filter.requiresGL && !glAvailable()) {
-        output = glUnavailableStub(canvas.width, canvas.height) as FilterCanvas;
+        output = glUnavailableStub(work.width, work.height) as FilterCanvas;
         logFilterBackend(filter.name, "GL-unavailable", "WebGL2 required but unavailable");
       } else {
         try {
-          const raw = filter.func(canvas, opts) as FilterCanvas | Promise<FilterCanvas> | undefined;
+          const raw = filter.func(work, opts) as FilterCanvas | Promise<FilterCanvas> | undefined;
           // Filters may return a Promise for async work (e.g. glitchblob
           // round-trips the canvas through Blob+ImageBitmap). The sync
           // return shape stays untouched; the promise branch just gives
@@ -165,36 +176,49 @@ export const runWorkerFilterRequest = async (
               : (raw as FilterCanvas | undefined);
         } catch (err) {
           console.error(`Worker: filter "${entry.displayName}" threw:`, err);
+          if (work !== canvas) releasePooledCanvas(work);
           continue;
         }
       }
       logFilterDispatched(filter.name, { noGL: filter.noGL, noWASM: filter.noWASM });
-      const stepMs = performance.now() - t0;
+      const drawn = has2dContext(output) ? output : null;
+      const restored = drawn && (restoreFromFilter(drawn, work, canvas, opts) as WorkerCanvasLike);
+      const stepMs = performance.now() - t0 + shrinkMs;
       const backend = getFilterWasmStatuses().get(filter.name)?.label;
       stepTimes.push(
         backend
-          ? { name: entry.displayName, filterName: filter.name, ms: stepMs, backend }
-          : { name: entry.displayName, filterName: filter.name, ms: stepMs },
+          ? { id: entry.id, name: entry.displayName, filterName: filter.name, ms: stepMs, backend }
+          : { id: entry.id, name: entry.displayName, filterName: filter.name, ms: stepMs },
       );
 
-      if (has2dContext(output)) {
-        const outCtx = output.getContext("2d") as
-          | OffscreenCanvasRenderingContext2D
-          | CanvasRenderingContext2D
-          | null;
+      if (drawn && restored) {
+        const outCtx =
+          stepOutputs || history.prevOutput
+            ? (restored.getContext("2d") as
+                | OffscreenCanvasRenderingContext2D
+                | CanvasRenderingContext2D
+                | null)
+            : null;
         if (outCtx) {
-          const outData = outCtx.getImageData(0, 0, output.width, output.height).data;
+          const outData = outCtx.getImageData(0, 0, restored.width, restored.height).data;
           newPrevOutputs[entry.id] = {
             imageData: outData.buffer,
-            width: output.width,
-            height: output.height,
+            width: restored.width,
+            height: restored.height,
           };
+          if (work !== canvas && history.prevOutput) {
+            const pixels = drawn.getContext("2d")?.getImageData(0, 0, drawn.width, drawn.height);
+            if (pixels) newPrevOutputs[entry.id].worked = pixels.data.buffer as ArrayBuffer;
+          }
         }
         // The worker has no step cache, so the previous canvas becomes
         // garbage the moment `canvas = output` lands. Return it to the
         // pool first; the next filter's `cloneCanvas` picks it up.
-        if (canvas !== output) releasePooledCanvas(canvas);
-        canvas = output;
+        for (const spent of new Set([canvas, work, drawn]))
+          if (spent !== restored) releasePooledCanvas(spent);
+        canvas = restored;
+      } else if (work !== canvas) {
+        releasePooledCanvas(work);
       }
 
       // Update per-entry temporal state after the filter finishes — this
@@ -252,6 +276,7 @@ if (typeof self !== "undefined") {
       const transfers: ArrayBuffer[] = [result.imageData];
       for (const frame of Object.values(result.prevOutputs)) {
         transfers.push(frame.imageData);
+        if (frame.worked) transfers.push(frame.worked);
       }
 
       workerScope.postMessage({ id, result }, transfers);

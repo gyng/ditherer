@@ -160,9 +160,9 @@ export const optionTypes = {
     type: ENUM,
     default: DRIFT.ROTATE,
     options: [
-      { name: "Rotate indices", value: DRIFT.ROTATE },
-      { name: "Swap indices", value: DRIFT.SWAP },
-      { name: "Bank shift", value: DRIFT.BANK_SHIFT },
+      { name: "Rotate indices", value: DRIFT.ROTATE, desc: "Shifts every color along by one." },
+      { name: "Swap indices", value: DRIFT.SWAP, desc: "Trades random pairs of colors." },
+      { name: "Bank shift", value: DRIFT.BANK_SHIFT, desc: "Moves colors in groups of four." },
     ],
     desc: "How index table corruption evolves over time",
   },
@@ -187,7 +187,8 @@ export const optionTypes = {
   animSpeed: { type: RANGE, range: [1, 30], step: 1, default: 12 },
   animate: {
     type: ACTION,
-    label: "Play / Stop",
+    label: "Animate",
+    toggle: true,
     action: (actions: any, inputCanvas: any, _filterFunc: any, options: any) => {
       if (actions.isAnimating()) actions.stopAnimLoop();
       else actions.startAnimLoop(inputCanvas, options.animSpeed || 12);

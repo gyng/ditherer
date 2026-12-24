@@ -55,7 +55,6 @@ type CrtDegaussOptions = FilterOptionValues & {
   triggerThreshold?: number;
   cooldownFrames?: number;
   duration?: number;
-  animSpeed?: number;
   palette?: CrtDegaussPalette;
   _frameIndex?: number;
   _isAnimating?: boolean;
@@ -81,7 +80,9 @@ const sampleTemporalEnergy = (
       const currentLuma = current[i] * 0.2126 + current[i + 1] * 0.7152 + current[i + 2] * 0.0722;
       const referenceLuma =
         reference[i] * 0.2126 + reference[i + 1] * 0.7152 + reference[i + 2] * 0.0722;
-      total += Math.abs(currentLuma - referenceLuma) / 255;
+      // A cut changes pixels anywhere. A spike makes the whole picture brighter.
+      const change = (currentLuma - referenceLuma) / 255;
+      total += mode === TRIGGER.SCENE_CUT ? Math.abs(change) : change;
     } else {
       total +=
         (Math.abs(current[i] - reference[i]) +
@@ -181,11 +182,23 @@ export const optionTypes = {
   triggerMode: {
     type: ENUM,
     options: [
-      { name: "Manual", value: TRIGGER.MANUAL },
-      { name: "Motion threshold", value: TRIGGER.MOTION },
-      { name: "Flow", value: TRIGGER.FLOW },
-      { name: "Scene cut", value: TRIGGER.SCENE_CUT },
-      { name: "Luma spike", value: TRIGGER.LUMA_SPIKE },
+      { name: "Manual", value: TRIGGER.MANUAL, desc: "Only when you press the button." },
+      {
+        name: "Motion threshold",
+        value: TRIGGER.MOTION,
+        desc: "When enough changes between frames.",
+      },
+      { name: "Flow", value: TRIGGER.FLOW, desc: "When things move across the picture." },
+      {
+        name: "Scene cut",
+        value: TRIGGER.SCENE_CUT,
+        desc: "When the picture differs from the last second.",
+      },
+      {
+        name: "Luma spike",
+        value: TRIGGER.LUMA_SPIKE,
+        desc: "When the picture suddenly gets brighter.",
+      },
     ],
     default: TRIGGER.MANUAL,
     desc: "Choose whether the pulse is manual or auto-triggers from source motion and luminance changes",
@@ -211,38 +224,13 @@ export const optionTypes = {
     default: 45,
     desc: "Length of the degauss decay in rendered frames",
   },
-  animSpeed: {
-    type: RANGE,
-    range: [4, 30],
-    step: 1,
-    default: 20,
-    desc: "Playback speed for the burst preview",
-  },
   degauss: {
     type: ACTION,
     label: "Degauss",
     desc: "Trigger one bounded magnetic degauss pulse",
     action: (actions: any, inputCanvas: any, _filterFunc: any, options: any) => {
       pendingManualBurst = true;
-      actions.triggerBurst(
-        inputCanvas,
-        Math.max(6, Math.round(options.duration || 45)),
-        options.animSpeed || 20,
-      );
-    },
-  },
-  animate: {
-    type: ACTION,
-    label: "Play / Stop",
-    desc: "Start or stop the degauss preview loop",
-    action: (actions: any, inputCanvas: any, _filterFunc: any, options: any) => {
-      if (actions.isAnimating()) {
-        previewLoopEnabled = false;
-        actions.stopAnimLoop();
-      } else {
-        previewLoopEnabled = true;
-        actions.startAnimLoop(inputCanvas, options.animSpeed || 20);
-      }
+      actions.triggerBurst(inputCanvas, Math.max(6, Math.round(options.duration || 45)), 20);
     },
   },
   palette: { type: PALETTE, default: nearest, desc: "Optional output palette quantization" },
@@ -258,7 +246,6 @@ export const defaults = {
   triggerThreshold: optionTypes.triggerThreshold.default,
   cooldownFrames: optionTypes.cooldownFrames.default,
   duration: optionTypes.duration.default,
-  animSpeed: optionTypes.animSpeed.default,
   palette: { ...optionTypes.palette.default, options: { levels: 256 } },
 };
 

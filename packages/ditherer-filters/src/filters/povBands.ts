@@ -1,4 +1,4 @@
-import { RANGE, ACTION } from "../constants/controlTypes";
+import { RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { logFilterBackend } from "../utils/index";
 import {
@@ -29,30 +29,16 @@ export const optionTypes = {
     default: 3,
     desc: "How many frames older each band becomes than the one above it",
   },
-  animSpeed: { type: RANGE, range: [1, 30], step: 1, default: 15 },
-  animate: {
-    type: ACTION,
-    label: "Play / Stop",
-    action: (actions: any, inputCanvas: any, _f: any, options: any) => {
-      if (actions.isAnimating()) {
-        actions.stopAnimLoop();
-      } else {
-        actions.startAnimLoop(inputCanvas, options.animSpeed || 15);
-      }
-    },
-  },
 };
 
 export const defaults = {
   bands: optionTypes.bands.default,
   framesPerBand: optionTypes.framesPerBand.default,
-  animSpeed: optionTypes.animSpeed.default,
 };
 
 type PovBandsOptions = FilterOptionValues & {
   bands?: number;
   framesPerBand?: number;
-  animSpeed?: number;
   _frameIndex?: number;
 };
 

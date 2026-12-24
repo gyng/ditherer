@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 // cloneCanvas(input) normally deep-copies; return the input so the single mock

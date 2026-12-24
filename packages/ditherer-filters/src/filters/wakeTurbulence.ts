@@ -1,4 +1,4 @@
-import { RANGE, ACTION } from "../constants/controlTypes";
+import { RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { logFilterBackend } from "../utils/index";
 import { normalizeRangeOption } from "../utils/filterOptions";
@@ -32,32 +32,18 @@ export const optionTypes = {
     default: 0.08,
     desc: "How fast distortion fades after motion stops",
   },
-  animSpeed: { type: RANGE, range: [1, 30], step: 1, default: 15 },
-  animate: {
-    type: ACTION,
-    label: "Play / Stop",
-    action: (actions: any, inputCanvas: any, _f: any, options: any) => {
-      if (actions.isAnimating()) {
-        actions.stopAnimLoop();
-      } else {
-        actions.startAnimLoop(inputCanvas, options.animSpeed || 15);
-      }
-    },
-  },
 };
 
 export const defaults = {
   intensity: optionTypes.intensity.default,
   turbulence: optionTypes.turbulence.default,
   settleSpeed: optionTypes.settleSpeed.default,
-  animSpeed: optionTypes.animSpeed.default,
 };
 
 type WakeTurbulenceOptions = FilterOptionValues & {
   intensity?: number;
   turbulence?: number;
   settleSpeed?: number;
-  animSpeed?: number;
   _ema?: Float32Array | null;
   _frameIndex?: number;
 };

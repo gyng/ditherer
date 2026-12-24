@@ -11,11 +11,9 @@ import {
   type Program,
 } from "../gl/index";
 
-// Inverts the CPU painter's algorithm: for each output pixel (ox, oy), the
-// winning source is at (ox - stepX*d, oy - stepY*d) for the LARGEST d in
-// [0, depth] whose source is above the luma threshold. d=0 paints palette
-// colour; d>=1 paints shaded wall. Works for all four directions because
-// the CPU iteration order always places larger-d shadows later.
+// Each output pixel belongs to the nearest slab along the way back to where it was
+// extruded from: distance 0 is the slab's own face, anything further is its side wall.
+// Pixels that no slab covers keep the picture behind.
 const IE_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
@@ -41,11 +39,11 @@ void main() {
   float ox = floor(px.x);
   float oy = u_res.y - 1.0 - floor(px.y);
 
-  vec4 outCol = vec4(0.0);
+  vec4 outCol = sampleJS(ox, oy);
   float depthF = float(u_depth);
 
-  for (int d = MAX_DEPTH; d >= 0; d--) {
-    if (d > u_depth) continue;
+  for (int d = 0; d <= MAX_DEPTH; d++) {
+    if (d > u_depth) break;
     float fd = float(d);
     float sx = ox - u_step.x * fd;
     float sy = oy - u_step.y * fd;

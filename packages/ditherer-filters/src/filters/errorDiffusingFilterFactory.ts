@@ -169,10 +169,18 @@ export const optionTypes = {
     options: [
       { name: "Horizontal", value: ORDER.HORIZONTAL },
       { name: "Vertical", value: ORDER.VERTICAL },
-      { name: "Hilbert Curve", value: ORDER.HILBERT },
-      { name: "Spiral", value: ORDER.SPIRAL },
-      { name: "Diagonal", value: ORDER.DIAGONAL },
-      { name: "Random Pixel", value: ORDER.RANDOM_PIXEL },
+      {
+        name: "Hilbert Curve",
+        value: ORDER.HILBERT,
+        desc: "One winding path that stays local, so no direction stands out.",
+      },
+      { name: "Spiral", value: ORDER.SPIRAL, desc: "One path that winds around the image." },
+      { name: "Diagonal", value: ORDER.DIAGONAL, desc: "Walks corner to corner." },
+      {
+        name: "Random Pixel",
+        value: ORDER.RANDOM_PIXEL,
+        desc: "Visits pixels in a scattered order, for a grainy look.",
+      },
     ],
     default: ORDER.HORIZONTAL,
     desc: "How pixels are walked. Horizontal/Vertical sweep rows or columns; the rest follow space-filling or chaotic visit orders.",
@@ -180,17 +188,37 @@ export const optionTypes = {
   rowAlternation: {
     type: ENUM,
     options: [
-      { name: "Boustrophedon", value: ROW_ALT.BOUSTROPHEDON },
-      { name: "Reverse", value: ROW_ALT.REVERSE },
-      { name: "2-Row Blocks", value: ROW_ALT.BLOCK2 },
-      { name: "3-Row Blocks", value: ROW_ALT.BLOCK3 },
-      { name: "4-Row Blocks", value: ROW_ALT.BLOCK4 },
-      { name: "8-Row Blocks", value: ROW_ALT.BLOCK8 },
-      { name: "Triangular", value: ROW_ALT.TRIANGULAR },
-      { name: "Gray Code", value: ROW_ALT.GRAYCODE },
-      { name: "Bit Reverse", value: ROW_ALT.BITREVERSE },
-      { name: "Prime", value: ROW_ALT.PRIME },
-      { name: "Random", value: ROW_ALT.RANDOM },
+      {
+        name: "Boustrophedon",
+        value: ROW_ALT.BOUSTROPHEDON,
+        desc: "Every other row runs backwards. The usual choice.",
+      },
+      { name: "Reverse", value: ROW_ALT.REVERSE, desc: "The same, starting with a backwards row." },
+      { name: "2-Row Blocks", value: ROW_ALT.BLOCK2, desc: "Changes direction every 2 rows." },
+      { name: "3-Row Blocks", value: ROW_ALT.BLOCK3, desc: "Changes direction every 3 rows." },
+      { name: "4-Row Blocks", value: ROW_ALT.BLOCK4, desc: "Changes direction every 4 rows." },
+      { name: "8-Row Blocks", value: ROW_ALT.BLOCK8, desc: "Changes direction every 8 rows." },
+      {
+        name: "Triangular",
+        value: ROW_ALT.TRIANGULAR,
+        desc: "Runs of rows in one direction get longer down the image.",
+      },
+      {
+        name: "Gray Code",
+        value: ROW_ALT.GRAYCODE,
+        desc: "Changes direction every 2 rows, starting one row in.",
+      },
+      {
+        name: "Thue-Morse",
+        value: ROW_ALT.BITREVERSE,
+        desc: "Balanced, but the pattern never repeats.",
+      },
+      { name: "Prime", value: ROW_ALT.PRIME, desc: "Only prime-numbered rows run backwards." },
+      {
+        name: "Random",
+        value: ROW_ALT.RANDOM,
+        desc: "Picks a direction for each row by chance.",
+      },
     ],
     default: ROW_ALT.BOUSTROPHEDON,
     visibleWhen: (opts: ErrorDiffusingRuntimeOptions) =>
@@ -200,11 +228,31 @@ export const optionTypes = {
   errorStrategy: {
     type: ENUM,
     options: [
-      { name: "Renormalize", value: ERR_STRATEGY.RENORMALIZE },
-      { name: "Renormalize (Clamped)", value: ERR_STRATEGY.CLAMPED },
-      { name: "Drop", value: ERR_STRATEGY.DROP },
-      { name: "Rotate Kernel", value: ERR_STRATEGY.ROTATE },
-      { name: "Symmetric", value: ERR_STRATEGY.SYMMETRIC },
+      {
+        name: "Renormalize",
+        value: ERR_STRATEGY.RENORMALIZE,
+        desc: "Passes on all the error. Accurate, but can leave seams.",
+      },
+      {
+        name: "Renormalize (Clamped)",
+        value: ERR_STRATEGY.CLAMPED,
+        desc: "Passes on the error with a limit, which softens seams.",
+      },
+      {
+        name: "Drop",
+        value: ERR_STRATEGY.DROP,
+        desc: "Throws away error with nowhere to go. No seams, but darker.",
+      },
+      {
+        name: "Rotate Kernel",
+        value: ERR_STRATEGY.ROTATE,
+        desc: "Turns the pattern to follow the path.",
+      },
+      {
+        name: "Symmetric",
+        value: ERR_STRATEGY.SYMMETRIC,
+        desc: "Spreads error evenly to all 8 neighbors.",
+      },
     ],
     default: ERR_STRATEGY.CLAMPED,
     visibleWhen: isCustomOrderOpts,
@@ -213,9 +261,17 @@ export const optionTypes = {
   temporalMode: {
     type: ENUM,
     options: [
-      { name: "Bleed", value: TEMPORAL_MODE.BLEED },
-      { name: "Vote", value: TEMPORAL_MODE.VOTE },
-      { name: "Off", value: TEMPORAL_MODE.OFF },
+      {
+        name: "Bleed",
+        value: TEMPORAL_MODE.BLEED,
+        desc: "Carries leftover error into the next frame.",
+      },
+      {
+        name: "Vote",
+        value: TEMPORAL_MODE.VOTE,
+        desc: "Each pixel takes its most common recent color, which cuts flicker.",
+      },
+      { name: "Off", value: TEMPORAL_MODE.OFF, desc: "Dithers every frame on its own." },
     ],
     default: TEMPORAL_MODE.BLEED,
     desc: "Temporal carryover via residual bleed, temporal consensus via voting, or fully static diffusion",
@@ -236,10 +292,18 @@ export const optionTypes = {
     visibleWhen: usesTemporalVote,
     desc: "How many recent quantized frames participate in the temporal vote consensus",
   },
-  animSpeed: { type: RANGE, range: [1, 30], step: 1, default: 15 },
+  animSpeed: {
+    type: RANGE,
+    range: [1, 30],
+    step: 1,
+    default: 15,
+    visibleWhen: (opts: ErrorDiffusingRuntimeOptions) =>
+      usesTemporalBleed(opts) && Number(opts.temporalBleed) > 0,
+  },
   animate: {
     type: ACTION,
-    label: "Play / Stop",
+    label: "Animate",
+    toggle: true,
     action: (actions: any, inputCanvas: any, _f: any, options: any) => {
       if (actions.isAnimating()) {
         actions.stopAnimLoop();
@@ -247,6 +311,8 @@ export const optionTypes = {
         actions.startAnimLoop(inputCanvas, options.animSpeed || 15);
       }
     },
+    visibleWhen: (opts: ErrorDiffusingRuntimeOptions) =>
+      usesTemporalBleed(opts) && Number(opts.temporalBleed) > 0,
   },
   palette: { type: PALETTE, default: palettes.nearest },
 };
@@ -294,14 +360,24 @@ const isPrime = (n: number): boolean => {
   return true;
 };
 
-// Bit-reverse the low log2(H) bits of y. Produces a chaotic-but-deterministic
-// row direction that's distinct from the multiplicative-hash Random mode.
-const bitReverseParity = (y: number, H: number): number => {
-  let bits = 1;
-  while (1 << bits < H) bits += 1;
-  let r = 0;
-  for (let b = 0; b < bits; b += 1) if (y & (1 << b)) r |= 1 << (bits - 1 - b);
-  return r & 1;
+// Whether row y has an odd number of set bits: the Thue-Morse sequence, which is
+// balanced and never settles into a repeat. Must match thue_morse in lib.rs.
+const thueMorse = (y: number): boolean => {
+  let bits = y;
+  bits ^= bits >>> 16;
+  bits ^= bits >>> 8;
+  bits ^= bits >>> 4;
+  bits ^= bits >>> 2;
+  bits ^= bits >>> 1;
+  return (bits & 1) === 1;
+};
+
+// A fixed coin toss per row, so video does not flicker. The low bit of a plain
+// product only repeats the low bit of y. Must match random_row in lib.rs.
+const randomRow = (y: number): boolean => {
+  let hash = Math.imul(y ^ 0x9e3779b9, 0x85ebca6b);
+  hash = Math.imul(hash ^ (hash >>> 13), 0xc2b2ae35);
+  return hash >>> 31 === 1;
 };
 
 // Triangular: segment lengths grow 1,2,3,4,... Find which segment row y is in
@@ -503,6 +579,11 @@ export const errorDiffusingFilter = (
   errorMatrix: any,
   defaultOptions: any,
 ): FilterDefinition => {
+  // Error passed only straight down is the same whichever way a row is read.
+  const straightDown = (errorMatrix.kernel as (number | null)[][]).every((row) =>
+    row.every((share, x) => !share || x + errorMatrix.offset[0] === 0),
+  );
+  const hidden = { visibleWhen: () => false };
   let voteFrames: Uint8ClampedArray[] = [];
   let voteHead = 0;
   let voteWidth = 0;
@@ -935,15 +1016,15 @@ export const errorDiffusingFilter = (
         }
       } else {
         for (let y = 0; y < H; y += 1) {
-          // Pick scan direction for this row. Random/Bit-reverse give a stable
+          // Pick scan direction for this row. Random gives a stable
           // per-row direction (deterministic across frames so animation doesn't flicker).
           let reverse: boolean;
           if (!serpentine) {
             reverse = false;
           } else if (rowAlt === ROW_ALT.RANDOM) {
-            reverse = (((y * 2654435761) >>> 0) & 1) === 1;
+            reverse = randomRow(y);
           } else if (rowAlt === ROW_ALT.BITREVERSE) {
-            reverse = bitReverseParity(y, H) === 1;
+            reverse = thueMorse(y);
           } else if (rowAlt === ROW_ALT.GRAYCODE) {
             reverse = ((y ^ (y >> 1)) & 1) === 1;
           } else if (rowAlt === ROW_ALT.PRIME) {
@@ -1110,7 +1191,13 @@ export const errorDiffusingFilter = (
     history: { prevInput: true, prevOutput: true },
     name,
     func: filter,
-    optionTypes,
+    optionTypes: straightDown
+      ? {
+          ...optionTypes,
+          serpentine: { ...optionTypes.serpentine, ...hidden },
+          rowAlternation: { ...optionTypes.rowAlternation, ...hidden },
+        }
+      : optionTypes,
     options: defaults,
     defaults: defaultOptions,
     // Error diffusion is inherently temporal-style when temporalBleed > 0 —

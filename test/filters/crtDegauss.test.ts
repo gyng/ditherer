@@ -152,9 +152,8 @@ describe("CRT Degauss", () => {
 
     crtDegauss.optionTypes.degauss.action({ triggerBurst }, { width: 1, height: 1 }, null, {
       duration: 33,
-      animSpeed: 17,
     });
 
-    expect(triggerBurst).toHaveBeenCalledWith(expect.anything(), 33, 17);
+    expect(triggerBurst).toHaveBeenCalledWith(expect.anything(), 33, 20);
   });
 });

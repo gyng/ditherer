@@ -705,12 +705,6 @@ export const filterCatalog = [
     "description": "High-contrast relief with carved line texture following edge contours"
   },
   {
-    "displayName": "Woodcut (Ukiyo-e)",
-    "filterName": "Woodcut",
-    "category": "Stylize",
-    "description": "Woodcut with Japanese woodblock print colors — sumi ink on cream paper"
-  },
-  {
     "displayName": "Zigzag",
     "filterName": "Zigzag",
     "category": "Stylize",
@@ -1281,6 +1275,24 @@ export const filterCatalog = [
     "description": "PCD8544-style 84×48 two-state LCD with display-grid ordered dithering and preserved green optical states"
   },
   {
+    "displayName": "Vector Display",
+    "filterName": "Vector Display",
+    "category": "Simulate",
+    "description": "Redraws the image with glowing beam strokes, like a Vectrex or Asteroids screen"
+  },
+  {
+    "displayName": "Vectorscope",
+    "filterName": "Vectorscope",
+    "category": "Simulate",
+    "description": "Plots the image's hues and color strength on a broadcast vectorscope"
+  },
+  {
+    "displayName": "Vectorscope (Black Glass)",
+    "filterName": "Black Glass Vectorscope",
+    "category": "Simulate",
+    "description": "Plots the image's colors on a black-glass cockpit display with live readouts"
+  },
+  {
     "displayName": "Oscilloscope",
     "filterName": "Oscilloscope",
     "category": "Simulate",
@@ -1491,12 +1503,6 @@ export const filterCatalog = [
     "description": "Detect edges using a Laplacian convolution kernel"
   },
   {
-    "displayName": "Despeckle",
-    "filterName": "Despeckle",
-    "category": "Blur & Edges",
-    "description": "Adaptive noise removal — smooths noisy areas while preserving structured detail"
-  },
-  {
     "displayName": "Dilate / Erode",
     "filterName": "Dilate / Erode",
     "category": "Advanced",
@@ -1518,7 +1524,7 @@ export const filterCatalog = [
     "displayName": "Median filter",
     "filterName": "Median Filter",
     "category": "Blur & Edges",
-    "description": "Non-linear noise removal — replaces each pixel with the median of its neighborhood"
+    "description": "Non-linear noise removal — replaces each pixel, or only specks, with the median of its neighborhood"
   },
   {
     "displayName": "Motion blur",
@@ -1737,6 +1743,12 @@ export const filterCatalog = [
     "description": "Raycast source-colored voxel columns into a tiny image-derived landscape"
   },
   {
+    "displayName": "Liquid Glass",
+    "filterName": "Liquid Glass",
+    "category": "Advanced",
+    "description": "Clear glass that bends, magnifies and tints the image behind it"
+  },
+  {
     "displayName": "Glass Surface",
     "filterName": "Glass Surface",
     "category": "Advanced",
@@ -1945,12 +1957,6 @@ export const filterCatalog = [
     "filterName": "FFT Cepstrum",
     "category": "Advanced",
     "description": "Cepstrum = IFFT(log |FFT|). Repeating patterns / echoes show up as bright points at their spatial period"
-  },
-  {
-    "displayName": "FFT Log-Polar",
-    "filterName": "FFT Log-Polar",
-    "category": "Advanced",
-    "description": "Log-polar remap of the FFT magnitude — rotation/scale invariance up to translation"
   },
   {
     "displayName": "FFT Polar Heatmap",

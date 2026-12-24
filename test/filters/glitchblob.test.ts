@@ -1,8 +1,18 @@
 // @vitest-environment node
+import { unzlibSync, zlibSync } from "fflate";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  findJpegPicture,
+  findWebpPicture,
+  padWebp,
   computeCrc,
+  damageRun,
+  transformDrop,
+  encodeBmp,
+  postprocessPNG,
+  preprocessPNG,
+  repairPngRows,
   getU32,
   setU32,
   transformRepeat,
@@ -95,6 +105,7 @@ describe("transforms never touch the header", () => {
     ["transpose", transformTranspose],
     ["substitute", transformSubstitute],
     ["repeat", transformRepeat],
+    ["drop", (header, input) => transformDrop(header, input, Math.random, 20)],
   ];
 
   it.each(TRANSFORMS)("%s leaves the first `header` bytes alone", (_name, fn) => {
@@ -173,5 +184,101 @@ describe("transformRepeat length behaviour", () => {
     } finally {
       vi.restoreAllMocks();
     }
+  });
+});
+
+describe("BMP", () => {
+  const pixels = Uint8ClampedArray.from({ length: 5 * 3 * 4 }, (_, i) => i);
+  const HEADER = 54;
+
+  it("writes bottom-up rows of blue, green, red, padded to four bytes", () => {
+    const bmp = encodeBmp(pixels, 5, 3);
+    expect(bmp.length).toBe(HEADER + 16 * 3);
+    expect(String.fromCharCode(bmp[0], bmp[1])).toBe("BM");
+    // The last row of the image comes first: its first pixel is 40, 41, 42.
+    expect([...bmp.slice(HEADER, HEADER + 3)]).toEqual([42, 41, 40]);
+    expect([...bmp.slice(HEADER + 32, HEADER + 35)]).toEqual([2, 1, 0]);
+  });
+
+  it.each(["move", "mask", "stick", "drop", "shift", "swap"] as const)(
+    "%s keeps the header and the size",
+    (kind) => {
+      const original = encodeBmp(pixels, 5, 3);
+      for (let trial = 0; trial < 200; trial += 1) {
+        const damaged = damageRun(HEADER, original.slice(), kind, Math.random, 20);
+        expect(damaged.length).toBe(original.length);
+        expect([...damaged.slice(0, HEADER)]).toEqual([...original.slice(0, HEADER)]);
+      }
+    },
+  );
+});
+
+it("gives every PNG row a filter that exists, and leaves the pixels alone", () => {
+  // Two pixels wide, 8-bit RGBA: a length, "IHDR", width, height, depth, type.
+  const header = new Uint8Array([0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 2, 0, 0, 0, 3, 8, 6]);
+  const rows = new Uint8Array(27).fill(200);
+  repairPngRows(rows, header);
+  rows.forEach((value, i) =>
+    i % 9 === 0 ? expect(value).toBeLessThan(5) : expect(value).toBe(200),
+  );
+});
+
+it("opens a PNG and writes one back that a decoder can read", () => {
+  const rows = Uint8Array.from({ length: 27 }, (_, i) => (i % 9 === 0 ? 0 : i));
+  const chunk = (type: string, data: Uint8Array) => {
+    const out = new Uint8Array(data.length + 12);
+    setU32(out.subarray(0, 4), data.length);
+    out.set(bytes(type), 4);
+    out.set(data, 8);
+    return out;
+  };
+  const png = new Uint8Array([
+    ...[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+    ...chunk("IHDR", new Uint8Array([0, 0, 0, 2, 0, 0, 0, 3, 8, 6, 0, 0, 0])),
+    ...chunk("IDAT", zlibSync(rows)),
+    ...chunk("IEND", new Uint8Array()),
+  ]);
+  const opened = preprocessPNG(png);
+  expect([...opened.filter]).toEqual([...rows]);
+  const written = postprocessPNG(opened);
+  const start = 8 + 25;
+  const size = getU32(written.subarray(start, start + 4));
+  expect([...unzlibSync(written.slice(start + 8, start + 8 + size))]).toEqual([...rows]);
+});
+
+describe("finding the picture inside a file", () => {
+  it("skips a JPEG's tables, however long they are", () => {
+    const table = [0xff, 0xdb, 0x00, 0x05, 1, 2, 3];
+    const scan = [0xff, 0xda, 0x00, 0x04, 9, 9];
+    const file = new Uint8Array([0xff, 0xd8, ...table, ...table, ...scan, 42, 43]);
+    expect(file[findJpegPicture(file)!]).toBe(42);
+    expect(findJpegPicture(file.subarray(0, 12))).toBeNull();
+  });
+
+  const webp = () => {
+    const file = new Uint8Array(12 + 8 + 4 + 8 + 6);
+    file.set(bytes("RIFF"), 0);
+    file.set(bytes("WEBP"), 8);
+    file.set(bytes("ICCP"), 12);
+    file[16] = 3; // Odd, so one byte of padding follows.
+    file.set(bytes("VP8 "), 24);
+    file[28] = 6;
+    file.set([1, 2, 3, 4, 5, 6], 32);
+    return file;
+  };
+
+  it("finds a WebP's picture after its other chunks", () => {
+    expect(findWebpPicture(webp())).toBe(32);
+    expect(findWebpPicture(webp().subarray(0, 24))).toBeNull();
+  });
+
+  it("gives a WebP room to be read past its end, and says so in both sizes", () => {
+    const shorter = webp().subarray(0, 36);
+    const padded = padWebp(shorter, 32, webp().length);
+    const view = new DataView(padded.buffer);
+    expect([...padded.subarray(32, 37)]).toEqual([1, 2, 3, 4, 0]);
+    expect(view.getUint32(4, true)).toBe(padded.length - 8);
+    expect(view.getUint32(28, true)).toBeGreaterThan(1000);
+    expect(32 + view.getUint32(28, true)).toBeLessThanOrEqual(padded.length);
   });
 });

@@ -146,6 +146,8 @@ export const optionTypes = {
     step: 1,
     default: 3,
     desc: "Legacy pixel-row spacing retained for saved-chain compatibility",
+    // It has no effect. Raster lines replaced it.
+    visibleWhen: () => false,
   },
   scanlineStrength: {
     type: RANGE,
@@ -281,12 +283,15 @@ export const optionTypes = {
     range: [1, 60],
     step: 1,
     default: 30,
-    desc: "Preview frame rate for flicker, interlace, persistence, and degauss",
+    desc: "Frame rate of the flicker on a still image",
+    visibleWhen: (options: any) => options.flicker > 0,
   },
   animate: {
     type: ACTION,
-    label: "Play / Stop",
-    desc: "Start or stop temporal CRT behavior",
+    label: "Animate",
+    toggle: true,
+    desc: "Keeps the flicker moving on a still image",
+    visibleWhen: (options: any) => options.flicker > 0,
     action: (actions: any, inputCanvas: any, _filterFunc: any, options: any) => {
       if (actions.isAnimating()) {
         actions.stopAnimLoop();

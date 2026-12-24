@@ -40,9 +40,17 @@ export const optionTypes = {
   demodulation: {
     type: ENUM,
     options: [
-      { name: "Notch", value: "NOTCH" },
-      { name: "One-line comb", value: "ONE_LINE_COMB" },
-      { name: "Two-line comb", value: "TWO_LINE_COMB" },
+      { name: "Notch", value: "NOTCH", desc: "Simple, with crawling dots on color edges." },
+      {
+        name: "One-line comb",
+        value: "ONE_LINE_COMB",
+        desc: "Fewer crawling dots, with slight vertical blur.",
+      },
+      {
+        name: "Two-line comb",
+        value: "TWO_LINE_COMB",
+        desc: "Fewest crawling dots, with more vertical blur.",
+      },
     ],
     default: "NOTCH",
     desc: "NTSC luma/chroma separation method; comb filters suppress dot crawl at the cost of vertical blending",
@@ -215,7 +223,8 @@ export const optionTypes = {
   },
   animate: {
     type: ACTION,
-    label: "Play / Stop",
+    label: "Animate",
+    toggle: true,
     action: (actions: any, inputCanvas: any, _filterFunc: any, options: any) => {
       if (actions.isAnimating()) {
         actions.stopAnimLoop();

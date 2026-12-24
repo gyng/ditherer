@@ -1,4 +1,4 @@
-import { RANGE, BOOL, ACTION } from "../constants/controlTypes";
+import { RANGE, BOOL } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { cloneCanvas, getBufferIndex } from "../utils/index";
 
@@ -18,32 +18,18 @@ export const optionTypes = {
     default: 5,
     desc: "Motion sensitivity — lower = more reactive",
   },
-  animSpeed: { type: RANGE, range: [1, 30], step: 1, default: 15 },
-  animate: {
-    type: ACTION,
-    label: "Play / Stop",
-    action: (actions: any, inputCanvas: any, _f: any, options: any) => {
-      if (actions.isAnimating()) {
-        actions.stopAnimLoop();
-      } else {
-        actions.startAnimLoop(inputCanvas, options.animSpeed || 15);
-      }
-    },
-  },
 };
 
 export const defaults = {
   blockSize: optionTypes.blockSize.default,
   invert: optionTypes.invert.default,
   threshold: optionTypes.threshold.default,
-  animSpeed: optionTypes.animSpeed.default,
 };
 
 type MotionPixelateOptions = FilterOptionValues & {
   blockSize?: number;
   invert?: boolean;
   threshold?: number;
-  animSpeed?: number;
   _ema?: Float32Array | null;
 };
 

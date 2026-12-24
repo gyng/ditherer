@@ -5,6 +5,16 @@ package follows semantic versioning.
 
 ## [Unreleased]
 
+### Added
+
+- **Median filter** has a threshold, which removes specks and keeps detail.
+
+### Removed
+
+- **Despeckle**: use Median filter with a threshold.
+- **FFT Log-Polar**, nearly the same as FFT Magnitude Plot.
+- **Woodcut (Ukiyo-e)**: use Woodcut with other ink and paper colors.
+
 ## [0.6.0] - 2026-07-24
 
 ### Added

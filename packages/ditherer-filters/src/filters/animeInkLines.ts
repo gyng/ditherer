@@ -75,7 +75,11 @@ export const optionTypes = {
   source: {
     type: ENUM,
     options: [
-      { name: "XDoG clean lines", value: EDGE_SOURCE.XDOG },
+      {
+        name: "XDoG clean lines",
+        value: EDGE_SOURCE.XDOG,
+        desc: "Clean lines that ignore fine texture.",
+      },
       { name: "Sobel", value: EDGE_SOURCE.SOBEL },
       { name: "Laplacian", value: EDGE_SOURCE.LAPLACIAN },
     ],
@@ -128,8 +132,8 @@ export const optionTypes = {
   renderMode: {
     type: ENUM,
     options: [
-      { name: "Overlay", value: RENDER_MODE.OVERLAY },
-      { name: "Solid", value: RENDER_MODE.SOLID },
+      { name: "Overlay", value: RENDER_MODE.OVERLAY, desc: "Draws the lines over the image." },
+      { name: "Solid", value: RENDER_MODE.SOLID, desc: "Shows only the lines." },
     ],
     default: RENDER_MODE.OVERLAY,
     desc: "Composite lines over the source or render a standalone line drawing",

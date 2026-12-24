@@ -92,10 +92,26 @@ export const optionTypes = {
   algo: {
     type: ENUM,
     options: [
-      { name: "EMA-Exact (Yliluoma-2, solved)", value: ALGO.EMA_EXACT },
-      { name: "EMA-Sweep (Yliluoma-2, original)", value: ALGO.EMA_SWEEP },
-      { name: "EMA-Constant (t = 0.3)", value: ALGO.EMA_CONSTANT },
-      { name: "Knoll (Photoshop)", value: ALGO.KNOLL },
+      {
+        name: "EMA-Exact (Yliluoma-2, solved)",
+        value: ALGO.EMA_EXACT,
+        desc: "Works out the best mix of colors directly.",
+      },
+      {
+        name: "EMA-Sweep (Yliluoma-2, original)",
+        value: ALGO.EMA_SWEEP,
+        desc: "Tries fixed mixes, as the 2011 original did. Slower.",
+      },
+      {
+        name: "EMA-Constant (t = 0.3)",
+        value: ALGO.EMA_CONSTANT,
+        desc: "Uses one fixed mix that you can set.",
+      },
+      {
+        name: "Knoll (Photoshop)",
+        value: ALGO.KNOLL,
+        desc: "Corrects each pick's error with the next one.",
+      },
     ],
     default: ALGO.EMA_EXACT,
     desc: "Candidate selection. EMA variants track a running mean of chosen colors; Knoll instead compensates each pick's error. Exact solves the mixing factor directly, Sweep tests fixed fractions like the 2011 original, Constant just fixes it at 0.3.",
@@ -150,8 +166,16 @@ export const optionTypes = {
     type: ENUM,
     options: [
       { name: "sRGB", value: COLORSPACE.SRGB },
-      { name: "Linear", value: COLORSPACE.LINEAR },
-      { name: "Luma-weighted (libimagequant)", value: COLORSPACE.LIQ },
+      {
+        name: "Linear",
+        value: COLORSPACE.LINEAR,
+        desc: "Mixes colors as light does, so the average looks closest to the original.",
+      },
+      {
+        name: "Luma-weighted (libimagequant)",
+        value: COLORSPACE.LIQ,
+        desc: "Gives brightness more weight than color.",
+      },
     ],
     default: COLORSPACE.SRGB,
     desc: "Space the candidate search runs in. Linear reconstructs the original best when squinting; luma-weighted desaturates first, which greens-up the match without a perceptual distance formula.",

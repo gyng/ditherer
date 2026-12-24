@@ -27,9 +27,17 @@ export const optionTypes = {
     type: ENUM,
     default: MODE.DROP,
     options: [
-      { name: "Drop bits", value: MODE.DROP },
-      { name: "Freeze from previous", value: MODE.FREEZE },
-      { name: "Flip bits", value: MODE.FLIP },
+      {
+        name: "Drop bits",
+        value: MODE.DROP,
+        desc: "Clears the damaged bits, which darkens the image.",
+      },
+      {
+        name: "Freeze from previous",
+        value: MODE.FREEZE,
+        desc: "Keeps those bits from the last frame.",
+      },
+      { name: "Flip bits", value: MODE.FLIP, desc: "Inverts the damaged bits, for harsher color." },
     ],
     desc: "How corrupted bitplanes are applied",
   },
@@ -69,7 +77,8 @@ export const optionTypes = {
   animSpeed: { type: RANGE, range: [1, 30], step: 1, default: 12 },
   animate: {
     type: ACTION,
-    label: "Play / Stop",
+    label: "Animate",
+    toggle: true,
     action: (actions: any, inputCanvas: any, _filterFunc: any, options: any) => {
       if (actions.isAnimating()) actions.stopAnimLoop();
       else actions.startAnimLoop(inputCanvas, options.animSpeed || 12);

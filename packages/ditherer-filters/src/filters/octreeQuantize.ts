@@ -7,31 +7,26 @@ const REDUCE = {
   MERGE: "MERGE",
 };
 
+/** How many leaves "Favor popular leaves" chooses from, per colour kept. */
+const POPULARITY_CHOICE = 4;
+
 type OctreeNode = {
-  children: Array<OctreeNode | null>;
+  children: Array<OctreeNode | undefined>;
   isLeaf: boolean;
+  /** Pixels at or below this node. Only leaves hold colour sums. */
   pixelCount: number;
   rSum: number;
   gSum: number;
   bSum: number;
-  level: number;
-  nextReducible: OctreeNode | null;
-  // Set when the node has been absorbed into an ancestor. It may still be
-  // linked into `reducible[level]`, and reducing it again would corrupt
-  // leafCount.
-  detached?: boolean;
 };
 
-const createNode = (level: number, leafLevel: number): OctreeNode => ({
-  children: [null, null, null, null, null, null, null, null],
-  isLeaf: level === leafLevel,
+const createNode = (isLeaf: boolean): OctreeNode => ({
+  children: [],
+  isLeaf,
   pixelCount: 0,
   rSum: 0,
   gSum: 0,
   bSum: 0,
-  level,
-  nextReducible: null,
-  detached: false,
 });
 
 const colorIndexForLevel = (r: number, g: number, b: number, level: number) => {
@@ -40,15 +35,8 @@ const colorIndexForLevel = (r: number, g: number, b: number, level: number) => {
 };
 
 const collectLeaves = (node: OctreeNode, out: OctreeNode[]) => {
-  if (node.isLeaf) {
-    if (node.pixelCount > 0) out.push(node);
-    return;
-  }
-
-  for (let i = 0; i < 8; i += 1) {
-    const child = node.children[i];
-    if (child) collectLeaves(child, out);
-  }
+  if (node.isLeaf) out.push(node);
+  else for (const child of node.children) if (child) collectLeaves(child, out);
 };
 
 const nearestColor = (pixel: number[], palette: number[][]) => {
@@ -83,8 +71,16 @@ export const optionTypes = {
   reduceMode: {
     type: ENUM,
     options: [
-      { name: "Merge sparse leaves", value: REDUCE.MERGE },
-      { name: "Favor popular leaves", value: REDUCE.POPULARITY },
+      {
+        name: "Merge sparse leaves",
+        value: REDUCE.MERGE,
+        desc: "Blends rare colors together, so the palette covers the whole image.",
+      },
+      {
+        name: "Favor popular leaves",
+        value: REDUCE.POPULARITY,
+        desc: "Keeps the most common colors and drops rare ones.",
+      },
     ],
     default: REDUCE.MERGE,
     desc: "How the octree chooses which branches to collapse when shrinking the palette",
@@ -110,116 +106,54 @@ const octreeQuantize = (input: any, options = defaults) => {
   const outBuf = new Uint8ClampedArray(buf.length);
   const maxColors = Math.max(2, Math.round(levels));
   const leafLevel = 7;
-  const reducible: Array<OctreeNode | null> = Array.from(
-    { length: leafLevel },
-    (): OctreeNode | null => null,
-  );
-  const root = createNode(0, leafLevel);
+  const branchesByLevel: OctreeNode[][] = Array.from({ length: leafLevel }, () => []);
+  const root = createNode(false);
   let leafCount = 0;
 
-  const registerReducible = (node: OctreeNode) => {
-    node.nextReducible = reducible[node.level];
-    reducible[node.level] = node;
+  const insertColor = (r: number, g: number, b: number) => {
+    let node = root;
+    node.pixelCount += 1;
+    for (let level = 0; level < leafLevel; level += 1) {
+      const index = colorIndexForLevel(r, g, b, level);
+      let child = node.children[index];
+      if (!child) {
+        child = createNode(level + 1 === leafLevel);
+        node.children[index] = child;
+        if (child.isLeaf) leafCount += 1;
+        else branchesByLevel[level + 1].push(child);
+      }
+      child.pixelCount += 1;
+      node = child;
+    }
+    node.rSum += r;
+    node.gSum += g;
+    node.bSum += b;
   };
 
-  const insertColor = (node: OctreeNode, r: number, g: number, b: number) => {
+  const absorb = (into: OctreeNode, node: OctreeNode): number => {
     if (node.isLeaf) {
-      node.pixelCount += 1;
-      node.rSum += r;
-      node.gSum += g;
-      node.bSum += b;
-      return;
+      into.rSum += node.rSum;
+      into.gSum += node.gSum;
+      into.bSum += node.bSum;
+      return 1;
     }
-
-    const index = colorIndexForLevel(r, g, b, node.level);
-    if (!node.children[index]) {
-      const child = createNode(node.level + 1, leafLevel);
-      node.children[index] = child;
-      if (child.isLeaf) leafCount += 1;
-      else registerReducible(child);
-    }
-    insertColor(node.children[index] as OctreeNode, r, g, b);
+    return node.children.reduce((leaves, child) => leaves + (child ? absorb(into, child) : 0), 0);
   };
 
-  const reduceTree = (): boolean => {
-    for (let level = leafLevel - 1; level >= 0; level -= 1) {
-      let best: OctreeNode | null = null;
-      let bestPrev: OctreeNode | null = null;
-      let prev: OctreeNode | null = null;
-      let node = reducible[level];
-
-      while (node) {
-        if (node.detached) {
-          // Unlink and skip: absorbed into an ancestor, no longer in the tree.
-          if (prev) prev.nextReducible = node.nextReducible;
-          else reducible[level] = node.nextReducible;
-          node = node.nextReducible;
-          continue;
-        }
-        const score = reduceMode === REDUCE.POPULARITY ? node.pixelCount : -node.pixelCount;
-        const bestScore = best
-          ? reduceMode === REDUCE.POPULARITY
-            ? best.pixelCount
-            : -best.pixelCount
-          : -Infinity;
-        if (!best || score > bestScore) {
-          best = node;
-          bestPrev = prev;
-        }
-        prev = node;
-        node = node.nextReducible;
+  /** Merges the least used branches, deepest first, until at most `target` leaves are left. */
+  const mergeSparse = (target: number) => {
+    for (let level = leafLevel - 1; level > 0 && leafCount > target; level -= 1) {
+      const branches = branchesByLevel[level].sort((a, b) => a.pixelCount - b.pixelCount);
+      for (const branch of branches) {
+        if (leafCount <= target) return;
+        leafCount -= branch.children.reduce(
+          (leaves, child) => leaves + (child ? absorb(branch, child) : 0),
+          -1,
+        );
+        branch.children = [];
+        branch.isLeaf = true;
       }
-
-      if (!best) continue;
-
-      if (bestPrev) bestPrev.nextReducible = best.nextReducible;
-      else reducible[level] = best.nextReducible;
-
-      // Absorb the whole subtree, not just the direct children.
-      //
-      // Only leaves accumulate colour, so summing direct children alone
-      // contributed nothing whenever those children were themselves inner nodes
-      // — the merged node came out with pixelCount 0 (dropped from the palette)
-      // and the leaves below it stayed counted in leafCount. Since leafCount
-      // could then never fall to maxColors, `while (leafCount > maxColors)`
-      // span forever: Octree Quantize hung the tab outright for any image with
-      // enough distinct colours to push reduction above the leaf's parent level
-      // (reproducibly at levels 2-4, which the slider allows).
-      let absorbedLeaves = 0;
-      const absorb = (node: OctreeNode) => {
-        if (node.isLeaf) {
-          best!.rSum += node.rSum;
-          best!.gSum += node.gSum;
-          best!.bSum += node.bSum;
-          best!.pixelCount += node.pixelCount;
-          absorbedLeaves += 1;
-          return;
-        }
-        // Detached inner nodes may still be sitting in `reducible[node.level]`;
-        // mark them so the scan above can drop them instead of "reducing" a node
-        // that is no longer in the tree.
-        node.detached = true;
-        for (let i = 0; i < 8; i += 1) {
-          const child = node.children[i];
-          if (child) absorb(child);
-        }
-        node.children = [null, null, null, null, null, null, null, null];
-      };
-      for (let i = 0; i < 8; i += 1) {
-        const child = best.children[i];
-        if (child) absorb(child);
-      }
-
-      best.children = [null, null, null, null, null, null, null, null];
-      best.isLeaf = true;
-      // The subtree's leaves are gone and `best` is a leaf now.
-      leafCount -= absorbedLeaves;
-      leafCount += 1;
-      return true;
     }
-    // Nothing left to merge. The root is never registered as reducible, so the
-    // tree bottoms out at one leaf per occupied top-level octant — at most 8.
-    return false;
   };
 
   const step = Math.max(1, Math.round(sampleRate));
@@ -227,22 +161,26 @@ const octreeQuantize = (input: any, options = defaults) => {
     for (let x = 0; x < width; x += step) {
       const i = getBufferIndex(x, y, width);
       if (buf[i + 3] === 0) continue;
-      insertColor(root, buf[i], buf[i + 1], buf[i + 2]);
-      while (leafCount > maxColors && reduceTree()) {
-        /* keep merging */
-      }
+      insertColor(buf[i], buf[i + 1], buf[i + 2]);
     }
   }
 
+  // Popular colours are picked from a finer tree, so that one busy area can
+  // keep several of its own shades.
+  const popular = reduceMode === REDUCE.POPULARITY;
+  mergeSparse(popular ? maxColors * POPULARITY_CHOICE : maxColors);
+
   const paletteLeaves: OctreeNode[] = [];
   collectLeaves(root, paletteLeaves);
-  const palette = paletteLeaves
-    .filter((node) => node.pixelCount > 0)
-    .map((node) => [
-      Math.round(node.rSum / node.pixelCount),
-      Math.round(node.gSum / node.pixelCount),
-      Math.round(node.bSum / node.pixelCount),
-    ]);
+  if (popular) {
+    paletteLeaves.sort((a, b) => b.pixelCount - a.pixelCount);
+    paletteLeaves.length = Math.min(paletteLeaves.length, maxColors);
+  }
+  const palette = paletteLeaves.map((node) => [
+    Math.round(node.rSum / node.pixelCount),
+    Math.round(node.gSum / node.pixelCount),
+    Math.round(node.bSum / node.pixelCount),
+  ]);
 
   // The octree cannot merge below its top-level octants, so for small
   // maxColors it stops short of what was asked. Finish on the palette itself

@@ -17,11 +17,23 @@ export const THRESHOLD_MAP_PREVIEW = "THRESHOLD_MAP_PREVIEW";
 export const COLOR_DISTANCE_ALGORITHM = {
   type: ENUM,
   options: [
-    { name: "RGB", value: RGB_NEAREST },
-    { name: "RGB (perceptual approx.)", value: RGB_APPROX },
-    { name: "HSV", value: HSV_NEAREST },
-    { name: "Lab", value: LAB_NEAREST },
-    { name: "OKLab", value: OKLAB_NEAREST },
+    {
+      name: "RGB",
+      value: RGB_NEAREST,
+      desc: "Plain distance between RGB values. Fast, but can pick odd hues.",
+    },
+    {
+      name: "RGB (perceptual approx.)",
+      value: RGB_APPROX,
+      desc: "RGB weighted for how eyes see each channel. A quick, good match.",
+    },
+    { name: "HSV", value: HSV_NEAREST, desc: "Compares hue, saturation and brightness." },
+    { name: "Lab", value: LAB_NEAREST, desc: "Matches color differences as people see them." },
+    {
+      name: "OKLab",
+      value: OKLAB_NEAREST,
+      desc: "Like Lab, with steadier hues, especially in blues.",
+    },
   ],
   default: RGB_APPROX,
 };
@@ -30,7 +42,11 @@ export const SCALING_ALGORITHM_OPTIONS = {
   type: ENUM,
   options: [
     { name: "Auto", value: SCALING_ALGORITHM.AUTO },
-    { name: "Pixelated", value: SCALING_ALGORITHM.PIXELATED },
+    {
+      name: "Pixelated",
+      value: SCALING_ALGORITHM.PIXELATED,
+      desc: "Keeps hard pixel edges when scaled.",
+    },
   ],
   default: SCALING_ALGORITHM.AUTO,
 };

@@ -10,6 +10,11 @@ import {
 import { canvasPixels, makeGradientCanvas, makeSolidCanvas, runtimeOptions } from "../fixtures";
 import type { FilterLike } from "../types";
 
+// Chrome rounds nearly transparent colours differently for canvases kept on the
+// GPU, and moves a canvas after a few reads. Fixtures that compare exact colours
+// stay in memory, so that only the filter can cause a difference.
+const CPU_BACKED: CanvasRenderingContext2DSettings = { willReadFrequently: true };
+
 export const runStainedGlassColorModes = (): { ok: true } | { ok: false; reason: string } => {
   const filter = filterIndex["Stained Glass"];
   if (!filter) return { ok: false, reason: "Stained glass not in registry" };
@@ -1166,7 +1171,7 @@ export const runPainterlyStylizerContracts = (): { ok: true } | { ok: false; rea
   const source = document.createElement("canvas");
   source.width = 37;
   source.height = 29;
-  const context = source.getContext("2d");
+  const context = source.getContext("2d", CPU_BACKED);
   if (!context) return { ok: false, reason: "painterly fixture has no 2d context" };
   const image = context.createImageData(source.width, source.height);
   for (let y = 0; y < source.height; y += 1) {
@@ -1248,7 +1253,7 @@ export const runPainterlyStylizerContracts = (): { ok: true } | { ok: false; rea
   const hiddenVariant = document.createElement("canvas");
   hiddenVariant.width = source.width;
   hiddenVariant.height = source.height;
-  const hiddenContext = hiddenVariant.getContext("2d");
+  const hiddenContext = hiddenVariant.getContext("2d", CPU_BACKED);
   if (!hiddenContext) return { ok: false, reason: "hidden-RGB fixture has no 2d context" };
   const hiddenImage = new ImageData(new Uint8ClampedArray(image.data), source.width, source.height);
   for (let offset = 0; offset < hiddenImage.data.length; offset += 4) {
@@ -1526,7 +1531,7 @@ export const runBilateralBlurContracts = (): { ok: true } | { ok: false; reason:
   const source = document.createElement("canvas");
   source.width = 32;
   source.height = 24;
-  const context = source.getContext("2d");
+  const context = source.getContext("2d", CPU_BACKED);
   if (!context) return { ok: false, reason: "Bilateral fixture has no 2d context" };
   const image = context.createImageData(source.width, source.height);
   for (let y = 0; y < source.height; y += 1) {
@@ -1581,7 +1586,11 @@ export const runBilateralBlurContracts = (): { ok: true } | { ok: false; reason:
       for (let offset = 0; offset < cpu.length; offset += 4) {
         if (image.data[offset + 3] === 0) continue;
         for (let channel = 0; channel < 3; channel += 1) {
-          const delta = Math.abs(cpu[offset + channel] - gpu[offset + channel]);
+          // A canvas stores colour times alpha, so nearly transparent colours are
+          // rounded coarsely. Weigh each difference by how visible it is.
+          const delta =
+            (Math.abs(cpu[offset + channel] - gpu[offset + channel]) * image.data[offset + 3]) /
+            255;
           totalDelta += delta;
           maxDelta = Math.max(maxDelta, delta);
           samples += 1;
@@ -1600,7 +1609,7 @@ export const runBilateralBlurContracts = (): { ok: true } | { ok: false; reason:
   const hiddenVariant = document.createElement("canvas");
   hiddenVariant.width = source.width;
   hiddenVariant.height = source.height;
-  const hiddenContext = hiddenVariant.getContext("2d");
+  const hiddenContext = hiddenVariant.getContext("2d", CPU_BACKED);
   if (!hiddenContext) return { ok: false, reason: "Bilateral hidden-RGB fixture unavailable" };
   const hiddenImage = new ImageData(new Uint8ClampedArray(image.data), source.width, source.height);
   for (let offset = 0; offset < hiddenImage.data.length; offset += 4) {

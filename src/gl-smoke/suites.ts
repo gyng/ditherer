@@ -86,8 +86,8 @@ import {
   runSemEdgeBrightening,
   runXrayBeerLambert,
   runColorGradientNoiseAlphaPreserved,
-  runDespeckleEdgePreserved,
-  runDespeckleImpulseRemoval,
+  runMedianThresholdEdgePreserved,
+  runMedianThresholdImpulseRemoval,
   runFrequencyGaussianLowpass,
   runHalationLinearScreen,
   runLongExposureLinearAccumulation,
@@ -917,8 +917,8 @@ export const numericalContractSuites = (): ContractSuite[] => [
   {
     name: "optical-convolution",
     contracts: [
-      contract("Despeckle", "impulse-removal", runDespeckleImpulseRemoval),
-      contract("Despeckle", "edge-preserved", runDespeckleEdgePreserved),
+      contract("Median filter", "impulse-removal", runMedianThresholdImpulseRemoval),
+      contract("Median filter", "edge-preserved", runMedianThresholdEdgePreserved),
       contract("Sharpen", "gaussian-unsharp-overshoot", runSharpenEdgeContrast),
       contract("Bloom", "linear-multiscale-glow", runBloomLinearGlow),
       contract("Bokeh", "highlight-disc-spread", runBokehHighlightSpread),

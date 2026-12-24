@@ -1,4 +1,4 @@
-import { ACTION, BOOL, ENUM, RANGE } from "../constants/controlTypes";
+import { BOOL, ENUM, RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { logFilterBackend } from "../utils/index";
 import {
@@ -51,21 +51,6 @@ export const optionTypes = {
     desc: "Direction of the relighting used for the embossed temporal surface",
   },
   invert: { type: BOOL, default: false, desc: "Flip raised and recessed motion structure" },
-  animSpeed: {
-    type: RANGE,
-    range: [1, 30],
-    step: 1,
-    default: 15,
-    desc: "Playback speed when using the built-in animation toggle",
-  },
-  animate: {
-    type: ACTION,
-    label: "Play / Stop",
-    action: (actions: any, inputCanvas: any, _filterFunc: any, options: any) => {
-      if (actions.isAnimating()) actions.stopAnimLoop();
-      else actions.startAnimLoop(inputCanvas, options.animSpeed || 15);
-    },
-  },
 };
 
 export const defaults = {
@@ -74,7 +59,6 @@ export const defaults = {
   decay: optionTypes.decay.default,
   lightAngle: optionTypes.lightAngle.default,
   invert: optionTypes.invert.default,
-  animSpeed: optionTypes.animSpeed.default,
 };
 
 type TemporalReliefOptions = FilterOptionValues & {
@@ -83,7 +67,6 @@ type TemporalReliefOptions = FilterOptionValues & {
   decay?: number;
   lightAngle?: number;
   invert?: boolean;
-  animSpeed?: number;
   _frameIndex?: number;
   _prevInput?: Uint8ClampedArray | null;
   _ema?: Float32Array | null;

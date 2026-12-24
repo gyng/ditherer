@@ -1,4 +1,4 @@
-import { ACTION, ENUM, RANGE } from "../constants/controlTypes";
+import { ENUM, RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { logFilterBackend } from "../utils/index";
 import {
@@ -89,25 +89,6 @@ export const optionTypes = {
     desc: "Legacy blue loss per rendered frame",
     visibleWhen: (options: any) => options.profile === PHOSPHOR_PROFILE.LEGACY_FRAME,
   },
-  animSpeed: {
-    type: RANGE,
-    range: [1, 60],
-    step: 1,
-    default: 30,
-    desc: "Preview-loop frame rate; independent from the simulated tube refresh",
-  },
-  animate: {
-    type: ACTION,
-    label: "Play / Stop",
-    action: (actions: any, inputCanvas: any, _f: any, options: any) => {
-      if (actions.isAnimating()) {
-        actions.stopAnimLoop();
-      } else {
-        actions.startAnimLoop(inputCanvas, options.animSpeed ?? defaults.animSpeed);
-      }
-    },
-    desc: "Start or stop temporal phosphor decay",
-  },
 };
 
 export const defaults = {
@@ -119,7 +100,6 @@ export const defaults = {
   redDecay: optionTypes.redDecay.default,
   greenDecay: optionTypes.greenDecay.default,
   blueDecay: optionTypes.blueDecay.default,
-  animSpeed: optionTypes.animSpeed.default,
 };
 
 type PhosphorDecayOptions = FilterOptionValues & {
@@ -131,7 +111,6 @@ type PhosphorDecayOptions = FilterOptionValues & {
   redDecay?: number;
   greenDecay?: number;
   blueDecay?: number;
-  animSpeed?: number;
   _prevOutput?: Uint8ClampedArray | null;
 };
 

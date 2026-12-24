@@ -31,7 +31,8 @@ void main() {
   // Sample the exact centre of the JS-pixel; alpha is preserved from source.
   vec2 px = v_uv * u_res;
   vec4 src = texture(u_source, (floor(px) + 0.5) / u_res);
-  vec3 c255 = src.rgb * 255.0;
+  // Whole bytes, so that ties break the same way as in the CPU path.
+  vec3 c255 = floor(src.rgb * 255.0 + 0.5);
 
   int bestIdx = 0;
   float bestDist = 1e20;

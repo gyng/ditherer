@@ -1,4 +1,4 @@
-import { ACTION, RANGE } from "../constants/controlTypes";
+import { RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { logFilterBackend } from "../utils/index";
 import {
@@ -29,27 +29,16 @@ export const optionTypes = {
     default: 4,
     desc: "Extra slack on the 3×3 neighborhood AABB before history clipping — higher allows more ghosting on motion",
   },
-  animSpeed: { type: RANGE, range: [1, 30], step: 1, default: 15 },
-  animate: {
-    type: ACTION,
-    label: "Play / Stop",
-    action: (actions: any, inputCanvas: any, _f: any, options: any) => {
-      if (actions.isAnimating()) actions.stopAnimLoop();
-      else actions.startAnimLoop(inputCanvas, options.animSpeed || 15);
-    },
-  },
 };
 
 export const defaults = {
   blend: optionTypes.blend.default,
   slack: optionTypes.slack.default,
-  animSpeed: optionTypes.animSpeed.default,
 };
 
 type TemporalAAOptions = FilterOptionValues & {
   blend?: number;
   slack?: number;
-  animSpeed?: number;
   _prevOutput?: Uint8ClampedArray | null;
 };
 

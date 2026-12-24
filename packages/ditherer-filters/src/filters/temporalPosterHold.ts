@@ -1,4 +1,4 @@
-import { ACTION, RANGE } from "../constants/controlTypes";
+import { RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { logFilterBackend } from "../utils/index";
 import {
@@ -36,35 +36,18 @@ export const optionTypes = {
     default: 0.25,
     desc: "How quickly a conflicting tone pushes the held band to update",
   },
-  animSpeed: {
-    type: RANGE,
-    range: [1, 30],
-    step: 1,
-    default: 15,
-    desc: "Playback speed when using the built-in animation toggle",
-  },
-  animate: {
-    type: ACTION,
-    label: "Play / Stop",
-    action: (actions: any, inputCanvas: any, _filterFunc: any, options: any) => {
-      if (actions.isAnimating()) actions.stopAnimLoop();
-      else actions.startAnimLoop(inputCanvas, options.animSpeed || 15);
-    },
-  },
 };
 
 export const defaults = {
   levels: optionTypes.levels.default,
   holdThreshold: optionTypes.holdThreshold.default,
   releaseSpeed: optionTypes.releaseSpeed.default,
-  animSpeed: optionTypes.animSpeed.default,
 };
 
 type TemporalPosterHoldOptions = FilterOptionValues & {
   levels?: number;
   holdThreshold?: number;
   releaseSpeed?: number;
-  animSpeed?: number;
   _frameIndex?: number;
 };
 

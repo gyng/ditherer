@@ -27,11 +27,27 @@ export const optionTypes = {
   mode: {
     type: ENUM,
     options: [
-      { name: "Blend", value: MODE.BLEND },
-      { name: "Shutter average", value: MODE.SHUTTER },
-      { name: "Long exposure max", value: MODE.MAX },
-      { name: "Long exposure additive", value: MODE.ADDITIVE },
-      { name: "Running average", value: MODE.RUNNING_AVERAGE },
+      { name: "Blend", value: MODE.BLEND, desc: "Soft trails that fade behind movement." },
+      {
+        name: "Shutter average",
+        value: MODE.SHUTTER,
+        desc: "Averages the last few frames, like a slow shutter.",
+      },
+      {
+        name: "Long exposure max",
+        value: MODE.MAX,
+        desc: "Bright things leave trails that slowly fade.",
+      },
+      {
+        name: "Long exposure additive",
+        value: MODE.ADDITIVE,
+        desc: "Light builds up, so trails get brighter.",
+      },
+      {
+        name: "Running average",
+        value: MODE.RUNNING_AVERAGE,
+        desc: "Moving things blur away and still ones stay.",
+      },
     ],
     default: MODE.BLEND,
     desc: "Choose between soft ghosting, slow-shutter averaging, or brighter long-exposure accumulation",
@@ -75,14 +91,19 @@ export const optionTypes = {
     step: 1,
     default: 15,
     desc: "Playback speed when using the built-in animation toggle",
+    visibleWhen: (options: LongExposureOptions) =>
+      options.mode === MODE.MAX || options.mode === MODE.ADDITIVE,
   },
   animate: {
     type: ACTION,
-    label: "Play / Stop",
+    label: "Animate",
+    toggle: true,
     action: (actions: any, inputCanvas: any, _f: any, options: any) => {
       if (actions.isAnimating()) actions.stopAnimLoop();
       else actions.startAnimLoop(inputCanvas, options.animSpeed || 15);
     },
+    visibleWhen: (options: LongExposureOptions) =>
+      options.mode === MODE.MAX || options.mode === MODE.ADDITIVE,
   },
 };
 

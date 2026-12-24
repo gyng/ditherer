@@ -47,13 +47,25 @@ export const optionTypes = {
   mode: {
     type: ENUM,
     options: [
-      { name: "Multiply", value: MODE.MULTIPLY },
-      { name: "Screen", value: MODE.SCREEN },
-      { name: "Overlay", value: MODE.OVERLAY },
-      { name: "Soft Light", value: MODE.SOFT_LIGHT },
-      { name: "Hard Light", value: MODE.HARD_LIGHT },
-      { name: "Difference", value: MODE.DIFFERENCE },
-      { name: "Exclusion", value: MODE.EXCLUSION },
+      { name: "Multiply", value: MODE.MULTIPLY, desc: "Darkens. White has no effect." },
+      { name: "Screen", value: MODE.SCREEN, desc: "Lightens. Black has no effect." },
+      {
+        name: "Overlay",
+        value: MODE.OVERLAY,
+        desc: "Darkens darks and lightens lights, for more contrast.",
+      },
+      { name: "Soft Light", value: MODE.SOFT_LIGHT, desc: "A gentler Overlay." },
+      {
+        name: "Hard Light",
+        value: MODE.HARD_LIGHT,
+        desc: "Like Overlay, but led by the blend color.",
+      },
+      {
+        name: "Difference",
+        value: MODE.DIFFERENCE,
+        desc: "Subtracts one from the other. White inverts.",
+      },
+      { name: "Exclusion", value: MODE.EXCLUSION, desc: "Like Difference, with less contrast." },
     ],
     default: MODE.MULTIPLY,
     desc: "Blend mode used to combine the color with the image",

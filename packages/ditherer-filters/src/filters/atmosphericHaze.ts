@@ -49,9 +49,13 @@ export const optionTypes = {
   depthMode: {
     type: ENUM,
     options: [
-      { name: "Hybrid", value: DEPTH_MODE.HYBRID },
-      { name: "Vertical", value: DEPTH_MODE.VERTICAL },
-      { name: "Luma", value: DEPTH_MODE.LUMA },
+      {
+        name: "Hybrid",
+        value: DEPTH_MODE.HYBRID,
+        desc: "Uses height in the frame and brightness together.",
+      },
+      { name: "Vertical", value: DEPTH_MODE.VERTICAL, desc: "Goes by height in the frame." },
+      { name: "Luma", value: DEPTH_MODE.LUMA, desc: "Goes by brightness." },
     ],
     default: DEPTH_MODE.HYBRID,
     desc: "How haze depth is estimated from the image",

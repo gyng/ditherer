@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkerFilterRequest, WorkerFilterResult, WorkerResponseMessage } from "workers/types";
 
@@ -124,6 +125,12 @@ describe("workerRPC lifecycle", () => {
     vi.useFakeTimers();
     const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const { workerRPC } = await loadRPC();
+    // While its code still loads, a worker is given longer.
+    const starting = workerRPC(request);
+    await vi.advanceTimersByTimeAsync(20000);
+    FakeWorker.instances[0].respond({ id: 0, result });
+    await expect(starting).resolves.toBe(result);
+
     const first = workerRPC(request);
     const second = workerRPC(request);
     const firstRejected = expect(first).rejects.toThrow("Worker timeout after 5000ms");
@@ -134,10 +141,10 @@ describe("workerRPC lifecycle", () => {
     await firstRejected;
     await secondRejected;
     expect(FakeWorker.instances[0].terminate).toHaveBeenCalledOnce();
-    expect(consoleWarn).toHaveBeenCalledWith(expect.stringContaining("rpc id=0 timed out"));
+    expect(consoleWarn).toHaveBeenCalledWith(expect.stringContaining("rpc id=1 timed out"));
 
     const recovered = workerRPC(request);
-    FakeWorker.instances[1].respond({ id: 2, result });
+    FakeWorker.instances[1].respond({ id: 3, result });
     await expect(recovered).resolves.toBe(result);
   });
 

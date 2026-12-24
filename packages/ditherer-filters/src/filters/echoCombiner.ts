@@ -1,4 +1,4 @@
-import { RANGE, ENUM, ACTION } from "../constants/controlTypes";
+import { RANGE, ENUM } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { logFilterBackend } from "../utils/index";
 import {
@@ -33,30 +33,16 @@ export const optionTypes = {
     default: BASELINE.ORIGINAL,
     desc: "Whether the stable parts of the image stay visible or fall to black",
   },
-  animSpeed: { type: RANGE, range: [1, 30], step: 1, default: 15 },
-  animate: {
-    type: ACTION,
-    label: "Play / Stop",
-    action: (actions: any, inputCanvas: any, _f: any, options: any) => {
-      if (actions.isAnimating()) {
-        actions.stopAnimLoop();
-      } else {
-        actions.startAnimLoop(inputCanvas, options.animSpeed || 15);
-      }
-    },
-  },
 };
 
 export const defaults = {
   gain: optionTypes.gain.default,
   baseline: optionTypes.baseline.default,
-  animSpeed: optionTypes.animSpeed.default,
 };
 
 type EchoCombinerOptions = FilterOptionValues & {
   gain?: number;
   baseline?: string;
-  animSpeed?: number;
   _ema?: Float32Array | null;
 };
 

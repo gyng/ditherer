@@ -1,4 +1,4 @@
-import { ACTION, RANGE } from "../constants/controlTypes";
+import { RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { cloneCanvas, logFilterBackend, logFilterWasmStatus } from "../utils/index";
 import {
@@ -60,31 +60,14 @@ export const optionTypes = {
     default: 5,
     desc: "How many recent frames participate in the temporal median consensus",
   },
-  animSpeed: {
-    type: RANGE,
-    range: [1, 30],
-    step: 1,
-    default: 15,
-    desc: "Playback speed when using the built-in animation toggle",
-  },
-  animate: {
-    type: ACTION,
-    label: "Play / Stop",
-    action: (actions: any, inputCanvas: any, _filterFunc: any, options: any) => {
-      if (actions.isAnimating()) actions.stopAnimLoop();
-      else actions.startAnimLoop(inputCanvas, options.animSpeed || 15);
-    },
-  },
 };
 
 export const defaults = {
   windowSize: optionTypes.windowSize.default,
-  animSpeed: optionTypes.animSpeed.default,
 };
 
 type TemporalMedianOptions = FilterOptionValues & {
   windowSize?: number;
-  animSpeed?: number;
   _frameIndex?: number;
   _webglAcceleration?: boolean;
 };

@@ -1,4 +1,4 @@
-import { ACTION, COLOR, ENUM, RANGE } from "../constants/controlTypes";
+import { COLOR, ENUM, RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { logFilterBackend } from "../utils/index";
 import {
@@ -28,8 +28,16 @@ export const optionTypes = {
   source: {
     type: ENUM,
     options: [
-      { name: "EMA background", value: SOURCE.EMA },
-      { name: "Previous frame", value: SOURCE.PREVIOUS_FRAME },
+      {
+        name: "EMA background",
+        value: SOURCE.EMA,
+        desc: "Compares with a slowly updated background, so stopped things fade out.",
+      },
+      {
+        name: "Previous frame",
+        value: SOURCE.PREVIOUS_FRAME,
+        desc: "Shows only what changed since the last frame.",
+      },
     ],
     default: SOURCE.EMA,
     desc: "Compare against the running background model or just the immediately previous frame",
@@ -95,21 +103,6 @@ export const optionTypes = {
     desc: "How quickly idle areas cool in accumulated heat mode",
     visibleWhen: (options: any) => options.renderMode === RENDER.ACCUMULATED_HEAT,
   },
-  animSpeed: {
-    type: RANGE,
-    range: [1, 30],
-    step: 1,
-    default: 15,
-    desc: "Playback speed when using the built-in animation toggle",
-  },
-  animate: {
-    type: ACTION,
-    label: "Play / Stop",
-    action: (actions: any, inputCanvas: any, _f: any, options: any) => {
-      if (actions.isAnimating()) actions.stopAnimLoop();
-      else actions.startAnimLoop(inputCanvas, options.animSpeed || 15);
-    },
-  },
 };
 
 export const defaults = {
@@ -121,7 +114,6 @@ export const defaults = {
   colorMap: optionTypes.colorMap.default,
   accumRate: optionTypes.accumRate.default,
   coolRate: optionTypes.coolRate.default,
-  animSpeed: optionTypes.animSpeed.default,
 };
 
 type MotionDetectOptions = FilterOptionValues & {
@@ -133,7 +125,6 @@ type MotionDetectOptions = FilterOptionValues & {
   colorMap?: string;
   accumRate?: number;
   coolRate?: number;
-  animSpeed?: number;
   _ema?: Float32Array | null;
   _prevInput?: Uint8ClampedArray | null;
   _prevOutput?: Uint8ClampedArray | null;

@@ -11,10 +11,10 @@ export const optionTypes = {
   mode: {
     type: ENUM,
     options: [
-      { name: "Dilate", value: MODE.DILATE },
-      { name: "Erode", value: MODE.ERODE },
-      { name: "Open (erode then dilate)", value: MODE.OPEN },
-      { name: "Close (dilate then erode)", value: MODE.CLOSE },
+      { name: "Dilate", value: MODE.DILATE, desc: "Grows bright areas." },
+      { name: "Erode", value: MODE.ERODE, desc: "Shrinks bright areas." },
+      { name: "Open (erode then dilate)", value: MODE.OPEN, desc: "Removes small bright specks." },
+      { name: "Close (dilate then erode)", value: MODE.CLOSE, desc: "Fills small dark gaps." },
     ],
     default: MODE.DILATE,
     desc: "Morphological operation type",

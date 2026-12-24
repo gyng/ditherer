@@ -2,13 +2,11 @@
 import { describe, expect, it } from "vitest";
 import {
   brightPassLinear,
-  channelMedian,
   gaussianKernel1D,
   gaussianWeight,
   linearToSrgb,
   sigmaForRadius,
   srgbToLinear,
-  thresholdedMedianPick,
 } from "../../packages/ditherer-filters/src/filters/opticalConvolutionContracts";
 
 describe("optical convolution: Gaussian kernel", () => {
@@ -37,24 +35,6 @@ describe("optical convolution: Gaussian kernel", () => {
   it("guards malformed radius/sigma", () => {
     expect(gaussianKernel1D(Number.NaN).reduce((a, b) => a + b, 0)).toBeCloseTo(1, 10);
     expect(Number.isFinite(gaussianWeight(1, Number.NaN))).toBe(true);
-  });
-});
-
-describe("optical convolution: median despeckle", () => {
-  it("takes the median of a window", () => {
-    expect(channelMedian([10, 10, 250, 10, 10])).toBe(10);
-    expect(channelMedian([1, 2, 3, 4])).toBe(2.5);
-    expect(channelMedian([])).toBe(0);
-  });
-
-  it("removes an impulse but preserves values within threshold", () => {
-    // A salt impulse (250 vs a flat 10 field) is replaced by the median.
-    expect(thresholdedMedianPick(250, 10, 15)).toBe(10);
-    // A pixel close to its median (a smooth region / edge side) is kept.
-    expect(thresholdedMedianPick(12, 10, 15)).toBe(12);
-    // Boundary: exactly at threshold is kept (not an outlier).
-    expect(thresholdedMedianPick(25, 10, 15)).toBe(25);
-    expect(thresholdedMedianPick(26, 10, 15)).toBe(10);
   });
 });
 

@@ -32,9 +32,13 @@ export const optionTypes = {
   mode: {
     type: ENUM,
     options: [
-      { name: "XDoG (default)", value: MODE.XDOG },
-      { name: "FDoG (flow-aligned)", value: MODE.FDOG },
-      { name: "Sobel (classic)", value: MODE.SOBEL },
+      { name: "XDoG (default)", value: MODE.XDOG, desc: "Clean manga-style lines." },
+      {
+        name: "FDoG (flow-aligned)",
+        value: MODE.FDOG,
+        desc: "Smooth strokes that follow the shapes.",
+      },
+      { name: "Sobel (classic)", value: MODE.SOBEL, desc: "Simple edge outlines." },
     ],
     default: MODE.XDOG,
     desc: "Edge detection algorithm — XDoG for clean manga lines, FDoG for contour-following strokes, Sobel for the classic look",
@@ -72,7 +76,7 @@ export const optionTypes = {
     range: [5, 30],
     step: 1,
     default: 15,
-    desc: "Samples along the tangent direction for FDoG flow blur",
+    desc: "How far each stroke is followed, in pixels. Higher joins gaps and drops short marks.",
     visibleWhen: (opts: any) => opts.mode === MODE.FDOG,
   },
   lineWidth: {
@@ -254,8 +258,9 @@ void main() {
 }
 `;
 
-// Flow-aligned 1D Gaussian blur: sample along the tangent direction.
-const FLOW_BLUR_FS = `#version 300 es
+// Difference of two Gaussians taken across the line, along the edge normal.
+// Stored around 0.5 so that it survives an 8-bit target.
+const NORMAL_DOG_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;
@@ -263,24 +268,65 @@ uniform sampler2D u_input;    // luminance
 uniform sampler2D u_tangent;  // ETF field
 uniform vec2  u_res;
 uniform float u_sigma;
-uniform int   u_samples;
+uniform float u_k;
 void main() {
-  vec2 px = v_uv * u_res;
-  float x = floor(px.x), y = floor(px.y);
-  vec4 tData = texture(u_tangent, v_uv);
-  vec2 t = tData.rg * 2.0 - 1.0;
-  float acc = 0.0, wSum = 0.0;
-  float denom = 2.0 * u_sigma * u_sigma;
-  for (int i = -30; i <= 30; i++) {
-    if (i < -u_samples || i > u_samples) continue;
-    float fi = float(i);
-    float w = exp(-(fi * fi) / denom);
-    vec2 pos = vec2(x, y) + t * fi;
-    pos = clamp(pos, vec2(0.0), u_res - vec2(1.0));
-    acc += texture(u_input, vec2((pos.x+0.5)/u_res.x, (pos.y+0.5)/u_res.y)).r * w;
-    wSum += w;
+  vec2 px = floor(v_uv * u_res);
+  vec2 t = texture(u_tangent, v_uv).rg * 2.0 - 1.0;
+  vec2 n = normalize(vec2(-t.y, t.x));
+  float wide = u_sigma * u_k;
+  int radius = int(min(${MAX_KERNEL}.0, ceil(wide * 3.0)));
+  float narrowSum = 0.0, narrowW = 0.0, wideSum = 0.0, wideW = 0.0;
+  for (int i = -${MAX_KERNEL}; i <= ${MAX_KERNEL}; i++) {
+    if (i < -radius || i > radius) continue;
+    float d = float(i);
+    vec2 pos = clamp(px + n * d, vec2(0.0), u_res - vec2(1.0));
+    float l = texture(u_input, (pos + 0.5) / u_res).r;
+    float wn = exp(-(d * d) / (2.0 * u_sigma * u_sigma));
+    float ww = exp(-(d * d) / (2.0 * wide * wide));
+    narrowSum += l * wn; narrowW += wn;
+    wideSum += l * ww; wideW += ww;
   }
-  fragColor = vec4(acc / max(wSum, 1e-6), 0.0, 0.0, 1.0);
+  fragColor = vec4(0.5 + 0.5 * (narrowSum / narrowW - wideSum / wideW), 0.0, 0.0, 1.0);
+}
+`;
+
+// Averages that difference along the line, following the curve of the flow
+// field, which joins broken marks into strokes, then applies the XDoG threshold.
+const FLOW_LINE_FS = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 fragColor;
+uniform sampler2D u_input;    // difference from the pass above
+uniform sampler2D u_tangent;  // ETF field
+uniform vec2  u_res;
+uniform int   u_samples;
+uniform float u_sharpness;
+uniform float u_threshold;
+vec2 tangentAt(vec2 pos) {
+  return normalize(texture(u_tangent, (pos + 0.5) / u_res).rg * 2.0 - 1.0);
+}
+void main() {
+  vec2 start = floor(v_uv * u_res);
+  float sigma = float(u_samples) / 3.0;
+  float acc = texture(u_input, v_uv).r, wSum = 1.0;
+  for (int side = -1; side <= 1; side += 2) {
+    vec2 pos = start;
+    vec2 heading = tangentAt(start) * float(side);
+    for (int i = 1; i <= 30; i++) {
+      if (i > u_samples) break;
+      pos += heading;
+      if (any(lessThan(pos, vec2(0.0))) || any(greaterThan(pos, u_res - vec2(1.0)))) break;
+      float w = exp(-float(i * i) / (2.0 * sigma * sigma));
+      acc += texture(u_input, (pos + 0.5) / u_res).r * w;
+      wSum += w;
+      vec2 next = tangentAt(pos);
+      heading = dot(next, heading) < 0.0 ? -next : next;
+    }
+  }
+  float d = (acc / wSum - 0.5) * 2.0;
+  // Half a byte of slack: flat areas are stored as 127 or 128, never 0.5.
+  float edge = d >= -1.0 / 255.0 ? 1.0 : 1.0 + tanh(u_sharpness * (d + u_threshold));
+  fragColor = vec4(clamp(edge, 0.0, 1.0), 0.0, 0.0, 1.0);
 }
 `;
 
@@ -355,7 +401,8 @@ type Cache = {
   sobel: Program;
   tangent: Program;
   etf: Program;
-  flowBlur: Program;
+  normalDog: Program;
+  flowLine: Program;
   dilate: Program;
   render: Program;
 };
@@ -375,12 +422,20 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
     sobel: linkProgram(gl, SOBEL_FS, ["u_input", "u_res", "u_threshold"] as const),
     tangent: linkProgram(gl, TANGENT_FS, ["u_input", "u_res"] as const),
     etf: linkProgram(gl, ETF_FS, ["u_tangent", "u_res"] as const),
-    flowBlur: linkProgram(gl, FLOW_BLUR_FS, [
+    normalDog: linkProgram(gl, NORMAL_DOG_FS, [
       "u_input",
       "u_tangent",
       "u_res",
       "u_sigma",
+      "u_k",
+    ] as const),
+    flowLine: linkProgram(gl, FLOW_LINE_FS, [
+      "u_input",
+      "u_tangent",
+      "u_res",
       "u_samples",
+      "u_sharpness",
+      "u_threshold",
     ] as const),
     dilate: linkProgram(gl, DILATE_FS, ["u_input", "u_res", "u_ceilR", "u_reach"] as const),
     render: linkProgram(gl, RENDER_FS, [
@@ -524,11 +579,10 @@ const lineArt = (input: any, options = defaults) => {
           vao,
         );
       } else if (mode === MODE.FDOG) {
-        // FDoG: tangent field → ETF refinement → flow-aligned blur.
+        // FDoG: tangent field → ETF refinement → DoG across the line → average along it.
         const tangentA: TexEntry = ensureTexture(gl, "lineArt:tangentA", W, H);
         const tangentB: TexEntry = ensureTexture(gl, "lineArt:tangentB", W, H);
-        const flowA: TexEntry = ensureTexture(gl, "lineArt:flowA", W, H);
-        const flowB: TexEntry = ensureTexture(gl, "lineArt:flowB", W, H);
+        const dogTex: TexEntry = ensureTexture(gl, "lineArt:normalDog", W, H);
 
         // Initial tangent field from Sobel gradients.
         drawPass(
@@ -568,65 +622,45 @@ const lineArt = (input: any, options = defaults) => {
         }
         const etfResult = etfSrc;
 
-        // Flow-aligned blur at σ.
-        const samples = Math.max(3, Math.min(30, Math.round(flowSamples)));
         drawPass(
           gl,
-          flowA,
+          dogTex,
           W,
           H,
-          cache.flowBlur,
+          cache.normalDog,
           () => {
             gl.activeTexture(gl.TEXTURE0);
             gl.bindTexture(gl.TEXTURE_2D, lumaTex.tex);
-            gl.uniform1i(cache.flowBlur.uniforms.u_input, 0);
+            gl.uniform1i(cache.normalDog.uniforms.u_input, 0);
             gl.activeTexture(gl.TEXTURE1);
             gl.bindTexture(gl.TEXTURE_2D, etfResult.tex);
-            gl.uniform1i(cache.flowBlur.uniforms.u_tangent, 1);
-            gl.uniform2f(cache.flowBlur.uniforms.u_res, W, H);
-            gl.uniform1f(cache.flowBlur.uniforms.u_sigma, sigma);
-            gl.uniform1i(cache.flowBlur.uniforms.u_samples, samples);
+            gl.uniform1i(cache.normalDog.uniforms.u_tangent, 1);
+            gl.uniform2f(cache.normalDog.uniforms.u_res, W, H);
+            gl.uniform1f(cache.normalDog.uniforms.u_sigma, sigma);
+            gl.uniform1f(cache.normalDog.uniforms.u_k, k);
           },
           vao,
         );
-
-        // Flow-aligned blur at kσ.
-        drawPass(
-          gl,
-          flowB,
-          W,
-          H,
-          cache.flowBlur,
-          () => {
-            gl.activeTexture(gl.TEXTURE0);
-            gl.bindTexture(gl.TEXTURE_2D, lumaTex.tex);
-            gl.uniform1i(cache.flowBlur.uniforms.u_input, 0);
-            gl.activeTexture(gl.TEXTURE1);
-            gl.bindTexture(gl.TEXTURE_2D, etfResult.tex);
-            gl.uniform1i(cache.flowBlur.uniforms.u_tangent, 1);
-            gl.uniform2f(cache.flowBlur.uniforms.u_res, W, H);
-            gl.uniform1f(cache.flowBlur.uniforms.u_sigma, sigma * k);
-            gl.uniform1i(cache.flowBlur.uniforms.u_samples, samples);
-          },
-          vao,
-        );
-
-        // XDoG threshold on flow-blurred pair.
         drawPass(
           gl,
           edgeTex,
           W,
           H,
-          cache.xdog,
+          cache.flowLine,
           () => {
             gl.activeTexture(gl.TEXTURE0);
-            gl.bindTexture(gl.TEXTURE_2D, flowA.tex);
-            gl.uniform1i(cache.xdog.uniforms.u_blurA, 0);
+            gl.bindTexture(gl.TEXTURE_2D, dogTex.tex);
+            gl.uniform1i(cache.flowLine.uniforms.u_input, 0);
             gl.activeTexture(gl.TEXTURE1);
-            gl.bindTexture(gl.TEXTURE_2D, flowB.tex);
-            gl.uniform1i(cache.xdog.uniforms.u_blurB, 1);
-            gl.uniform1f(cache.xdog.uniforms.u_sharpness, sharpness);
-            gl.uniform1f(cache.xdog.uniforms.u_threshold, threshold);
+            gl.bindTexture(gl.TEXTURE_2D, etfResult.tex);
+            gl.uniform1i(cache.flowLine.uniforms.u_tangent, 1);
+            gl.uniform2f(cache.flowLine.uniforms.u_res, W, H);
+            gl.uniform1i(
+              cache.flowLine.uniforms.u_samples,
+              Math.max(3, Math.min(30, Math.round(flowSamples))),
+            );
+            gl.uniform1f(cache.flowLine.uniforms.u_sharpness, sharpness);
+            gl.uniform1f(cache.flowLine.uniforms.u_threshold, threshold);
           },
           vao,
         );

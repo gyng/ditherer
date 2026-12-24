@@ -54,8 +54,8 @@ const run = (
   );
 };
 
-/** Despeckle must remove impulse (salt) noise and keep a step edge sharp. */
-export const runDespeckleImpulseRemoval = (): Result => {
+/** With a threshold, Median filter must remove impulse (salt) noise and keep a step edge sharp. */
+export const runMedianThresholdImpulseRemoval = (): Result => {
   const w = 48,
     h = 48;
   const field = paintCanvas(w, h, (x, y) => {
@@ -64,8 +64,8 @@ export const runDespeckleImpulseRemoval = (): Result => {
     return [v, v, v, 255];
   });
   const before = canvasPixels(field);
-  const after = run("Despeckle", field, { radius: 2, threshold: 20 });
-  if (!before || !after) return { ok: false, reason: "Despeckle readback failed" };
+  const after = run("Median Filter", field, { radius: 2, threshold: 20 });
+  if (!before || !after) return { ok: false, reason: "Median filter readback failed" };
   const bright = (px: Uint8ClampedArray): number => {
     let n = 0;
     for (let i = 0; i < px.length; i += 4) if (luma(px, i) > 200) n += 1;
@@ -76,19 +76,19 @@ export const runDespeckleImpulseRemoval = (): Result => {
   if (b0 === 0) return { ok: false, reason: "fixture had no impulses" };
   return b1 < b0 * 0.4
     ? { ok: true }
-    : { ok: false, reason: `Despeckle left ${b1}/${b0} impulses (expected < 40%)` };
+    : { ok: false, reason: `Median filter left ${b1}/${b0} impulses (expected < 40%)` };
 };
 
-/** A step edge is preserved (not box-blurred) after despeckle. */
-export const runDespeckleEdgePreserved = (): Result => {
+/** A step edge is preserved (not box-blurred) with a threshold. */
+export const runMedianThresholdEdgePreserved = (): Result => {
   const w = 32,
     h = 32;
   const edge = paintCanvas(w, h, (x) => {
     const v = x < w / 2 ? 40 : 210;
     return [v, v, v, 255];
   });
-  const after = run("Despeckle", edge, { radius: 2, threshold: 20 });
-  if (!after) return { ok: false, reason: "Despeckle readback failed" };
+  const after = run("Median Filter", edge, { radius: 2, threshold: 20 });
+  if (!after) return { ok: false, reason: "Median filter readback failed" };
   let lo = 255,
     hi = 0;
   for (let i = 0; i < after.length; i += 4) {
@@ -98,7 +98,7 @@ export const runDespeckleEdgePreserved = (): Result => {
   }
   return hi - lo > 150
     ? { ok: true }
-    : { ok: false, reason: `Despeckle smeared the edge (contrast ${(hi - lo).toFixed(0)})` };
+    : { ok: false, reason: `Median filter smeared the edge (contrast ${(hi - lo).toFixed(0)})` };
 };
 
 /** Sharpen (Gaussian unsharp) raises edge contrast beyond the source range. */

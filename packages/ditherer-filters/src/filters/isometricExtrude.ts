@@ -35,8 +35,8 @@ export const optionTypes = {
     type: RANGE,
     range: [0, 255],
     step: 1,
-    default: 12,
-    desc: "Skip near-black or near-transparent pixels below this luma threshold",
+    default: 110,
+    desc: "Only pixels at least this bright are raised. The rest stay flat behind them.",
   },
   shadowColor: {
     type: COLOR,

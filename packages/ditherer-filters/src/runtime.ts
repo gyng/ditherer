@@ -9,6 +9,7 @@ import {
   logFilterDispatched,
   releasePooledCanvas,
 } from "./utils/index";
+import { ofSize, restoreFromFilter, shrinkForFilter, validResolution } from "./utils/resolution";
 import { clearMotionVectorsState } from "./filters/motionVectors";
 import { releaseJpegArtifactFloatTextures } from "./filters/jpegArtifactGL";
 
@@ -18,6 +19,8 @@ export interface FilterChainEntry {
   displayName?: string;
   options?: FilterOptionValues;
   enabled?: boolean;
+  /** The share of the full size to work at, from 0 to 1. The result comes back at full size. */
+  resolution?: number;
 }
 
 export interface TemporalFilterState {
@@ -154,6 +157,8 @@ export const runFilterChain = async (
   const steps: FilterStepResult[] = [];
   let aborted = false;
   let uncommittedOutput: FilterCanvas | null = null;
+  /** A smaller copy for a filter that works at a lower resolution. */
+  let shrunk: FilterCanvas | null = null;
 
   try {
     for (let index = startIndex; index < enabled.length; index += 1) {
@@ -181,9 +186,13 @@ export const runFilterChain = async (
       if (!history.prevInput) temporal.prevInputs.delete(entry.id);
       if (!history.prevOutput) temporal.prevOutputs.delete(entry.id);
       if (!history.ema) temporal.ema.delete(entry.id);
-      const inputContext = history.prevInput || history.ema ? get2dContext(canvas) : null;
+      const shrinkStarted = now();
+      const work = shrinkForFilter(canvas, validResolution(entry.resolution));
+      if (work !== canvas) shrunk = work;
+      const shrinkMs = now() - shrinkStarted;
+      const inputContext = history.prevInput || history.ema ? get2dContext(work) : null;
       const inputSnapshot = inputContext
-        ? inputContext.getImageData(0, 0, canvas.width, canvas.height).data
+        ? inputContext.getImageData(0, 0, work.width, work.height).data
         : null;
       const defaults = resolveEntryOptions(entry, filter);
       const resolved = frame.resolveOptions?.(entry, index, defaults) ?? defaults;
@@ -197,8 +206,8 @@ export const runFilterChain = async (
         _webglAcceleration: webglAcceleration,
         _hasVideoInput: frame.hasVideoInput ?? false,
         _prevOutput: temporal.prevOutputs.get(entry.id) ?? null,
-        _prevInput: temporal.prevInputs.get(entry.id) ?? null,
-        _ema: temporal.ema.get(entry.id) ?? null,
+        _prevInput: ofSize(temporal.prevInputs.get(entry.id), work),
+        _ema: ofSize(temporal.ema.get(entry.id), work),
         _frameIndex: frameIndex,
         _degaussFrame: frame.degaussFrame ?? -2147483648,
         _isAnimating: isAnimating,
@@ -216,23 +225,32 @@ export const runFilterChain = async (
       const started = now();
       let errorMessage: string | undefined;
       let caughtError: Error | undefined;
+      let drawn: FilterCanvas = work;
       let output: FilterCanvas = canvas;
       try {
         if (filter.requiresGL && !glAvailable()) {
-          output = glUnavailableStub(canvas.width, canvas.height);
+          drawn = glUnavailableStub(work.width, work.height);
           logFilterBackend(filter.name, "GL-unavailable", "WebGL2 required but unavailable");
         } else {
-          const candidate = await filter.func(canvas, options, frame.dispatch);
+          const candidate = await filter.func(work, options, frame.dispatch);
           if (isCanvas(candidate)) {
-            output = candidate;
+            drawn = candidate;
           }
         }
+        output = restoreFromFilter(drawn, work, canvas, options);
       } catch (cause) {
         caughtError = cause instanceof Error ? cause : new Error(String(cause));
         errorMessage = caughtError.message;
       }
       if (output !== canvas) uncommittedOutput = output;
+      const release = () => {
+        if (work === canvas) return;
+        if (drawn !== work) releasePooledCanvas(drawn);
+        releasePooledCanvas(work);
+        shrunk = null;
+      };
       if (frame.shouldAbort?.()) {
+        release();
         if (uncommittedOutput) {
           releasePooledCanvas(uncommittedOutput);
           uncommittedOutput = null;
@@ -245,7 +263,7 @@ export const runFilterChain = async (
         noGL: filter.noGL,
         noWASM: filter.noWASM,
       });
-      const elapsed = now() - started;
+      const elapsed = now() - started + shrinkMs;
       totalTime += elapsed;
 
       if (inputSnapshot && history.prevInput) temporal.prevInputs.set(entry.id, inputSnapshot);
@@ -262,13 +280,14 @@ export const runFilterChain = async (
         }
       }
 
-      const outputContext = history.prevOutput ? get2dContext(output) : null;
+      const outputContext = history.prevOutput ? get2dContext(drawn) : null;
       if (outputContext) {
         temporal.prevOutputs.set(
           entry.id,
-          outputContext.getImageData(0, 0, output.width, output.height).data,
+          outputContext.getImageData(0, 0, drawn.width, drawn.height).data,
         );
       }
+      release();
       const previousCanvas = canvas;
       canvas = output;
       uncommittedOutput = null;
@@ -297,6 +316,7 @@ export const runFilterChain = async (
     if (!aborted) temporal.frameIndex = frameIndex + 1;
     return { canvas, steps, totalTime, frameIndex };
   } catch (cause) {
+    if (shrunk) releasePooledCanvas(shrunk);
     if (uncommittedOutput && uncommittedOutput !== input) {
       releasePooledCanvas(uncommittedOutput);
     }

@@ -90,9 +90,17 @@ export const optionTypes = {
   mode: {
     type: ENUM,
     options: [
-      { name: "Isolines", value: MODE.ISOLINES },
-      { name: "Offset bands", value: MODE.OFFSET },
-      { name: "Bevel", value: MODE.BEVEL },
+      {
+        name: "Isolines",
+        value: MODE.ISOLINES,
+        desc: "Draws lines at even distances from the shape's edge.",
+      },
+      {
+        name: "Offset bands",
+        value: MODE.OFFSET,
+        desc: "Fills stepped tones by distance from the edge.",
+      },
+      { name: "Bevel", value: MODE.BEVEL, desc: "Fades smoothly across the edge." },
     ],
     default: MODE.ISOLINES,
     desc: "SDF rendering style",

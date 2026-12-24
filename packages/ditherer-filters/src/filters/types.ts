@@ -45,6 +45,8 @@ export type EnumOptionValue = string | number;
 export interface EnumOption {
   name?: string;
   value: EnumOptionValue;
+  /** One short sentence for a choice whose name does not explain itself. */
+  desc?: string;
 }
 
 export interface EnumOptionGroup {
@@ -107,6 +109,8 @@ export interface EnumOptionDefinition<
 export interface ActionOptionDefinition<
   TOptions extends FilterOptionValues = FilterOptionValues,
 > extends BaseOptionDefinition<TOptions, never> {
+  /** Starts and stops the animation loop, so it shows as a switch. */
+  toggle?: boolean;
   action: BivariantCallback<
     [
       actions: unknown,
