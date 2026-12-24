@@ -1993,5 +1993,125 @@ export const filterCatalog = [
     "filterName": "Program",
     "category": "Advanced",
     "description": "Write custom pixel-manipulation code in a built-in editor"
+  },
+  {
+    "displayName": "Toy Bricks",
+    "filterName": "Toy Bricks",
+    "category": "Stylize",
+    "description": "Build the picture from plastic bricks with round studs"
+  },
+  {
+    "displayName": "Knitted",
+    "filterName": "Knitted",
+    "category": "Stylize",
+    "description": "Knit the picture from rows of yarn stitches"
+  },
+  {
+    "displayName": "Woven Cloth",
+    "filterName": "Woven Cloth",
+    "category": "Stylize",
+    "description": "Weave the picture from crossing threads"
+  },
+  {
+    "displayName": "Sequins",
+    "filterName": "Sequins",
+    "category": "Stylize",
+    "description": "Cover the picture in overlapping sequins that catch the light"
+  },
+  {
+    "displayName": "Pin Art",
+    "filterName": "Pin Art",
+    "category": "Simulate",
+    "description": "Press the picture into a toy of metal pins"
+  },
+  {
+    "displayName": "Perforated Metal",
+    "filterName": "Perforated Metal",
+    "category": "Simulate",
+    "description": "Show the picture as light through holes in a metal sheet"
+  },
+  {
+    "displayName": "Layered Paper",
+    "filterName": "Layered Paper",
+    "category": "Stylize",
+    "description": "Cut the picture from stacked sheets of paper that cast shadows"
+  },
+  {
+    "displayName": "Guilloché",
+    "filterName": "Guilloché",
+    "category": "Stylize",
+    "description": "Engrave the picture with the woven curves of a banknote"
+  },
+  {
+    "displayName": "Spiral Line",
+    "filterName": "Spiral Line",
+    "category": "Stylize",
+    "description": "Draw the picture as one spiral line that swells in the dark"
+  },
+  {
+    "displayName": "Truchet Tiles",
+    "filterName": "Truchet Tiles",
+    "category": "Stylize",
+    "description": "Draw the picture with quarter-circle tiles that join into loops"
+  },
+  {
+    "displayName": "Seven-Segment",
+    "filterName": "Seven-Segment",
+    "category": "Simulate",
+    "description": "Show the picture on rows of seven-segment number displays"
+  },
+  {
+    "displayName": "Autostereogram",
+    "filterName": "Autostereogram",
+    "category": "Simulate",
+    "description": "Hide the picture's shapes in a pattern that turns 3D when you relax your eyes"
+  },
+  {
+    "displayName": "Chladni Plate",
+    "filterName": "Chladni Plate",
+    "category": "Simulate",
+    "description": "Shake sand on a ringing plate into patterns that carry the picture"
+  },
+  {
+    "displayName": "Iron Filings",
+    "filterName": "Iron Filings",
+    "category": "Simulate",
+    "description": "Draw with iron filings that line up around the shapes like a magnetic field"
+  },
+  {
+    "displayName": "Raked Sand",
+    "filterName": "Raked Sand",
+    "category": "Simulate",
+    "description": "Rake the picture into the sand of a zen garden"
+  },
+  {
+    "displayName": "Rain on Glass",
+    "filterName": "Rain on Glass",
+    "category": "Simulate",
+    "description": "Look at the picture through a wet window with drops running down"
+  },
+  {
+    "displayName": "Frost",
+    "filterName": "Frost",
+    "category": "Simulate",
+    "description": "Grow ice crystals over the picture from the edges in"
+  },
+  {
+    "displayName": "Kintsugi",
+    "filterName": "Kintsugi",
+    "category": "Simulate",
+    "description": "Break the picture like pottery and mend it with gold"
+  },
+  {
+    "displayName": "Bubble Wrap",
+    "filterName": "Bubble Wrap",
+    "category": "Simulate",
+    "description": "Put the picture under a sheet of bubble wrap"
+  },
+  {
+    "displayName": "Chalkboard",
+    "filterName": "Chalkboard",
+    "category": "Stylize",
+    "description": "Sketch the picture in chalk on a school blackboard"
   }
 ] as const satisfies readonly FilterCatalogEntry[];

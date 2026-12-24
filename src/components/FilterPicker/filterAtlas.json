@@ -1,7 +1,7 @@
 {
-  "version": "00933f36",
+  "version": "62fd29ae",
   "columns": 20,
-  "rows": 17,
+  "rows": 18,
   "filters": [
     "Atkinson (Mac)",
     "Atkinson (Macintosh II color test)",
@@ -333,6 +333,26 @@
     "Fractal",
     "Noise generator",
     "Motion Vectors",
-    "Program"
+    "Program",
+    "Toy Bricks",
+    "Knitted",
+    "Woven Cloth",
+    "Sequins",
+    "Pin Art",
+    "Perforated Metal",
+    "Layered Paper",
+    "Guilloché",
+    "Spiral Line",
+    "Truchet Tiles",
+    "Seven-Segment",
+    "Autostereogram",
+    "Chladni Plate",
+    "Iron Filings",
+    "Raked Sand",
+    "Rain on Glass",
+    "Frost",
+    "Kintsugi",
+    "Bubble Wrap",
+    "Chalkboard"
   ]
 }

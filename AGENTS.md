@@ -123,7 +123,7 @@ The `optionTypes` declaration drives the UI — the `FilterControls` component r
 `COLOR_ARRAY`, `CURVE`, `PALETTE`, `ACTION` and `THRESHOLD_MAP_PREVIEW`. Each maps
 to a control in `src/ui/controls/FilterControls.tsx`.
 
-**Adding a new filter:** Create a new file in `packages/ditherer-filters/src/filters/`, define `optionTypes`, `defaults`, and the filter function, then register it in `packages/ditherer-filters/src/filters/index.ts` (both the import and a `filterList` entry with `displayName`/`category`/`description`). If the filter is worker-capable (`mainThread` is not `true`), it must also be present in the `filterIndex` registry in that same file or the browser worker path will silently skip it. The UI controls are generated automatically from `optionTypes`. Then run `npm run looks`, which draws its picture for the filter list (`npm run looks -- --all` after changing how filters look).
+**Adding a new filter:** Create a new file in `packages/ditherer-filters/src/filters/`, define `optionTypes`, `defaults`, and the filter function, then register it in `packages/ditherer-filters/src/filters/index.ts` (both the import and a `filterList` entry with `displayName`/`category`/`description`). If the filter is worker-capable (`mainThread` is not `true`), it must also be present in the `filterIndex` registry in that same file or the browser worker path will silently skip it. A filter that is one shader needs only options and GLSL: use `shaderFilter` (`utils/shaderFilter.ts`), as `kintsugi.ts` does. The UI controls are generated automatically from `optionTypes`. Then run `npm run looks`, which draws its picture for the filter list (`npm run looks -- --all` after changing how filters look).
 
 ### Temporal Pipeline
 

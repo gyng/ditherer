@@ -312,6 +312,26 @@ import portalHall from "./portalHall";
 import imageFossil from "./imageFossil";
 import volumetricCloudSculpture from "./volumetricCloudSculpture";
 import raymarchedMaze from "./raymarchedMaze";
+import toyBricks from "./toyBricks";
+import knitted from "./knitted";
+import wovenCloth from "./wovenCloth";
+import sequins from "./sequins";
+import pinArt from "./pinArt";
+import perforatedMetal from "./perforatedMetal";
+import layeredPaper from "./layeredPaper";
+import guilloche from "./guilloche";
+import spiralLine from "./spiralLine";
+import truchetTiles from "./truchetTiles";
+import sevenSegment from "./sevenSegment";
+import autostereogram from "./autostereogram";
+import chladniPlate from "./chladniPlate";
+import ironFilings from "./ironFilings";
+import rakedSand from "./rakedSand";
+import rainOnGlass from "./rainOnGlass";
+import frost from "./frost";
+import kintsugi from "./kintsugi";
+import bubbleWrap from "./bubbleWrap";
+import chalkboard from "./chalkboard";
 import {
   atkinson,
   burkes,
@@ -480,6 +500,26 @@ export { default as portalHall } from "./portalHall";
 export { default as imageFossil } from "./imageFossil";
 export { default as volumetricCloudSculpture } from "./volumetricCloudSculpture";
 export { default as raymarchedMaze } from "./raymarchedMaze";
+export { default as toyBricks } from "./toyBricks";
+export { default as knitted } from "./knitted";
+export { default as wovenCloth } from "./wovenCloth";
+export { default as sequins } from "./sequins";
+export { default as pinArt } from "./pinArt";
+export { default as perforatedMetal } from "./perforatedMetal";
+export { default as layeredPaper } from "./layeredPaper";
+export { default as guilloche } from "./guilloche";
+export { default as spiralLine } from "./spiralLine";
+export { default as truchetTiles } from "./truchetTiles";
+export { default as sevenSegment } from "./sevenSegment";
+export { default as autostereogram } from "./autostereogram";
+export { default as chladniPlate } from "./chladniPlate";
+export { default as ironFilings } from "./ironFilings";
+export { default as rakedSand } from "./rakedSand";
+export { default as rainOnGlass } from "./rainOnGlass";
+export { default as frost } from "./frost";
+export { default as kintsugi } from "./kintsugi";
+export { default as bubbleWrap } from "./bubbleWrap";
+export { default as chalkboard } from "./chalkboard";
 export { default as temporalPosterHold } from "./temporalPosterHold";
 export { default as temporalInkDrying } from "./temporalInkDrying";
 export { default as temporalRelief } from "./temporalRelief";
@@ -2865,6 +2905,126 @@ export const filterList = [
     category: "Advanced",
     description: "Write custom pixel-manipulation code in a built-in editor",
     filter: withPaletteLevels(program, 256),
+  },
+  {
+    displayName: "Toy Bricks",
+    filter: toyBricks,
+    category: "Stylize",
+    description: "Build the picture from plastic bricks with round studs",
+  },
+  {
+    displayName: "Knitted",
+    filter: knitted,
+    category: "Stylize",
+    description: "Knit the picture from rows of yarn stitches",
+  },
+  {
+    displayName: "Woven Cloth",
+    filter: wovenCloth,
+    category: "Stylize",
+    description: "Weave the picture from crossing threads",
+  },
+  {
+    displayName: "Sequins",
+    filter: sequins,
+    category: "Stylize",
+    description: "Cover the picture in overlapping sequins that catch the light",
+  },
+  {
+    displayName: "Pin Art",
+    filter: pinArt,
+    category: "Simulate",
+    description: "Press the picture into a toy of metal pins",
+  },
+  {
+    displayName: "Perforated Metal",
+    filter: perforatedMetal,
+    category: "Simulate",
+    description: "Show the picture as light through holes in a metal sheet",
+  },
+  {
+    displayName: "Layered Paper",
+    filter: layeredPaper,
+    category: "Stylize",
+    description: "Cut the picture from stacked sheets of paper that cast shadows",
+  },
+  {
+    displayName: "Guilloché",
+    filter: guilloche,
+    category: "Stylize",
+    description: "Engrave the picture with the woven curves of a banknote",
+  },
+  {
+    displayName: "Spiral Line",
+    filter: spiralLine,
+    category: "Stylize",
+    description: "Draw the picture as one spiral line that swells in the dark",
+  },
+  {
+    displayName: "Truchet Tiles",
+    filter: truchetTiles,
+    category: "Stylize",
+    description: "Draw the picture with quarter-circle tiles that join into loops",
+  },
+  {
+    displayName: "Seven-Segment",
+    filter: sevenSegment,
+    category: "Simulate",
+    description: "Show the picture on rows of seven-segment number displays",
+  },
+  {
+    displayName: "Autostereogram",
+    filter: autostereogram,
+    category: "Simulate",
+    description: "Hide the picture's shapes in a pattern that turns 3D when you relax your eyes",
+  },
+  {
+    displayName: "Chladni Plate",
+    filter: chladniPlate,
+    category: "Simulate",
+    description: "Shake sand on a ringing plate into patterns that carry the picture",
+  },
+  {
+    displayName: "Iron Filings",
+    filter: ironFilings,
+    category: "Simulate",
+    description: "Draw with iron filings that line up around the shapes like a magnetic field",
+  },
+  {
+    displayName: "Raked Sand",
+    filter: rakedSand,
+    category: "Simulate",
+    description: "Rake the picture into the sand of a zen garden",
+  },
+  {
+    displayName: "Rain on Glass",
+    filter: rainOnGlass,
+    category: "Simulate",
+    description: "Look at the picture through a wet window with drops running down",
+  },
+  {
+    displayName: "Frost",
+    filter: frost,
+    category: "Simulate",
+    description: "Grow ice crystals over the picture from the edges in",
+  },
+  {
+    displayName: "Kintsugi",
+    filter: kintsugi,
+    category: "Simulate",
+    description: "Break the picture like pottery and mend it with gold",
+  },
+  {
+    displayName: "Bubble Wrap",
+    filter: bubbleWrap,
+    category: "Simulate",
+    description: "Put the picture under a sheet of bubble wrap",
+  },
+  {
+    displayName: "Chalkboard",
+    filter: chalkboard,
+    category: "Stylize",
+    description: "Sketch the picture in chalk on a school blackboard",
   },
 ] satisfies FilterListEntry[];
 
