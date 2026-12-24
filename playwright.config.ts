@@ -14,7 +14,7 @@ const launchArgs = [
     ? ["--ignore-gpu-blocklist", "--enable-features=Vulkan", "--enable-gpu-rasterization"]
     : []),
   ...(process.env.PLAYWRIGHT_WEBMCP === "1"
-    ? ["--enable-features=WebMCPTesting,DevToolsWebMCPSupport"]
+    ? ["--enable-features=WebMCP,WebMCPTesting,DevToolsWebMCPSupport"]
     : []),
 ];
 
@@ -44,15 +44,23 @@ const launchEnv = wantsGpu
   : undefined;
 const serverPort = Number(process.env.PLAYWRIGHT_PORT ?? 4173);
 const serverUrl = `http://127.0.0.1:${serverPort}`;
+const serverAddress = `--host 127.0.0.1 --port ${serverPort} --strictPort`;
+const collectsCoverage = process.env.COLLECT_BROWSER_COVERAGE === "1";
+// Coverage maps each source file by its own URL, which only the dev server has.
+// PLAYWRIGHT_DEV=1 picks the dev server too, to debug against source modules.
+const usesDevServer = collectsCoverage || process.env.PLAYWRIGHT_DEV === "1";
+const buildConfig = "--config test/e2e/vite.config.mjs --logLevel error";
 
 export default defineConfig({
   testDir: "./test/e2e",
   // Runs against the example library app via `npm run test:lib`, not this server.
   testIgnore: ["**/library-package.spec.ts"],
+  // Tests share nothing, so a long spec need not hold up the end of a run.
+  fullyParallel: true,
   // V8 coverage conversion and the GL registry smoke test are both memory and
   // CPU intensive. Keeping the release gate at two browser workers prevents
   // instrumented pages from starving the shared dev server/software renderer.
-  workers: process.env.COLLECT_BROWSER_COVERAGE === "1" ? 2 : undefined,
+  workers: collectsCoverage ? 2 : undefined,
   timeout: 30_000,
   expect: {
     timeout: 10_000,
@@ -67,9 +75,13 @@ export default defineConfig({
     },
   },
   webServer: {
-    command: `env -u NO_COLOR -u FORCE_COLOR npm run dev -- --host 127.0.0.1 --port ${serverPort} --strictPort`,
+    command: usesDevServer
+      ? `env -u NO_COLOR -u FORCE_COLOR npm run dev -- ${serverAddress}`
+      : `npx vite build ${buildConfig} && npx vite preview ${buildConfig} ${serverAddress}`,
+    env: { PLAYWRIGHT_PORT: String(serverPort) },
     url: `${serverUrl}/wasm-smoke.html`,
-    reuseExistingServer: !process.env.CI,
+    // A build left serving by an interrupted run would test old code.
+    reuseExistingServer: usesDevServer && !process.env.CI,
     timeout: 120_000,
   },
   projects: [

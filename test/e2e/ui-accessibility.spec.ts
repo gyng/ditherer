@@ -1,222 +1,206 @@
-import { expect, test } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
-import { startBrowserCoverage, writeBrowserCoverage } from "./browserCoverage";
+import { expect, type Locator } from "@playwright/test";
+import {
+  addButton,
+  closeMenu,
+  expectInViewport,
+  expectSteps,
+  filterList,
+  filterSearch,
+  menu,
+  openApp,
+  openMenu,
+  PHONE,
+  runCommand,
+  step,
+  stepSettings,
+  test,
+} from "./app";
 
-test.beforeEach(async ({ page }) => {
-  await startBrowserCoverage(page);
-});
-test.afterEach(async ({ page }, testInfo) => {
-  await writeBrowserCoverage(
-    page,
-    `accessibility-${testInfo.title.replace(/[^a-zA-Z0-9-]+/g, "-")}`,
-  );
-});
+test.setTimeout(60_000);
 
-test("collapsed settings stay out of keyboard navigation and still export starts on Image", async ({
-  page,
-}) => {
-  await page.goto("/?testMedia=image%3Apepper.png");
-  await expect(page.getByText("Input - pepper.png", { exact: true })).toBeVisible();
-  const settings = page.getByRole("button", { name: /Settings/ });
-  await expect(settings).toHaveAttribute("aria-expanded", "false");
-  await expect(page.getByRole("checkbox", { name: "Apply automatically" })).toHaveCount(0);
-  await settings.focus();
-  await page.keyboard.press("Tab");
-  await expect(
-    page.getByRole("checkbox", { name: "Apply automatically", includeHidden: true }),
-  ).not.toBeFocused();
-  await settings.click();
-  await expect(page.getByRole("checkbox", { name: "Apply automatically" })).toBeVisible();
-  await settings.click();
-
-  await page.getByRole("button", { name: "Export", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Save As" });
-  await expect(dialog.getByRole("tab", { name: "Image", exact: true })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
-  await expect(dialog.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
-  const imageTab = dialog.getByRole("tab", { name: "Image", exact: true });
-  await imageTab.focus();
-  await page.keyboard.press("ArrowRight");
-  await expect(dialog.getByRole("tab", { name: "Video", exact: true })).toBeFocused();
-  await expect(dialog.getByRole("tab", { name: "Video", exact: true })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
-  await page.keyboard.press("ArrowLeft");
-  await expect(imageTab).toBeFocused();
-  await expect(imageTab).toHaveAttribute("aria-selected", "true");
-  await page.keyboard.press("Escape");
-  await expect(dialog).toBeHidden();
+// The audio panel asks for the microphone; without an answer the page hangs.
+test.use({
+  permissions: ["microphone"],
+  launchOptions: {
+    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+    args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"],
+  },
 });
 
-test("workflow and dialogs reflow at 200% equivalent desktop zoom", async ({ page }) => {
-  // A 1440×1000 desktop at 200% has a 720×500 CSS viewport.
-  await page.setViewportSize({ width: 720, height: 500 });
-  await page.goto("/?testMedia=image%3Apepper.png");
-  for (const step of ["Source", "Compose", "Preview", "Export"]) {
-    await page.getByRole("button", { name: step, exact: true }).click();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
-      720,
-    );
+test("dialogs keep focus inside and return it to what opened them", async ({ page }) => {
+  await openApp(page);
+  const dialog = page.getByRole("dialog");
+  const expectTrapped = async () => {
+    for (let press = 0; press < 3; press += 1) {
+      await page.keyboard.press("Shift+Tab");
+      expect(await dialog.evaluate((node) => node.contains(document.activeElement))).toBe(true);
+    }
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+  };
+
+  const exportButton = page.getByRole("button", { name: "Export", exact: true });
+  await exportButton.click();
+  await expectTrapped();
+  await expect(exportButton).toBeFocused();
+
+  const more = page.getByRole("button", { name: "More actions for Floyd-Steinberg" });
+  await more.click();
+  await page.getByRole("menuitem", { name: "Audio mixer" }).click();
+  await expectTrapped();
+  await expect(more).toBeFocused();
+
+  for (const command of ["Audio mixer", "Slideshow", "Browse looks"]) {
+    await runCommand(page, command);
+    await expect(menu(page)).toHaveCount(0);
+    await expect(dialog).toBeVisible();
+    await expectTrapped();
+    await expect(page.getByRole("button", { name: "Menu", exact: true })).toBeFocused();
   }
-  const dialog = page.getByRole("dialog", { name: "Save As" });
-  await expect(dialog.getByRole("button", { name: "Close Save As" })).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "Save", exact: true })).toBeVisible();
-  await dialog.getByRole("button", { name: "Close Save As" }).click();
-  await expect(dialog).toBeHidden();
 });
 
-test("Space activates a stage action without toggling the filter", async ({ page }) => {
-  await page.goto("/?testMedia=image%3Apepper.png");
-  await page.getByRole("button", { name: "Compose", exact: true }).click();
-  const stage = page.locator('[data-stage-active="true"]');
-  const enabled = stage.getByRole("checkbox");
-  await expect(enabled).toBeChecked();
-  const more = stage.getByRole("button", { name: /More actions for/ });
-  await more.focus();
+test("export tabs follow the arrow keys", async ({ page }) => {
+  await openApp(page);
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Export" });
+  const image = dialog.getByRole("tab", { name: "Image" });
+  const video = dialog.getByRole("tab", { name: "Video" });
+  await image.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(video).toBeFocused();
+  await expect(video).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("ArrowLeft");
+  await expect(image).toBeFocused();
+  await expect(image).toHaveAttribute("aria-selected", "true");
+  await expect(dialog.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
+});
+
+test("Space on a step's More button opens it without turning the step off", async ({ page }) => {
+  await openApp(page);
+  await page.getByRole("button", { name: "More actions for Floyd-Steinberg" }).focus();
   await page.keyboard.press("Space");
-  await expect(more).toHaveAttribute("aria-expanded", "true");
-  await expect(enabled).toBeChecked();
+  await expect(page.getByRole("menu")).toBeVisible();
+  await expect(step(page, "Floyd-Steinberg")).toBeVisible();
 });
 
-for (const [viewport, width, height] of [
-  ["desktop", 1440, 1000],
-  ["phone", 390, 844],
-] as const) {
-  test(`${viewport} workflows meet automated WCAG checks`, async ({ page }) => {
-    test.setTimeout(90_000);
-    await page.setViewportSize({ width, height });
-    await page.goto("/?testMedia=image%3Apepper.png");
-    await page.getByText("Input - pepper.png", { exact: true }).waitFor({ state: "attached" });
-    await page.getByText("OUTPUT PENDING", { exact: true }).waitFor({ state: "hidden" });
-    for (const step of ["Source", "Compose", "Preview", "Export", "Library"]) {
-      if (step === "Library") {
-        await page.keyboard.press("Escape");
-        await page.getByRole("button", { name: "Compose", exact: true }).click();
-        await page.getByRole("button", { name: /Browse looks/ }).click();
-      } else {
-        await page.getByRole("button", { name: step, exact: true }).click();
-      }
-      const result = await new AxeBuilder({ page })
-        .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
-        .analyze();
-      expect(
-        result.violations.map(({ id, nodes }) => ({
-          id,
-          targets: nodes.map(({ target }) => target),
-        })),
-        `${viewport} ${step}`,
-      ).toEqual([]);
-    }
-  });
-}
-
-test("video telemetry remains readable without continuous live announcements", async ({ page }) => {
-  await page.goto("/?testMedia=video%3Aakiyo.mp4");
-  await expect(page.getByText("Input - akiyo.mp4", { exact: true })).toBeVisible();
-  await expect(page.getByText(/\d+\.\d+ms · \d+\.\d+ fps/)).toBeVisible();
-  const liveText = (await page.getByRole("status").allTextContents()).join(" ");
-  expect(liveText).not.toMatch(/fps/);
-  expect(liveText).toContain("AUTO");
+test("a playing video does not announce its frame rate or position", async ({ page }) => {
+  await openApp(page, "video:akiyo.mp4");
+  const live = page.locator('[role="status"], [aria-live]:not([aria-live="off"])');
+  const before = await live.allTextContents();
+  const position = page.getByRole("slider", { name: "Position" });
+  const time = await position.getAttribute("aria-valuenow");
+  await expect(position).not.toHaveAttribute("aria-valuenow", time!);
+  expect(await live.allTextContents()).toEqual(before);
 });
 
-test("audio and screensaver dialogs contain keyboard focus and restore their triggers", async ({
-  page,
-}) => {
-  await page.goto("/?testMedia=image%3Apepper.png");
-  await page.getByRole("button", { name: "Compose", exact: true }).click();
-  const audioTrigger = page.getByTitle("Open chain audio visualizer mapping");
-  await audioTrigger.click();
-  const audio = page.getByRole("dialog", { name: "Chain audio visualizer settings" });
-  await audio.locator("button").first().focus();
-  await page.keyboard.press("Shift+Tab");
-  expect(await audio.evaluate((node) => node.contains(document.activeElement))).toBe(true);
-  await page.keyboard.press("Escape");
-  await expect(audio).toBeHidden();
-  await expect(audioTrigger).toBeFocused();
-
-  await page.getByRole("button", { name: "Preview", exact: true }).click();
-  const screensaverTrigger = page.getByRole("button", { name: "Screensaver", exact: true });
-  await screensaverTrigger.click();
-  const screensaver = page.getByRole("dialog", { name: "Screensaver settings" });
-  await screensaver.locator("button").first().focus();
-  await page.keyboard.press("Shift+Tab");
-  expect(await screensaver.evaluate((node) => node.contains(document.activeElement))).toBe(true);
-  await page.keyboard.press("Escape");
-  await expect(screensaver).toBeHidden();
-  await expect(screensaverTrigger).toBeFocused();
-});
-
-for (const [viewport, width, height] of [
-  ["desktop", 1440, 1000],
-  ["phone", 390, 844],
-] as const) {
-  test(`${viewport} advanced surfaces meet automated WCAG checks`, async ({ page }) => {
-    test.setTimeout(90_000);
-    await page.setViewportSize({ width, height });
-    await page.goto("/?testMedia=image%3Apepper.png");
-    await page.getByRole("button", { name: "Compose", exact: true }).click();
-    const surfaces = [
-      ["audio", async () => page.getByTitle("Open chain audio visualizer mapping").click()],
-      [
-        "screensaver",
-        async () => {
-          await page.getByRole("button", { name: "Preview", exact: true }).click();
-          await page.getByRole("button", { name: "Screensaver", exact: true }).click();
-        },
-      ],
-      ["commands", async () => page.keyboard.press("/")],
-      [
-        "typeahead",
-        async () => {
-          await page.getByRole("button", { name: "Compose", exact: true }).click();
-          await page.getByRole("combobox", { name: "Add filter...", exact: true }).click();
-        },
-      ],
-      [
-        "confirmation",
-        async () => page.getByRole("button", { name: "Clear filter chain" }).click(),
-      ],
-    ] as const;
-    for (const [surface, open] of surfaces) {
-      await open();
-      const result = await new AxeBuilder({ page })
-        .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
-        .analyze();
-      expect(
-        result.violations.map(({ id, nodes }) => ({
-          id,
-          targets: nodes.map(({ target }) => target),
-        })),
-        `${viewport} ${surface}`,
-      ).toEqual([]);
-      await page.keyboard.press("Escape");
-    }
-  });
-}
-
-test("command palette stays above the rendered canvas and accepts pointer actions", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.goto("/?testMedia=image%3Apepper.png");
-  await page.getByRole("button", { name: "Commands…", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Command palette" });
-  await expect(dialog).toBeVisible();
-  expect(
-    await dialog.evaluate((node) => {
-      const rect = node.getBoundingClientRect();
-      return [0.1, 0.5, 0.9].every((x) =>
-        [0.1, 0.5, 0.9].every((y) =>
-          node.contains(
-            document.elementFromPoint(rect.left + rect.width * x, rect.top + rect.height * y),
-          ),
+test("every control has a name", async ({ page }) => {
+  await openApp(page);
+  const expectNamed = async (scope: Locator) => {
+    const snapshot = await scope.ariaSnapshot();
+    const unnamed = snapshot
+      .split("\n")
+      .filter((line) =>
+        /^\s*- (button|combobox|slider|spinbutton|switch|textbox|searchbox)( \[[^\]]*\])*:?$/.test(
+          line,
         ),
       );
-    }),
-  ).toBe(true);
-  await dialog.getByRole("button", { name: "Close command palette" }).click();
-  await expect(dialog).toBeHidden();
+    expect(unnamed).toEqual([]);
+  };
+  await expectNamed(page.locator("body"));
+  for (const command of ["Audio mixer", "Slideshow", "Export image or video"]) {
+    await runCommand(page, command);
+    await expectNamed(page.getByRole("dialog"));
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  }
+});
+
+test("phone controls are at least 44px tall, and dialogs fit the screen", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await openApp(page);
+  const expectTouchable = async (target: Locator) => {
+    await target.scrollIntoViewIfNeeded();
+    const { height } = (await target.boundingBox())!;
+    expect.soft(height, String(target)).toBeGreaterThanOrEqual(44);
+  };
+
+  const settings = stepSettings(page, "Floyd-Steinberg");
+  for (const target of [
+    page.getByRole("button", { name: "Menu", exact: true }),
+    page.getByRole("button", { name: "Export", exact: true }),
+    step(page, "Floyd-Steinberg"),
+    page.getByRole("button", { name: "More actions for Floyd-Steinberg" }),
+    addButton(page),
+    settings.getByRole("combobox", { name: "Scan order" }),
+    settings.getByRole("spinbutton", { name: "Temporal bleed value" }),
+    settings.getByRole("button", { name: "Extract", exact: true }),
+    settings.getByRole("button", { name: /^Color 1,/ }),
+  ]) {
+    await expectTouchable(target);
+  }
+
+  await addButton(page).click();
+  await filterSearch(page).fill("glitch");
+  await expectInViewport(filterList(page));
+  await expectTouchable(filterList(page).getByRole("option").first());
+  await page.keyboard.press("Escape");
+  await expect(filterList(page)).toHaveCount(0);
+
+  await openMenu(page);
+  await expectInViewport(menu(page));
+  await expectTouchable(menu(page).getByRole("option").first());
+  await closeMenu(page);
+
+  const dialog = page.getByRole("dialog");
+  for (const [command, primary] of [
+    ["Export image or video", "Save"],
+    ["Save chain", "Save"],
+    ["Cycle random chains", "Start"],
+    ["Slideshow", "Start"],
+    ["Audio mixer", "Clear mix"],
+  ]) {
+    await runCommand(page, command);
+    await expect(dialog).toBeVisible();
+    await expectInViewport(dialog);
+    const button = dialog.getByRole("button", { name: primary, exact: true });
+    await expectInViewport(button);
+    await expectTouchable(button);
+    await expectTouchable(dialog.getByRole("button", { name: "Close", exact: true }));
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+  }
+  await expectSteps(page, ["Floyd-Steinberg"]);
+});
+
+for (const [size, width, height] of [
+  ["1440×900", 1440, 900],
+  // 1440×1000 at 200% zoom.
+  ["200% zoom", 720, 500],
+] as const) {
+  test(`large dialogs stay reachable at ${size}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await openApp(page);
+    const dialog = page.getByRole("dialog");
+    for (const command of ["Browse looks", "Slideshow", "Audio mixer", "Export image or video"]) {
+      await runCommand(page, command);
+      await expect(dialog).toBeVisible();
+      await expectInViewport(dialog);
+      const close = dialog.getByRole("button", { name: "Close", exact: true });
+      await expectInViewport(close);
+      await close.click();
+      await expect(dialog).toHaveCount(0);
+    }
+  });
+}
+
+test("shortcuts do nothing behind an open dialog", async ({ page }) => {
+  await openApp(page);
+  await runCommand(page, "Invert");
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Export" })).toBeVisible();
+  await page.keyboard.press("/");
+  await expect(menu(page)).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+z");
+  await page.keyboard.press("Escape");
+  await expectSteps(page, ["Floyd-Steinberg", "Invert"]);
 });

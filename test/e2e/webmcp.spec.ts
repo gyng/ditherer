@@ -1,21 +1,15 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+import { expectCommandValue, menu, openApp, runCommand, stepSettings, test } from "./app";
 
-test.skip(process.env.PLAYWRIGHT_WEBMCP !== "1", "Run with PLAYWRIGHT_WEBMCP=1 and Chrome 150+");
+test.skip(process.env.PLAYWRIGHT_WEBMCP !== "1", "Run with PLAYWRIGHT_WEBMCP=1 and Chrome 159+");
 
-test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => {
-    localStorage.setItem("ditherer-onboarding-complete", "1");
-    localStorage.setItem("ditherer-workspace-layout", "docked");
-  });
-});
+const openReady = async (page: Page) => {
+  await openApp(page);
+  await expectCommandValue(page, "Settings", "WebMCP", "Ready");
+};
 
 test("discovers and drives Ditherer through the current WebMCP API", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto("/");
-
-  const badge = page.getByTestId("webmcp-badge");
-  await expect(badge).toHaveAttribute("data-phase", "ready");
-  await expect(badge).toContainText("8/8");
+  await openReady(page);
 
   const result = await page.evaluate(async () => {
     const modelContext = document.modelContext;
@@ -32,20 +26,18 @@ test("discovers and drives Ditherer through the current WebMCP API", async ({ pa
       typeof value === "string" ? (JSON.parse(value) as T) : (value as T);
 
     const filters = parseResult<{ filters: Array<{ name: string }> }>(
-      await modelContext.executeTool(
-        byName("ditherer.listFilters"),
-        JSON.stringify({ query: "Floyd-Steinberg" }),
-      ),
+      await modelContext.executeTool(byName("ditherer.listFilters"), { query: "Floyd-Steinberg" }),
     );
     const chainBefore = parseResult<{ chain: Array<{ options: Record<string, unknown> }> }>(
-      await modelContext.executeTool(byName("ditherer.getCurrentChain"), "{}"),
+      await modelContext.executeTool(byName("ditherer.getCurrentChain"), {}),
     );
-    await modelContext.executeTool(
-      byName("ditherer.setFilterOption"),
-      JSON.stringify({ index: 0, optionName: "serpentine", value: false }),
-    );
+    await modelContext.executeTool(byName("ditherer.setFilterOption"), {
+      index: 0,
+      optionName: "serpentine",
+      value: false,
+    });
     const chainAfter = parseResult<{ chain: Array<{ options: Record<string, unknown> }> }>(
-      await modelContext.executeTool(byName("ditherer.getCurrentChain"), "{}"),
+      await modelContext.executeTool(byName("ditherer.getCurrentChain"), {}),
     );
 
     return {
@@ -62,15 +54,13 @@ test("discovers and drives Ditherer through the current WebMCP API", async ({ pa
   expect(result.serpentineBefore).toBe(true);
   expect(result.serpentineAfter).toBe(false);
 
-  await page.getByRole("button", { name: "Compose", exact: true }).click();
-  const serpentineControl = page
-    .locator("#active-filter-options label")
-    .filter({ hasText: "Serpentine" })
-    .locator('input[type="checkbox"]');
-  await expect(serpentineControl).not.toBeChecked();
+  await expect(
+    stepSettings(page, "Floyd-Steinberg").getByRole("switch", { name: "Serpentine" }),
+  ).not.toBeChecked();
 
-  await badge.focus();
-  await expect(page.getByRole("tooltip")).toContainText("discover filters and presets");
+  await runCommand(page, "WebMCP");
+  await expect(menu(page)).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toContainText("8 tools are ready");
 });
 
 test("completes discovery, media, preset, and export workflows through every WebMCP tool", async ({
@@ -80,9 +70,7 @@ test("completes discovery, media, preset, and export workflows through every Web
   page.on("console", (message) => {
     if (message.type() === "error") browserErrors.push(message.text());
   });
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto("/");
-  await expect(page.getByTestId("webmcp-badge")).toHaveAttribute("data-phase", "ready");
+  await openReady(page);
 
   const workflow = page.evaluate(async () => {
     const modelContext = document.modelContext;
@@ -97,7 +85,7 @@ test("completes discovery, media, preset, and export workflows through every Web
     };
     const execute = async <T>(name: string, args: Record<string, unknown> = {}): Promise<T> => {
       try {
-        const value = await modelContext.executeTool(byName(name), JSON.stringify(args));
+        const value = await modelContext.executeTool(byName(name), args);
         return (typeof value === "string" ? JSON.parse(value) : value) as T;
       } catch (error) {
         throw new Error(`${name} failed: ${String(error)}`, { cause: error });

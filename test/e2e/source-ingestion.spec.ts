@@ -1,77 +1,296 @@
-import { expect, test } from "@playwright/test";
-import { startBrowserCoverage, writeBrowserCoverage } from "./browserCoverage";
+import { expect, type Page } from "@playwright/test";
+import {
+  choose,
+  closeMenu,
+  expectCommandValue,
+  expectDrawn,
+  expectSteps,
+  fileInput,
+  loadLook,
+  openApp,
+  original,
+  playback,
+  result,
+  runCommand,
+  setScale,
+  setSlider,
+  sharedMedia,
+  source,
+  test,
+} from "./app";
 
 test.setTimeout(60_000);
 
-test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => {
-    localStorage.setItem("ditherer-onboarding-complete", "1");
-    localStorage.setItem("ditherer-workspace-layout", "docked");
-  });
-});
+/** Fires a drop or paste holding a bundled image, renamed. */
+const transferImage = (page: Page, kind: "drop" | "paste", asset: string, name: string) =>
+  page.evaluate(
+    async ([type, file, filename]) => {
+      const bytes = await fetch(`/test-assets/image/${file}`).then((response) =>
+        response.arrayBuffer(),
+      );
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([bytes], filename, { type: "image/png" }));
+      const init = { bubbles: true, cancelable: true };
+      if (type === "drop") {
+        document
+          .querySelector("main")!
+          .dispatchEvent(new DragEvent("drop", { ...init, dataTransfer: transfer }));
+      } else {
+        window.dispatchEvent(new ClipboardEvent("paste", { ...init, clipboardData: transfer }));
+      }
+    },
+    [kind, asset, name],
+  );
 
-test("file picker, drop, paste, video controls, and copy-output ingestion work together", async ({
+const stubScreenPicker = async (page: Page) => {
+  // Stands in for the browser's picker, which a test cannot answer.
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getDisplayMedia = async () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 320;
+      canvas.height = 180;
+      const context = canvas.getContext("2d")!;
+      let frame = 0;
+      const draw = () => {
+        context.fillStyle = "#123";
+        context.fillRect(0, 0, 320, 180);
+        context.fillStyle = "#fff";
+        context.fillRect((frame++ * 5) % 320, 40, 60, 90);
+        requestAnimationFrame(draw);
+      };
+      draw();
+      const audio = new AudioContext();
+      const tone = audio.createOscillator();
+      const output = audio.createMediaStreamDestination();
+      tone.frequency.value = 80;
+      tone.connect(output);
+      tone.start();
+      const stream = canvas.captureStream(30);
+      stream.addTrack(output.stream.getAudioTracks()[0]);
+      Object.assign(window, { sharedTracks: stream.getTracks() });
+      return stream;
+    };
+  });
+};
+
+test("images open from the file picker, a drop, a paste and the current result", async ({
   page,
 }) => {
-  await startBrowserCoverage(page);
-  const pageErrors: string[] = [];
-  page.on("pageerror", (error) => pageErrors.push(error.message));
-  await page.goto("/?testMedia=image%3Apepper.png");
-  await expect(page.getByText("Input - pepper.png", { exact: true })).toBeVisible();
+  await openApp(page);
+  const chooser = page.waitForEvent("filechooser");
+  await source(page).click();
+  await (await chooser).setFiles("public/test-assets/image/lenna.png");
+  await expect(source(page)).toHaveText("lenna.png");
+  // A local file cannot be part of a shared link.
+  expect(sharedMedia(page)).toBeNull();
 
-  const fileInput = page.getByLabel("Choose an image or video file");
-  await fileInput.setInputFiles("public/test-assets/image/lenna.png");
-  await expect(page.getByText("Input - lenna.png", { exact: true })).toBeVisible();
-  expect(new URL(page.url()).searchParams.has("testMedia")).toBe(false);
+  await transferImage(page, "drop", "airplane.png", "dropped-airplane.png");
+  await expect(source(page)).toHaveText("dropped-airplane.png");
+  await transferImage(page, "paste", "goldhill.png", "pasted-goldhill.png");
+  await expect(source(page)).toHaveText("pasted-goldhill.png");
+  await expectDrawn(result(page));
 
-  const inputWindow = page
-    .getByText("Input - lenna.png", { exact: true })
-    .locator("..")
-    .locator("..");
-  await inputWindow.evaluate(async (element) => {
-    const bytes = await fetch("/test-assets/image/airplane.png").then((response) =>
-      response.arrayBuffer(),
-    );
-    const transfer = new DataTransfer();
-    transfer.items.add(new File([bytes], "dropped-airplane.png", { type: "image/png" }));
-    element.dispatchEvent(
-      new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer }),
-    );
+  await runCommand(page, "Use result as source");
+  await expect(source(page)).toHaveText("filtered-output.png");
+  await expectDrawn(original(page));
+});
+
+test("bundled files are part of the address and survive a reload", async ({ page }) => {
+  await openApp(page);
+  expect(sharedMedia(page)).toBe("image:pepper.png");
+  await runCommand(page, "Example image", "lenna.png");
+  await expect(source(page)).toHaveText("lenna.png");
+  await expect.poll(() => sharedMedia(page)).toBe("image:lenna.png");
+
+  await runCommand(page, "Example video", "akiyo.mp4");
+  await expect(source(page)).toHaveText("akiyo.mp4");
+  await expect(playback(page)).toBeVisible();
+  await expect.poll(() => sharedMedia(page)).toBe("video:akiyo.mp4");
+  await page.reload();
+  await expect(source(page)).toHaveText("akiyo.mp4");
+  await expect(playback(page)).toBeVisible();
+  expect(sharedMedia(page)).toBe("video:akiyo.mp4");
+});
+
+test("random examples never repeat the current file", async ({ page }) => {
+  await openApp(page);
+  for (const [command, kind] of [
+    ["Random example image", "image"],
+    ["Random example video", "video"],
+  ]) {
+    for (let round = 0; round < 2; round += 1) {
+      const before = await source(page).textContent();
+      await runCommand(page, command);
+      await expect(source(page)).not.toHaveText(before!);
+      await expect.poll(() => sharedMedia(page)).toMatch(new RegExp(`^${kind}:`));
+    }
+  }
+  await closeMenu(page);
+});
+
+test("new files can keep the input width, and the input can fit the screen", async ({ page }) => {
+  await openApp(page);
+  await setScale(page, "Input scale", "0.5×");
+  await runCommand(page, "Keep width for new files");
+  await closeMenu(page);
+  await fileInput(page).setInputFiles("public/test-assets/video/akiyo.mp4");
+  await expect(source(page)).toHaveText("akiyo.mp4");
+  await expectCommandValue(page, "Processing", "Input scale", "0.5×");
+
+  await runCommand(page, "Fit input to screen");
+  const stage = (await page.getByRole("main").boundingBox())!;
+  await expect
+    .poll(async () => {
+      const [width, height] = await original(page).evaluate((canvas: HTMLCanvasElement) => [
+        canvas.width,
+        canvas.height,
+      ]);
+      const fill = Math.max(width / stage.width, height / stage.height);
+      return fill > 0.8 && fill <= 1;
+    })
+    .toBe(true);
+});
+
+test("video can be played, sought, stepped, sped up and muted", async ({ page }) => {
+  await openApp(page, "video:akiyo.mp4");
+  const bar = playback(page);
+  const position = bar.getByRole("slider", { name: "Position" });
+  const time = async () => Number(await position.getAttribute("aria-valuenow"));
+
+  await bar.getByRole("button", { name: "Pause" }).click();
+  await expect(bar.getByRole("button", { name: "Play" })).toBeVisible();
+  await setSlider(position, 1, 0.01);
+  await expect(bar).toContainText("0:01 / 0:");
+  await bar.getByRole("button", { name: "Next frame" }).click();
+  await expect.poll(time).toBeGreaterThan(1);
+  const next = await time();
+  await bar.getByRole("button", { name: "Previous frame" }).click();
+  await expect.poll(time).toBeLessThan(next);
+
+  await bar.getByRole("button", { name: "Speed, 1×" }).click();
+  await page.getByRole("button", { name: "1.5×", exact: true }).click();
+  await bar.getByRole("button", { name: "Speed, 1.5×" }).click();
+  const speed = page.getByRole("textbox", { name: "Type a speed" });
+  await speed.fill("20");
+  await expect(page.getByRole("button", { name: "Set", exact: true })).toBeDisabled();
+  await speed.fill("1.3x");
+  await speed.press("Enter");
+  await expect(bar.getByRole("button", { name: "Speed, 1.3×" })).toBeVisible();
+
+  const mute = bar.getByRole("button", { name: /^(Mute|Unmute)$/ });
+  const before = await mute.getAttribute("aria-label");
+  await mute.click();
+  await expect(mute).not.toHaveAccessibleName(before!);
+
+  // Clicking the image also plays and pauses.
+  await result(page).click();
+  await expect(bar.getByRole("button", { name: "Pause" })).toBeVisible();
+  await result(page).click();
+  await expect(bar.getByRole("button", { name: "Play" })).toBeVisible();
+});
+
+test("a shared screen is filtered live, heard by the mixer, and kept as a still when stopped", async ({
+  page,
+}) => {
+  await stubScreenPicker(page);
+  await openApp(page);
+  await runCommand(page, "Capture screen or window");
+  await expect(source(page)).toHaveText("Shared screen");
+  await expect(playback(page)).toContainText("Live");
+  await expect(playback(page).getByRole("slider")).toHaveCount(0);
+  expect(sharedMedia(page)).toBeNull();
+  await expect
+    .poll(() => result(page).evaluate((canvas: HTMLCanvasElement) => canvas.width))
+    .toBe(320);
+  await expectDrawn(result(page));
+
+  await page.getByRole("button", { name: "Mixer", exact: true }).click();
+  const mixer = page.getByRole("dialog", { name: "Mixer", exact: true });
+  await choose(mixer, "Source", "The open video");
+  await expect(mixer.getByRole("status")).toHaveText("Listening to Video sound");
+  await mixer.getByRole("button", { name: "Close" }).click();
+
+  await playback(page).getByRole("button", { name: "Stop capture" }).click();
+  await expect(playback(page)).toHaveCount(0);
+  await expect(source(page)).toHaveText("Shared screen, stopped");
+  await expectDrawn(result(page));
+  expect(
+    await page.evaluate(() =>
+      (window as unknown as { sharedTracks: MediaStreamTrack[] }).sharedTracks.map(
+        (track) => track.readyState,
+      ),
+    ),
+  ).toEqual(["ended", "ended"]);
+});
+
+test("a shared look with several filters draws as soon as its image opens", async ({ page }) => {
+  await openApp(page);
+  await loadLook(page, "Amber Terminal");
+  const link = page.url();
+  // The first pass used to race the image onto the canvas, and lose about half the time.
+  for (let visit = 0; visit < 4; visit += 1) {
+    await page.goto("about:blank");
+    await page.goto(link);
+    await expectDrawn(result(page));
+  }
+});
+
+test("a capture replaced before its first frame stops sharing", async ({ page }) => {
+  await stubScreenPicker(page);
+  await openApp(page);
+  // Holds back the capture's video, as a slow start would.
+  await page.evaluate(() => {
+    Object.defineProperty(HTMLMediaElement.prototype, "srcObject", {
+      configurable: true,
+      get() {
+        return (this as { held?: MediaStream }).held ?? null;
+      },
+      set(value) {
+        (this as { held?: MediaStream }).held = value;
+      },
+    });
   });
-  await expect(page.getByText("Input - dropped-airplane.png", { exact: true })).toBeVisible();
-
-  await page.evaluate(async () => {
-    const bytes = await fetch("/test-assets/image/goldhill.png").then((response) =>
-      response.arrayBuffer(),
+  await runCommand(page, "Capture screen or window");
+  const states = () =>
+    page.evaluate(() =>
+      (window as unknown as { sharedTracks?: MediaStreamTrack[] }).sharedTracks?.map(
+        (track) => track.readyState,
+      ),
     );
-    const transfer = new DataTransfer();
-    transfer.items.add(new File([bytes], "pasted-goldhill.png", { type: "image/png" }));
-    window.dispatchEvent(
-      new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: transfer }),
-    );
-  });
-  await expect(page.getByText("Input - pasted-goldhill.png", { exact: true })).toBeVisible();
+  await expect.poll(states).toEqual(["live", "live"]);
+  await fileInput(page).setInputFiles("public/test-assets/image/lenna.png");
+  await expect(source(page)).toHaveText("lenna.png");
+  await expect.poll(states).toEqual(["ended", "ended"]);
+});
 
-  await page.getByRole("button", { name: "Preview", exact: true }).click();
-  await page.getByRole("button", { name: "<< Copy output to input" }).click();
-  await expect(page.getByText("Input - filtered-output.png", { exact: true })).toBeVisible();
+test("a project file and a picture from another page can be dropped", async ({ page }) => {
+  await openApp(page);
+  // A native drag of the picture is stopped, and must not count as one that is still going on.
+  await result(page).dispatchEvent("dragstart");
+  const drop = (kind: "json" | "other" | "picture") =>
+    page.evaluate(async (what) => {
+      const transfer = new DataTransfer();
+      if (what === "picture") {
+        const src = new URL("/test-assets/image/airplane.png", location.href).href;
+        transfer.setData("text/uri-list", "https://example.com/a-page");
+        transfer.setData("text/html", `<a href="https://example.com"><img src="${src}"></a>`);
+      } else {
+        const chain = [{ id: "a", n: "Invert", d: "Invert" }];
+        const text = { json: JSON.stringify({ v: 2, chain }), other: "{}" }[what];
+        transfer.items.add(new File([text], "project.json", { type: "application/json" }));
+      }
+      document
+        .querySelector('[data-part="stage"]')!
+        .dispatchEvent(
+          new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer }),
+        );
+    }, kind);
 
-  await page.getByRole("button", { name: "Source", exact: true }).click();
-  const inputScale = page.getByRole("slider", { name: "Input Scale" });
-  await inputScale.fill("0.5");
-  await page.getByRole("checkbox", { name: /Fix input width/ }).check();
-  await fileInput.setInputFiles("public/test-assets/video/akiyo.mp4");
-  await expect(page.getByText("Input - akiyo.mp4", { exact: true })).toBeVisible();
-  await expect(inputScale).toHaveValue("0.5");
-
-  await page.getByRole("button", { name: /^(▶ Play|⏸ Pause)$/ }).click();
-  const position = page.getByRole("slider", { name: "Video position" });
-  await position.fill("1");
-  await expect(position).toHaveValue("1");
-  await page.getByRole("slider", { name: /Rate 1\.00x/ }).fill("1.5");
-  await page.getByRole("checkbox", { name: "Mute" }).check();
-  await page.getByTitle("Step forward by roughly one frame").click();
-  await page.getByRole("button", { name: /^(▶ Play|⏸ Pause)$/ }).click();
-  expect(pageErrors).toEqual([]);
-  await writeBrowserCoverage(page, "source-ingestion");
+  await drop("json");
+  await expectSteps(page, ["Invert"]);
+  await drop("other");
+  await expect(page.getByText("That file is not a Ditherer project")).toBeVisible();
+  await expectSteps(page, ["Invert"]);
+  await drop("picture");
+  await expect(source(page)).toHaveText("airplane.png");
 });

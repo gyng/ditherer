@@ -1,134 +1,184 @@
-import { expect, test, type Page } from "@playwright/test";
-import { startBrowserCoverage, writeBrowserCoverage } from "./browserCoverage";
+import { expect, type Page } from "@playwright/test";
+import {
+  canvasPixels,
+  choose,
+  expectSteps,
+  openApp,
+  openReplace,
+  pickFilter,
+  result,
+  setSlider,
+  stepSettings,
+  test,
+  installClock,
+} from "./app";
 
 test.setTimeout(60_000);
 
-test.beforeEach(async ({ page }) => {
-  await startBrowserCoverage(page);
-  await page.addInitScript(() => {
-    localStorage.setItem("ditherer-onboarding-complete", "1");
-    localStorage.setItem("ditherer-workspace-layout", "docked");
-  });
-});
-
-const replaceActiveFilter = async (page: Page, name: string) => {
-  await page.getByRole("button", { name: "Compose", exact: true }).click();
-  await page.getByTitle("Click to search and replace filter").click();
-  const search = page.getByRole("combobox", { name: "Search filters" });
-  await search.fill(name);
-  const result = page.getByTestId("filter-typeahead-item").filter({ hasText: name }).first();
-  await expect(result).toBeVisible();
-  await result.click();
-  await page.getByRole("button", { name: "Compose", exact: true }).click();
-  await expect(page.getByLabel("Active filter parameters")).toContainText(name);
+/** Opens the app with one step and returns its settings. */
+const openSettings = async (page: Page, name: string) => {
+  await openApp(page);
+  if (name !== "Floyd-Steinberg") {
+    await openReplace(page, "Floyd-Steinberg");
+    await pickFilter(page, name);
+  }
+  await expectSteps(page, [name]);
+  return stepSettings(page, name);
 };
 
-test("generated filter inputs validate, reveal dependencies, reset, and persist edits", async ({
+test("choices reveal the settings that depend on them", async ({ page }) => {
+  const settings = await openSettings(page, "Floyd-Steinberg");
+  await expect(settings.getByRole("combobox", { name: "Row alternation" })).toBeVisible();
+  await choose(settings, "Scan order", "Hilbert Curve");
+  await expect(settings.getByRole("switch", { name: "Serpentine" })).toHaveCount(0);
+  await expect(settings.getByRole("combobox", { name: "Error strategy" })).toBeVisible();
+  await choose(settings, "Scan order", "Horizontal");
+  await expect(settings.getByRole("switch", { name: "Serpentine" })).toBeVisible();
+});
+
+test("a number can be typed, slid, limited to its range, explained and reset", async ({ page }) => {
+  const settings = await openSettings(page, "Floyd-Steinberg");
+  const value = settings.getByRole("spinbutton", { name: "Temporal bleed value" });
+  const slider = settings.getByRole("slider", { name: "Temporal bleed" });
+  await expect(value).toHaveValue("0");
+  await setSlider(slider, 0.5, 0.05);
+  await expect(value).toHaveValue("0.5");
+
+  await value.fill("2");
+  await value.press("Enter");
+  await expect(value).toHaveValue("1");
+  await expect(slider).toHaveAttribute("aria-valuenow", "1");
+  await value.fill("0.3");
+  await value.press("Escape");
+  await expect(value).toHaveValue("1");
+
+  await settings.getByRole("button", { name: "Temporal bleed", exact: true }).click();
+  const about = page.getByRole("dialog", { name: "About Temporal bleed" });
+  await expect(about).toContainText("Carry quantization error across frames");
+  await about.getByRole("button", { name: "Reset Temporal bleed" }).click();
+  await expect(value).toHaveValue("0");
+});
+
+test("a palette can be chosen, edited, extracted, imported, saved, exported and deleted", async ({
   page,
 }) => {
-  const pageErrors: string[] = [];
-  page.on("pageerror", (error) => pageErrors.push(error.message));
-  await page.goto("/?testMedia=image%3Apepper.png");
-  await page.getByRole("button", { name: "Compose", exact: true }).click();
+  const settings = await openSettings(page, "Floyd-Steinberg");
+  const colors = settings.getByRole("button", { name: /^Color \d+,/ });
+  const theme = settings.getByRole("button", { name: /^Palette theme,/ });
+  const action = (name: string) => settings.getByRole("button", { name, exact: true });
 
-  const inspector = page.getByLabel("Active filter parameters");
-  const scanOrder = inspector.getByRole("combobox", { name: "Scan Order" });
-  await expect(scanOrder).toBeVisible();
-  await expect(inspector.getByRole("combobox", { name: "Row Alternation" })).toBeVisible();
-  await scanOrder.selectOption({ label: "Hilbert Curve" });
-  await expect(inspector.getByRole("checkbox", { name: "Serpentine" })).toBeHidden();
-  await expect(inspector.getByRole("combobox", { name: "Error Strategy" })).toBeVisible();
-  await scanOrder.selectOption({ label: "Horizontal" });
+  await choose(settings, "Palette", "Nearest");
+  await expect(colors).toHaveCount(0);
+  await choose(settings, "Palette", "User/Adaptive");
 
-  const temporalBleed = inspector.getByRole("spinbutton", { name: "Temporal Bleed value" });
-  await temporalBleed.fill("2");
-  await expect(temporalBleed).toHaveAttribute("aria-invalid", "true");
-  await temporalBleed.press("Enter");
-  await expect(temporalBleed).toHaveValue("1");
-  const resetTemporalBleed = inspector.getByRole("button", {
-    name: "Reset Temporal Bleed to default",
+  await theme.click();
+  const themes = page.getByRole("dialog", { name: "Palette theme" });
+  await themes.getByRole("combobox").fill("gameboy");
+  await themes.getByRole("option", { name: "GAMEBOY", exact: true }).first().click();
+  await expect(theme).toHaveText("GAMEBOY");
+  const size = await colors.count();
+  expect(size).toBeGreaterThan(1);
+  const more = async (name: string) => {
+    await action("Palette actions").click();
+    await page.getByRole("menuitem", { name, exact: true }).click();
+  };
+  await more("Favorite");
+  await action("Palette actions").click();
+  await expect(page.getByRole("menuitem", { name: "Unfavorite" })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await action("Add color").click();
+  await page.getByRole("button", { name: "Add to palette" }).click();
+  await expect(colors).toHaveCount(size + 1);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Add to palette" })).toHaveCount(0);
+  await colors.last().press("Delete");
+  await expect(colors).toHaveCount(size);
+  await colors.first().click();
+  await action("Remove").click();
+  await expect(colors).toHaveCount(size - 1);
+
+  await action("Extract").click();
+  const extract = page.getByRole("dialog", { name: "Extract from image" });
+  await extract.getByRole("spinbutton", { name: "Number of colors" }).fill("4");
+  await extract.getByRole("button", { name: "Extract from image" }).click();
+  await expect(colors).toHaveCount(4);
+
+  await action("Import").click();
+  const importer = page.getByRole("dialog", { name: "Import palette" });
+  const json = importer.getByRole("textbox", { name: "Palette JSON" });
+  await json.fill("[1, 2]");
+  await importer.getByRole("button", { name: "Import", exact: true }).click();
+  await expect(importer.getByRole("alert")).toContainText("Not a palette");
+  await json.fill("[[1,2,3,255],[250,251,252,255]]");
+  await importer.getByRole("button", { name: "Import", exact: true }).click();
+  await expect(importer).toHaveCount(0);
+  await expect(colors).toHaveCount(2);
+
+  const download = page.waitForEvent("download");
+  await more("Export");
+  expect((await download).suggestedFilename()).toBe("palette.json");
+
+  await more("Save");
+  const saver = page.getByRole("dialog", { name: "Save palette" });
+  await saver.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(saver.getByRole("alert")).toContainText("Enter a name");
+  await saver.getByRole("textbox", { name: "Palette name" }).fill("Dogfood");
+  await saver.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(saver).toHaveCount(0);
+  await expect(theme).toHaveText("Dogfood");
+  await more("Delete");
+  await expect(theme).toHaveText("Custom");
+  await expect(colors).toHaveCount(2);
+});
+
+for (const { filter, setting, text } of [
+  { filter: "ASCII", setting: "Background", text: "navy" },
+  { filter: "Program", setting: "Program", text: "r = 255 - r; g = 255 - g; b = 255 - b;" },
+]) {
+  test(`${filter} text can be edited and reset`, async ({ page }) => {
+    const settings = await openSettings(page, filter);
+    const field = settings.getByRole("textbox", { name: setting, exact: true });
+    const initial = await field.inputValue();
+    await field.fill(text);
+    await expect(field).toHaveValue(text);
+    await settings.getByRole("button", { name: setting, exact: true }).click();
+    await page.getByRole("button", { name: `Reset ${setting}` }).click();
+    await expect(field).toHaveValue(initial);
   });
-  await expect(resetTemporalBleed).toBeEnabled();
-  await resetTemporalBleed.click();
-  await expect(temporalBleed).toHaveValue("0");
-  await inspector.getByLabel("Help for Temporal Bleed").click();
-  await expect(
-    inspector.getByRole("note").filter({ hasText: "Carry quantization error across frames" }),
-  ).toBeVisible();
+}
 
-  const palette = inspector.getByRole("combobox", { name: "palette", exact: true });
-  await palette.selectOption("User/Adaptive");
-  await expect(inspector.getByRole("combobox", { name: "Palette theme" })).toBeVisible();
-  await inspector.getByRole("combobox", { name: "Palette theme" }).selectOption("GAMEBOY");
-  const paletteColors = inspector.getByRole("button", { name: /Remove palette color/ });
-  const initialPaletteSize = await paletteColors.count();
-  await expect(paletteColors.first()).toBeVisible();
-  await inspector.getByRole("button", { name: "Add GAMEBOY to favorite palettes" }).click();
-  await expect(
-    inspector.getByRole("button", { name: "Remove GAMEBOY from favorite palettes" }),
-  ).toHaveAttribute("aria-pressed", "true");
-  await inspector.getByRole("button", { name: /Add color/ }).click();
-  await inspector.getByRole("button", { name: /Add to palette/ }).click();
-  await expect(paletteColors).toHaveCount(initialPaletteSize + 1);
-  await paletteColors.last().press(" ");
-  await expect(paletteColors).toHaveCount(initialPaletteSize);
+test("a curve can be edited, inverted and reset", async ({ page }) => {
+  const settings = await openSettings(page, "Curves");
+  const points = settings.getByRole("textbox", { name: "Points points" });
+  const initial = await points.inputValue();
+  await settings.getByRole("button", { name: "Invert", exact: true }).click();
+  await expect(points).not.toHaveValue(initial);
+  await settings.getByRole("button", { name: "Points", exact: true }).click();
+  await page.getByRole("button", { name: "Reset Points" }).click();
+  await expect(points).toHaveValue(initial);
+  await settings.getByRole("img", { name: /curve/ }).click({ position: { x: 60, y: 60 } });
+  await expect(points).not.toHaveValue(initial);
+});
 
-  const extractDisclosure = inspector.getByRole("button", { name: /Extract from input/ });
-  await extractDisclosure.click();
-  await expect(extractDisclosure).toHaveAttribute("aria-expanded", "true");
-  await inspector.getByRole("button", { name: /Extract$/ }).click();
-  const extractDialog = page.getByRole("dialog", { name: "Number of colors to extract" });
-  await extractDialog.getByRole("textbox").fill("4");
-  await extractDialog.getByRole("button", { name: "OK" }).click();
-  await expect(paletteColors).toHaveCount(4);
+test("a threshold map is shown in its dropdown, and animation can be played", async ({ page }) => {
+  await installClock(page);
+  const settings = await openSettings(page, "Ordered");
+  const pattern = settings.getByRole("combobox", { name: "Threshold map" }).locator("canvas");
+  const before = await canvasPixels(pattern);
+  await choose(settings, "Threshold map", "Blue Noise 16×16");
+  await expect.poll(() => canvasPixels(pattern)).not.toBe(before);
 
-  await inspector.getByRole("button", { name: /Import palette/ }).click();
-  const importPalette = page.getByRole("dialog", { name: "Paste theme JSON" });
-  await importPalette.getByRole("textbox").fill("[[0,0,0,255],[255,255,255,255]]");
-  await importPalette.getByRole("button", { name: "OK" }).click();
-  await expect(paletteColors).toHaveCount(2);
-  const paletteDownload = page.waitForEvent("download");
-  await inspector.getByRole("button", { name: /Export$/ }).click();
-  await expect((await paletteDownload).suggestedFilename()).toBe("palette.json");
-  await inspector.getByRole("button", { name: /Save locally/ }).click();
-  const savePalette = page.getByRole("dialog", { name: "Save current palette as" });
-  await savePalette.getByRole("textbox").fill("Dogfood Palette");
-  await savePalette.getByRole("button", { name: "OK" }).click();
-  await expect(inspector.getByRole("combobox", { name: "Palette theme" })).toHaveValue(
-    "🎨 Dogfood Palette",
-  );
-  await inspector.getByRole("button", { name: /Delete$/ }).click();
-
-  await replaceActiveFilter(page, "ASCII");
-  const background = inspector.getByRole("textbox", { name: "Background" });
-  await background.fill("navy");
-  await expect(background).toHaveValue("navy");
-  await inspector.getByRole("button", { name: "Reset Background to default" }).click();
-  await expect(background).toHaveValue("black");
-
-  await replaceActiveFilter(page, "Program");
-  const program = inspector.getByRole("textbox", { name: "Program" });
-  await program.fill("r = 255 - r; g = 255 - g; b = 255 - b;");
-  await expect(program).toHaveValue("r = 255 - r; g = 255 - g; b = 255 - b;");
-  await inspector.getByRole("button", { name: "Reset Program to default" }).click();
-  await expect(program).toContainText("Eval'd JS");
-
-  await replaceActiveFilter(page, "Curves");
-  const curveJson = inspector.getByRole("textbox", { name: "Points control points JSON" });
-  const defaultCurve = await curveJson.inputValue();
-  await inspector.getByRole("button", { name: "Invert" }).click();
-  await expect(curveJson).not.toHaveValue(defaultCurve);
-  await inspector.getByRole("button", { name: "Reset", exact: true }).click();
-  await expect(curveJson).toHaveValue(defaultCurve);
-
-  await replaceActiveFilter(page, "Ordered");
-  const thresholdMap = inspector.getByRole("combobox", { name: "Threshold Map" });
-  const preview = inspector.locator("canvas[aria-label*='levels']");
-  const before = await preview.getAttribute("aria-label");
-  await thresholdMap.selectOption({ label: "Blue Noise 16×16" });
-  await expect(preview).not.toHaveAttribute("aria-label", before ?? "");
-  await expect(inspector.getByRole("button", { name: "Play / Stop" })).toBeVisible();
-
-  expect(pageErrors).toEqual([]);
-  await writeBrowserCoverage(page, "control-inputs");
+  await setSlider(settings.getByRole("slider", { name: "Temporal phases" }), 4);
+  const play = settings.getByRole("switch", { name: "Animate", exact: true });
+  const changes = async () => {
+    const frame = await canvasPixels(result(page));
+    await page.clock.runFor(500);
+    return (await canvasPixels(result(page))) !== frame;
+  };
+  await expect.poll(changes).toBe(false);
+  await play.click();
+  await expect.poll(changes).toBe(true);
+  await play.click();
+  await expect.poll(changes).toBe(false);
 });

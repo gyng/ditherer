@@ -6,44 +6,26 @@ import reports from "istanbul-reports";
 
 const root = process.cwd();
 const unitCoveragePath = path.join(root, "coverage/coverage-final.json");
-const browserCoveragePaths = [
-  ".browser-coverage/app-advanced.json",
-  ".browser-coverage/app-boundaries.json",
-  ".browser-coverage/app-workflow.json",
-  ".browser-coverage/audio-inputs.json",
-  ".browser-coverage/control-inputs.json",
-  ".browser-coverage/export-artifacts-contact.json",
-  ".browser-coverage/export-artifacts-gif.json",
-  ".browser-coverage/export-artifacts-image.json",
-  ".browser-coverage/export-artifacts-sequence.json",
-  ".browser-coverage/export-artifacts-video.json",
-  ".browser-coverage/gl-smoke.json",
-  ".browser-coverage/library-discovery.json",
-  ".browser-coverage/project-state.json",
-  ".browser-coverage/resilience-no-gl.json",
-  ".browser-coverage/resilience-recovery.json",
-  ".browser-coverage/resilience-source-replacement.json",
-  ".browser-coverage/source-ingestion.json",
-  ".browser-coverage/test-media-share.json",
-  ".browser-coverage/ux-onboarding.json",
-  ".browser-coverage/ux-filter-typeahead.json",
-  ".browser-coverage/ux-workbench-desktop.json",
-  ".browser-coverage/ux-workbench-mobile.json",
-  ".browser-coverage/ux-workbench-desktop-modals.json",
-  ".browser-coverage/ux-workbench-mobile-library.json",
-  ".browser-coverage/vj-mode.json",
-  ".browser-coverage/wasm-smoke.json",
-  ".browser-coverage/workspace-layout.json",
-];
-
-// The accessibility suite writes one coverage artifact per task/viewport.
-const accessibilityArtifacts = (await readdir(path.join(root, ".browser-coverage"))).filter(
-  (file) => file.startsWith("accessibility-") && file.endsWith(".json"),
+const artifacts = (await readdir(path.join(root, ".browser-coverage"))).filter((file) =>
+  file.endsWith(".json"),
 );
-if (accessibilityArtifacts.length < 10) {
-  throw new Error("Missing accessibility browser coverage artifacts");
+const browserCoveragePaths = artifacts.map((file) => `.browser-coverage/${file}`);
+
+// Specs name their artifacts after themselves. These have none: nc-parity only
+// compares shader output, nc-bench and webmcp are opt-in, and library-package
+// runs against another app.
+const withoutCoverage = ["library-package", "nc-bench", "nc-parity", "webmcp"];
+const specs = (await readdir(path.join(root, "test/e2e")))
+  .filter((file) => file.endsWith(".spec.ts"))
+  .map((file) => file.replace(".spec.ts", ""))
+  .filter((spec) => !withoutCoverage.includes(spec));
+const missing = specs.filter((spec) => {
+  const name = spec.replaceAll(".", "-");
+  return !artifacts.some((file) => file === `${name}.json` || file.startsWith(`${name}-`));
+});
+if (missing.length > 0) {
+  throw new Error(`Missing browser coverage artifacts from: ${missing.join(", ")}`);
 }
-browserCoveragePaths.push(...accessibilityArtifacts.map((file) => `.browser-coverage/${file}`));
 
 const readCoverage = async (filePath) =>
   JSON.parse(await readFile(path.join(root, filePath), "utf8"));

@@ -1,0 +1,249 @@
+import { expect, type Page } from "@playwright/test";
+import {
+  addButton,
+  closeMenu,
+  commandRow,
+  DESKTOP,
+  expectAccessible,
+  expectDrawn,
+  expectNoSidewaysScroll,
+  expectSteps,
+  filterSearch,
+  menu,
+  menuSearch,
+  openApp,
+  openMenu,
+  original,
+  PHONE,
+  result,
+  runCommand,
+  source,
+  test,
+} from "./app";
+
+const html = "html";
+
+const pickTheme = async (page: Page, label: string) => {
+  await runCommand(page, "Theme");
+  const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+  await settings.getByRole("radio", { name: label, exact: true }).check();
+  await settings.getByRole("button", { name: "Close" }).click();
+  await expect(settings).toHaveCount(0);
+};
+
+test.describe("themes", () => {
+  for (const [label, theme, skin] of [
+    ["Windows 98 Classic", "default", "win98"],
+    ["Windows XP", "xp", "xp"],
+    ["Windows 7 Aero", "aero", "aero"],
+    ["Aqua Blue", "aqua-blue", "aqua"],
+    ["Solarized Dark", "dark-solarized", "modern"],
+  ]) {
+    test(`${label} keeps the same layout and survives a reload`, async ({ page }) => {
+      await openApp(page);
+      await expect(page.locator(html)).toHaveAttribute("data-skin", "modern");
+      await runCommand(page, "Clear chain");
+      await runCommand(page, "Invert");
+      await expectSteps(page, ["Invert"]);
+      const shell = await page.locator("body").ariaSnapshot();
+
+      const expectSameLayout = async () => {
+        await expect(page.locator(html)).toHaveAttribute("data-skin", skin);
+        await expect(page.locator(html)).toHaveAttribute("data-theme", theme);
+        expect(await page.locator("body").ariaSnapshot()).toBe(shell);
+        const stage = (await page.getByRole("main").boundingBox())!;
+        const column = (await page.getByRole("complementary").boundingBox())!;
+        const line = (await page.getByRole("contentinfo").boundingBox())!;
+        expect(stage.x + stage.width).toBeLessThanOrEqual(column.x);
+        expect(stage.y + stage.height).toBeLessThanOrEqual(line.y);
+        expect(column.y + column.height).toBeLessThanOrEqual(line.y);
+        await expect(result(page)).toBeInViewport();
+        await expectDrawn(result(page));
+        await expectDrawn(original(page));
+      };
+
+      await pickTheme(page, label);
+      await expectSameLayout();
+
+      await page.reload();
+      await expect(source(page)).toHaveText("pepper.png");
+      await expectDrawn(result(page));
+      await expect(page.locator("#boot")).toHaveCount(0);
+      await expectSameLayout();
+
+      await pickTheme(page, "System");
+      await expect(page.locator(html)).toHaveAttribute("data-skin", "modern");
+      await expectDrawn(result(page));
+    });
+  }
+});
+
+test.describe("menu", () => {
+  test("opens from the keyboard, but not while typing", async ({ page }) => {
+    await openApp(page);
+    for (const shortcut of ["/", "Control+k"]) {
+      await page.keyboard.press(shortcut);
+      await expect(menuSearch(page)).toBeFocused();
+      await closeMenu(page);
+      await expect(page.getByRole("button", { name: "Menu", exact: true })).toBeFocused();
+    }
+    await addButton(page).click();
+    await filterSearch(page).press("/");
+    await expect(filterSearch(page)).toHaveValue("/");
+    await expect(menu(page)).toHaveCount(0);
+  });
+
+  test("can be browsed by group, and searched, with the keyboard alone", async ({ page }) => {
+    await openApp(page);
+    await page.keyboard.press("/");
+    await expect(menu(page).getByRole("option")).toHaveText([
+      "Looks",
+      "Source",
+      "Processing",
+      "View",
+      "Audio",
+      "Slideshow",
+      "Share",
+      "Settings",
+    ]);
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await expect(menu(page).getByRole("option", { name: /^Example image/ })).toBeVisible();
+    await page.keyboard.press("Backspace");
+    await expect(menu(page).getByRole("option", { name: "Looks", exact: true })).toBeVisible();
+
+    await menuSearch(page).fill("no command can match this");
+    await expect(menu(page)).toContainText("Nothing matches");
+
+    await menuSearch(page).fill("invert");
+    await page.keyboard.press("Enter");
+    await expect(menu(page)).toHaveCount(0);
+    await expectSteps(page, ["Floyd-Steinberg", "Invert"]);
+  });
+
+  test("stays above the image and takes pointer input", async ({ page }) => {
+    await openApp(page);
+    await openMenu(page);
+    const covered = await menu(page).evaluate((node) => {
+      const { left, top, width, height } = node.getBoundingClientRect();
+      return [0.1, 0.5, 0.9].flatMap((x) =>
+        [0.1, 0.5, 0.9].filter(
+          (y) => !node.contains(document.elementFromPoint(left + width * x, top + height * y)),
+        ),
+      );
+    });
+    expect(covered).toEqual([]);
+  });
+
+  test("shows whether WebMCP is available and how to turn it on", async ({ page }) => {
+    await page.addInitScript(() => {
+      for (const target of [Document.prototype, Navigator.prototype]) {
+        Object.defineProperty(target, "modelContext", { value: undefined, configurable: true });
+      }
+    });
+    await openApp(page);
+    await expect(await commandRow(page, "Settings", "WebMCP")).toContainText("Unavailable");
+    await runCommand(page, "WebMCP");
+    await expect(page.getByRole("dialog", { name: "WebMCP" })).toContainText(
+      "chrome://flags/#enable-webmcp-testing",
+    );
+  });
+});
+
+test.describe("automated WCAG checks", () => {
+  test.setTimeout(90_000);
+
+  const themes = [
+    ["modern-light", ["Browse looks", "Audio mixer", "Slideshow", "Save chain"]],
+    ["modern-dark", ["Browse looks", "Audio mixer", "Slideshow", "Save chain"]],
+    ["default", []],
+    ["aqua-blue", []],
+    ["dark-grey", ["Theme"]],
+    ["dark-gruvbox", ["Theme"]],
+    ["light-solarized", ["Theme"]],
+    ["xp", []],
+    ["aero", []],
+  ] as const;
+
+  for (const [theme, extraDialogs] of themes) {
+    for (const [device, viewport] of [
+      ["desktop", DESKTOP],
+      ["phone", PHONE],
+    ] as const) {
+      test(`${theme} on ${device}`, async ({ page }) => {
+        await page.addInitScript(
+          (value) => localStorage.setItem("ditherer-theme", value),
+          theme as string,
+        );
+        await page.setViewportSize(viewport);
+        await openApp(page);
+        const check = async (screen: string) => {
+          await expectAccessible(page, screen);
+          await expectNoSidewaysScroll(page, screen);
+        };
+        await check("main");
+        await openMenu(page);
+        await check("menu");
+        await closeMenu(page);
+        for (const command of ["Export image or video", ...extraDialogs]) {
+          await runCommand(page, command);
+          await expect(page.getByRole("dialog")).toBeVisible();
+          await check(command);
+          await page.keyboard.press("Escape");
+          await expect(page.getByRole("dialog")).toHaveCount(0);
+        }
+        if (extraDialogs.length > 0) {
+          await addButton(page).click();
+          await expect(filterSearch(page)).toBeFocused();
+          await check("filter list");
+        }
+      });
+    }
+  }
+});
+
+test("a new look dithers in, unless motion is reduced", async ({ page }) => {
+  await openApp(page);
+  await expectDrawn(result(page));
+  // The cover has a width only while it dissolves. It starts as the old picture and gets holes.
+  await page.evaluate(() => {
+    const output = document.querySelector<HTMLCanvasElement>('canvas[aria-label="Result"]')!;
+    const cover = output.nextElementSibling as HTMLCanvasElement;
+    const old = output.toDataURL();
+    const seen = Object.assign(window, { covers: 0, startsAsOld: false, sawHoles: false });
+    const look = () => {
+      if (cover.width === 0) return;
+      const { data } = cover.getContext("2d")!.getImageData(0, 0, cover.width, cover.height);
+      let clear = 0;
+      for (let i = 3; i < data.length; i += 4) if (data[i] === 0) clear += 1;
+      if (clear > 0 && clear < data.length / 4) seen.sawHoles = true;
+      requestAnimationFrame(look);
+    };
+    new MutationObserver(() => {
+      if (cover.width === 0) return;
+      seen.covers += 1;
+      if (seen.covers > 1) return;
+      seen.startsAsOld = cover.toDataURL() === old;
+      look();
+    }).observe(cover, { attributes: true });
+  });
+  const seen = (key: string) =>
+    page.evaluate((name) => (window as unknown as Record<string, unknown>)[name], key);
+  const covers = () => seen("covers");
+  const cover = page.locator('canvas[aria-label="Result"] + canvas');
+
+  await runCommand(page, "Random look");
+  await expect.poll(covers).toBeGreaterThan(0);
+  await expect(cover).toHaveJSProperty("width", 0);
+  expect(await seen("startsAsOld")).toBe(true);
+  expect(await seen("sawHoles")).toBe(true);
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const before = await covers();
+  const drawn = await result(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+  await runCommand(page, "Random look");
+  await expect
+    .poll(() => result(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL()))
+    .not.toBe(drawn);
+  expect(await covers()).toBe(before);
+});

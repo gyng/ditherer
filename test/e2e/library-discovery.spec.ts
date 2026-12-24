@@ -1,90 +1,111 @@
-import { expect, test } from "@playwright/test";
-import { startBrowserCoverage, writeBrowserCoverage } from "./browserCoverage";
+import { expect, type Page } from "@playwright/test";
+import {
+  choose,
+  expectDrawn,
+  expectSteps,
+  openApp,
+  runCommand,
+  stepAction,
+  stepSettings,
+  test,
+} from "./app";
 
 test.setTimeout(60_000);
 
-test.beforeEach(async ({ page }) => {
-  await startBrowserCoverage(page);
-  await page.addInitScript(() => {
-    localStorage.setItem("ditherer-onboarding-complete", "1");
-    localStorage.setItem("ditherer-workspace-layout", "docked");
-  });
+const openLooks = async (page: Page) => {
+  await runCommand(page, "Browse looks");
+  const looks = page.getByRole("dialog", { name: "Looks", exact: true });
+  const search = looks.getByRole("searchbox", { name: "Search looks and filters" });
+  await expect(search).toBeFocused();
+  return {
+    looks,
+    search,
+    details: looks.getByRole("region", { name: "Details" }),
+    show: (view: "Looks" | "Filters") =>
+      looks
+        .getByRole("group", { name: "Show" })
+        .getByRole("button", { name: view, exact: true })
+        .click(),
+    category: (name: string) =>
+      looks.getByRole("group", { name: "Category" }).getByRole("button", { name, exact: true }),
+    item: (name: string) => looks.getByRole("option", { name, exact: true }),
+  };
+};
+
+test("a look can be found by category or search, previewed and used", async ({ page }) => {
+  await openApp(page);
+  const { looks, search, details, category, item } = await openLooks(page);
+  await category("Dithering").click();
+  await expect(category("Dithering")).toHaveAttribute("aria-pressed", "true");
+  await expect(item("Gameboy Screen")).toBeVisible();
+
+  await search.fill("nothing is called this");
+  await expect(looks.getByRole("status")).toContainText("No looks match");
+  await search.fill("Gameboy Screen");
+  await item("Gameboy Screen").click();
+  await expect(details.getByRole("list", { name: "Filters" }).getByRole("listitem")).toHaveText([
+    "Ordered (Gameboy)",
+    "Scanline",
+    "Vignette",
+  ]);
+  await expectDrawn(details.getByRole("img", { name: "Preview of Gameboy Screen" }));
+  await details.getByRole("button", { name: "Use look" }).click();
+  await expect(looks).toHaveCount(0);
+  await expectSteps(page, ["Ordered (Gameboy)", "Scanline", "Vignette"]);
 });
 
-test("library filters, capabilities, favorites, live options, and presets stay connected", async ({
-  page,
-}) => {
-  const pageErrors: string[] = [];
-  page.on("pageerror", (error) => pageErrors.push(error.message));
-  await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.goto("/?testMedia=image%3Apepper.png");
-  await page.getByRole("button", { name: "Compose", exact: true }).click();
-  await page.getByRole("button", { name: "Open filter and preset library" }).click();
+test("looks can be searched, moved through and used with the keyboard", async ({ page }) => {
+  await openApp(page);
+  const { looks, search, item } = await openLooks(page);
+  await search.fill("Gameboy Screen");
+  await expect(item("Amber Terminal")).toHaveCount(0);
+  await search.press("ArrowDown");
+  await expect(item("Gameboy Screen")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(looks).toHaveCount(0);
+  await expectSteps(page, ["Ordered (Gameboy)", "Scanline", "Vignette"]);
+});
 
-  const dialog = page.getByTestId("filter-library-dialog");
-  const filterList = page.getByTestId("filter-library-list");
-  await expect(dialog.getByRole("textbox", { name: "Search filters" })).toBeFocused();
+test("a filter can be tried with other settings, favourited and added", async ({ page }) => {
+  await openApp(page);
+  const { looks, search, details, show, category, item } = await openLooks(page);
+  await show("Filters");
+  await choose(looks, "Capability", "Uses past frames");
+  await expect(item("Motion Analysis")).toBeVisible();
+  await expect(item("Invert")).toHaveCount(0);
+  await choose(looks, "Capability", "Any capability");
 
-  await dialog.getByRole("button", { name: "Temporal", exact: true }).click();
-  await expect(dialog.getByRole("button", { name: "Temporal", exact: true })).toHaveAttribute(
+  await search.fill("Invert");
+  await item("Invert").click();
+  await expectDrawn(details.getByRole("img", { name: "Preview of Invert" }));
+  await details.getByRole("switch", { name: "Invert R" }).click();
+  await details.getByRole("button", { name: "Favourite", exact: true }).click();
+  await expect(details.getByRole("button", { name: "Favourited" })).toHaveAttribute(
     "aria-pressed",
     "true",
   );
-  await expect(filterList).toContainText("TEMP");
-  await dialog.getByRole("button", { name: "All", exact: true }).first().dispatchEvent("click");
-
-  const search = dialog.getByRole("textbox", { name: "Search filters" });
-  await search.fill("Invert");
-  await dialog.getByRole("button", { name: "Add Invert to favorites" }).click();
-  await dialog.getByRole("button", { name: "Favorites", exact: true }).click();
-  await expect(filterList.getByRole("button", { name: /Invert/ }).first()).toBeVisible();
-
-  await filterList
-    .getByRole("button", { name: /Invert/ })
-    .first()
-    .click();
-  const details = page.getByTestId("filter-library-details");
-  await expect(details).toContainText("Invert");
-  const previewHasPixels = await details.locator("canvas").evaluate((canvas: HTMLCanvasElement) => {
-    const data = canvas.getContext("2d")?.getImageData(0, 0, canvas.width, canvas.height).data;
-    return Boolean(data?.some((value, index) => index % 4 !== 3 && value !== 0));
-  });
-  expect(previewHasPixels).toBe(true);
-  await details.getByRole("checkbox", { name: "invertR" }).uncheck();
-  await details.getByRole("button", { name: "Add to Chain" }).click();
-  await details.getByRole("button", { name: "Close" }).click();
-  await expect(page.getByRole("list", { name: "Filter chain" }).getByRole("listitem")).toHaveCount(
-    2,
-  );
-  await page.getByRole("button", { name: "Compose", exact: true }).click();
+  await details.getByRole("button", { name: "Add to chain" }).click();
+  await expect(looks).toHaveCount(0);
+  await expectSteps(page, ["Floyd-Steinberg", "Invert"]);
   await expect(
-    page.getByLabel("Active filter parameters").getByRole("checkbox", { name: "invert R" }),
+    stepSettings(page, "Invert").getByRole("switch", { name: "Invert R" }),
   ).not.toBeChecked();
 
-  await page.getByRole("button", { name: "Compose", exact: true }).click();
-  await page.getByRole("button", { name: "Open filter and preset library" }).click();
-  await dialog.getByRole("button", { name: /Presets \(/ }).click();
-  const presetSearch = dialog.getByRole("textbox", { name: "Search presets" });
-  await presetSearch.fill("Gameboy Screen");
-  const presetList = page.getByTestId("preset-library-list");
-  await presetList.getByRole("button", { name: /Gameboy Screen/ }).click();
-  const presetDetails = page.getByTestId("preset-library-details");
-  await expect(presetDetails).toContainText("Preset Options");
-  await presetDetails.getByRole("button", { name: "Ordered (Gameboy)" }).click();
-  await expect(details).toContainText("Ordered (Gameboy)");
-
-  await dialog.getByRole("button", { name: /Presets \(/ }).click();
-  await dialog.getByRole("textbox", { name: "Search presets" }).fill("Gameboy Screen");
-  await presetList.getByRole("button", { name: /Gameboy Screen/ }).click();
-  await presetDetails.getByRole("button", { name: "Load Preset" }).click();
-  await expect(dialog).toBeHidden();
-  await expect(page.getByRole("list", { name: "Filter chain" })).toContainText("Ordered (Gameboy)");
-
   await page.reload();
-  await page.getByRole("button", { name: "Compose", exact: true }).click();
-  await page.getByRole("button", { name: "Open filter and preset library" }).click();
-  await dialog.getByRole("button", { name: "Favorites", exact: true }).click();
-  await expect(filterList.getByRole("button", { name: /Invert/ }).first()).toBeVisible();
-  expect(pageErrors).toEqual([]);
-  await writeBrowserCoverage(page, "library-discovery");
+  const reopened = await openLooks(page);
+  await reopened.show("Filters");
+  await category("Favourites").click();
+  await expect(item("Invert")).toBeVisible();
+  await category("Recent").click();
+  await expect(item("Invert")).toBeVisible();
+});
+
+test("a step leads to the looks that use its filter", async ({ page }) => {
+  await openApp(page);
+  await runCommand(page, "Scanline");
+  await stepAction(page, "Scanline", "Find looks using this");
+  const looks = page.getByRole("dialog", { name: "Looks", exact: true });
+  await expect(looks.getByRole("searchbox")).toHaveValue("Scanline");
+  await expect(looks.getByRole("option", { name: "Amber Terminal", exact: true })).toBeVisible();
+  await expect(looks.getByRole("option", { name: "Median Palette", exact: true })).toHaveCount(0);
 });
