@@ -26,6 +26,8 @@ package follows semantic versioning.
 
 ### Fixed
 
+- Named versions of a filter, such as **Ordered (Gameboy)** or **CRT emulation**, have their own
+  options as `defaults`. Code that started from those got the plain filter with its plain palette.
 - **Brightness/Contrast** and **Posterize** no longer reduce the picture to two levels per channel
   through their default palette, which also hid Posterize's own levels. Saved chains that use either
   with its default palette look different; a palette of 2 levels gives the old look.

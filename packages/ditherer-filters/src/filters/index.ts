@@ -578,7 +578,7 @@ const withPaletteLevels = <T extends FilterDefinition>(
 };
 
 // Presets — grouped by category, alphabetized within each
-export const filterList = [
+const catalog = [
   // ── None ──
   {
     displayName: "None",
@@ -3027,6 +3027,16 @@ export const filterList = [
     description: "Sketch the picture in chalk on a school blackboard",
   },
 ] satisfies FilterListEntry[];
+
+/**
+ * A named version, such as one with the palette of a Game Boy, starts from its own options. The
+ * defaults it inherits are those of the plain filter, and would undo what makes it that version.
+ */
+export const filterList = catalog.map((entry: FilterListEntry): FilterListEntry => {
+  const { filter } = entry;
+  if (!filter.options || filter.options === filter.defaults) return entry;
+  return { ...entry, filter: { ...filter, defaults: { ...filter.defaults, ...filter.options } } };
+});
 
 // Worker lookup and saved-state deserialization both resolve filters by
 // `filter.name`, so derive the registry from the same list the UI uses.
