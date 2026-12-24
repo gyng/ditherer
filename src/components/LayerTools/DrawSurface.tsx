@@ -140,6 +140,7 @@ export const DrawSurface = ({
         : {}),
       ...(target.kind === "paint" && !inPixels ? tipOf(kind) : {}),
       ...(target.kind === "paint" && inPixels ? { grid } : {}),
+      ...(kind === "fill" ? { at: [target.x, target.y] as [number, number] } : {}),
       ...(kind === "sticker"
         ? { shape: tools.shape, turn: round((Math.random() - 0.5) * 0.7) }
         : {}),

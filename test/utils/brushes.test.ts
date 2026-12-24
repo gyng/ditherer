@@ -68,15 +68,17 @@ describe("a stroke of oil paint", () => {
       this.data = new Uint8ClampedArray(width * height * 4);
     }
   } as unknown as typeof ImageData;
-  const paint = (load: number, under: ImageData | null = null) =>
-    oilStroke(
+  const paint = (load: number, wet: ImageData | null = null) => {
+    const bounds = { left: 0, top: 0, columns: 400, rows: 60 };
+    const under = wet && { data: wet.data, bounds };
+    return oilStroke(
       samplesOf([0.05, 0.5, 0.95, 0.5], undefined, 400, 60, 1),
       15,
-      400,
-      60,
+      { left: 0, top: 0, columns: 400, rows: 60 },
       { color: [0, 90, 200], load, mix: 0.6, random: seeded(3), grainAt: () => 0.5 },
       under,
     )!;
+  };
   /** The mean color of the painted pixels in a part of the length, and how many there are. */
   const partOf = ({ image, left }: ReturnType<typeof paint>, from: number, to: number) => {
     const sum = [0, 0, 0, 0];
@@ -97,6 +99,7 @@ describe("a stroke of oil paint", () => {
 
   it("in hand, comes out as if painted at once, but for its end", () => {
     const points = Array.from({ length: 40 }, (_, at) => [0.05 + at * 0.02, 0.5]).flat();
+    const whole60 = { left: 0, top: 0, columns: 400, rows: 60 };
     const until = (count: number) =>
       samplesOf(points.slice(0, count * 2), undefined, 400, 60, 1, true);
     const oil = () => ({
@@ -107,7 +110,7 @@ describe("a stroke of oil paint", () => {
       grainAt: () => 0.5,
     });
     const picture = (steps: number[]) => {
-      const goOn = oilInHand(until(steps[0]), 15, 400, 60, oil(), null)!;
+      const goOn = oilInHand(until(steps[0]), 15, whole60, oil(), null)!;
       const whole = new Uint8ClampedArray(400 * 60 * 4);
       for (const count of steps) {
         const part = goOn(until(count));
@@ -122,7 +125,7 @@ describe("a stroke of oil paint", () => {
       return whole;
     };
     expect(picture([5, 6, 11, 25, 26, 40])).toEqual(picture([40]));
-    expect(oilInHand(until(3), 100, 400, 60, oil(), null)).toBeNull();
+    expect(oilInHand(until(3), 100, whole60, oil(), null)).toBeNull();
   });
 
   it("runs dry with little paint", () => {
@@ -141,16 +144,20 @@ describe("a stroke of oil paint", () => {
 
 describe("watercolor", () => {
   const wash = () =>
-    layField(20, 200, 60, {
-      medium: "watercolor",
-      color: [28, 95, 184],
-      load: 0.5,
-      mix: 0.4,
-      density: 0.5,
-      random: seeded(3),
-      grainAt: () => 0.5,
-      dot: 1,
-    });
+    layField(
+      20,
+      { left: 0, top: 0, columns: 200, rows: 60 },
+      {
+        medium: "watercolor",
+        color: [28, 95, 184],
+        load: 0.5,
+        mix: 0.4,
+        density: 0.5,
+        random: seeded(3),
+        grainAt: () => 0.5,
+        dot: 1,
+      },
+    );
   const line = samplesOf([0.2, 0.5, 0.8, 0.5], undefined, 200, 60, 2);
 
   it("pools at the rim, and does not darken where a stroke crosses itself", () => {

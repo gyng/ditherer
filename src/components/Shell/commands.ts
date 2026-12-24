@@ -72,6 +72,7 @@ export type ShellDialog =
   | "settings"
   | "about-agents"
   | "new-canvas"
+  | "drawings"
   | "shortcuts";
 
 type Shell = {
@@ -231,6 +232,13 @@ export const useCommands = (shell: Shell): Command[] => {
       label: "New canvas",
       keywords: "blank empty draw paint pixel art create",
       run: () => shell.openDialog("new-canvas"),
+    },
+    {
+      id: "drawings",
+      group: "Source",
+      label: "Recent drawings",
+      keywords: "autosave restore reopen history last kept",
+      run: () => shell.openDialog("drawings"),
     },
     {
       id: "paste",
@@ -633,7 +641,7 @@ export const useCommands = (shell: Shell): Command[] => {
       label: "Paint and text",
       keywords: "draw brush eraser layers write caption shape line",
       value: tools.open ? "On" : "Off",
-      disabled: !state.inputImage,
+      disabled: !state.inputImage || canvas.fullscreen,
       run: () => tools.setOpen(!tools.open),
     },
     ...DRAW_TOOLS.map(([tool, label]): Command => ({
@@ -642,7 +650,10 @@ export const useCommands = (shell: Shell): Command[] => {
       searchOnly: true,
       label,
       keywords: "tool draw paint",
-      disabled: !state.inputImage || (tool === "area" && !tools.canAddArea && !tools.areaId),
+      disabled:
+        !state.inputImage ||
+        canvas.fullscreen ||
+        (tool === "area" && !tools.canAddArea && !tools.areaId),
       run: () => tools.take(tool),
     })),
     {

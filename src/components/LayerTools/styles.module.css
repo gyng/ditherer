@@ -141,8 +141,7 @@
 }
 
 .brushSettings {
-  width: 300px;
-  max-width: 100%;
+  width: min(300px, calc(100vw - 48px));
   padding: 4px 8px;
 }
 

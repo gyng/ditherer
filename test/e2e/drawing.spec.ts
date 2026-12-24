@@ -179,3 +179,89 @@ test("Filters shows the filters when Settings lies over them", async ({ page }) 
   await expect(page.getByRole("dialog", { name: "Settings" })).toHaveCount(0);
   await expect(page.getByRole("complementary", { name: "Filters" })).toBeVisible();
 });
+
+test("a drawing comes back after a reload, and is offered on a later visit", async ({
+  page,
+  context,
+}) => {
+  await openApp(page);
+  await newCanvas(page, /^Tiny pixels/);
+  await page
+    .getByRole("navigation", { name: "Panels" })
+    .getByRole("button", { name: "Layers", exact: true })
+    .click();
+  await paste(page, 16);
+  await expect(layers(page)).toHaveText(["Image 1"]);
+  await page.keyboard.press("p");
+  await draw(page, [0.05, 0.05], [0.95, 0.05]);
+  await expect.poll(async () => (await colors(page))[RED]).toBe(256 + 30);
+  const saved = () =>
+    page.evaluate(
+      () =>
+        new Promise<number>((resolve) => {
+          const request = indexedDB.open("ditherer");
+          request.onsuccess = () => {
+            const all = request.result.transaction("drawings").objectStore("drawings").getAll();
+            all.onsuccess = () => {
+              request.result.close();
+              const project = all.result[0]?.project ?? "";
+              resolve(project.split('"kind": "pencil"').length - 1);
+            };
+          };
+        }),
+    );
+  await expect.poll(saved).toBe(1);
+
+  await page.reload();
+  await expect.poll(async () => (await colors(page))[RED]).toBe(256 + 30);
+  await expect(page.getByRole("complementary", { name: "Last drawing" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeDisabled();
+
+  const later = await context.newPage();
+  await openApp(later);
+  const offer = later.getByRole("complementary", { name: "Last drawing" });
+  await expect(offer).toBeVisible();
+  await expectAccessible(later, "the offer of a drawing");
+  await offer.getByRole("button", { name: "Continue" }).click();
+  await expect.poll(async () => (await colors(later))[RED]).toBe(256 + 30);
+  await expect(offer).toHaveCount(0);
+});
+
+test("oil and fills stay whole when their layer is moved", async ({ page }) => {
+  await openApp(page);
+  await newCanvas(page, /^Large pixels/);
+  const red = async () => {
+    const found = await colors(page);
+    return Object.entries(found).reduce((sum, [color, count]) => {
+      const [, green] = color.split(",").map(Number);
+      return green < 150 ? sum + count : sum;
+    }, 0);
+  };
+  await page.keyboard.press("r");
+  await draw(page, [0.1, 0.1], [0.6, 0.6]);
+  await page.keyboard.press("g");
+  await draw(page, [0.2, 0.3]);
+  await expect.poll(red).toBeGreaterThan(3600);
+  const whole = await red();
+  // The place that was clicked leaves the picture, and most of the box stays.
+  await page.keyboard.press("v");
+  await draw(page, [0.8, 0.8], [0.55, 0.8]);
+  await expect.poll(red).toBeLessThan(whole);
+  await expect.poll(red).toBeGreaterThan(whole * 0.6);
+
+  const tools = page.getByRole("toolbar", { name: "Paint and text" });
+  await page.keyboard.press("b");
+  await tools.getByRole("button", { name: "Brush settings" }).click();
+  await page
+    .getByRole("group", { name: "Brush shape" })
+    .getByRole("button", { name: "Oil", exact: true })
+    .click();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("v");
+  await draw(page, [0.3, 0.8], [0.9, 0.8]);
+  await expect.poll(red).toBeGreaterThan(whole * 0.6);
+  const before = await red();
+  await page.keyboard.press("b");
+  await draw(page, [0.03, 0.9], [0.3, 0.9]);
+  await expect.poll(red).toBeGreaterThan(before + 20);
+});

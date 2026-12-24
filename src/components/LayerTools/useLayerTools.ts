@@ -34,9 +34,13 @@ const round = (value: number) => Math.round(value * 1e6) / 1e6;
 const reflected = (stroke: Stroke, target: Target, { across, down }: Mirror): Stroke[] => {
   const flip = (one: Stroke, axis: 0 | 1): Stroke => ({
     ...one,
-    points: one.points.map((point, index) =>
-      index % 2 === axis ? round(1 - 2 * (axis ? target.y : target.x) - point) : point,
-    ),
+    points: one.points.map((point, index) => {
+      if (index % 2 !== axis) return point;
+      const { grid, size } = one;
+      // An even number of pixels lies more to one side of the pointer.
+      const lean = grid && Math.round(size * grid[0]) % 2 === 0 ? 1 / grid[axis] : 0;
+      return round(1 - 2 * (axis ? target.y : target.x) - point - lean);
+    }),
     ...(one.turn === undefined ? {} : { turn: -one.turn }),
   });
   const sides = across ? [stroke, flip(stroke, 0)] : [stroke];

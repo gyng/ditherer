@@ -3,11 +3,14 @@ import { comboOf, findShortcut } from "utils/shortcuts";
 import type { Command } from "./commands";
 
 const TEXT_INPUTS = /^(text|search|number|email|url|tel|password|date|time)$/;
-const isTyping = (target: HTMLElement | null) =>
+export const isTyping = (target: HTMLElement | null) =>
   target instanceof HTMLTextAreaElement ||
   target instanceof HTMLSelectElement ||
   (target instanceof HTMLInputElement && TEXT_INPUTS.test(target.type)) ||
   Boolean(target?.isContentEditable);
+
+/** The others switch something on and off, or open a window. */
+const REPEATS = /^(undo|redo|zoom-in|zoom-out|brush-smaller|brush-larger)$/;
 
 /** Lists use letters to find an item. */
 const LISTS = '[role="menu"], [role="listbox"], [role="combobox"], [cmdk-root]';
@@ -33,6 +36,7 @@ export const useShortcutKeys = (commands: Command[]) => {
       if (held && combo !== "Mod+C") event.preventDefault();
       if (inDialog || !command?.run || command.disabled) return;
       event.preventDefault();
+      if (event.repeat && !REPEATS.test(shortcut.id)) return;
       command.run();
     };
     window.addEventListener("keydown", onKeyDown);

@@ -1,6 +1,6 @@
 import type { Stroke } from "./layers";
 import { layField, type Medium } from "./fieldPaint";
-import { oilInHand, oilStroke, type PaintPart } from "./oilPaint";
+import { oilInHand, oilStroke, type Bounds, type PaintPart, type Under } from "./oilPaint";
 
 type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -225,12 +225,11 @@ const paintSpray = (
     }
 };
 
-type Under = ImageData | null;
 type GoOn = (samples: Sample[]) => PaintPart | null;
 type InHand = {
   stroke: Stroke;
-  width: number;
-  height: number;
+  /** The scale and the region it is painted at. */
+  place: string;
   /** Once it is known to be in hand, as most strokes are painted whole. */
   goOn?: GoOn | null;
   canvas?: HTMLCanvasElement;
@@ -256,9 +255,10 @@ const paintMedia = (
   ctx: Context,
   stroke: Stroke,
   radius: number,
-  readUnder: () => Under,
+  readUnder: () => Under | null,
   width: number,
   height: number,
+  region: Bounds,
   dot: number,
   /** It may still go on. */
   drawing: boolean,
@@ -267,14 +267,13 @@ const paintMedia = (
   const look = () => ({ color: toRgb(stroke.color), load, mix, random: seeded(seed), grainAt });
   const under = () => (mix === 0 ? null : readUnder());
   const isField = MEDIA.includes(tip ?? "");
-  const field = () =>
-    layField(radius, width, height, { ...look(), medium: tip as Medium, density, dot });
+  const field = () => layField(radius, region, { ...look(), medium: tip as Medium, density, dot });
   // Gouache covers what is below, and takes up only a little of it.
   const matte = tip === "gouache";
   const oil = () => ({ ...look(), matte, mix: matte ? mix * 0.35 : mix });
   const spacing = Math.max(1, radius * (isField ? 0.12 : 0.06));
   const begin = (samples: Sample[]): GoOn | null => {
-    if (!isField) return oilInHand(samples, radius, width, height, oil(), under());
+    if (!isField) return oilInHand(samples, radius, region, oil(), under());
     if (samples.length === 0) return null;
     const laid = field();
     let done = 0;
@@ -285,9 +284,8 @@ const paintMedia = (
     };
   };
 
-  const index = inHand.findIndex(
-    (one) => one.width === width && one.height === height && goesOn(one.stroke, stroke),
-  );
+  const place = [width, height, ...Object.values(region)].join();
+  const index = inHand.findIndex((one) => one.place === place && goesOn(one.stroke, stroke));
   const known = inHand[index];
   if (drawing && known && known.stroke.points.length < points.length) {
     known.stroke = stroke;
@@ -296,18 +294,19 @@ const paintMedia = (
     if (known.goOn) {
       if (!known.canvas) {
         known.canvas = document.createElement("canvas");
-        known.canvas.width = width;
-        known.canvas.height = height;
+        known.canvas.width = region.columns;
+        known.canvas.height = region.rows;
       }
       const more = known.goOn(samples);
-      if (more) putOn(known.canvas, more);
-      ctx.drawImage(known.canvas, 0, 0);
+      if (more)
+        putOn(known.canvas, { ...more, left: more.left - region.left, top: more.top - region.top });
+      ctx.drawImage(known.canvas, region.left, region.top);
       return;
     }
   } else {
     // It is finished, or another begins.
     if (known) inHand.splice(index, 1);
-    else if (drawing) inHand.push({ stroke, width, height });
+    else if (drawing) inHand.push({ stroke, place });
     if (inHand.length > MOST_IN_HAND) inHand.shift();
   }
   const samples = samplesOf(points, pressure, width, height, spacing);
@@ -316,7 +315,7 @@ const paintMedia = (
     const laid = field();
     laid.paint(samples);
     painted = laid.picture();
-  } else painted = oilStroke(samples, radius, width, height, oil(), under());
+  } else painted = oilStroke(samples, radius, region, oil(), under());
   if (!painted) return;
   mediaCanvas ??= document.createElement("canvas");
   mediaCanvas.width = painted.image.width;
@@ -338,7 +337,9 @@ export const paintTip = (
   width: number,
   height: number,
   /** Reads what lies on the layer, for a tip that picks it up. */
-  readUnder: () => Under,
+  readUnder: () => Under | null,
+  /** What can be painted on. */
+  region: Bounds,
   /** The stroke may still go on, and is not the one to keep. */
   drawing = false,
 ) => {
@@ -353,7 +354,7 @@ export const paintTip = (
   else if (tip === "square") paintSquares(ctx, along(0.1), radius);
   else if (tip === "nib") paintNib(ctx, along(0.08), radius);
   else if (MEDIA.includes(tip) || tip === "oil" || tip === "gouache")
-    paintMedia(ctx, stroke, radius, readUnder, width, height, dot, drawing);
+    paintMedia(ctx, stroke, radius, readUnder, width, height, region, dot, drawing);
   else if (tip === "ink") paintInk(ctx, stroke, width, height, radius);
   else if (tip === "spray") paintSpray(ctx, along(0.25, 1), radius, seeded(seed), density, dot);
   else paintDots(ctx, along(0.1), radius);
@@ -407,11 +408,15 @@ export const flood = (
   x: number,
   y: number,
   color: string,
+  /** It stays within this part, or in all of it. */
+  { left, top, columns, rows }: Bounds = { left: 0, top: 0, columns: width, rows: height },
   alike = 48,
 ) => {
   const column = Math.floor(x);
   const row = Math.floor(y);
-  if (column < 0 || row < 0 || column >= width || row >= height) return false;
+  const [endX, endY] = [Math.min(width, left + columns), Math.min(height, top + rows)];
+  const [startX, startY] = [Math.max(0, left), Math.max(0, top)];
+  if (column < startX || row < startY || column >= endX || row >= endY) return false;
   const start = row * width + column;
   // What is clear has no color to compare.
   const channel = (at: number, part: number) =>
@@ -425,12 +430,13 @@ export const flood = (
   const edge: number[] = [];
   while (waiting.length > 0) {
     const at = waiting.pop()!;
-    const left = at % width;
+    const across = at % width;
+    const down = (at - across) / width;
     const next = [
-      left > 0 ? at - 1 : -1,
-      left < width - 1 ? at + 1 : -1,
-      at - width,
-      at + width < seen.length ? at + width : -1,
+      across > startX ? at - 1 : -1,
+      across < endX - 1 ? at + 1 : -1,
+      down > startY ? at - width : -1,
+      down < endY - 1 ? at + width : -1,
     ];
     for (const one of next) {
       if (one < 0 || seen[one]) continue;

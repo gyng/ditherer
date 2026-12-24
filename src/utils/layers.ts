@@ -10,6 +10,7 @@ import {
   type Tip,
 } from "./brushes";
 import { layerImage } from "./layerImages";
+import type { Bounds } from "./oilPaint";
 import { drawFrame, drawSticker, paintOf, SHAPES, type Finish, type Shape } from "./bling";
 
 /**
@@ -51,6 +52,8 @@ export type Stroke = {
   density?: number;
   /** Of a pencil: how many pixels the picture was wide and high. Its size is in those. */
   grid?: [number, number];
+  /** Of a fill: where the layer lay, as it fills no more than the picture. */
+  at?: [number, number];
 };
 type LayerBase = { id: string; x: number; y: number; hidden?: boolean; opacity?: number };
 export type PaintLayer = LayerBase & { kind: "paint"; strokes: Stroke[] };
@@ -119,9 +122,13 @@ const share = <Key extends string>(key: Key, value: unknown) =>
   (typeof value === "number" ? { [key]: numberIn(value, 0, 1, 0.5) } : {}) as {
     [key in Key]?: number;
   };
+/** Far enough for a layer that was moved away, and never so far that a line takes for ever. */
+const FARTHEST = 8;
 const validStroke = (value: unknown): Stroke[] => {
   if (!isRecord(value) || !KINDS.includes(value.kind) || !Array.isArray(value.points)) return [];
-  const points = value.points.filter((point): point is number => Number.isFinite(point));
+  const points = value.points
+    .filter((point): point is number => Number.isFinite(point))
+    .map((point) => Math.min(FARTHEST, Math.max(-FARTHEST, point)));
   if (points.length < 2 || points.length % 2) return [];
   const pressure = Array.isArray(value.pressure)
     ? value.pressure.map((one) => numberIn(one, 0, 1, 1))
@@ -133,7 +140,8 @@ const validStroke = (value: unknown): Stroke[] => {
     {
       kind: value.kind as StrokeKind,
       color: colorOf(value.color),
-      size: numberIn(value.size, 0.0005, 1, 0.01),
+      // Of a pencil never less than a pixel, and never made more.
+      size: numberIn(value.size, columns >= 1 ? 1 / columns : 0.0005, 1, 0.01),
       points,
       ...finishOf(value.finish),
       ...(isTip(value.tip) ? { tip: value.tip } : {}),
@@ -148,6 +156,14 @@ const validStroke = (value: unknown): Stroke[] => {
         : {}),
       ...(value.kind === "sticker" || value.kind === "frame"
         ? { shape: shapeOf(value.shape) }
+        : {}),
+      ...(value.kind === "fill" && Array.isArray(value.at)
+        ? {
+            at: [numberIn(value.at[0], -4, 4, 0), numberIn(value.at[1], -4, 4, 0)] as [
+              number,
+              number,
+            ],
+          }
         : {}),
       ...(typeof value.turn === "number" ? { turn: numberIn(value.turn, -7, 7, 0) } : {}),
     },
@@ -206,55 +222,54 @@ export const validLayers = (value: unknown): Layer[] => {
 
 let tipCanvas: HTMLCanvasElement | null = null;
 /** A brush with a shape of its own, painted apart so that it can be laid on as one. */
-const paintBrush = (
-  ctx: CanvasRenderingContext2D,
-  stroke: Stroke,
-  offset: { x: number; y: number },
-  width: number,
-  height: number,
-  glint: number,
-  drawing: boolean,
-) => {
-  const { color, finish, opacity = 1, tip } = stroke;
+/** How a layer is painted: the scale, and the part of the plane its canvas holds. */
+type Place = { width: number; height: number; region: Bounds; glint: number; drawing: boolean };
+
+/** Lays the stroke of a tip on the layer, and gives the canvas it was painted on. */
+const paintBrush = (ctx: CanvasRenderingContext2D, stroke: Stroke, place: Place) => {
+  const { color, finish, tip } = stroke;
+  const { width, height, region, glint, drawing } = place;
+  const { left, top, columns, rows } = region;
   tipCanvas ??= document.createElement("canvas");
-  tipCanvas.width = width;
-  tipCanvas.height = height;
+  tipCanvas.width = columns;
+  tipCanvas.height = rows;
   const apart = tipCanvas.getContext("2d");
-  if (!apart) return;
-  apart.translate(offset.x, offset.y);
-  // Read where the layer lies, and the bristles are where the stroke does.
-  const readUnder = () =>
-    ctx.getImageData(Math.round(offset.x), Math.round(offset.y), width, height);
-  paintTip(apart, stroke, width, height, readUnder, drawing);
-  apart.setTransform(1, 0, 0, 1, 0, 0);
+  if (!apart) return null;
+  apart.translate(-left, -top);
+  const readUnder = () => ({ data: ctx.getImageData(0, 0, columns, rows).data, bounds: region });
+  paintTip(apart, stroke, width, height, readUnder, region, drawing);
   if (!hasOwnColor(tip) || finish) {
     apart.globalCompositeOperation = "source-in";
     apart.fillStyle = paintOf(apart, color, finish, glint, width);
-    apart.fillRect(0, 0, width, height);
+    apart.fillRect(left, top, columns, rows);
   }
+  layOn(ctx, stroke, tipCanvas);
+  return tipCanvas;
+};
+
+const layOn = (
+  ctx: CanvasRenderingContext2D,
+  { opacity = 1, tip, kind }: Stroke,
+  canvas: HTMLCanvasElement,
+) => {
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalAlpha = opacity;
   // One wash over another gives a darker one.
-  if (isClear(tip) && stroke.kind === "brush") ctx.globalCompositeOperation = "multiply";
-  ctx.drawImage(tipCanvas, 0, 0);
+  if (kind === "brush") ctx.globalCompositeOperation = isClear(tip) ? "multiply" : "source-over";
+  ctx.drawImage(canvas, 0, 0);
   ctx.restore();
 };
 
 const paintPixels = (
   ctx: CanvasRenderingContext2D,
   { points, size, grid = [1, 1] }: Stroke,
-  offset: { x: number; y: number },
-  width: number,
-  height: number,
+  { width, height }: Place,
 ) => {
   const [columns, rows] = grid;
   const across = Math.max(1, Math.round(size * columns));
-  ctx.save();
-  // On whole pixels, also where the layer was moved by less than one.
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  const left = (column: number) => Math.round((column / columns) * width + offset.x);
-  const top = (row: number) => Math.round((row / rows) * height + offset.y);
+  const left = (column: number) => Math.round((column / columns) * width);
+  const top = (row: number) => Math.round((row / rows) * height);
   for (const [column, row] of pixelsOf(points, columns, rows)) {
     const [x, y] = [firstOf(column, across), firstOf(row, across)];
     const [startX, startY] = [left(x), top(y)];
@@ -265,19 +280,16 @@ const paintPixels = (
       Math.max(1, top(y + across) - startY),
     );
   }
-  ctx.restore();
 };
 
-const paintStroke = (
-  ctx: CanvasRenderingContext2D,
-  stroke: Stroke,
-  offset: { x: number; y: number },
-  width: number,
-  height: number,
-  glint: number,
-  drawing: boolean,
-) => {
-  const { kind, color, size, points, finish, shape = "star", turn, tip, pressure } = stroke;
+const isPlain = ({ kind, tip, pressure, opacity = 1, grid }: Stroke) =>
+  (kind !== "brush" && kind !== "eraser") ||
+  Boolean(grid) ||
+  ((!tip || tip === "round") && !pressure && opacity >= 1);
+
+const paintStroke = (ctx: CanvasRenderingContext2D, stroke: Stroke, place: Place) => {
+  const { kind, color, size, points, finish, shape = "star", turn } = stroke;
+  const { width, height, region, glint } = place;
   const at = (index: number) => [points[index] * width, points[index + 1] * height] as const;
   const last = points.length - 2;
   ctx.globalCompositeOperation = kind === "eraser" ? "destination-out" : "source-over";
@@ -292,18 +304,25 @@ const paintStroke = (
   }
   if (kind === "fill") {
     const [x, y] = at(0);
-    const picture = ctx.getImageData(0, 0, width, height);
-    if (flood(picture, x + offset.x, y + offset.y, color)) ctx.putImageData(picture, 0, 0);
+    const { left, top, columns, rows } = region;
+    const picture = ctx.getImageData(0, 0, columns, rows);
+    const [atX, atY] = stroke.at ?? [0, 0];
+    const within = {
+      left: Math.round(-atX * width) - left,
+      top: Math.round(-atY * height) - top,
+      columns: width,
+      rows: height,
+    };
+    if (flood(picture, x - left, y - top, color, within)) ctx.putImageData(picture, 0, 0);
     return;
   }
-  const plain = (!tip || tip === "round") && !pressure && (stroke.opacity ?? 1) >= 1;
-  if ((kind === "brush" || kind === "eraser") && !plain && !stroke.grid) {
-    paintBrush(ctx, stroke, offset, width, height, glint, drawing);
+  if (!isPlain(stroke)) {
+    paintBrush(ctx, stroke, place);
     return;
   }
   ctx.strokeStyle = ctx.fillStyle = paintOf(ctx, color, finish, glint, width);
   if (stroke.grid) {
-    paintPixels(ctx, stroke, offset, width, height);
+    paintPixels(ctx, stroke, place);
     return;
   }
   ctx.lineWidth = Math.max(1, size * width);
@@ -338,7 +357,12 @@ const paintStroke = (
   ctx.stroke();
 };
 
-type Painted = { canvas: HTMLCanvasElement; place: string };
+type Painted = {
+  canvas: HTMLCanvasElement;
+  place: string;
+  /** Strokes over glitter, as painting them afresh for each glint takes too long. */
+  stamps?: Map<Stroke, HTMLCanvasElement>;
+};
 const moves = ({ kind, finish }: Stroke) =>
   kind === "sticker" || kind === "frame" || (Boolean(finish) && kind !== "eraser");
 /** Glitter or stickers show, so the layers change with time. */
@@ -370,54 +394,137 @@ const startOf = (strokes: Stroke[], place: string) => {
   return best;
 };
 
-const paintLayer = (
+/** Its canvas grows in steps of this share of the picture, and is seldom made anew. */
+const STEP = 0.25;
+const MOST_PICTURES = 6;
+/** The part of the plane that has the strokes of a layer, and at least the picture itself. */
+const regionOf = (
   { strokes, x, y }: PaintLayer | AreaLayer,
+  width: number,
+  height: number,
+): Bounds => {
+  let [left, top, right, bottom] = [0, 0, 1, 1];
+  const shape = width / height;
+  for (const { kind, points, size, at } of strokes) {
+    if (kind === "fill") {
+      const [atX, atY] = at ?? [0, 0];
+      left = Math.min(left, -atX);
+      right = Math.max(right, 1 - atX);
+      top = Math.min(top, -atY);
+      bottom = Math.max(bottom, 1 - atY);
+      continue;
+    }
+    if (kind === "frame") continue;
+    for (let index = 0; index < points.length; index += 2) {
+      left = Math.min(left, points[index] - size);
+      right = Math.max(right, points[index] + size);
+      top = Math.min(top, points[index + 1] - size * shape);
+      bottom = Math.max(bottom, points[index + 1] + size * shape);
+    }
+  }
+  const out = () => {
+    left = Math.floor(left / STEP) * STEP;
+    top = Math.floor(top / STEP) * STEP;
+    right = Math.ceil(right / STEP) * STEP;
+    bottom = Math.ceil(bottom / STEP) * STEP;
+  };
+  out();
+  if ((right - left) * (bottom - top) > MOST_PICTURES) {
+    // Then only around what shows, and it is painted again as the layer moves.
+    [left, right] = [Math.max(left, -x), Math.min(right, 1 - x)];
+    [top, bottom] = [Math.max(top, -y), Math.min(bottom, 1 - y)];
+    out();
+  }
+  const [startX, startY] = [Math.floor(left * width), Math.floor(top * height)];
+  return {
+    left: startX,
+    top: startY,
+    columns: Math.max(1, Math.ceil(right * width) - startX),
+    rows: Math.max(1, Math.ceil(bottom * height) - startY),
+  };
+};
+
+/** The strokes of a layer on a canvas of their own, and where that belongs in the picture. */
+const paintLayer = (
+  layer: PaintLayer | AreaLayer,
   width: number,
   height: number,
   keep: boolean,
   glint: number,
 ) => {
+  const { strokes, x, y } = layer;
+  const region = regionOf(layer, width, height);
+  const { left, top, columns, rows } = region;
+  const put = (canvas: HTMLCanvasElement) => ({
+    canvas,
+    left: left + Math.round(x * width),
+    top: top + Math.round(y * height),
+  });
   const known = painted.get(strokes);
-  const place = [width, height, x, y, strokes.some(moves) ? glint : 0].join();
-  if (known?.place === place) return known.canvas;
+  const still = [width, height, left, top, columns, rows].join();
+  const firstMoving = strokes.findIndex(moves);
+  const place = `${still},${firstMoving < 0 ? 0 : glint}`;
+  if (known?.place === place) return put(known.canvas);
+  const again = known?.place.startsWith(`${still},`) ? known : undefined;
   const canvas = keep
-    ? document.createElement("canvas")
+    ? (again?.canvas ?? document.createElement("canvas"))
     : (scratch ??= document.createElement("canvas"));
-  canvas.width = width;
-  canvas.height = height;
+  canvas.width = columns;
+  canvas.height = rows;
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
-  const offset = { x: x * width, y: y * height };
+  const stamps = again?.stamps ?? new Map<Stroke, HTMLCanvasElement>();
+  const how: Place = { width, height, region, glint, drawing: !keep };
   const paint = (from: number, to: number) => {
     ctx.save();
-    // Moved here, as a stroke may start outside the place the layer was moved to.
-    ctx.translate(offset.x, offset.y);
-    for (const stroke of strokes.slice(from, to))
-      paintStroke(ctx, stroke, offset, width, height, glint, !keep);
+    ctx.translate(-left, -top);
+    for (let index = from; index < to; index += 1) {
+      const stroke = strokes[index];
+      const over = keep && firstMoving >= 0 && index > firstMoving;
+      if (!over || isPlain(stroke) || stroke.finish || stroke.kind === "eraser") {
+        paintStroke(ctx, stroke, how);
+        continue;
+      }
+      const stamp = stamps.get(stroke);
+      if (stamp) {
+        layOn(ctx, stroke, stamp);
+        continue;
+      }
+      const fresh = paintBrush(ctx, stroke, how);
+      if (fresh) stamps.set(stroke, cloneOf(fresh));
+    }
     ctx.restore();
   };
   const remember = (list: Stroke[], from: HTMLCanvasElement) => {
-    starts.push({ strokes: list, canvas: from, place });
+    starts.push({ strokes: list, canvas: from, place: still });
     if (starts.length > MOST_STARTS) starts.shift();
   };
-  const start = startOf(strokes, place);
-  if (!start && !keep && strokes.length > 1) {
-    // One is being drawn, and will be painted again with each move.
-    paint(0, strokes.length - 1);
-    const copy = document.createElement("canvas");
-    copy.width = width;
-    copy.height = height;
-    copy.getContext("2d")?.drawImage(canvas, 0, 0);
-    remember(strokes.slice(0, -1), copy);
-    paint(strokes.length - 1, strokes.length);
-    return canvas;
-  }
+  // All before the first that moves looks the same at any time.
+  const fixed = firstMoving < 0 ? strokes.length : firstMoving;
+  const last = strokes.length - 1;
+  const start = startOf(strokes, still);
   if (start) ctx.drawImage(start.canvas, 0, 0);
-  paint(start?.strokes.length ?? 0, strokes.length);
-  if (keep) {
-    painted.set(strokes, { canvas, place });
-    remember(strokes, canvas);
+  const from = start?.strokes.length ?? 0;
+  // One is being drawn, or glitters, and what lies below it will be wanted again.
+  const until = keep ? fixed : Math.min(fixed, last);
+  if (until > from) {
+    paint(from, until);
+    // Reflections of the one in hand change as well, so what was found is the best there is.
+    if (until < strokes.length && !start) remember(strokes.slice(0, until), cloneOf(canvas));
   }
+  paint(Math.max(from, until), strokes.length);
+  if (keep) {
+    painted.set(strokes, { canvas, place, stamps });
+    if (firstMoving < 0) remember(strokes, canvas);
+  }
+  return put(canvas);
+};
+
+const cloneOf = (source: HTMLCanvasElement) => {
+  const canvas = document.createElement("canvas");
+  canvas.width = source.width;
+  canvas.height = source.height;
+  canvas.getContext("2d")?.drawImage(source, 0, 0);
   return canvas;
 };
 
@@ -466,8 +573,8 @@ export const drawLayers = (
       }
     } else if (layer.strokes.length > 0) {
       // On a canvas of its own, as the eraser must not reach what lies below.
-      const canvas = paintLayer(layer, width, height, !changing, glint);
-      if (canvas) ctx.drawImage(canvas, 0, 0);
+      const made = paintLayer(layer, width, height, !changing, glint);
+      if (made) ctx.drawImage(made.canvas, made.left, made.top);
     }
     ctx.restore();
   }

@@ -33,10 +33,11 @@ import { Transport } from "./Transport";
 import { Wordmark } from "./Wordmark";
 import type { ShellApp } from "./types";
 import { onLayerImage } from "utils/layerImages";
+import { DrawingOffer, DrawingsDialog } from "./Drawings";
 import { NewCanvasDialog } from "./NewCanvasDialog";
 import { ShortcutsDialog } from "./ShortcutsDialog";
 import { useDockBottom } from "./useDockBottom";
-import { useShortcutKeys } from "./useShortcutKeys";
+import { isTyping, useShortcutKeys } from "./useShortcutKeys";
 import { withViewTransition } from "@src/ui/viewTransition";
 import { useContextMenu } from "@src/ui";
 import { canDrop, openDropped, readDrop } from "./droppedMedia";
@@ -186,7 +187,8 @@ const Shell = ({ app }: { app: ShellApp }) => {
     }),
   );
 
-  const drawing = Boolean(state.inputImage) && (tools.open || panel === "layers");
+  const drawing =
+    Boolean(state.inputImage) && !canvas.fullscreen && (tools.open || panel === "layers");
   /** On the open picture while drawing on it, or in its place. */
   const takePicture = (blob: Blob) => {
     if (!drawing) {
@@ -212,6 +214,9 @@ const Shell = ({ app }: { app: ShellApp }) => {
       const file = [...(event.clipboardData?.files ?? [])].find(({ type }) =>
         type.startsWith("image/"),
       );
+      // The text of a spreadsheet comes with a picture of itself.
+      const hasText = event.clipboardData?.types.includes("text/plain");
+      if (hasText && event.target instanceof HTMLElement && isTyping(event.target)) return;
       if (!file || document.querySelector('[data-part="dialog"][aria-modal="true"]')) return;
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -353,6 +358,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
           tools={tools}
         />
         {state.inputImage && !canvas.fullscreen ? <LayerTools tools={tools} /> : null}
+        {canvas.fullscreen ? null : <DrawingOffer drawings={media.drawings} />}
         <StageMenu menu={stageMenu} commands={commands} />
       </main>
 
@@ -521,6 +527,9 @@ const Shell = ({ app }: { app: ShellApp }) => {
             tools.take(Math.max(canvasOf.width, canvasOf.height) <= 128 ? "pencil" : "brush");
           }}
         />
+      ) : null}
+      {dialog === "drawings" ? (
+        <DrawingsDialog drawings={media.drawings} onClose={closeDialog} />
       ) : null}
       {dialog === "shortcuts" ? <ShortcutsDialog onClose={closeDialog} /> : null}
       {dialog === "import" ? <ImportDialog onClose={closeDialog} /> : null}

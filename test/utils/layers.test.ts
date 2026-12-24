@@ -149,3 +149,13 @@ it("reads brushes, pencils and pictures, and drops what makes no sense", () => {
   expect("strokes" in layer && layer.strokes).toEqual([oil, pencil, plain]);
   expect(image).toEqual(picture);
 });
+
+it("keeps the size of a pencil, and holds points near the picture", () => {
+  const stroke = { kind: "pencil", color: "#112233", size: 1 / 3600, grid: [3600, 1000] };
+  const [layer] = validLayers([
+    { id: "a", kind: "paint", x: 0, y: 0, strokes: [{ ...stroke, points: [0.5, 0.5, 1e9, 0.5] }] },
+  ]);
+  if (!("strokes" in layer)) throw new Error("no strokes");
+  expect(Math.round(layer.strokes[0].size * 3600)).toBe(1);
+  expect(layer.strokes[0].points).toEqual([0.5, 0.5, 8, 0.5]);
+});

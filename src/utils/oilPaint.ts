@@ -83,7 +83,10 @@ const dab = ({ x, y, pressure }: Sample, radius: number, angle: number): Sample[
 /** A piece of the picture and where it belongs. */
 export type PaintPart = { image: ImageData; left: number; top: number };
 
-type Bounds = { left: number; top: number; columns: number; rows: number };
+/** The pixels to paint on, which can begin outside the picture where a layer was moved. */
+export type Bounds = { left: number; top: number; columns: number; rows: number };
+/** What lies there already. */
+export type Under = { data: Uint8ClampedArray; bounds: Bounds };
 
 /** Which way a stroke sets off. Unknown until it has gone a little. */
 const setsOff = (samples: Sample[], radius: number) => {
@@ -97,7 +100,7 @@ const setDown = (
   radius: number,
   { left, top, columns, rows }: Bounds,
   { color, load, mix, random, grainAt, matte = false }: Oil,
-  under: ImageData | null,
+  under: Under | null,
 ) => {
   /** Color and cover, before the light. */
   const data = new Uint8ClampedArray(columns * rows * 4);
@@ -166,7 +169,8 @@ const setDown = (
       const row = Math.round(placeY);
       if (column < left || row < top || column >= left + columns || row >= top + rows) continue;
       if (picksUp && under) {
-        const at = (row * under.width + column) * 4;
+        const { bounds } = under;
+        const at = ((row - bounds.top) * bounds.columns + column - bounds.left) * 4;
         const wet = (under.data[at + 3] ?? 0) / 255;
         for (let part = 0; part < 3; part += 1) {
           const now = mixed[part];
@@ -298,14 +302,14 @@ const setDown = (
 export const oilStroke = (
   path: Sample[],
   radius: number,
-  width: number,
-  height: number,
+  region: Bounds,
   oil: Oil,
-  under: ImageData | null,
+  under: Under | null,
 ) => {
   const samples = path.length === 1 ? dab(path[0], radius, oil.random() * TURN) : path;
   const reach = radius + 3;
-  let [left, top, right, bottom] = [width, height, 0, 0];
+  const [endX, endY] = [region.left + region.columns, region.top + region.rows];
+  let [left, top, right, bottom] = [endX, endY, region.left, region.top];
   let length = 0;
   samples.forEach(({ x, y }, index) => {
     left = Math.min(left, x - reach);
@@ -314,10 +318,10 @@ export const oilStroke = (
     bottom = Math.max(bottom, y + reach);
     if (index > 0) length += Math.hypot(x - samples[index - 1].x, y - samples[index - 1].y);
   });
-  left = Math.floor(Math.max(0, left));
-  top = Math.floor(Math.max(0, top));
-  const columns = Math.ceil(Math.min(width, right)) - left;
-  const rows = Math.ceil(Math.min(height, bottom)) - top;
+  left = Math.floor(Math.max(region.left, left));
+  top = Math.floor(Math.max(region.top, top));
+  const columns = Math.ceil(Math.min(endX, right)) - left;
+  const rows = Math.ceil(Math.min(endY, bottom)) - top;
   if (columns < 1 || rows < 1) return null;
   const brush = setDown(radius, { left, top, columns, rows }, oil, under);
   const [first] = samples;
@@ -334,14 +338,13 @@ export const oilStroke = (
 export const oilInHand = (
   samples: Sample[],
   radius: number,
-  width: number,
-  height: number,
+  region: Bounds,
   oil: Oil,
-  under: ImageData | null,
+  under: Under | null,
 ) => {
   const angle = samples.length > 0 ? setsOff(samples, radius) : null;
   if (angle === null) return null;
-  const brush = setDown(radius, { left: 0, top: 0, columns: width, rows: height }, oil, under);
+  const brush = setDown(radius, region, oil, under);
   brush.aim(angle);
   let done = 0;
   return (all: Sample[]) => {

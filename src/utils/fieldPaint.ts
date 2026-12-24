@@ -1,5 +1,5 @@
 import type { Sample } from "./brushes";
-import { makeNoise, type PaintPart } from "./oilPaint";
+import { makeNoise, type Bounds, type PaintPart } from "./oilPaint";
 
 /**
  * Media that settle on the paper as one shape: watercolor, marker, chalk and charcoal.
@@ -28,15 +28,16 @@ const smooth = (from: number, to: number, value: number) => {
 
 export const layField = (
   radius: number,
-  width: number,
-  height: number,
+  { left: startX, top: startY, columns: width, rows: height }: Bounds,
   { medium, color, load, mix, density, random, grainAt, dot }: Field,
 ) => {
   const inside = new Float32Array(width * height);
   const noise = makeNoise(random);
   const fresh = { left: width, top: height, right: -1, bottom: -1 };
 
-  const lay = ({ x, y, pressure }: Sample) => {
+  const lay = (sample: Sample) => {
+    const { pressure } = sample;
+    const [x, y] = [sample.x - startX, sample.y - startY];
     const reach = Math.max(0.7, radius * (0.35 + 0.65 * pressure));
     const left = Math.max(0, Math.floor(x - reach));
     const right = Math.min(width - 1, Math.ceil(x + reach));
@@ -100,23 +101,24 @@ export const layField = (
         let cover = 0;
         let shade = 1;
         if (medium === "watercolor") {
-          const [pigment, rim] = wash(deep, column, row);
+          const [pigment, rim] = wash(deep, startX + column, startY + row);
           cover = pigment;
           shade = 1 - 0.22 * rim * load;
         } else if (medium === "marker") {
           // A little more ink where the tip stopped at the side.
           cover = smooth(0, edge, deep) * (0.72 + 0.14 * Math.exp(-deep / 0.05));
-        } else if (medium === "chalk") cover = 0.94 * rub(deep, column, row, 0.06);
+        } else if (medium === "chalk")
+          cover = 0.94 * rub(deep, startX + column, startY + row, 0.06);
         else {
           // Dust fills the hollows a little, more so where it was pressed.
           const dust = 0.3 * density * smooth(0, 0.7, deep);
-          cover = Math.min(0.96, dust + 0.8 * rub(deep, column, row, 0.34));
+          cover = Math.min(0.96, dust + 0.8 * rub(deep, startX + column, startY + row, 0.34));
         }
         const at = ((row - top) * image.width + column - left) * 4;
         for (let part = 0; part < 3; part += 1) image.data[at + part] = color[part] * shade;
         image.data[at + 3] = Math.min(1, cover) * 255;
       }
-    return { image, left, top };
+    return { image, left: startX + left, top: startY + top };
   };
   return { paint: (samples: Sample[]) => samples.forEach(lay), picture };
 };
