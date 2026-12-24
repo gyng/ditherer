@@ -331,6 +331,11 @@ describe("WebMCP tool contracts", () => {
     ]) {
       await expect(harness.execute("setChain", args)).rejects.toThrow();
     }
+    // All groups share the limit, and those of an area stay when the picture gets a chain.
+    harness.state.chain = [chainEntry, { ...chainEntry, id: "two", area: "a" } as never];
+    const full = { filters: Array(16).fill({ name: "Alpha" }) };
+    await expect(harness.execute("setChain", full)).rejects.toThrow("room for 15");
+    harness.state.chain = [chainEntry];
     expect(selectFilter).not.toHaveBeenCalled();
 
     await expect(
