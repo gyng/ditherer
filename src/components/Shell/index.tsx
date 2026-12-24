@@ -33,6 +33,7 @@ import { Transport } from "./Transport";
 import { Wordmark } from "./Wordmark";
 import type { ShellApp } from "./types";
 import { onLayerImage } from "utils/layerImages";
+import { imagesOf } from "utils/layers";
 import { DrawingOffer, DrawingsDialog } from "./Drawings";
 import { NewCanvasDialog } from "./NewCanvasDialog";
 import { ShortcutsDialog } from "./ShortcutsDialog";
@@ -177,6 +178,21 @@ const Shell = ({ app }: { app: ShellApp }) => {
           })
           .catch(() => setNotice("This browser does not allow that. Use the paste shortcut"));
       },
+      copyPiece: () => {
+        const canvas = tools.pieceToCopy();
+        if (!canvas) return false;
+        const blob = new Promise<Blob>((resolve, reject) =>
+          canvas.toBlob((made) => (made ? resolve(made) : reject(new Error("no picture")))),
+        );
+        // Given as a promise, or Safari no longer takes it as an answer to the key.
+        Promise.resolve()
+          .then(() => navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]))
+          .then(
+            () => setNotice("Selection copied"),
+            () => setNotice("This browser could not copy the selection"),
+          );
+        return true;
+      },
       copyLink,
       copyImage,
       shareTo: {
@@ -236,10 +252,15 @@ const Shell = ({ app }: { app: ShellApp }) => {
     () =>
       onLayerImage((id) => {
         const { layers } = toolsRef.current;
-        if (!layers.some((layer) => layer.kind === "image" && layer.image === id)) return;
+        if (!imagesOf(layers).includes(id)) return;
         actions.setLayers(
           layers.map((layer) =>
-            layer.kind === "image" && layer.image === id ? { ...layer } : layer,
+            !imagesOf([layer]).includes(id)
+              ? layer
+              : // Painted layers are known by their list of strokes.
+                "strokes" in layer
+                ? { ...layer, strokes: [...layer.strokes] }
+                : { ...layer },
           ),
         );
       }),
@@ -430,19 +451,17 @@ const Shell = ({ app }: { app: ShellApp }) => {
             onClick={app.history.redo}
           />
         </div>
-        <button
+        <Button
           ref={fileButtonRef}
-          type="button"
+          variant="solid"
           className={s.file}
-          data-part="button"
-          data-variant="text"
           data-tip="Open a file"
           aria-label={media.filename ? `Open a file, ${media.filename} is open` : "Open a file"}
           onClick={() => media.fileInputRef.current?.click()}
         >
           <Icon name="open" />
           <span className={s.fileName}>{media.filename ?? "Open"}</span>
-        </button>
+        </Button>
         {state.inputImage ? (
           <IconButton
             icon="picture"

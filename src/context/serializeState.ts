@@ -17,6 +17,7 @@ import {
   type ShareStateV2,
 } from "./shareStateTypes";
 import { writeLayerImages } from "utils/layerImages";
+import { imagesOf } from "utils/layers";
 
 type SerializableOptions = Record<string, unknown>;
 type SerializedPaletteOption = { name?: string; options?: SerializableOptions };
@@ -137,7 +138,7 @@ const serializeState = (
     return result;
   });
 
-  const pictures = state.layers.flatMap((one) => (one.kind === "image" ? [one.image] : []));
+  const pictures = imagesOf(state.layers);
   const v2State: ShareStateV2 = {
     v: 2,
     chain: serializedChain,

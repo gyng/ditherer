@@ -57,6 +57,10 @@ export const SHORTCUT_GROUPS: { label: string; shortcuts: Shortcut[] }[] = [
     shortcuts: [
       { id: "draw", label: "Paint and text", keys: ["D"] },
       { id: "tool-move", label: "Move", keys: ["V"] },
+      { id: "tool-select", label: "Select", keys: ["A"] },
+      { id: "select-all", label: "Select all", keys: ["Mod+A"] },
+      { id: "cut-piece", label: "Cut", keys: ["Mod+X"] },
+      { id: "delete-piece", label: "Delete", keys: ["Delete", "Backspace"] },
       { id: "tool-brush", label: "Brush", keys: ["B"] },
       { id: "tool-pencil", label: "Pencil", keys: ["P"] },
       { id: "tool-area", label: "Filter brush", keys: ["F"] },

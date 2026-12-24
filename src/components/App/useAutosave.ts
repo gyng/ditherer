@@ -9,6 +9,7 @@ import {
   type Drawing,
   type DrawingEntry,
 } from "utils/drawings";
+import { imagesOf } from "utils/layers";
 import { keepLayerImage, layerImageBlob } from "utils/layerImages";
 
 /** As the page was opened. The app rewrites the address as soon as it runs. */
@@ -93,9 +94,9 @@ export const useAutosave = ({
       const source = await sourceRef.current.blob;
       if (!source || idRef.current !== id) return;
       const images: Record<string, Blob> = {};
-      for (const layer of now.layers) {
-        const blob = layer.kind === "image" ? await layerImageBlob(layer.image) : null;
-        if (blob && layer.kind === "image") images[layer.image] = blob;
+      for (const image of imagesOf(now.layers)) {
+        const blob = await layerImageBlob(image);
+        if (blob) images[image] = blob;
       }
       await keepDrawing({
         id,

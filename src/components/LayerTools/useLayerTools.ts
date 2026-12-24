@@ -4,7 +4,8 @@ import type { Finish, Shape } from "utils/bling";
 import { findFilter } from "components/ChainList/randomLook";
 import { MAX_CHAIN_LENGTH } from "reducers/filters";
 import type { Tip } from "utils/brushes";
-import { addLayerImage } from "utils/layerImages";
+import { addLayerImage, layerImage } from "utils/layerImages";
+import { cutStroke, pieceOf, settle } from "utils/selection";
 import { makeBling } from "./makeBling";
 import {
   BLING_ID,
@@ -19,7 +20,13 @@ import {
 } from "utils/layers";
 
 /** `area` paints where filters of their own apply. */
-export type Tool = "move" | Exclude<Stroke["kind"], "frame"> | "text" | "area";
+export type Tool =
+  | "move"
+  | "select"
+  | Exclude<Stroke["kind"], "frame" | "cut" | "stamp">
+  | "text"
+  | "area";
+export type SelectShape = "box" | "lasso";
 /** The brush: its shape, and what the shape can be told. */
 export type Brush = { tip: Tip; opacity: number; load: number; mix: number; density: number };
 export type EraserTip = "round" | "soft" | "square" | "pixel";
@@ -62,7 +69,9 @@ const newPaint = (strokes: Stroke[]): PaintLayer => ({
 });
 
 /** Painting and writing on the picture: the tool in hand, and changes to the layers. */
-export const useLayerTools = (picture: { width: number; height: number } | null) => {
+export const useLayerTools = (
+  picture: (CanvasImageSource & { width: number; height: number }) | null,
+) => {
   const { state, actions } = useCalmFilter();
   const { layers, chain, activeIndex } = state;
   const areaId = chain[activeIndex]?.area;
@@ -94,6 +103,9 @@ export const useLayerTools = (picture: { width: number; height: number } | null)
   const [shape, setShape] = useState<Shape>("heart");
   /** The layer whose row the mouse is on. */
   const [pointedId, setPointedId] = useState<string | null>(null);
+  /** The corners of what is selected, as shares of the picture. */
+  const [selection, setSelection] = useState<number[] | null>(null);
+  const [selectShape, setSelectShape] = useState<SelectShape>("box");
   const [activeId, setActiveId] = useState<string | null>(null);
   /** Counts the texts begun, as each moves focus to its field. */
   const [writing, setWriting] = useState(0);
@@ -188,12 +200,106 @@ export const useLayerTools = (picture: { width: number; height: number } | null)
         ? layers.map((layer) => (layer.id === target.id ? next : layer))
         : [...layers, next];
     };
+    // One that was copied off the picture has no layer to go back to.
+    const piece = active?.kind === "image" && (active.from || tool === "select") ? active : null;
+    /** Puts down what is held, before something else begins. */
+    const putDown = () => {
+      setSelection(null);
+      if (!layers.some((layer) => layer.kind === "image" && layer.from)) return;
+      setLayers(settle(layers, pictureWidth / pictureHeight));
+      if (piece?.from) setActiveId(piece.from);
+    };
+    const letGo = () => {
+      putDown();
+      if (piece && !piece.from) setActiveId(null);
+    };
+    const source = active?.kind === "paint" ? active : null;
+    const takeOut = () =>
+      selection && pieceOf(selection, { layer: source, picture }, pictureWidth, pictureHeight);
+    const without = (points: number[]) =>
+      source
+        ? layers.map((layer) =>
+            layer.id === source.id
+              ? {
+                  ...source,
+                  strokes: [
+                    ...source.strokes,
+                    cutStroke(points, source, pictureWidth, pictureHeight),
+                  ],
+                }
+              : layer,
+          )
+        : layers;
+    const setToolAndPutDown = (next: Tool) => {
+      if (next !== "select") putDown();
+      setTool(next);
+    };
     return {
       layers,
       open,
-      setOpen,
+      setOpen: (next: boolean) => {
+        if (!next) putDown();
+        setOpen(next);
+      },
       tool,
-      setTool,
+      setTool: setToolAndPutDown,
+      selection,
+      setSelection,
+      selectShape,
+      setSelectShape,
+      piece,
+      putDown: letGo,
+      /** Lifts what is selected, as it is or as a copy. Null if nothing is there. */
+      lift: (copy: boolean): { layers: Layer[]; piece: ImageLayer } | null => {
+        const lifted = selection && !isFull ? takeOut() : null;
+        if (!lifted || !selection) return null;
+        const rest = copy ? layers : without(selection);
+        const at = source ? rest.findIndex(({ id }) => id === source.id) + 1 : rest.length;
+        return { layers: [...rest.slice(0, at), lifted, ...rest.slice(at)], piece: lifted };
+      },
+      canDelete:
+        tool === "select" || tool === "move"
+          ? Boolean(piece ?? (selection && source) ?? active)
+          : false,
+      /** What is selected or held, or the layer that Move would move. */
+      deletePiece: () => {
+        if (selection) {
+          if (source) setLayers(without(selection));
+          setSelection(null);
+        } else if (active) setLayers(layers.filter(({ id }) => id !== active.id));
+      },
+      selectAll: () => {
+        setLayers(settle(layers, pictureWidth / pictureHeight));
+        if (piece?.from) setActiveId(piece.from);
+        setTool("select");
+        setSelectShape("box");
+        setSelection([0, 0, 1, 0, 1, 1, 0, 1]);
+      },
+      /** The pixels of what is selected or held. */
+      pieceToCopy: () => {
+        const taken = piece ?? takeOut();
+        return taken && layerImage(taken.image);
+      },
+      duplicatePiece: () => {
+        if (!piece || isFull) return;
+        const copy = {
+          ...piece,
+          id: crypto.randomUUID(),
+          x: piece.x + 0.03,
+          y: piece.y + (0.03 * pictureWidth) / pictureHeight,
+        };
+        // The first one goes down where it is.
+        setLayers([...settle(layers, pictureWidth / pictureHeight), copy]);
+        setActiveId(copy.id);
+      },
+      /** It stays a layer, in place of going back to where it came from. */
+      keepPiece: () => {
+        if (!piece) return;
+        const alone = { ...piece };
+        delete alone.from;
+        setLayers(layers.map((layer) => (layer.id === piece.id ? alone : layer)));
+        setTool("move");
+      },
       areaId,
       canAddArea,
       pointed: layers.find(({ id }) => id === pointedId) ?? null,
@@ -222,7 +328,7 @@ export const useLayerTools = (picture: { width: number; height: number } | null)
       },
       /** For a shortcut or the Menu, which work before the tools are open. */
       take: (next: Tool) => {
-        setTool(next);
+        setToolAndPutDown(next);
         setOpen(true);
       },
       active,
@@ -340,6 +446,9 @@ export const useLayerTools = (picture: { width: number; height: number } | null)
     layers,
     open,
     tool,
+    selection,
+    selectShape,
+    picture,
     areaId,
     canAddArea,
     pointedId,

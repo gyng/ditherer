@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import { Button, Field, IconButton, Popover, Select, Switch, type IconName } from "@src/ui";
+import { cx } from "@src/ui/cx";
 import { PickColor } from "@src/ui/controls/ColorControl";
 import { RangeControl } from "@src/ui/controls/RangeControl";
 import { SHAPES, type Finish, type Shape } from "utils/bling";
 import { ariaKeys, shortcutLabel, useShortcuts } from "utils/shortcuts";
 import { boxOf, FONTS, type ImageLayer, type TextFont, type TextLayer } from "utils/layers";
 import { BrushSettings } from "./BrushSettings";
-import type { LayerTools as Tools, Tool } from "./useLayerTools";
+import type { LayerTools as Tools, SelectShape, Tool } from "./useLayerTools";
 import s from "./styles.module.css";
 
 const TOOLS: { tool: Tool; icon: IconName; label: string }[] = [
   { tool: "move", icon: "move", label: "Move" },
+  { tool: "select", icon: "select", label: "Select" },
   { tool: "brush", icon: "brush", label: "Brush" },
   { tool: "pencil", icon: "pencil", label: "Pencil" },
   { tool: "area", icon: "areaBrush", label: "Filter brush" },
@@ -97,6 +99,59 @@ const ImageSettings = ({ layer, tools }: { layer: ImageLayer; tools: Tools }) =>
     </Field>
   </div>
 );
+
+const SELECT_SHAPES: { value: SelectShape; label: string }[] = [
+  { value: "box", label: "Box" },
+  { value: "lasso", label: "Lasso" },
+];
+
+const SelectSettings = ({ tools }: { tools: Tools }) => {
+  const { piece, selection } = tools;
+  return (
+    <div className={s.text}>
+      {piece ? null : (
+        <div className={s.finishes} role="group" aria-label="Shape of the selection">
+          {SELECT_SHAPES.map(({ value, label }) => (
+            <button
+              key={value}
+              type="button"
+              className={s.finish}
+              aria-pressed={tools.selectShape === value}
+              data-tip={
+                tools.active?.kind === "paint"
+                  ? "Drag around a part of this layer, then drag it away"
+                  : "Drag around a part of the picture, then drag a copy of it away"
+              }
+              onClick={() => tools.setSelectShape(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      {piece ? (
+        <div className={s.adds}>
+          <Button variant="solid" onClick={tools.putDown}>
+            Done
+          </Button>
+          <Button onClick={() => tools.change(piece.id, { flip: !piece.flip })}>Flip</Button>
+          <Button disabled={tools.isFull} onClick={tools.duplicatePiece}>
+            Duplicate
+          </Button>
+          {piece.from ? <Button onClick={tools.keepPiece}>New layer</Button> : null}
+        </div>
+      ) : null}
+      {piece || selection ? (
+        <div className={s.adds}>
+          <Button disabled={!tools.canDelete} onClick={tools.deletePiece}>
+            Delete
+          </Button>
+          {selection ? <Button onClick={() => tools.setSelection(null)}>Deselect</Button> : null}
+        </div>
+      ) : null}
+    </div>
+  );
+};
 
 const FINISHES: { value: Finish | null; label: string }[] = [
   { value: null, label: "Plain" },
@@ -255,6 +310,16 @@ export const LayerTools = ({ tools }: { tools: Tools }) => {
       {open && (tool === "text" || tool === "move") && tools.active?.kind === "text" ? (
         <div className={s.panel} data-part="surface" role="group" aria-label="Text settings">
           <TextSettings key={tools.active.id} layer={tools.active} tools={tools} />
+        </div>
+      ) : null}
+      {open && tool === "select" ? (
+        <div
+          className={cx(s.panel, s.compact)}
+          data-part="surface"
+          role="group"
+          aria-label="Selection"
+        >
+          <SelectSettings tools={tools} />
         </div>
       ) : null}
       {open && tool === "move" && tools.active?.kind === "image" ? (

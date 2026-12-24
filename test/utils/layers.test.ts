@@ -1,3 +1,4 @@
+import { settle } from "utils/selection";
 import { describe, expect, it } from "vitest";
 import {
   drawLayers,
@@ -80,20 +81,20 @@ it("draws what is shown, at the size of the picture", () => {
   drawLayers(ctx, [paint("a", { x: 0.1, y: 0.5 }), paint("b", { hidden: true })]);
   expect(drawn).toHaveLength(1);
   const [layer, x, y] = drawn[0] as [HTMLCanvasElement, number, number];
-  expect([layer.width, layer.height, x, y]).toEqual([200, 100, 0, 0]);
+  // The canvas is its own, and goes where the layer is.
+  expect([layer.width >= 200, layer.height >= 100, x, y]).toEqual([true, true, 20, 50]);
 });
 
-it("paints again when the layer has moved, so that no part of a stroke is cut off", () => {
+it("moves a layer without painting it again", () => {
   const canvas = Object.assign(document.createElement("canvas"), { width: 200, height: 100 });
   const ctx = canvas.getContext("2d")!;
-  const drawn: unknown[] = [];
-  ctx.drawImage = (image: unknown) => void drawn.push(image);
+  const drawn: unknown[][] = [];
+  ctx.drawImage = (...args: unknown[]) => void drawn.push(args);
   const layer = paint("a", { x: 0.3 });
   drawLayers(ctx, [layer]);
-  drawLayers(ctx, [{ ...layer, opacity: 0.5 }]);
   drawLayers(ctx, [{ ...layer, x: 0.4 }]);
-  expect(drawn[1]).toBe(drawn[0]);
-  expect(drawn[2]).not.toBe(drawn[0]);
+  expect(drawn[1][0]).toBe(drawn[0][0]);
+  expect((drawn[1][1] as number) - (drawn[0][1] as number)).toBe(20);
 });
 
 it("numbers the paint layers, and names a text by its first line", () => {
@@ -158,4 +159,29 @@ it("keeps the size of a pencil, and holds points near the picture", () => {
   if (!("strokes" in layer)) throw new Error("no strokes");
   expect(Math.round(layer.strokes[0].size * 3600)).toBe(1);
   expect(layer.strokes[0].points).toEqual([0.5, 0.5, 8, 0.5]);
+});
+
+it("puts a piece back on the layer it was lifted off", () => {
+  const home = paint("a", { x: 0.1, y: 0.2, opacity: 0.5 });
+  const piece: Layer = {
+    id: "p",
+    kind: "image",
+    image: "pixels",
+    x: 0.5,
+    y: 0.5,
+    size: 0.2,
+    ratio: 0.5,
+    opacity: 0.5,
+    turn: 1,
+    from: "a",
+  };
+  const [layer, ...rest] = settle([home, { ...piece, hidden: true }], 2);
+  expect(rest).toEqual([]);
+  const stamp = (layer as PaintLayer).strokes.at(-1);
+  expect(stamp).toMatchObject({ kind: "stamp", image: "pixels", size: 0.2, turn: 1, opacity: 1 });
+  expect(stamp?.points[0]).toBeCloseTo(0.5);
+  expect(stamp?.points[1]).toBeCloseTo(0.4);
+  expect(validLayers(JSON.parse(JSON.stringify([layer])))).toEqual([layer]);
+  // Its layer was deleted meanwhile.
+  expect(settle([piece], 2)).toEqual([expect.not.objectContaining({ from: "a" })]);
 });

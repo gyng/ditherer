@@ -84,6 +84,8 @@ type Shell = {
   tools: LayerTools;
   /** Takes a picture from the clipboard: onto the open one while drawing, or in its place. */
   paste: () => void;
+  /** Copies what is selected. False if nothing is. */
+  copyPiece: () => boolean;
   /** Shows the file at its own size. */
   actualSize: () => void;
   timings: boolean;
@@ -98,6 +100,7 @@ type Shell = {
 
 const DRAW_TOOLS = [
   ["move", "Move layer"],
+  ["select", "Select"],
   ["brush", "Brush"],
   ["pencil", "Pencil"],
   ["area", "Filter brush"],
@@ -536,7 +539,9 @@ export const useCommands = (shell: Shell): Command[] => {
       label: "Copy image",
       keywords: "clipboard result picture frame",
       disabled: !state.outputImage,
-      run: shell.copyImage,
+      run: () => {
+        if (!shell.copyPiece()) shell.copyImage();
+      },
     },
     ...(shell.shareTo.link
       ? [
@@ -656,6 +661,32 @@ export const useCommands = (shell: Shell): Command[] => {
         (tool === "area" && !tools.canAddArea && !tools.areaId),
       run: () => tools.take(tool),
     })),
+    {
+      id: "select-all",
+      group: "Edit",
+      searchOnly: true,
+      label: "Select all",
+      disabled: !tools.open,
+      run: tools.selectAll,
+    },
+    {
+      id: "cut-piece",
+      group: "Edit",
+      searchOnly: true,
+      label: "Cut selection",
+      disabled: !tools.open || !(tools.selection ?? tools.piece),
+      run: () => {
+        if (shell.copyPiece()) tools.deletePiece();
+      },
+    },
+    {
+      id: "delete-piece",
+      group: "Edit",
+      searchOnly: true,
+      label: "Delete selection",
+      disabled: !tools.open || !tools.canDelete,
+      run: tools.deletePiece,
+    },
     {
       id: "brush-smaller",
       group: "Edit",

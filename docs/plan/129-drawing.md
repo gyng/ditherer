@@ -23,3 +23,12 @@
 - **Speed**: painted strokes are kept, and only the ones after them are painted anew.
 - **Shortcuts** (`utils/shortcuts.ts`): one list of defaults, each the id of a command in `Shell/commands.ts`.
   Settings changes them; `Shell/useShortcutKeys` is the only listener.
+
+## Selecting
+
+- `utils/selection.ts`. A box or lasso takes pixels off the chosen paint layer. The hole is a `cut` stroke, and the
+  pixels become an image layer whose `from` names the layer they came off. While it is held it can be moved, scaled,
+  turned, flipped and duplicated like any image layer.
+- **Putting it down** (`settle`: Done, Enter, Escape, another tool) turns it into a `stamp` stroke on that layer, so
+  undo, projects and exports need nothing new. Without a paint layer, a copy comes off the picture itself.
+- Up to 512 pixels wide or high, pixels are taken whole, so that hole and piece fit without a seam.

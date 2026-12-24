@@ -10,6 +10,7 @@ import {
   type Tip,
 } from "./brushes";
 import { layerImage } from "./layerImages";
+import { maskOf } from "./mask";
 import type { Bounds } from "./oilPaint";
 import { drawFrame, drawSticker, paintOf, SHAPES, type Finish, type Shape } from "./bling";
 
@@ -26,7 +27,11 @@ export type StrokeKind =
   | "line"
   | "box"
   | "sticker"
-  | "frame";
+  | "frame"
+  /** Takes away what lies in a shape. */
+  | "cut"
+  /** A piece that was moved: pixels from `layerImages`, with its middle at the point. */
+  | "stamp";
 export type Stroke = {
   kind: StrokeKind;
   color: string;
@@ -54,6 +59,11 @@ export type Stroke = {
   grid?: [number, number];
   /** Of a fill: where the layer lay, as it fills no more than the picture. */
   at?: [number, number];
+  /** Of a stamp, as of an image layer. */
+  image?: string;
+  ratio?: number;
+  sharp?: boolean;
+  flip?: boolean;
 };
 type LayerBase = { id: string; x: number; y: number; hidden?: boolean; opacity?: number };
 export type PaintLayer = LayerBase & { kind: "paint"; strokes: Stroke[] };
@@ -76,6 +86,12 @@ export type ImageLayer = LayerBase & {
   ratio: number;
   /** Small ones keep their pixels sharp. */
   sharp?: boolean;
+  /** Around its middle, in radians. */
+  turn?: number;
+  /** Left and right are swapped. */
+  flip?: boolean;
+  /** The layer it was lifted off, and goes back to. */
+  from?: string;
 };
 export type Layer = PaintLayer | TextLayer | AreaLayer | ImageLayer;
 
@@ -117,6 +133,8 @@ const KINDS: readonly unknown[] = [
   "box",
   "sticker",
   "frame",
+  "cut",
+  "stamp",
 ];
 const share = <Key extends string>(key: Key, value: unknown) =>
   (typeof value === "number" ? { [key]: numberIn(value, 0, 1, 0.5) } : {}) as {
@@ -134,14 +152,21 @@ const validStroke = (value: unknown): Stroke[] => {
     ? value.pressure.map((one) => numberIn(one, 0, 1, 1))
     : [];
   const [columns, rows] = Array.isArray(value.grid) ? value.grid : [];
-  if (value.kind === "pencil" && !(columns >= 1 && rows >= 1 && columns <= 16384 && rows <= 16384))
-    return [];
+  const hasGrid = columns >= 1 && rows >= 1 && columns <= 16384 && rows <= 16384;
+  if (value.kind === "pencil" && !hasGrid) return [];
+  if (value.kind === "stamp" && typeof value.image !== "string") return [];
+  if (value.kind === "cut" && points.length < 6) return [];
   return [
     {
       kind: value.kind as StrokeKind,
       color: colorOf(value.color),
       // Of a pencil never less than a pixel, and never made more.
-      size: numberIn(value.size, columns >= 1 ? 1 / columns : 0.0005, 1, 0.01),
+      size: numberIn(
+        value.size,
+        hasGrid ? 1 / columns : 0.0005,
+        value.kind === "stamp" ? 8 : 1,
+        0.01,
+      ),
       points,
       ...finishOf(value.finish),
       ...(isTip(value.tip) ? { tip: value.tip } : {}),
@@ -151,7 +176,15 @@ const validStroke = (value: unknown): Stroke[] => {
       ...share("mix", value.mix),
       ...share("density", value.density),
       ...(Number.isInteger(value.seed) ? { seed: value.seed as number } : {}),
-      ...(value.kind === "pencil"
+      ...(value.kind === "stamp"
+        ? {
+            image: value.image as string,
+            ratio: numberIn(value.ratio, 0.001, 1000, 1),
+            ...(value.sharp === true ? { sharp: true } : {}),
+            ...(value.flip === true ? { flip: true } : {}),
+          }
+        : {}),
+      ...(hasGrid && /^(pencil|eraser|cut)$/.test(value.kind as string)
         ? { grid: [Math.round(columns), Math.round(rows)] as [number, number] }
         : {}),
       ...(value.kind === "sticker" || value.kind === "frame"
@@ -199,6 +232,9 @@ export const validLayers = (value: unknown): Layer[] => {
           size: numberIn(entry.size, 0.005, 8, 0.5),
           ratio: numberIn(entry.ratio, 0.001, 1000, 1),
           ...(entry.sharp === true ? { sharp: true } : {}),
+          ...(entry.flip === true ? { flip: true } : {}),
+          ...(typeof entry.turn === "number" ? { turn: numberIn(entry.turn, -7, 7, 0) } : {}),
+          ...(typeof entry.from === "string" ? { from: entry.from } : {}),
         },
       ];
     if (entry.kind === "text" && typeof entry.text === "string")
@@ -222,6 +258,42 @@ export const validLayers = (value: unknown): Layer[] => {
 
 let tipCanvas: HTMLCanvasElement | null = null;
 /** A brush with a shape of its own, painted apart so that it can be laid on as one. */
+/** Draws kept pixels around a middle, turned and swapped. */
+const placeImage = (
+  ctx: Context,
+  { image, sharp, turn = 0, flip }: Pick<ImageLayer, "image" | "sharp" | "turn" | "flip">,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+) => {
+  const canvas = layerImage(image);
+  if (!canvas) return;
+  ctx.save();
+  ctx.imageSmoothingEnabled = !sharp;
+  ctx.imageSmoothingQuality = "high";
+  // On whole pixels as long as it is upright, or every move would blur it.
+  const [left, top] = [Math.round(x - width / 2), Math.round(y - height / 2)];
+  if (turn === 0 && !flip) ctx.drawImage(canvas, left, top, width, height);
+  else {
+    ctx.translate(left + width / 2, top + height / 2);
+    ctx.rotate(turn);
+    if (flip) ctx.scale(-1, 1);
+    ctx.drawImage(canvas, -width / 2, -height / 2, width, height);
+  }
+  ctx.restore();
+};
+
+/** The ids of all pixels the layers use. */
+export const imagesOf = (layers: Layer[]) => [
+  ...new Set(
+    layers.flatMap((layer) => {
+      if (layer.kind === "image") return [layer.image];
+      return "strokes" in layer ? layer.strokes.flatMap(({ image }) => (image ? [image] : [])) : [];
+    }),
+  ),
+];
+
 /** How a layer is painted: the scale, and the part of the plane its canvas holds. */
 type Place = { width: number; height: number; region: Bounds; glint: number; drawing: boolean };
 
@@ -300,6 +372,24 @@ const paintStroke = (ctx: CanvasRenderingContext2D, stroke: Stroke, place: Place
   if (kind === "sticker") {
     const [x, y] = at(0);
     drawSticker(ctx, { shape, color, finish, x, y, size: size * width, turn }, glint, width);
+    return;
+  }
+  if (kind === "cut") {
+    ctx.globalCompositeOperation = "destination-out";
+    const { grid } = stroke;
+    const mask = maskOf(points, ...(grid ?? [width, height]), Boolean(grid));
+    if (!mask) return;
+    const [columns, rows] = grid ?? [width, height];
+    const [wide, high] = [width / columns, height / rows];
+    ctx.imageSmoothingEnabled = !grid;
+    const { canvas, left, top } = mask;
+    ctx.drawImage(canvas, left * wide, top * high, canvas.width * wide, canvas.height * high);
+    return;
+  }
+  if (kind === "stamp") {
+    const { image = "", ratio = 1 } = stroke;
+    const [x, y] = at(0);
+    placeImage(ctx, { ...stroke, image }, x, y, size * width, size * width * ratio);
     return;
   }
   if (kind === "fill") {
@@ -405,7 +495,8 @@ const regionOf = (
 ): Bounds => {
   let [left, top, right, bottom] = [0, 0, 1, 1];
   const shape = width / height;
-  for (const { kind, points, size, at } of strokes) {
+  for (const { kind, points, size: across, ratio = 1, at } of strokes) {
+    const size = kind === "stamp" ? (across * Math.hypot(1, ratio)) / 2 : across;
     if (kind === "fill") {
       const [atX, atY] = at ?? [0, 0];
       left = Math.min(left, -atX);
@@ -565,12 +656,16 @@ export const drawLayers = (
         ctx.fillText(line, layer.x * width, down);
       });
     } else if (layer.kind === "image") {
-      const image = layerImage(layer.image);
-      if (image) {
-        ctx.imageSmoothingEnabled = !layer.sharp;
-        const across = layer.size * width;
-        ctx.drawImage(image, layer.x * width, layer.y * height, across, across * layer.ratio);
-      }
+      const across = layer.size * width;
+      const down = across * layer.ratio;
+      placeImage(
+        ctx,
+        layer,
+        layer.x * width + across / 2,
+        layer.y * height + down / 2,
+        across,
+        down,
+      );
     } else if (layer.strokes.length > 0) {
       // On a canvas of its own, as the eraser must not reach what lies below.
       const made = paintLayer(layer, width, height, !changing, glint);
@@ -614,6 +709,17 @@ export const objectAt = (layers: Layer[], x: number, y: number, width: number, h
   [...layers].reverse().find((layer): layer is TextLayer | ImageLayer => {
     if ((layer.kind !== "text" && layer.kind !== "image") || layer.hidden) return false;
     const box = boxOf(layer, width, height);
+    const turn = layer.kind === "image" ? (layer.turn ?? 0) : 0;
+    if (turn) {
+      // As if the picture were turned back.
+      const [middleX, middleY] = [box.x + box.width / 2, box.y + box.height / 2];
+      const [across, down] = [(x - middleX) * width, (y - middleY) * height];
+      const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+      return (
+        Math.abs(across * cos + down * sin) <= (box.width * width) / 2 &&
+        Math.abs(down * cos - across * sin) <= (box.height * height) / 2
+      );
+    }
     return x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height;
   });
 
@@ -644,6 +750,7 @@ export const areasOf = (layers: Layer[]) => {
 export const layerName = (layer: Layer, layers: Layer[]) => {
   if (layer.kind === "text") return layer.text.trim().split("\n")[0] || "Empty text";
   if (layer.id === BLING_ID) return "Bling";
+  if (layer.kind === "image" && layer.from) return "Moved piece";
   const place = layers.filter(({ kind }) => kind === layer.kind).indexOf(layer) + 1;
   return `${{ area: "Area", paint: "Paint", image: "Image" }[layer.kind]} ${place}`;
 };

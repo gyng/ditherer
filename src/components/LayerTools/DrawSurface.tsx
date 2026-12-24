@@ -1,6 +1,6 @@
 import { useEffect, useRef, type KeyboardEvent, type PointerEvent } from "react";
 import { animate, createSpring, hasMotion } from "@src/ui/spring";
-import { boxOf, objectAt, type Layer, type Stroke } from "utils/layers";
+import { boxOf, objectAt, type ImageLayer, type Layer, type Stroke } from "utils/layers";
 import { firstOf } from "utils/brushes";
 import type { LayerTools, Tool } from "./useLayerTools";
 import s from "./styles.module.css";
@@ -14,6 +14,36 @@ const round = (value: number) => Math.round(value * 1e5) / 1e5;
 /** Lines between pixels show once those are this large on screen. */
 const GRID_FROM = 7;
 
+type Handle = "turn" | [number, number];
+const HANDLES: { handle: Handle; x: string; y: string }[] = [
+  { handle: [-1, -1], x: "0%", y: "0%" },
+  { handle: [1, -1], x: "100%", y: "0%" },
+  { handle: [1, 1], x: "100%", y: "100%" },
+  { handle: [-1, 1], x: "0%", y: "100%" },
+  { handle: "turn", x: "50%", y: "-28px" },
+];
+
+const isInside = (points: number[], x: number, y: number) => {
+  let inside = false;
+  for (let index = 0; index < points.length; index += 2) {
+    const before = (index || points.length) - 2;
+    const [ax, ay, bx, by] = [points[index], points[index + 1], points[before], points[before + 1]];
+    if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) inside = !inside;
+  }
+  return inside;
+};
+/** Less than a pixel is a click that slipped. */
+const isTiny = (points: number[] | null, [columns, rows]: [number, number]) => {
+  if (!points) return true;
+  if (points.length < 6) return true;
+  const across = points.filter((_, index) => index % 2 === 0);
+  const down = points.filter((_, index) => index % 2 === 1);
+  return (
+    (Math.max(...across) - Math.min(...across)) * columns < 0.9 ||
+    (Math.max(...down) - Math.min(...down)) * rows < 0.9
+  );
+};
+
 const press01 = ({ pressure }: { pressure: number }) =>
   Math.round(Math.max(0.05, pressure) * 100) / 100;
 
@@ -22,6 +52,8 @@ type Held = {
   /** The layers as they are at this point, or null while there is nothing to keep. */
   next: Layer[] | null;
   targetId: string;
+  /** The outline of a new selection. */
+  around?: number[];
   move: (event: PointerEvent) => void;
 };
 
@@ -48,7 +80,7 @@ export const DrawSurface = ({
   const { tool, layers, active, color, finish, brush, inPixels } = tools;
   const size = inPixels ? tools.pixels / grid[0] : tools.size;
   const blocked = tool === "area" && !tools.areaId && !tools.canAddArea;
-  const paints = tool !== "move" && tool !== "text" && !blocked;
+  const paints = tool !== "move" && tool !== "text" && tool !== "select";
 
   // Escape, or another tool, can take the surface away in the middle of a stroke.
   const previewRef = useRef(tools.preview);
@@ -127,7 +159,7 @@ export const DrawSurface = ({
     };
   };
 
-  const startStroke = (event: PointerEvent, held: Exclude<Tool, "move" | "text">) => {
+  const startStroke = (event: PointerEvent, held: Exclude<Tool, "move" | "text" | "select">) => {
     const target = tools.paintTarget(held);
     const kind: Stroke["kind"] = held === "area" ? "brush" : held;
     if (!target) return;
@@ -210,7 +242,93 @@ export const DrawSurface = ({
     if (!shape) update();
   };
 
-  const startMove = (event: PointerEvent, layer: Layer) => {
+  /** Draws around what is wanted. */
+  const startSelection = (event: PointerEvent) => {
+    const from = placeOf(event);
+    const near = ({ x, y }: { x: number; y: number }) =>
+      [Math.min(1, Math.max(0, x)), Math.min(1, Math.max(0, y))] as const;
+    const [fromX, fromY] = near(from);
+    let points = [fromX, fromY];
+    tools.setSelection(null);
+    heldRef.current = {
+      pointerId: event.pointerId,
+      next: null,
+      targetId: "",
+      move: (moved) => {
+        const [x, y] = near(placeOf(moved));
+        if (tools.selectShape === "lasso") points = [...points, x, y];
+        else {
+          // On whole pixels, all that are touched.
+          const [columns, rows] = grid;
+          const left = Math.floor(Math.min(fromX, x) * columns + 0.001) / columns;
+          const right = Math.ceil(Math.max(fromX, x) * columns - 0.001) / columns;
+          const top = Math.floor(Math.min(fromY, y) * rows + 0.001) / rows;
+          const bottom = Math.ceil(Math.max(fromY, y) * rows - 0.001) / rows;
+          points = [left, top, right, top, right, bottom, left, bottom];
+        }
+        // The release can come before this has been drawn, so it is kept here as well.
+        if (heldRef.current) heldRef.current.around = points;
+        tools.setSelection(points.length >= 6 ? points : null);
+      },
+    };
+  };
+
+  /** Scales by a corner, whose opposite stays, or turns around the middle. */
+  const startTransform = (event: PointerEvent, layer: ImageLayer, handle: Handle) => {
+    const { box } = placeOf(event);
+    const turn = layer.turn ?? 0;
+    const wide = layer.size * box.width;
+    const high = wide * layer.ratio;
+    const middle = { x: layer.x * box.width + wide / 2, y: layer.y * box.height + high / 2 };
+    const rotate = (x: number, y: number, by: number) => [
+      x * Math.cos(by) - y * Math.sin(by),
+      x * Math.sin(by) + y * Math.cos(by),
+    ];
+    const at = (moved: { clientX: number; clientY: number }) =>
+      [moved.clientX - box.left, moved.clientY - box.top] as const;
+    const [startX, startY] = at(event);
+    const startAngle = Math.atan2(startY - middle.y, startX - middle.x);
+    heldRef.current = {
+      pointerId: event.pointerId,
+      next: null,
+      targetId: layer.id,
+      move: (moved) => {
+        const [x, y] = at(moved);
+        let changed: Partial<ImageLayer>;
+        if (handle === "turn") {
+          let next = turn + Math.atan2(y - middle.y, x - middle.x) - startAngle;
+          if (moved.shiftKey) next = Math.round(next / (Math.PI / 12)) * (Math.PI / 12);
+          next = Math.atan2(Math.sin(next), Math.cos(next));
+          changed = { turn: Math.abs(next) < 0.01 ? 0 : round(next) };
+        } else {
+          const [signX, signY] = handle;
+          const [awayX, awayY] = rotate((-signX * wide) / 2, (-signY * high) / 2, turn);
+          const fixed = { x: middle.x + awayX, y: middle.y + awayY };
+          const [across, down] = rotate(x - fixed.x, y - fixed.y, -turn);
+          let [growX, growY] = [(across * signX) / wide, (down * signY) / high];
+          if (!moved.shiftKey)
+            growX = growY =
+              (across * signX * wide + down * signY * high) / (wide * wide + high * high);
+          const newWide = Math.max(2, wide * growX);
+          const newHigh = Math.max(2, high * growY);
+          const [backX, backY] = rotate((signX * newWide) / 2, (signY * newHigh) / 2, turn);
+          changed = {
+            x: round((fixed.x + backX - newWide / 2) / box.width),
+            y: round((fixed.y + backY - newHigh / 2) / box.height),
+            size: newWide / box.width,
+            ratio: newHigh / newWide,
+          };
+        }
+        if (heldRef.current)
+          heldRef.current.next = layers.map((one) =>
+            one.id === layer.id ? ({ ...layer, ...changed } as Layer) : one,
+          );
+        show();
+      },
+    };
+  };
+
+  const startMove = (event: PointerEvent, layer: Layer, all = layers) => {
     const from = placeOf(event);
     heldRef.current = {
       pointerId: event.pointerId,
@@ -221,13 +339,13 @@ export const DrawSurface = ({
         const x = round(layer.x + to.x - from.x);
         const y = round(layer.y + to.y - from.y);
         if (heldRef.current)
-          heldRef.current.next = layers.map((one) =>
-            one.id === layer.id ? { ...one, x, y } : one,
-          );
+          heldRef.current.next = all.map((one) => (one.id === layer.id ? { ...one, x, y } : one));
         show();
       },
     };
   };
+
+  const moveHeld = (event: PointerEvent) => heldRef.current?.move(event);
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (heldRef.current) {
@@ -246,7 +364,24 @@ export const DrawSurface = ({
     }
     const object = objectAt(layers, x, y, box.width, box.height);
     if (blocked) return;
-    if (paints) {
+    const handle = event.target instanceof HTMLElement ? event.target.dataset.handle : undefined;
+    if (handle && active?.kind === "image")
+      startTransform(event, active, HANDLES[Number(handle)].handle);
+    else if (tool === "select") {
+      if (active?.kind === "image" && object?.id === active.id) startMove(event, active);
+      else if (tools.selection && isInside(tools.selection, x, y)) {
+        const lifted = tools.lift(event.altKey);
+        if (lifted) {
+          tools.setSelection(null);
+          startMove(event, lifted.piece, lifted.layers);
+          // Where it is counts as well, for a press without a move.
+          moveHeld(event);
+        }
+      } else if (tools.piece) {
+        tools.putDown();
+        return;
+      } else startSelection(event);
+    } else if (paints) {
       press(0.8);
       startStroke(event, tool);
     } else if (object && (tool === "move" || object.kind === "text")) {
@@ -266,7 +401,11 @@ export const DrawSurface = ({
   const onPointerEnd = (event: PointerEvent) => {
     if (event.pointerId !== heldRef.current?.pointerId) return;
     const held = drop();
-    if (!held?.next) return;
+    if (!held?.next) {
+      // A click takes the selection away.
+      if (held && tool === "select" && isTiny(held.around ?? null, grid)) tools.setSelection(null);
+      return;
+    }
     if (event.type === "pointercancel") tools.preview(null);
     else tools.commit(held.next, held.targetId);
   };
@@ -274,14 +413,20 @@ export const DrawSurface = ({
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === "Escape") {
       event.stopPropagation();
-      if (!heldRef.current) tools.setOpen(false);
+      if (!heldRef.current && (tools.selection || tools.piece)) tools.putDown();
+      else if (!heldRef.current) tools.setOpen(false);
       else if (drop()?.next) tools.preview(null);
+      return;
+    }
+    if (event.key === "Enter" && tools.piece) {
+      event.preventDefault();
+      tools.putDown();
       return;
     }
     const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[
       event.key
     ];
-    if (!step || !active || tool !== "move") return;
+    if (!step || !active || !(tool === "move" || tools.piece)) return;
     event.preventDefault();
     event.stopPropagation();
     const by = event.shiftKey ? 0.05 : 0.01;
@@ -340,16 +485,36 @@ export const DrawSurface = ({
       ) : null}
       {tools.mirror.across && paints ? <span className={s.axis} data-axis="across" /> : null}
       {tools.mirror.down && paints ? <span className={s.axis} data-axis="down" /> : null}
+      {tools.selection ? (
+        <svg className={s.ants} viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
+          {["below", "above"].map((side) => (
+            <polygon key={side} data-side={side} points={tools.selection?.join(" ")} />
+          ))}
+        </svg>
+      ) : null}
       {chosen ? (
         <span
           className={s.chosen}
+          data-turns={active?.kind === "image"}
           style={{
             left: `${chosen.x * 100}%`,
             top: `${chosen.y * 100}%`,
             width: `${chosen.width * 100}%`,
             height: `${chosen.height * 100}%`,
+            ...(active?.kind === "image" && active.turn ? { rotate: `${active.turn}rad` } : {}),
           }}
-        />
+        >
+          {active?.kind === "image"
+            ? HANDLES.map(({ handle, x, y }, index) => (
+                <i
+                  key={`${x} ${y}`}
+                  data-handle={index}
+                  data-turn={handle === "turn"}
+                  style={{ left: x, top: y }}
+                />
+              ))
+            : null}
+        </span>
       ) : null}
       {paints ? (
         <span

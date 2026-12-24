@@ -82,6 +82,7 @@ into controls, including palettes, colours, curves and threshold previews.
   back, `Shell/Drawings` offers the last one on a later visit and lists the others
 - A layer is painted on a canvas in its own coordinates, which can reach beyond the picture (`regionOf` in
   `src/utils/layers.ts`), so moving it paints nothing anew
+- `src/utils/selection.ts` — a selected part of a layer: a `cut` stroke, a held image layer, then a `stamp` stroke
 - `Shell/NewCanvasDialog` — an empty picture. While drawing, a pasted picture becomes a layer (`src/utils/layerImages.ts`)
 - `src/webmcp/` — the tools browser agents use (`npm run test:e2e:webmcp`, Chrome 159+). Return a failure as
   `{ error }`: Chrome does not pass on what a thrown error says

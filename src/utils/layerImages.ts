@@ -21,6 +21,13 @@ const keep = (id: string, source: CanvasImageSource, width: number, height: numb
   return canvas;
 };
 
+/** Keeps pixels that were taken from the drawing. */
+export const putLayerImage = (canvas: HTMLCanvasElement) => {
+  const id = crypto.randomUUID();
+  keep(id, canvas, canvas.width, canvas.height);
+  return id;
+};
+
 /** Reads a picture and gives the id it is kept by. */
 export const addLayerImage = async (file: Blob) => {
   const bitmap = await createImageBitmap(file);

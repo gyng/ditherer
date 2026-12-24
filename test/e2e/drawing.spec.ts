@@ -6,10 +6,14 @@ const layers = (page: Page) =>
   page.getByRole("list", { name: "Layers, from the top" }).getByRole("listitem");
 
 const newCanvas = async (page: Page, size: RegExp) => {
+  // Until the new one is there, strokes would land on the picture from before.
+  const width = () => result(page).evaluate((canvas: HTMLCanvasElement) => canvas.width);
+  const before = await width();
   await page.keyboard.press("Shift+N");
   const dialog = page.getByRole("dialog", { name: "New canvas" });
   await dialog.getByRole("button", { name: size }).click();
   await dialog.getByRole("button", { name: "Create" }).click();
+  await expect.poll(width).not.toBe(before);
   await expect(surface(page)).toBeVisible();
 };
 
@@ -264,4 +268,95 @@ test("oil and fills stay whole when their layer is moved", async ({ page }) => {
   await page.keyboard.press("b");
   await draw(page, [0.03, 0.9], [0.3, 0.9]);
   await expect.poll(red).toBeGreaterThan(before + 20);
+});
+
+test("a part of a layer can be selected, moved, scaled, turned, copied and deleted", async ({
+  page,
+}) => {
+  await openApp(page);
+  await newCanvas(page, /^Tiny pixels/);
+  const red = async () => (await colors(page))[RED] ?? 0;
+  const surface = page.locator("[data-draws]");
+  const panel = page.getByRole("group", { name: "Selection", exact: true });
+  await page.keyboard.press("p");
+  // Three rows of the 32.
+  for (const row of [8, 9, 10])
+    await draw(page, [4.5 / 32, (row + 0.5) / 32], [11.5 / 32, (row + 0.5) / 32]);
+  await expect.poll(red).toBe(24);
+
+  await page.keyboard.press("a");
+  await draw(page, [2.5 / 32, 6.5 / 32], [13.5 / 32, 12.5 / 32]);
+  await expect(surface.locator("polygon")).toHaveCount(2);
+  await expectAccessible(page, "a selection");
+  await draw(page, [8 / 32, 9.5 / 32], [20 / 32, 21.5 / 32]);
+  await expect(panel.getByRole("button", { name: "Done" })).toBeVisible();
+  await expect.poll(red).toBe(24);
+
+  // A quarter turn, from above the middle to its right.
+  const handle = surface.locator("[data-turn=true]");
+  const from = (await handle.boundingBox())!;
+  const chosen = (await surface.locator("[data-turns=true]").boundingBox())!;
+  const middle = { x: chosen.x + chosen.width / 2, y: chosen.y + chosen.height / 2 };
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(middle.x + 200, middle.y, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(red).toBeGreaterThan(15);
+
+  await panel.getByRole("button", { name: "Duplicate" }).click();
+  await page.keyboard.press("Delete");
+  await expect.poll(red).toBeGreaterThan(15);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(red).toBeGreaterThan(24);
+
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("Delete");
+  await expect.poll(red).toBe(0);
+});
+
+test("a corner scales a piece, and its layer takes it back in place", async ({ page }) => {
+  await openApp(page);
+  await newCanvas(page, /^Tiny pixels/);
+  const red = async () => (await colors(page))[RED] ?? 0;
+  const surface = page.locator("[data-draws]");
+  await page.keyboard.press("p");
+  await draw(page, [4.5 / 32, 14.5 / 32], [7.5 / 32, 14.5 / 32]);
+  await page.keyboard.press("a");
+  await draw(page, [4.2 / 32, 14.2 / 32], [7.8 / 32, 14.8 / 32]);
+  await draw(page, [6 / 32, 14.5 / 32], [6 / 32, 20.5 / 32]);
+  await expect(surface.locator("[data-handle]")).toHaveCount(5);
+  const corner = (await surface.locator("[data-handle='2']").boundingBox())!;
+  const box = (await surface.boundingBox())!;
+  await page.mouse.move(corner.x + corner.width / 2, corner.y + corner.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + (box.width * 12) / 32, box.y + (box.height * 22) / 32, {
+    steps: 5,
+  });
+  await page.mouse.up();
+  // Twice as wide and high.
+  await expect.poll(red).toBe(16);
+  await page.keyboard.press("Enter");
+  await expect(surface.locator("[data-handle]")).toHaveCount(0);
+  await expect.poll(red).toBe(16);
+  await page.keyboard.press("p");
+  await draw(page, [20.5 / 32, 28.5 / 32]);
+  await expect.poll(red).toBe(17);
+});
+
+test("a part of the picture itself comes off as a copy", async ({ page }) => {
+  await openApp(page);
+  await page.keyboard.press("a");
+  await draw(page, [0.5, 0.5], [0.8, 0.8]);
+  await draw(page, [0.6, 0.6], [0.4, 0.8]);
+  const panel = page.getByRole("group", { name: "Selection", exact: true });
+  await panel.getByRole("button", { name: "Flip" }).click();
+  await panel.getByRole("button", { name: "Duplicate" }).click();
+  await panel.getByRole("button", { name: "Done" }).click();
+  await expect(page.locator("[data-handle]")).toHaveCount(0);
+  await page
+    .getByRole("navigation", { name: "Panels" })
+    .getByRole("button", { name: "Layers", exact: true })
+    .click();
+  await expect(layers(page)).toHaveCount(2);
 });
