@@ -52,6 +52,7 @@ export const optionTypes = {
   },
   animSpeed: {
     type: RANGE,
+    rate: true,
     label: "Playback FPS",
     range: [1, 30],
     step: 1,

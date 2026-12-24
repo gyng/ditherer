@@ -60,6 +60,7 @@ export const optionTypes = {
   markers: { type: BOOL, default: false, desc: "Show illustrative measurement crosses" },
   animSpeed: {
     type: RANGE,
+    rate: true,
     range: [1, 30],
     step: 1,
     default: 12,

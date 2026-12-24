@@ -74,7 +74,7 @@ export const optionTypes = {
     default: 0.08,
     desc: "Extra chance to shorten the active burst each frame",
   },
-  animSpeed: { type: RANGE, range: [1, 30], step: 1, default: 12 },
+  animSpeed: { type: RANGE, rate: true, range: [1, 30], step: 1, default: 12 },
   animate: {
     type: ACTION,
     label: "Animate",

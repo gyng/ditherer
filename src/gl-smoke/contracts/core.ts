@@ -333,6 +333,27 @@ export const runMaskBackendAgreement = (): { ok: true } | { ok: false; reason: s
   return { ok: true };
 };
 
+/** The default palettes of color adjustments must not take levels away. */
+export const runDefaultPalettesKeepLevels = (): { ok: true } | { ok: false; reason: string } => {
+  const source = document.createElement("canvas");
+  source.width = source.height = 24;
+  const ramp = source.getContext("2d")!;
+  for (let x = 0; x < 24; x += 1) {
+    ramp.fillStyle = `rgb(${x * 11}, ${x * 11}, ${x * 11})`;
+    ramp.fillRect(x, 0, 1, 24);
+  }
+  const levelsAfter = (name: string) => {
+    const output = filterIndex[name].func(source, filterIndex[name].defaults) as HTMLCanvasElement;
+    const { data } = output.getContext("2d")!.getImageData(0, 0, 24, 24);
+    return new Set(data.filter((_, i) => i % 4 === 0)).size;
+  };
+  const neutral = levelsAfter("Brightness/Contrast");
+  if (neutral < 20) return { ok: false, reason: `Brightness/Contrast leaves ${neutral} levels` };
+  const poster = levelsAfter("Posterize");
+  if (poster !== 4) return { ok: false, reason: `Posterize to 4 gives ${poster} levels` };
+  return { ok: true };
+};
+
 export const runMedianCutBackendAgreement = (): { ok: true } | { ok: false; reason: string } => {
   const filter = filterIndex["Median Cut"];
   if (!filter) return { ok: false, reason: "Median Cut not in registry" };

@@ -18,7 +18,7 @@ export const optionTypes = {
 
 export const defaults = {
   levels: optionTypes.levels.default,
-  palette: optionTypes.palette.default,
+  palette: { ...optionTypes.palette.default, options: { levels: 256 } },
 };
 
 const posterize = (input: any, options: typeof defaults = defaults) => {

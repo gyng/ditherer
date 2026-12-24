@@ -88,7 +88,14 @@ export const optionTypes = {
     default: 625,
     desc: "Deterministic channel noise seed",
   },
-  animSpeed: { type: RANGE, range: [1, 30], step: 1, default: 25, desc: "Preview field rate" },
+  animSpeed: {
+    type: RANGE,
+    rate: true,
+    range: [1, 30],
+    step: 1,
+    default: 25,
+    desc: "Preview field rate",
+  },
   animate: {
     type: ACTION,
     label: "Animate",

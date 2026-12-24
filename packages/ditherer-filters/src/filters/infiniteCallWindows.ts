@@ -317,7 +317,7 @@ export const optionTypes = {
     default: 205,
     desc: "Hue used for pane chrome and UI highlights",
   },
-  animSpeed: { type: RANGE, range: [1, 30], step: 1, default: 15 },
+  animSpeed: { type: RANGE, rate: true, range: [1, 30], step: 1, default: 15 },
   animate: {
     type: ACTION,
     label: "Animate",

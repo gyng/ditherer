@@ -64,7 +64,14 @@ export const optionTypes = {
     default: 0.2,
     desc: "Blend neighboring capture times for a softer electronic shutter",
   },
-  animSpeed: { type: RANGE, range: [1, 30], step: 1, default: 15, desc: "Preview frame rate" },
+  animSpeed: {
+    type: RANGE,
+    rate: true,
+    range: [1, 30],
+    step: 1,
+    default: 15,
+    desc: "Preview frame rate",
+  },
   animate: {
     type: ACTION,
     label: "Animate",

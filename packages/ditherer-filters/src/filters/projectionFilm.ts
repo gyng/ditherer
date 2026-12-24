@@ -70,6 +70,7 @@ export const optionTypes = {
   bloomRadius: { type: RANGE, range: [1, 15], step: 1, default: 6, desc: "Bloom glow radius" },
   animSpeed: {
     type: RANGE,
+    rate: true,
     range: [1, 30],
     step: 1,
     default: 18,

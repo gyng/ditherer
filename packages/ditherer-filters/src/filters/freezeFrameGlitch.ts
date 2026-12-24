@@ -45,7 +45,7 @@ export const optionTypes = {
     default: false,
     desc: "Freeze R/G/B channels independently for color-split glitches",
   },
-  animSpeed: { type: RANGE, range: [1, 30], step: 1, default: 12 },
+  animSpeed: { type: RANGE, rate: true, range: [1, 30], step: 1, default: 12 },
   animate: {
     type: ACTION,
     label: "Animate",

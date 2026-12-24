@@ -106,7 +106,7 @@ export const optionTypes = {
     default: 4,
     desc: "Horizontal chroma low-pass radius — VHS smeared colour relative to luma (0 = off; raise for stronger tape look)",
   },
-  animSpeed: { type: RANGE, range: [1, 30], step: 1, default: 12 },
+  animSpeed: { type: RANGE, rate: true, range: [1, 30], step: 1, default: 12 },
   animate: {
     type: ACTION,
     label: "Animate",

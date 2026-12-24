@@ -38,6 +38,7 @@ export const optionTypes = {
   wrap: { type: BOOL, default: true, desc: "Wrap shifted pixels around edges" },
   animSpeed: {
     type: RANGE,
+    rate: true,
     range: [1, 30],
     step: 1,
     default: 8,

@@ -37,7 +37,7 @@ export const optionTypes = {
     default: 0.3,
     desc: "Boost saturation in moving areas",
   },
-  animSpeed: { type: RANGE, range: [1, 30], step: 1, default: 15 },
+  animSpeed: { type: RANGE, rate: true, range: [1, 30], step: 1, default: 15 },
   animate: {
     type: ACTION,
     label: "Animate",

@@ -52,7 +52,7 @@ export const defaults = {
   contrast: optionTypes.contrast.default,
   exposure: optionTypes.exposure.default,
   gamma: optionTypes.gamma.default,
-  palette: optionTypes.palette.default,
+  palette: { ...optionTypes.palette.default, options: { levels: 256 } },
 };
 
 type BrightnessContrastOptions = FilterOptionValues &

@@ -110,7 +110,7 @@ export const optionTypes = {
     default: 0.18,
     desc: "Blend in a finer handheld tremor on top of the main shake",
   },
-  animSpeed: { type: RANGE, range: [1, 30], step: 1, default: 12 },
+  animSpeed: { type: RANGE, rate: true, range: [1, 30], step: 1, default: 12 },
   animate: {
     type: ACTION,
     label: "Animate",

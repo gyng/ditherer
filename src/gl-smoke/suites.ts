@@ -1,6 +1,7 @@
 import { filterIndex, nearest } from "@gyng/ditherer-filters";
 import {
   runCmykAngles,
+  runDefaultPalettesKeepLevels,
   runHalftoneBackends,
   runLinearizeIsLive,
   runMaskBackendAgreement,
@@ -144,6 +145,7 @@ export const numericalContractSuites = (): ContractSuite[] => [
       contract("Quantize", "palette-subset", runQuantizePaletteSubset),
       contract("CMYK Halftone", "screen-angles", runCmykAngles),
       contract("Invert", "masked-backend-agreement", runMaskBackendAgreement),
+      contract("adjustments", "keep-levels", runDefaultPalettesKeepLevels),
       contract("temporal filters", "known-frames", runTemporalBehavior),
       contract("Median Cut", "backend-agreement", runMedianCutBackendAgreement),
       contract("Triangle dither", "seeded-noise", runTriangleDitherSeed),

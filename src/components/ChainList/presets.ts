@@ -198,7 +198,7 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   {
     name: "Duotone Poster",
     desc: "Two-tone flat poster with bold tonal contrast",
-    filters: [f("Grayscale"), f("Duotone"), f("Posterize"), f("Sharpen")],
+    filters: [f("Grayscale"), f("Duotone"), f("Posterize", { levels: 2 }), f("Sharpen")],
     category: "Color",
   },
   {
@@ -870,7 +870,7 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   {
     name: "Pop Art",
     desc: "Warhol-style Ben-Day dots with flat posterized colors and glow",
-    filters: [f("Pop art"), f("Posterize"), f("Bloom")],
+    filters: [f("Pop art"), f("Posterize", { levels: 2 }), f("Bloom")],
     category: "Stylize",
   },
   {
@@ -894,7 +894,7 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   {
     name: "Sprite Sheet",
     desc: "Game-like chunky color blocks with bold sprite borders",
-    filters: [f("Pixelate"), f("Pixel outline"), f("Posterize")],
+    filters: [f("Pixelate"), f("Pixel outline"), f("Posterize", { levels: 2 })],
     category: "Stylize",
   },
   {
@@ -909,7 +909,7 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   {
     name: "Stop-Mo Comic",
     desc: "Choppy held frames with flatter comic-style tones",
-    filters: [f("Stop Motion"), f("Posterize")],
+    filters: [f("Stop Motion"), f("Posterize", { levels: 2 })],
     category: "Stylize",
   },
   {
@@ -1286,7 +1286,7 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   {
     name: "Thermal",
     desc: "FLIR-style heat map with posterized temperature bands",
-    filters: [f("Thermal camera"), f("Posterize"), f("Bloom")],
+    filters: [f("Thermal camera"), f("Posterize", { levels: 2 }), f("Bloom")],
     category: "Simulate",
   },
   {

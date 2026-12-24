@@ -177,7 +177,7 @@ export const optionTypes = {
   },
   lo: { type: COLOR, default: [10, 18, 40], desc: "Low-value colour" },
   hi: { type: COLOR, default: [240, 220, 120], desc: "High-value colour" },
-  animSpeed: { type: RANGE, range: [1, 30], step: 1, default: 12 },
+  animSpeed: { type: RANGE, rate: true, range: [1, 30], step: 1, default: 12 },
   animate: {
     type: ACTION,
     label: "Animate",

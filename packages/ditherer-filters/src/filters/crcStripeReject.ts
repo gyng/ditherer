@@ -87,7 +87,7 @@ export const optionTypes = {
     default: 3,
     desc: "Random region offset to mimic unstable packet boundaries",
   },
-  animSpeed: { type: RANGE, range: [1, 30], step: 1, default: 12 },
+  animSpeed: { type: RANGE, rate: true, range: [1, 30], step: 1, default: 12 },
   animate: {
     type: ACTION,
     label: "Animate",

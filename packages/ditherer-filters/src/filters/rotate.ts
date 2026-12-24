@@ -44,6 +44,7 @@ export const optionTypes = {
   palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
   animSpeed: {
     type: RANGE,
+    rate: true,
     range: [1, 30],
     step: 1,
     default: 15,

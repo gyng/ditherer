@@ -57,7 +57,7 @@ export const optionTypes = {
     default: 5,
     desc: "Hue rotation degrees per iteration",
   },
-  animSpeed: { type: RANGE, range: [1, 30], step: 1, default: 15 },
+  animSpeed: { type: RANGE, rate: true, range: [1, 30], step: 1, default: 15 },
   animate: {
     type: ACTION,
     label: "Animate",

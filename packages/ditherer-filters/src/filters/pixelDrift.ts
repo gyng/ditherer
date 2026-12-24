@@ -39,6 +39,7 @@ export const optionTypes = {
   },
   animSpeed: {
     type: RANGE,
+    rate: true,
     range: [1, 30],
     step: 1,
     default: 10,

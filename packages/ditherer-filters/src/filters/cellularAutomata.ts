@@ -45,7 +45,7 @@ export const optionTypes = {
     default: 0,
     desc: "Inject fresh live cells from the source image every N frames; 0 disables periodic injection",
   },
-  animSpeed: { type: RANGE, range: [1, 30], step: 1, default: 8 },
+  animSpeed: { type: RANGE, rate: true, range: [1, 30], step: 1, default: 8 },
   animate: {
     type: ACTION,
     label: "Animate",

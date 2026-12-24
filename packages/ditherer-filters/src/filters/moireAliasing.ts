@@ -77,7 +77,14 @@ export const optionTypes = {
     default: 0.25,
     desc: "Animated subpixel motion of the sampling lattice",
   },
-  animSpeed: { type: RANGE, range: [1, 30], step: 1, default: 12, desc: "Preview frame rate" },
+  animSpeed: {
+    type: RANGE,
+    rate: true,
+    range: [1, 30],
+    step: 1,
+    default: 12,
+    desc: "Preview frame rate",
+  },
   animate: {
     type: ACTION,
     label: "Animate",

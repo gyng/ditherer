@@ -84,6 +84,7 @@ export const optionTypes = {
   },
   trailLength: {
     type: RANGE,
+    rate: true,
     range: [3, 40],
     step: 1,
     default: 16,
@@ -171,6 +172,7 @@ export const optionTypes = {
   },
   animSpeed: {
     type: RANGE,
+    rate: true,
     range: [1, 30],
     step: 1,
     default: 12,
