@@ -260,7 +260,13 @@
     font-weight: 700;
   }
 
-  & [data-part="button"]:is(:active, [data-state="open"], [aria-pressed="true"]):not(:disabled) {
+  &
+    [data-part="button"]:is(
+      :active,
+      [data-state="open"],
+      [aria-pressed="true"],
+      [data-part="panels"] > [aria-expanded="true"]
+    ):not(:disabled) {
     box-shadow: var(--skin-pressed);
   }
 
@@ -378,7 +384,7 @@
     text-shadow: none;
   }
 
-  & [data-part="button"][aria-pressed="true"] {
+  & [data-part="button"]:is([aria-pressed="true"], [data-part="panels"] > [aria-expanded="true"]) {
     background: #dfdcd0;
   }
 

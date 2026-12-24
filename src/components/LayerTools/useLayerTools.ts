@@ -40,9 +40,15 @@ export const useLayerTools = () => {
   const [tool, setTool] = useState<Tool>("brush");
   const [color, setColor] = useState("#ff3b30");
   const [brushSize, setBrushSize] = useState(0.02);
+  // Wide, as an area is filled rather than drawn.
+  const [areaSize, setAreaSize] = useState(0.12);
   const [stickerSize, setStickerSize] = useState(0.18);
   const [size, setSize] =
-    tool === "sticker" ? [stickerSize, setStickerSize] : [brushSize, setBrushSize];
+    tool === "sticker"
+      ? [stickerSize, setStickerSize]
+      : tool === "area"
+        ? [areaSize, setAreaSize]
+        : [brushSize, setBrushSize];
   const [finish, setFinish] = useState<Finish | null>(null);
   const [shape, setShape] = useState<Shape>("heart");
   const [activeId, setActiveId] = useState<string | null>(null);
