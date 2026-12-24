@@ -30,7 +30,12 @@
     "rules": {
       "preset": "recommended",
       "correctness": "error",
-      "suspicious": "error"
+      "suspicious": {
+        "useBaseline": "off"
+      },
+      "style": {
+        "noDescendingSpecificity": "off"
+      }
     }
   }
 }

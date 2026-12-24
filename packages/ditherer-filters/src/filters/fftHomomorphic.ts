@@ -229,8 +229,6 @@ const fftHomomorphic = (input: any, options = defaults) => {
           },
           vao,
         );
-        // `vao` is consumed internally by drawPass; silence the linter.
-        void vao;
 
         // 2. Forward FFT from our log-extracted data.
         const fwd = forwardFFT2DFromExtract(gl, extracted, paddedW, paddedH);

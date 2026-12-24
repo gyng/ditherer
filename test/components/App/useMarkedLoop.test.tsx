@@ -13,7 +13,12 @@ const makeVideo = () => {
   let paused = false;
   let seeks = 0;
   Object.defineProperties(video, {
-    paused: { get: () => paused, set: (next) => (paused = next) },
+    paused: {
+      get: () => paused,
+      set: (next) => {
+        paused = next;
+      },
+    },
     seeking: { value: false },
     currentTime: {
       get: () => time,

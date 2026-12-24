@@ -10,7 +10,7 @@ import indexHtml from "../../index.html?raw";
 
 const inlineScript = new DOMParser()
   .parseFromString(indexHtml, "text/html")
-  .querySelector("script:not([src])")!.textContent!;
+  .querySelector("script:not([src], [type])")!.textContent!;
 
 const attributesFrom = (apply: () => void) => {
   const root = document.documentElement;

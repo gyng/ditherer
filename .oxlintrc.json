@@ -23,6 +23,7 @@
   ],
   "rules": {
     "no-console": "off",
+    "typescript/no-meaningless-void-operator": "off",
     "no-unused-vars": [
       "warn",
       {

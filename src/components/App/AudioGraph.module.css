@@ -42,6 +42,8 @@
   scroll-margin-bottom: calc(var(--ui-row) + 100px);
   min-width: 0;
   text-align: left;
+  /* Pressing one picks it, and pulling draws a line from it. */
+  cursor: grab;
 }
 
 /* Clear of the round port at the edge that faces the lines. */
@@ -94,12 +96,6 @@
 
 .setting:not([data-connected="true"], :hover, [aria-pressed="true"]) {
   color: var(--ui-mute);
-}
-
-/* Pressing one picks it, and pulling draws a line from it. */
-.sound,
-.setting {
-  cursor: grab;
 }
 
 :is(.sound, .setting):active {
