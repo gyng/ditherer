@@ -90,6 +90,7 @@ let onClose: ReturnType<typeof vi.fn>;
 let actions: Record<string, ReturnType<typeof vi.fn>>;
 
 const state = (overrides: Record<string, unknown> = {}) => ({
+  layers: [],
   chain: [],
   activeIndex: 0,
   video: null,
