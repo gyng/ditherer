@@ -5,6 +5,7 @@ import {
   setGlobalAudioVizModulation,
   subscribeGlobalAudioVizModulation,
 } from "utils/audioVizBridge";
+import { describeStep } from "utils/describeStep";
 import { getCurrentScreensaverCycleSeconds } from "utils/randomCycleBridge";
 
 /** Undo and redo over snapshots of the state and the chain's audio mix. */
@@ -143,10 +144,8 @@ export const useHistory = (state: FilterState, actionsRef: RefObject<FilterActio
   ]);
 
   /** False if there is nothing to go to. */
-  const restoreHistory = useCallback((offset: -1 | 1) => {
-    // An edit made just before is the one to undo.
-    if (pendingSnapshotRef.current !== null) commitSnapshotRef.current(pendingSnapshotRef.current);
-    const nextIndex = historyIndexRef.current + offset;
+  const goTo = useCallback((nextIndex: number) => {
+    if (nextIndex === historyIndexRef.current) return false;
     const snapshot = historyRef.current[nextIndex];
     if (!snapshot) return false;
     historyIndexRef.current = nextIndex;
@@ -164,6 +163,31 @@ export const useHistory = (state: FilterState, actionsRef: RefObject<FilterActio
     setGlobalAudioVizModulation("screensaver", slideshowMix);
     setHistoryVersion((version) => version + 1);
     return true;
+  }, []);
+
+  const restoreHistory = useCallback(
+    (offset: -1 | 1) => {
+      // An edit made just before is the one to undo.
+      if (pendingSnapshotRef.current !== null)
+        commitSnapshotRef.current(pendingSnapshotRef.current);
+      return goTo(historyIndexRef.current + offset);
+    },
+    [goTo],
+  );
+
+  /** What was done, by step. It is only worked out for the list, and once for each. */
+  const labelsRef = useRef(new Map<string, { before: string | null; label: string }>());
+  const readSteps = useCallback(() => {
+    const labels = new Map<string, { before: string | null; label: string }>();
+    const steps = historyRef.current.map((snapshot, index) => {
+      const before = historyRef.current[index - 1] ?? null;
+      let known = labelsRef.current.get(snapshot);
+      if (known?.before !== before) known = { before, label: describeStep(before, snapshot) };
+      labels.set(snapshot, known);
+      return known.label;
+    });
+    labelsRef.current = labels;
+    return { steps, current: historyIndexRef.current };
   }, []);
 
   /** For when they have become part of the picture, which undo does not bring back. */
@@ -222,6 +246,9 @@ export const useHistory = (state: FilterState, actionsRef: RefObject<FilterActio
     canUndo,
     canRedo,
     restoreHistory,
+    goTo,
+    readSteps,
+    historyVersion,
     mixFollowsChainRef,
     restoredRef,
     forgetLayers,

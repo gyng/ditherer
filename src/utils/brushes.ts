@@ -226,22 +226,60 @@ const paintSpray = (
     }
 };
 
-type GoOn = (samples: Sample[]) => PaintPart | null;
+type GoOn = (samples: Sample[], next?: Bounds) => PaintPart | null;
 type InHand = {
   stroke: Stroke;
-  /** The scale and the region it is painted at. */
+  /** The size of the picture. */
   place: string;
+  /** The pixels it has. More are added as it goes, as repeated strokes on a large picture
+   * would otherwise fill the memory. */
+  bounds?: Bounds;
   /** Once it is known to be in hand, as most strokes are painted whole. */
   goOn?: GoOn | null;
   canvas?: HTMLCanvasElement;
 };
 /** Strokes that were painted last and may go on. The newest is last. */
 const inHand: InHand[] = [];
-/** One and its repetitions, each with a picture of its own: 24 around the middle, or more in a tile. */
-const mostInHand = ({ columns, rows }: Bounds) =>
-  Math.min(48, Math.max(8, Math.floor(IN_HAND_PIXELS / (columns * rows))));
-/** About 240 MB. */
-const IN_HAND_PIXELS = 60_000_000;
+/** One and its repetitions: 24 around the middle, or more in a tile. */
+const MOST_IN_HAND = 48;
+/** One that was given up is never finished, and must not stay. */
+const IN_HAND_MS = 5000;
+let letGo: ReturnType<typeof setTimeout> | undefined;
+/** The pixels for these places as well, with room to go on. The same ones if they are enough. */
+export const boundsFor = (
+  samples: Sample[],
+  reach: number,
+  region: Bounds,
+  known?: Bounds,
+): Bounds => {
+  let [left, top, right, bottom] = known
+    ? [known.left, known.top, known.left + known.columns, known.top + known.rows]
+    : [Infinity, Infinity, -Infinity, -Infinity];
+  const before = [left, top, right, bottom];
+  for (const { x, y } of samples) {
+    left = Math.min(left, x - reach);
+    right = Math.max(right, x + reach);
+    top = Math.min(top, y - reach);
+    bottom = Math.max(bottom, y + reach);
+  }
+  const [endX, endY] = [region.left + region.columns, region.top + region.rows];
+  // Only on the sides that it goes to.
+  const [roomX, roomY] = [Math.max(64, (right - left) / 3), Math.max(64, (bottom - top) / 3)];
+  if (left < before[0]) left = Math.min(before[0], Math.max(region.left, left - roomX));
+  if (top < before[1]) top = Math.min(before[1], Math.max(region.top, top - roomY));
+  if (right > before[2]) right = Math.max(before[2], Math.min(endX, right + roomX));
+  if (bottom > before[3]) bottom = Math.max(before[3], Math.min(endY, bottom + roomY));
+  [left, top, right, bottom] = [
+    Math.floor(left),
+    Math.floor(top),
+    Math.ceil(right),
+    Math.ceil(bottom),
+  ];
+  if (known && [left, top, right, bottom].every((side, index) => side === before[index]))
+    return known;
+  // One that is wholly outside still needs a pixel to hold.
+  return { left, top, columns: Math.max(1, right - left), rows: Math.max(1, bottom - top) };
+};
 const LOOKS = ["tip", "seed", "color", "size", "load", "mix", "density"] as const;
 const goesOn = (from: Stroke, to: Stroke) =>
   LOOKS.every((key) => from[key] === to[key]) &&
@@ -271,52 +309,68 @@ const paintMedia = (
   const look = () => ({ color: toRgb(stroke.color), load, mix, random: seeded(seed), grainAt });
   const under = () => (mix === 0 ? null : readUnder());
   const isField = MEDIA.includes(tip ?? "");
-  const field = () => layField(radius, region, { ...look(), medium: tip as Medium, density, dot });
+  const field = (bounds: Bounds) =>
+    layField(radius, bounds, { ...look(), medium: tip as Medium, density, dot });
   // Gouache covers what is below, and takes up only a little of it.
   const matte = tip === "gouache";
   const oil = () => ({ ...look(), matte, mix: matte ? mix * 0.35 : mix });
   const spacing = Math.max(1, radius * (isField ? 0.12 : 0.06));
-  const begin = (samples: Sample[]): GoOn | null => {
-    if (!isField) return oilInHand(samples, radius, region, oil(), under());
+  const begin = (samples: Sample[], bounds: Bounds): GoOn | null => {
+    if (!isField) return oilInHand(samples, radius, bounds, oil(), under());
     if (samples.length === 0) return null;
-    const laid = field();
+    const laid = field(bounds);
     let done = 0;
-    return (all) => {
+    return (all, next) => {
+      if (next) laid.moveTo(next);
       laid.paint(all.slice(done));
       done = all.length;
       return laid.picture();
     };
   };
 
-  const place = [width, height, ...Object.values(region)].join();
+  const place = `${width},${height}`;
+  if (drawing) {
+    clearTimeout(letGo);
+    letGo = setTimeout(() => void inHand.splice(0), IN_HAND_MS);
+  }
   const index = inHand.findIndex((one) => one.place === place && goesOn(one.stroke, stroke));
   const known = inHand[index];
   if (drawing && known && known.stroke.points.length < points.length) {
     known.stroke = stroke;
     const samples = samplesOf(points, pressure, width, height, spacing, true);
-    known.goOn ??= begin(samples);
+    const old = known.goOn ? known.bounds : undefined;
+    const bounds = boundsFor(samples, radius + 3, region, old);
+    known.goOn ??= begin(samples, bounds);
     if (known.goOn) {
-      if (!known.canvas) {
-        known.canvas = document.createElement("canvas");
-        known.canvas.width = region.columns;
-        known.canvas.height = region.rows;
+      if (bounds !== old) {
+        const canvas = document.createElement("canvas");
+        canvas.width = bounds.columns;
+        canvas.height = bounds.rows;
+        if (known.canvas && old)
+          canvas
+            .getContext("2d")
+            ?.drawImage(known.canvas, old.left - bounds.left, old.top - bounds.top);
+        known.canvas = canvas;
+        known.bounds = bounds;
       }
-      const more = known.goOn(samples);
-      if (more)
-        putOn(known.canvas, { ...more, left: more.left - region.left, top: more.top - region.top });
-      ctx.drawImage(known.canvas, region.left, region.top);
+      const more = known.goOn(samples, old && bounds !== old ? bounds : undefined);
+      if (known.canvas) {
+        const { left, top } = bounds;
+        if (more) putOn(known.canvas, { ...more, left: more.left - left, top: more.top - top });
+        ctx.drawImage(known.canvas, left, top);
+      }
       return;
     }
   } else {
     // It is finished, or another begins.
     if (known) inHand.splice(index, 1);
     else if (drawing) inHand.push({ stroke, place });
-    if (inHand.length > mostInHand(region)) inHand.shift();
+    if (inHand.length > MOST_IN_HAND) inHand.shift();
   }
   const samples = samplesOf(points, pressure, width, height, spacing);
   let painted: PaintPart | null;
   if (isField) {
-    const laid = field();
+    const laid = field(region);
     laid.paint(samples);
     painted = laid.picture();
   } else painted = oilStroke(samples, radius, region, oil(), under());

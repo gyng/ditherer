@@ -130,10 +130,10 @@ const RecordedControls = ({ video }: { video: ShellApp["video"] }) => {
 
 export const Transport = ({
   video,
-  stopLive,
+  media,
 }: {
   video: ShellApp["video"];
-  stopLive: () => void;
+  media: ShellApp["media"];
 }) => {
   const { state } = useFilter();
   const live = isLiveVideo(state.video);
@@ -168,8 +168,25 @@ export const Transport = ({
       {live ? (
         <>
           <span className={s.live}>{video.paused ? "Live, paused" : "Live"}</span>
-          <Button className={s.quiet} onClick={stopLive}>
-            Stop capture
+          {media.camera?.canSwitch ? (
+            <IconButton
+              icon="switchCamera"
+              label="Switch camera"
+              className={s.quiet}
+              onClick={media.switchCamera}
+            />
+          ) : null}
+          {media.camera ? (
+            <IconButton
+              icon="mirror"
+              label="Mirror the camera"
+              className={s.quiet}
+              aria-pressed={media.camera.mirrored}
+              onClick={media.mirrorCamera}
+            />
+          ) : null}
+          <Button className={s.quiet} onClick={media.stopLive}>
+            {media.camera ? "Take photo" : "Stop capture"}
           </Button>
         </>
       ) : (

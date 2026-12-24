@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { getScaleForMaxWidth } from "context/autoScale";
 import type { FilterActions, FilterState } from "context/filterContextValue";
-import { captureScreen } from "utils/liveVideo";
+import {
+  captureScreen,
+  hasMoreCameras,
+  isLiveVideo,
+  openCamera,
+  type Facing,
+} from "utils/liveVideo";
 import type { Layer } from "utils/layers";
 import { parseSharedTestMedia } from "utils/testMediaShare";
 import {
@@ -36,6 +42,15 @@ type SourceMediaInputs = {
 };
 
 /** Opens files, pasted images, bundled examples and the current result. */
+/** A camera that is the picture now. */
+export type OpenCamera = {
+  stream: MediaStream;
+  facing: Facing;
+  /** Shown the other way around, as in a mirror. */
+  mirrored: boolean;
+  canSwitch: boolean;
+};
+
 export const useSourceMedia = ({
   state,
   actions,
@@ -388,9 +403,14 @@ export const useSourceMedia = ({
       : DEFAULT_TEST_VIDEO_ASSET;
   }, []);
 
-  /** Shows a shared screen, and keeps its last picture when sharing ends. */
+  const [cameraInUse, setCamera] = useState<OpenCamera | null>(null);
+  /** Shows a shared screen or a camera, and keeps its last picture when sharing ends. */
   const showLive = useCallback(
-    async (stream: MediaStream, name: string, options?: { preserveScale?: boolean }) => {
+    async (
+      stream: MediaStream,
+      name: string,
+      options?: { preserveScale?: boolean; camera?: Omit<OpenCamera, "stream"> | null },
+    ) => {
       pendingLoadedMediaFilterRef.current = true;
       currentInputIsRandomTestVideoRef.current = false;
       const [track] = stream.getVideoTracks();
@@ -404,7 +424,9 @@ export const useSourceMedia = ({
         },
         { once: true },
       );
-      await actions.loadLiveAsync(stream, options);
+      const { camera: from = null, ...rest } = options ?? {};
+      setCamera(from && { ...from, stream });
+      await actions.loadLiveAsync(stream, { ...rest, mirrored: from?.mirrored === true });
       setInputFilename(name);
       syncSharedTestMediaUrl(null);
     },
@@ -422,11 +444,51 @@ export const useSourceMedia = ({
       null,
     );
 
+  /** The last picture stays, which makes a photo of what a camera saw. */
   const stopLive = () => {
     const { video, inputImage } = latestRef.current.state;
     if (!video?.srcObject || !inputImage) return;
     actions.loadImage(cloneImageToCanvas(inputImage));
-    setInputFilename((name) => `${name}, stopped`);
+    setInputFilename((name) => (camera ? "Photo" : `${name}, stopped`));
+  };
+
+  /** Null once something else is open. */
+  const camera = cameraInUse && cameraInUse.stream === state.video?.srcObject ? cameraInUse : null;
+  const showCamera = async (facing: Facing) => {
+    const opened = await openCamera(facing);
+    // As in a mirror, which people expect of a camera that looks at them.
+    const mirrored = opened.facing === "user";
+    const canSwitch = await hasMoreCameras().catch(() => false);
+    await showLive(opened.stream, opened.name, {
+      preserveScale: preserveInputWidthOnNewMedia,
+      camera: { facing: opened.facing, mirrored, canSwitch },
+    });
+  };
+  const startCamera = () =>
+    withInputLoading("WAITING FOR THE CAMERA", () => showCamera("user"), null);
+  const switchCamera = () =>
+    withInputLoading(
+      "WAITING FOR THE CAMERA",
+      async () => {
+        if (!camera) return;
+        const { video } = latestRef.current.state;
+        // Phones have only one of them on at a time.
+        if (isLiveVideo(video))
+          for (const track of (video?.srcObject as MediaStream).getTracks()) track.stop();
+        try {
+          await showCamera(camera.facing === "user" ? "environment" : "user");
+        } catch (error) {
+          await showCamera(camera.facing);
+          throw error;
+        }
+      },
+      null,
+    );
+  const mirrorCamera = () => {
+    const { video } = latestRef.current.state;
+    if (!camera || !video) return;
+    (video as { __mirrored?: boolean }).__mirrored = !camera.mirrored;
+    setCamera({ ...camera, mirrored: !camera.mirrored });
   };
 
   const copyOutputToInput = async () => {
@@ -548,6 +610,10 @@ export const useSourceMedia = ({
     showLive,
     captureLive,
     stopLive,
+    camera,
+    startCamera,
+    switchCamera,
+    mirrorCamera,
   };
 };
 

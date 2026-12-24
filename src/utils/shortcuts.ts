@@ -17,6 +17,7 @@ export const SHORTCUT_GROUPS: { label: string; shortcuts: Shortcut[] }[] = [
     shortcuts: [
       { id: "new-canvas", label: "New canvas", keys: ["Shift+N"] },
       { id: "open", label: "Open file", keys: ["Mod+O"], typing: true },
+      { id: "camera", label: "Use the camera", keys: ["Shift+V"] },
       { id: "export", label: "Export", keys: ["Mod+S"], typing: true },
       { id: "copy-image", label: "Copy image", keys: ["Mod+C"] },
       { id: "export-json", label: "Export project", keys: ["Mod+Shift+S"], typing: true },
@@ -27,6 +28,7 @@ export const SHORTCUT_GROUPS: { label: string; shortcuts: Shortcut[] }[] = [
     shortcuts: [
       { id: "undo", label: "Undo", keys: ["Mod+Z"] },
       { id: "redo", label: "Redo", keys: ["Mod+Shift+Z", "Mod+Y"] },
+      { id: "history", label: "History", keys: ["Shift+H"] },
       { id: "menu", label: "Menu", keys: ["/", "Mod+K"] },
       { id: "looks", label: "Browse looks", keys: ["Shift+L"] },
       { id: "random-look", label: "Random look", keys: ["Shift+R"] },
@@ -105,18 +107,28 @@ const STORAGE_KEY = "ditherer-shortcuts";
 export const IS_MAC =
   typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
+const FORMER_IDS: Record<string, string> = { "frame-play": "play" };
+
 const read = (): Record<string, string[]> => {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
     if (typeof saved !== "object" || saved === null) return {};
-    return Object.fromEntries(
-      Object.entries(saved).filter(
-        (entry): entry is [string, string[]] =>
-          byId.has(entry[0]) &&
-          Array.isArray(entry[1]) &&
-          entry[1].every((key) => typeof key === "string"),
-      ),
+    const own: Record<string, string[]> = Object.fromEntries(
+      Object.entries(saved)
+        .map(([id, keys]): [string, unknown] => [FORMER_IDS[id] ?? id, keys])
+        .filter(
+          (entry): entry is [string, string[]] =>
+            byId.has(entry[0]) &&
+            Array.isArray(entry[1]) &&
+            entry[1].every((key) => typeof key === "string"),
+        ),
     );
+    // A default that came later leaves a key to the command that a person gave it to.
+    const given = new Set(Object.values(own).flat());
+    for (const { id, keys } of ALL)
+      if (!(id in own) && keys.some((key) => given.has(key)))
+        own[id] = keys.filter((key) => !given.has(key));
+    return own;
   } catch {
     return {};
   }
@@ -171,6 +183,12 @@ export const comboOf = ({ key, code, ctrlKey, metaKey, altKey, shiftKey }: Press
 const NAMES: Record<string, string> = IS_MAC
   ? { Mod: "⌘", Alt: "⌥", Shift: "⇧" }
   : { Mod: "Ctrl", Alt: "Alt", Shift: "Shift" };
+/** What people call the keys of a combination, to search for it. */
+export const spokenCombo = (combo: string) =>
+  combo
+    .replace("Mod+", IS_MAC ? "Command Cmd " : "Control Ctrl ")
+    .replace("Alt+", IS_MAC ? "Option Alt " : "Alt ")
+    .replace("Shift+", "Shift ");
 export const comboLabel = (combo: string) => {
   const held = combo.match(/^(?:(?:Mod|Alt|Shift)\+)*/)?.[0] ?? "";
   const names = held.split("+").filter(Boolean);
@@ -211,12 +229,15 @@ export const refusalOf = (combo: string, id?: string) => {
   return null;
 };
 
+/** A command that lost keys to another, and which. */
+type Loss = { id: string; label: string; keys: string[] };
 /** Gives a command these keys, and takes them from the commands that had them, which it returns. */
 const give = (id: string, keys: string[]) => {
   const next = { ...current(), [id]: keys };
-  const before = ALL.filter(
-    (one) => one.id !== id && keysOf(one.id).some((key) => keys.includes(key)),
-  );
+  const before = ALL.filter((one) => one.id !== id).flatMap((one): Loss[] => {
+    const lost = keysOf(one.id).filter((key) => keys.includes(key));
+    return lost.length > 0 ? [{ id: one.id, label: one.label, keys: lost }] : [];
+  });
   for (const one of before) next[one.id] = keysOf(one.id).filter((key) => !keys.includes(key));
   // Those that are as they came are not kept, so that a later default reaches them.
   for (const one of Object.keys(next))
@@ -224,9 +245,8 @@ const give = (id: string, keys: string[]) => {
   store(next);
   return before;
 };
-export const setShortcut = (id: string, combo: string | null) =>
-  give(id, combo ? [combo] : [])[0] ?? null;
+export const setShortcut = (id: string, combo: string | null) => give(id, combo ? [combo] : []);
 /** Back to the keys it came with. */
-export const resetShortcut = (id: string) => give(id, byId.get(id)?.keys ?? [])[0] ?? null;
+export const resetShortcut = (id: string) => give(id, byId.get(id)?.keys ?? []);
 
 export const resetShortcuts = () => store({});

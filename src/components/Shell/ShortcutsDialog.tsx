@@ -11,6 +11,7 @@ import {
   resetShortcuts,
   setShortcut,
   SHORTCUT_GROUPS,
+  spokenCombo,
   useShortcuts,
 } from "utils/shortcuts";
 import s from "./ShortcutsDialog.module.css";
@@ -50,8 +51,18 @@ export const ShortcutsDialog = ({ onClose }: { onClose: () => void }) => {
   const [message, setMessage] = useState<{ id: string; text: string } | null>(null);
   const waitingRef = useRef(waiting);
   waitingRef.current = waiting;
-  const tellOf = (id: string, combo: string, before: { label: string } | null) =>
-    setMessage(before && { id, text: `${combo} was for ${before.label}, which has lost it` });
+  const tellOf = (id: string, before: ReturnType<typeof setShortcut>) => {
+    const taken = before.map(
+      ({ label, keys }) => `${keys.map(comboLabel).join(" and ")} from ${label}`,
+    );
+    setMessage(taken.length > 0 ? { id, text: `Taken: ${taken.join(", ")}` } : null);
+  };
+  /** Only for those who cannot see it. */
+  const [spoken, setSpoken] = useState("");
+  const listRef = useRef<HTMLDivElement>(null);
+  /** The button that was pressed is gone after it. */
+  const focusKeys = (id: string) =>
+    listRef.current?.querySelector<HTMLElement>(`[data-keys="${id}"]`)?.focus();
   const tellRef = useRef(tellOf);
   tellRef.current = tellOf;
 
@@ -73,7 +84,8 @@ export const ShortcutsDialog = ({ onClose }: { onClose: () => void }) => {
         setMessage({ id: waiting, text: `${comboLabel(combo)}: ${refusal}` });
         return;
       }
-      tellRef.current(waiting, comboLabel(combo), setShortcut(waiting, combo));
+      setSpoken(`Set to ${comboLabel(combo)}`);
+      tellRef.current(waiting, setShortcut(waiting, combo));
       setWaiting(null);
     };
     window.addEventListener("keydown", onKeyDown, true);
@@ -87,7 +99,11 @@ export const ShortcutsDialog = ({ onClose }: { onClose: () => void }) => {
   const groups = SHORTCUT_GROUPS.map((group) => ({
     ...group,
     shortcuts: group.shortcuts.filter(({ id, label }) =>
-      matches(group.label, label, keysOf(id).map(comboLabel)),
+      matches(
+        group.label,
+        label,
+        keysOf(id).flatMap((key) => [comboLabel(key), spokenCombo(key)]),
+      ),
     ),
   })).filter(({ shortcuts }) => shortcuts.length > 0);
   const fixed = FIXED.map((group) => ({
@@ -109,10 +125,11 @@ export const ShortcutsDialog = ({ onClose }: { onClose: () => void }) => {
             {changes ? `${changes} changed` : "Press a shortcut to change it"}
           </span>
           <Button
-            disabled={!changes}
+            waiting={!changes}
             onClick={() => {
               resetShortcuts();
               setMessage(null);
+              setSpoken("All shortcuts are as they came");
             }}
           >
             Reset all
@@ -129,7 +146,7 @@ export const ShortcutsDialog = ({ onClose }: { onClose: () => void }) => {
           onChange={(event) => setQuery(event.target.value)}
         />
       </div>
-      <div className={s.groups}>
+      <div ref={listRef} className={s.groups}>
         {groups.map(({ label: group, shortcuts }) => (
           <section key={group} aria-label={group}>
             <h3 className={s.group}>{group}</h3>
@@ -147,8 +164,10 @@ export const ShortcutsDialog = ({ onClose }: { onClose: () => void }) => {
                         label={`Reset the shortcut of ${label}`}
                         tip="Reset"
                         onClick={() => {
-                          const before = resetShortcut(id);
-                          tellOf(id, keysOf(id).map(comboLabel).join(" or "), before);
+                          tellOf(id, resetShortcut(id));
+                          const own = keysOf(id).map(comboLabel).join(" or ");
+                          setSpoken(`${label} is back to ${own || "no shortcut"}`);
+                          focusKeys(id);
                         }}
                       />
                     ) : null}
@@ -161,15 +180,19 @@ export const ShortcutsDialog = ({ onClose }: { onClose: () => void }) => {
                         onClick={() => {
                           setShortcut(id, null);
                           setMessage(null);
+                          setSpoken(`${label} has no shortcut now`);
+                          focusKeys(id);
                         }}
                       />
                     ) : null}
                     <button
                       type="button"
+                      data-keys={id}
                       className={cx(s.keys, isWaiting && s.waiting)}
                       aria-label={`${label}: ${isWaiting ? "press the new keys" : keys.map(comboLabel).join(" or ") || "no shortcut"}`}
                       onClick={() => {
                         setMessage(null);
+                        setSpoken("");
                         setWaiting(isWaiting ? null : id);
                       }}
                       onBlur={() => {
@@ -208,7 +231,9 @@ export const ShortcutsDialog = ({ onClose }: { onClose: () => void }) => {
       ) : null}
       {/* Always there, as a region that appears with its text is not read out. */}
       <span role="status" className={s.spoken}>
-        {message?.text ?? (waiting ? "Press the new keys, or Escape to leave it" : "")}
+        {waiting && !message
+          ? "Press the new keys, or Escape to leave it"
+          : [spoken, message?.text].filter(Boolean).join(". ")}
       </span>
     </Dialog>
   );

@@ -1,4 +1,4 @@
-/** Whether a video shows a shared screen, which has no length and cannot seek. */
+/** Whether a video shows a shared screen or a camera, which has no length and cannot seek. */
 export const isLiveVideo = (video: HTMLVideoElement | null | undefined): boolean =>
   Boolean(video?.srcObject);
 
@@ -48,4 +48,47 @@ export const captureScreen = async (): Promise<{ stream: MediaStream; name: stri
   }
   const surface = stream.getVideoTracks()[0]?.getSettings().displaySurface;
   return { stream, name: SURFACE_NAMES[surface ?? ""] ?? "Shared screen" };
+};
+
+export const canUseCamera = () => Boolean(navigator.mediaDevices?.getUserMedia);
+
+export type Facing = "user" | "environment";
+export type Camera = { stream: MediaStream; facing: Facing; name: string };
+
+const REFUSED: Record<string, string> = {
+  NotAllowedError: "Allow the camera for this page in your browser to use it.",
+  NotFoundError: "No camera was found.",
+  NotReadableError: "Another app is using the camera.",
+};
+
+/** Without sound, which would come back out of the speakers. The mixer can listen by itself. */
+export const openCamera = async (facing: Facing): Promise<Camera> => {
+  let stream: MediaStream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: {
+        // Only a wish, so that a computer with one camera has it as well.
+        facingMode: facing,
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
+        frameRate: { ideal: 30 },
+      },
+    });
+  } catch (error) {
+    const known = error instanceof DOMException ? REFUSED[error.name] : undefined;
+    throw known ? new Error(known) : error;
+  }
+  const got = stream.getVideoTracks()[0]?.getSettings().facingMode;
+  return {
+    stream,
+    facing: got === "environment" ? "environment" : got === "user" ? "user" : facing,
+    name: "Camera",
+  };
+};
+
+/** Whether there is another to change to. The browser tells once one may be used. */
+export const hasMoreCameras = async () => {
+  const devices = (await navigator.mediaDevices.enumerateDevices?.()) ?? [];
+  return devices.filter(({ kind }) => kind === "videoinput").length > 1;
 };

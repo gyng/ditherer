@@ -85,6 +85,28 @@ export type PaintPart = { image: ImageData; left: number; top: number };
 
 /** The pixels to paint on, which can begin outside the picture where a layer was moved. */
 export type Bounds = { left: number; top: number; columns: number; rows: number };
+/** The same values on other pixels. What is new is empty, and what is outside goes. */
+export const carryOver = <T extends Float32Array | Uint8ClampedArray>(
+  from: T,
+  old: Bounds,
+  to: T,
+  next: Bounds,
+  each = 1,
+): T => {
+  const left = Math.max(old.left, next.left);
+  const right = Math.min(old.left + old.columns, next.left + next.columns);
+  const top = Math.max(old.top, next.top);
+  const bottom = Math.min(old.top + old.rows, next.top + next.rows);
+  if (right <= left) return to;
+  for (let row = top; row < bottom; row += 1) {
+    const start = ((row - old.top) * old.columns + left - old.left) * each;
+    to.set(
+      from.subarray(start, start + (right - left) * each),
+      ((row - next.top) * next.columns + left - next.left) * each,
+    );
+  }
+  return to;
+};
 /** What lies there already. */
 export type Under = { data: Uint8ClampedArray; bounds: Bounds };
 
@@ -98,13 +120,14 @@ const setsOff = (samples: Sample[], radius: number) => {
 /** A brush that is set down. Give it the places it goes to, then take the picture. */
 const setDown = (
   radius: number,
-  { left, top, columns, rows }: Bounds,
+  bounds: Bounds,
   { color, load, mix, random, grainAt, matte = false }: Oil,
   under: Under | null,
 ) => {
+  let { left, top, columns, rows } = bounds;
   /** Color and cover, before the light. */
-  const data = new Uint8ClampedArray(columns * rows * 4);
-  const thickness = new Float32Array(columns * rows);
+  let data = new Uint8ClampedArray(columns * rows * 4);
+  let thickness = new Float32Array(columns * rows);
   /** What was painted since the last picture. */
   const fresh = { left: columns, top: rows, right: -1, bottom: -1 };
 
@@ -169,9 +192,11 @@ const setDown = (
       const row = Math.round(placeY);
       if (column < left || row < top || column >= left + columns || row >= top + rows) continue;
       if (picksUp && under) {
-        const { bounds } = under;
-        const at = ((row - bounds.top) * bounds.columns + column - bounds.left) * 4;
-        const wet = (under.data[at + 3] ?? 0) / 255;
+        const [inX, inY] = [column - under.bounds.left, row - under.bounds.top];
+        const at = (inY * under.bounds.columns + inX) * 4;
+        // The layer can have grown since it was read, by places where nothing is.
+        const isIn = inX >= 0 && inX < under.bounds.columns && inY >= 0;
+        const wet = isIn ? (under.data[at + 3] ?? 0) / 255 : 0;
         for (let part = 0; part < 3; part += 1) {
           const now = mixed[part];
           if (wet > 0.02)
@@ -289,6 +314,15 @@ const setDown = (
 
   return {
     paint: (samples: Sample[]) => samples.forEach(go),
+    /** Goes on with other pixels. Take the picture first. */
+    moveTo: (next: Bounds) => {
+      const old = { left, top, columns, rows };
+      const size = next.columns * next.rows;
+      data = carryOver(data, old, new Uint8ClampedArray(size * 4), next, 4);
+      thickness = carryOver(thickness, old, new Float32Array(size), next);
+      ({ left, top, columns, rows } = next);
+      Object.assign(fresh, { left: columns, top: rows, right: -1, bottom: -1 });
+    },
     /** Before the first place, if the whole stroke is known. */
     aim: (to: number, whole = Number.POSITIVE_INFINITY) => {
       angle = to;
@@ -347,7 +381,8 @@ export const oilInHand = (
   const brush = setDown(radius, region, oil, under);
   brush.aim(angle);
   let done = 0;
-  return (all: Sample[]) => {
+  return (all: Sample[], next?: Bounds) => {
+    if (next) brush.moveTo(next);
     brush.paint(all.slice(done));
     done = all.length;
     return brush.picture();

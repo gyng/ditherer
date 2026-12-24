@@ -34,6 +34,7 @@ import { Wordmark } from "./Wordmark";
 import type { ShellApp } from "./types";
 import { onLayerImage } from "utils/layerImages";
 import { imagesOf } from "utils/layers";
+import { HistoryPanel } from "./HistoryPanel";
 import { DrawingOffer, DrawingsDialog } from "./Drawings";
 import { NewCanvasDialog } from "./NewCanvasDialog";
 import { ResizeDialog } from "./ResizeDialog";
@@ -204,6 +205,9 @@ const Shell = ({ app }: { app: ShellApp }) => {
       timings,
       setTimings,
       openDialog: setDialog,
+      showHistory: () => {
+        if (panel !== "history") openPanel("history");
+      },
       tools,
       paste: () => {
         const read = navigator.clipboard?.read?.() ?? Promise.reject(new Error("unavailable"));
@@ -426,9 +430,11 @@ const Shell = ({ app }: { app: ShellApp }) => {
           key={panel}
           className={s.column}
           data-part="panel"
-          aria-label={panel === "layers" ? "Layers" : "Filters"}
+          aria-label={{ layers: "Layers", history: "History", filters: "Filters" }[panel]}
         >
-          {panel === "layers" ? (
+          {panel === "history" ? (
+            <HistoryPanel history={app.history} />
+          ) : panel === "layers" ? (
             <LayersPanel
               tools={tools}
               chain={state.chain}
@@ -469,7 +475,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
       ) : null}
       <PanelMenu rootRef={panelsRef} open={shownPanel} onOpen={openPanel} canMix={editor.canMix} />
 
-      {state.video ? <Transport video={app.video} stopLive={app.media.stopLive} /> : null}
+      {state.video ? <Transport video={app.video} media={app.media} /> : null}
       {frames.animation && !state.video && state.inputImage && !canvas.fullscreen ? (
         <div className={s.frames}>
           <FrameStrip frames={frames} tools={tools} picture={state.inputImage} />

@@ -2,10 +2,11 @@ import { memo, type CSSProperties, type Ref } from "react";
 import { IconButton, type IconName } from "@src/ui";
 import s from "./styles.module.css";
 
-export type Panel = "filters" | "layers" | "mixer";
+export type Panel = "filters" | "layers" | "history" | "mixer";
 const PANELS: { panel: Panel; icon: IconName; label: string }[] = [
   { panel: "filters", icon: "filters", label: "Filters" },
   { panel: "layers", icon: "layers", label: "Layers" },
+  { panel: "history", icon: "history", label: "History" },
   { panel: "mixer", icon: "mixer", label: "Mixer" },
 ];
 

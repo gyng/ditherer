@@ -522,7 +522,9 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
           if (superseded()) return;
           try {
             if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+              if (video.__mirrored) ctx.setTransform(-1, 0, 0, 1, canvas.width, 0);
               ctx.drawImage(video, 0, 0);
+              ctx.setTransform(1, 0, 0, 1, 0, 0);
               if (
                 autoScale !== null &&
                 Math.abs(stateRef.current.scale - loadStartedScale) < 0.0001
@@ -629,6 +631,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
           // Its sound already plays where it came from.
           video.muted = true;
           video.srcObject = src;
+          video.__mirrored = options?.mirrored === true;
           // A shared window can be resized.
           video.onresize = () => {
             if (generation !== mediaLoadGenerationRef.current || !video.videoWidth) return;
@@ -699,7 +702,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
 
   /** Shows a shared screen or window until its tracks end or something else is opened. */
   const loadLiveAsync = useCallback(
-    (stream: MediaStream, options?: { preserveScale?: boolean }) =>
+    (stream: MediaStream, options?: { preserveScale?: boolean; mirrored?: boolean }) =>
       loadVideoSourceAsync(stream, 0, 1, { type: "live" }, undefined, options),
     [loadVideoSourceAsync],
   );

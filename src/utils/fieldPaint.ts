@@ -1,5 +1,5 @@
 import type { Sample } from "./brushes";
-import { makeNoise, type Bounds, type PaintPart } from "./oilPaint";
+import { carryOver, makeNoise, type Bounds, type PaintPart } from "./oilPaint";
 
 /**
  * Media that settle on the paper as one shape: watercolor, marker, chalk and charcoal.
@@ -28,10 +28,11 @@ const smooth = (from: number, to: number, value: number) => {
 
 export const layField = (
   radius: number,
-  { left: startX, top: startY, columns: width, rows: height }: Bounds,
+  bounds: Bounds,
   { medium, color, load, mix, density, random, grainAt, dot }: Field,
 ) => {
-  const inside = new Float32Array(width * height);
+  let { left: startX, top: startY, columns: width, rows: height } = bounds;
+  let inside = new Float32Array(width * height);
   const noise = makeNoise(random);
   const fresh = { left: width, top: height, right: -1, bottom: -1 };
 
@@ -120,5 +121,15 @@ export const layField = (
       }
     return { image, left: startX + left, top: startY + top };
   };
-  return { paint: (samples: Sample[]) => samples.forEach(lay), picture };
+  return {
+    paint: (samples: Sample[]) => samples.forEach(lay),
+    /** Goes on with other pixels. Take the picture first. */
+    moveTo: (next: Bounds) => {
+      const old = { left: startX, top: startY, columns: width, rows: height };
+      inside = carryOver(inside, old, new Float32Array(next.columns * next.rows), next);
+      ({ left: startX, top: startY, columns: width, rows: height } = next);
+      Object.assign(fresh, { left: width, top: height, right: -1, bottom: -1 });
+    },
+    picture,
+  };
 };

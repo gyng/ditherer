@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { firstOf, flood, pixelsOf, samplesOf, seeded } from "utils/brushes";
+import { boundsFor, firstOf, flood, pixelsOf, samplesOf, seeded } from "utils/brushes";
 import { layField } from "utils/fieldPaint";
 import { mixPaint, oilInHand, oilStroke } from "utils/oilPaint";
 
@@ -109,11 +109,15 @@ describe("a stroke of oil paint", () => {
       random: seeded(3),
       grainAt: () => 0.5,
     });
-    const picture = (steps: number[]) => {
-      const goOn = oilInHand(until(steps[0]), 15, whole60, oil(), null)!;
+    /** Either on the whole picture, or on pixels that are added as it goes. */
+    const picture = (steps: number[], grows = false) => {
+      let bounds = grows ? boundsFor(until(steps[0]), 18, whole60) : whole60;
+      const goOn = oilInHand(until(steps[0]), 15, bounds, oil(), null)!;
       const whole = new Uint8ClampedArray(400 * 60 * 4);
       for (const count of steps) {
-        const part = goOn(until(count));
+        const next = grows ? boundsFor(until(count), 18, whole60, bounds) : bounds;
+        const part = goOn(until(count), next === bounds ? undefined : next);
+        bounds = next;
         if (!part) continue;
         const { image, left, top } = part;
         for (let row = 0; row < image.height; row += 1)
@@ -125,6 +129,8 @@ describe("a stroke of oil paint", () => {
       return whole;
     };
     expect(picture([5, 6, 11, 25, 26, 40])).toEqual(picture([40]));
+    expect(picture([5, 6, 11, 25, 26, 40], true)).toEqual(picture([40]));
+    expect(boundsFor(until(5), 18, whole60).columns).toBeLessThan(250);
     expect(oilInHand(until(3), 100, whole60, oil(), null)).toBeNull();
   });
 

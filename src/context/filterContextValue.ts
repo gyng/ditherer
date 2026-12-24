@@ -13,6 +13,8 @@ export type AnimatedVideoElement = HTMLVideoElement & {
   __objectUrl?: string;
   __manualPause?: boolean;
   __drawErrorLogged?: boolean;
+  /** Drawn the other way around, as in a mirror. */
+  __mirrored?: boolean;
 };
 
 export type FilterOptionValue = unknown;
@@ -29,6 +31,7 @@ export type VideoLoadOptions = {
   preserveScale?: boolean;
   /** Stays on the first frame until the picture has come in, instead of playing at once. */
   hold?: boolean;
+  mirrored?: boolean;
 };
 
 /** An area that comes with the layers, and its first filter. */
@@ -47,7 +50,10 @@ export interface FilterActions {
     playbackRate?: number,
     options?: VideoLoadOptions,
   ) => Promise<void>;
-  loadLiveAsync: (stream: MediaStream, options?: { preserveScale?: boolean }) => Promise<void>;
+  loadLiveAsync: (
+    stream: MediaStream,
+    options?: { preserveScale?: boolean; mirrored?: boolean },
+  ) => Promise<void>;
   filterImageAsync: (input: HTMLCanvasElement | OffscreenCanvas | null) => void;
   triggerDegauss: (inputCanvas: HTMLCanvasElement | null) => void;
   triggerBurst: (inputCanvas: HTMLCanvasElement | null, frames: number, fps?: number) => void;

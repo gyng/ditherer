@@ -48,6 +48,11 @@ export interface ShellApp {
     copyOutputToInput: () => void;
     captureLive: () => void;
     stopLive: () => void;
+    /** While a camera is open. */
+    camera: { mirrored: boolean; canSwitch: boolean } | null;
+    startCamera: () => void;
+    switchCamera: () => void;
+    mirrorCamera: () => void;
     fitInput: (available: { width: number; height: number }) => void;
   };
 
@@ -66,7 +71,17 @@ export interface ShellApp {
     setMarks: Dispatch<SetStateAction<Marks | null>>;
   };
 
-  history: { canUndo: boolean; canRedo: boolean; undo: () => void; redo: () => void };
+  history: {
+    canUndo: boolean;
+    canRedo: boolean;
+    undo: () => void;
+    redo: () => void;
+    goTo: (step: number) => void;
+    /** What was done, the first step first, and which one is shown. */
+    read: () => { steps: string[]; current: number };
+    /** Another one when there is something new to read. */
+    version: number;
+  };
 
   canvas: {
     input: RefCallback<HTMLCanvasElement>;

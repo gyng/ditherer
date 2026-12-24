@@ -294,3 +294,83 @@ test("a project file and a picture from another page can be dropped", async ({ p
   await drop("picture");
   await expect(source(page)).toHaveText("airplane.png");
 });
+
+test("the camera opens as in a mirror, changes to the other one, and gives a photo", async ({
+  page,
+}) => {
+  // Two of them, red on the left and blue on the right as they see it.
+  await page.addInitScript(() => {
+    const log: string[] = [];
+    Object.assign(window, { cameraLog: log });
+    const { mediaDevices } = navigator;
+    mediaDevices.enumerateDevices = async () =>
+      ["front", "back"].map((deviceId) => ({ kind: "videoinput", deviceId }) as MediaDeviceInfo);
+    mediaDevices.getUserMedia = async (asked) => {
+      const { facingMode } = asked?.video as { facingMode: string };
+      log.push(facingMode);
+      const canvas = document.createElement("canvas");
+      canvas.width = 320;
+      canvas.height = 180;
+      const context = canvas.getContext("2d")!;
+      const draw = () => {
+        context.fillStyle = "#f00";
+        context.fillRect(0, 0, 160, 180);
+        context.fillStyle = "#00f";
+        context.fillRect(160, 0, 160, 180);
+        requestAnimationFrame(draw);
+      };
+      draw();
+      const stream = canvas.captureStream(30);
+      const [track] = stream.getVideoTracks();
+      track.getSettings = () => ({ facingMode });
+      const stop = track.stop.bind(track);
+      track.stop = () => {
+        if (track.readyState === "live") log.push(`${facingMode} off`);
+        stop();
+      };
+      return stream;
+    };
+  });
+  await openApp(page);
+  /** Which color is on the left. */
+  const left = () =>
+    original(page).evaluate((canvas: HTMLCanvasElement) => {
+      const [red, , blue] = canvas
+        .getContext("2d")!
+        .getImageData(canvas.width / 4, canvas.height / 2, 1, 1).data;
+      return red > 200 ? "red" : blue > 200 ? "blue" : "none";
+    });
+  const log = () => page.evaluate(() => (window as unknown as { cameraLog: string[] }).cameraLog);
+
+  await runCommand(page, "Use the camera");
+  await expect(source(page)).toHaveText("Camera");
+  await expect.poll(left).toBe("blue");
+  const mirror = page.getByRole("button", { name: "Mirror the camera" });
+  await expect(mirror).toHaveAttribute("aria-pressed", "true");
+  await mirror.click();
+  await expect.poll(left).toBe("red");
+
+  await page.getByRole("button", { name: "Switch camera" }).click();
+  // The first is off before the other starts, as phones ask for.
+  await expect.poll(log).toEqual(["user", "user off", "environment"]);
+  await expect(mirror).toHaveAttribute("aria-pressed", "false");
+  await expect.poll(left).toBe("red");
+
+  await page.getByRole("button", { name: "Take photo" }).click();
+  await expect(source(page)).toHaveText("Photo");
+  await expect.poll(log).toContain("environment off");
+  await expect(mirror).toHaveCount(0);
+  expect(await left()).toBe("red");
+});
+
+test("a camera that is refused says what to do, and leaves the picture", async ({ page }) => {
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      throw new DOMException("Permission denied", "NotAllowedError");
+    };
+  });
+  await openApp(page);
+  await runCommand(page, "Use the camera");
+  await expect(page.getByText("Allow the camera for this page")).toBeVisible();
+  await expect(source(page)).toHaveText("pepper.png");
+});

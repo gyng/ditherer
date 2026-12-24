@@ -36,7 +36,7 @@ import {
 } from "./bundledMedia";
 import { buildGlobalModulation, type AudioMapping } from "./useAudioMapping";
 import type { useOutputFullscreen } from "./useOutputFullscreen";
-import type { SourceMedia } from "./useSourceMedia";
+import type { OpenCamera, SourceMedia } from "./useSourceMedia";
 
 const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
@@ -48,7 +48,12 @@ type ScreensaverMediaRestore = {
   wasRandomTestVideo: boolean;
 } & (
   | { kind: "image"; image: HTMLCanvasElement }
-  | { kind: "live"; stream: MediaStream; still: HTMLCanvasElement }
+  | {
+      kind: "live";
+      stream: MediaStream;
+      still: HTMLCanvasElement;
+      camera: OpenCamera | null;
+    }
   | {
       kind: "video";
       source: string | File;
@@ -89,6 +94,7 @@ export const useSlideshow = ({
     lastTestVideoAssetRef,
     loadTestVideoFromSrc,
     showLive,
+    camera,
     getNextRandomTestVideoSrc,
   },
   audio: {
@@ -274,7 +280,9 @@ export const useSlideshow = ({
       } else if (media?.kind === "live") {
         // Sharing may have ended meanwhile.
         if (media.stream.active) {
-          await showLive(media.stream, media.filename ?? "Shared screen");
+          await showLive(media.stream, media.filename ?? "Shared screen", {
+            camera,
+          });
         } else {
           actions.loadImage(media.still);
           media.filename = `${media.filename}, stopped`;
@@ -496,6 +504,7 @@ export const useSlideshow = ({
         ...common,
         kind: "live",
         stream: video.srcObject.clone(),
+        camera,
         still: cloneImageToCanvas(inputImage),
       };
     }

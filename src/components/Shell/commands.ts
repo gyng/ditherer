@@ -8,7 +8,7 @@ import { adaptiveChoice } from "components/App/useAdaptiveQuality";
 import type { ChainEditor } from "components/ChainList/useChainEditor";
 import { THEMES } from "@src/ui/skin";
 import { formatFrameRate } from "utils/frameTiming";
-import { canCaptureScreen, isLiveVideo } from "utils/liveVideo";
+import { canCaptureScreen, canUseCamera, isLiveVideo } from "utils/liveVideo";
 import { markEnd, markStart } from "utils/marks";
 import { shortcutLabel, useShortcuts } from "utils/shortcuts";
 import { useInstall } from "@src/pwa/install";
@@ -96,6 +96,7 @@ type Shell = {
   timings: boolean;
   setTimings: (on: boolean) => void;
   openDialog: (dialog: ShellDialog) => void;
+  showHistory: () => void;
   copyLink: () => void;
   copyImage: () => void;
   /** Through the apps of the device, where the browser can. */
@@ -285,12 +286,42 @@ export const useCommands = (shell: Shell): Command[] => {
           {
             id: "live-stop",
             group: "Source" as const,
-            label: "Stop screen capture",
-            keywords: "live share end",
+            label: media.camera ? "Take photo" : "Stop screen capture",
+            keywords: "live share end camera freeze still",
             run: media.stopLive,
           },
         ]
       : []),
+    ...(media.camera
+      ? [
+          toggle(
+            "Source",
+            "camera-mirror",
+            "Mirror the camera",
+            media.camera.mirrored,
+            media.mirrorCamera,
+          ),
+          ...(media.camera.canSwitch
+            ? [
+                {
+                  id: "camera-switch",
+                  group: "Source" as const,
+                  label: "Switch camera",
+                  keywords: "front back rear selfie",
+                  run: media.switchCamera,
+                },
+              ]
+            : []),
+        ]
+      : []),
+    {
+      id: "camera",
+      group: "Source",
+      label: "Use the camera",
+      keywords: "webcam phone selfie live photo video",
+      disabled: !canUseCamera() || Boolean(media.camera),
+      run: media.startCamera,
+    },
     {
       id: "live",
       group: "Source",
@@ -834,6 +865,13 @@ export const useCommands = (shell: Shell): Command[] => {
           run: () => void run(),
         }))
       : []),
+    {
+      id: "history",
+      group: "View",
+      label: "History",
+      keywords: "steps undo back",
+      run: shell.showHistory,
+    },
     {
       id: "undo",
       group: "Edit",
