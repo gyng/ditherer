@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, Dialog, IconButton, Menu, MenuItem, MenuSeparator, TextField } from "@src/ui";
 import { downloadBlob } from "components/SaveAs/helpers";
 import { canKeep, listDrawings, type DrawingEntry } from "utils/drawings";
@@ -69,20 +69,32 @@ const Entry = ({
   entry: DrawingEntry;
   drawings: Drawings;
   onClose: () => void;
-  onChanged: () => void;
+  /** With `deleted` it is gone, and says so. */
+  onChanged: (deleted?: string) => void;
   say: (message: string | null) => void;
 }) => {
   const [renaming, setRenaming] = useState(false);
+  const [asking, setAsking] = useState(false);
   const { id, saved, thumbnail } = entry;
   const name = nameOf(entry);
-  const rename = (next: string) => {
+  const openRef = useRef<HTMLButtonElement>(null);
+  const isOverRef = useRef(false);
+  const stopRenaming = () => {
+    isOverRef.current = true;
     setRenaming(false);
+    openRef.current?.focus();
+  };
+  const rename = (next: string) => {
+    // The field also loses the focus as it goes away.
+    if (isOverRef.current) return;
+    stopRenaming();
     if (next.trim() && next.trim() !== entry.title)
-      void drawings.renameProject(id, next.trim()).then(onChanged);
+      void drawings.renameProject(id, next.trim()).then(() => onChanged());
   };
   return (
     <li className={s.item}>
       <button
+        ref={openRef}
         type="button"
         className={s.open}
         aria-label={`Open ${name}, ${ageOf(saved)}`}
@@ -98,6 +110,7 @@ const Entry = ({
       </button>
       {renaming ? (
         <form
+          data-own-escape
           onSubmit={(event) => {
             event.preventDefault();
             rename(String(new FormData(event.currentTarget).get("name")));
@@ -111,11 +124,7 @@ const Entry = ({
             onFocus={(event) => event.target.select()}
             onBlur={(event) => rename(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key !== "Escape") return;
-              // The window stays open.
-              event.stopPropagation();
-              event.nativeEvent.stopImmediatePropagation();
-              setRenaming(false);
+              if (event.key === "Escape") stopRenaming();
             }}
           />
         </form>
@@ -125,7 +134,12 @@ const Entry = ({
           label={`${name} actions`}
           trigger={<IconButton icon="more" label={`Actions for ${name}`} tip="" />}
         >
-          <MenuItem onSelect={() => setRenaming(true)}>
+          <MenuItem
+            onSelect={() => {
+              isOverRef.current = false;
+              setRenaming(true);
+            }}
+          >
             {entry.title === undefined ? "Keep as a project" : "Rename"}
           </MenuItem>
           <MenuItem
@@ -139,11 +153,47 @@ const Entry = ({
             Save to a file
           </MenuItem>
           <MenuSeparator />
-          <MenuItem onSelect={() => void drawings.forget(id).then(onChanged)}>
-            Delete for good
+          <MenuItem danger onSelect={() => setAsking(true)}>
+            Delete
           </MenuItem>
         </Menu>
       </span>
+      {asking ? (
+        <div
+          className={s.asking}
+          role="group"
+          aria-label={`Delete ${name}`}
+          data-own-escape
+          onKeyDown={(event) => {
+            if (event.key !== "Escape") return;
+            setAsking(false);
+            openRef.current?.focus();
+          }}
+        >
+          <span>Delete “{name}” for good?</span>
+          <Button
+            variant="outline"
+            autoFocus
+            onClick={() => {
+              setAsking(false);
+              openRef.current?.focus();
+            }}
+          >
+            Keep
+          </Button>
+          <Button
+            className={s.delete}
+            onClick={() =>
+              void drawings.forget(id).then(
+                () => onChanged(`Deleted “${name}”.`),
+                () => say("That one could not be deleted."),
+              )
+            }
+          >
+            Delete
+          </Button>
+        </div>
+      ) : null}
     </li>
   );
 };
@@ -166,6 +216,7 @@ export const ProjectsDialog = ({
   const [name, setName] = useState("");
   const [saving, setSaving] = useState(false);
   const [keeps, setKeeps] = useState(true);
+  const listsRef = useRef<HTMLDivElement>(null);
   const refresh = () => void listDrawings().then(setList);
   useEffect(() => {
     void canKeep().then(setKeeps);
@@ -237,25 +288,33 @@ export const ProjectsDialog = ({
       <p role="status" className={s.message}>
         {message}
       </p>
-      {groups.map(({ label, entries = [] }) =>
-        entries.length > 0 ? (
-          <section key={label} aria-label={label}>
-            <h3 className={s.group}>{label}</h3>
-            <ul className={s.list}>
-              {entries.map((entry) => (
-                <Entry
-                  key={entry.id}
-                  entry={entry}
-                  drawings={drawings}
-                  onClose={onClose}
-                  onChanged={refresh}
-                  say={setMessage}
-                />
-              ))}
-            </ul>
-          </section>
-        ) : null,
-      )}
+      <div ref={listsRef} className={s.lists} tabIndex={-1}>
+        {groups.map(({ label, entries = [] }) =>
+          entries.length > 0 ? (
+            <section key={label} aria-label={label}>
+              <h3 className={s.group}>{label}</h3>
+              <ul className={s.list}>
+                {entries.map((entry) => (
+                  <Entry
+                    key={entry.id}
+                    entry={entry}
+                    drawings={drawings}
+                    onClose={onClose}
+                    onChanged={(deleted) => {
+                      refresh();
+                      if (!deleted) return;
+                      setMessage(deleted);
+                      // What had the focus is gone.
+                      listsRef.current?.focus();
+                    }}
+                    say={setMessage}
+                  />
+                ))}
+              </ul>
+            </section>
+          ) : null,
+        )}
+      </div>
     </Dialog>
   );
 };

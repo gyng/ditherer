@@ -6,7 +6,7 @@ const SECTIONS = [
   ["link", "copy-image"],
   ["share-link", "share-image"],
   ["export", "batch", "separations"],
-  ["project-file"],
+  ["project-file", "project-file-as"],
 ];
 
 /** The Share group of the Menu, behind a button of its own. */

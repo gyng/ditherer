@@ -59,24 +59,36 @@ test("many pictures get the filters that are on, and come in one ZIP", async ({ 
       buffer: await readFile(`${ASSETS}/airplane.png`),
     },
     { name: "lenna.jpg", mimeType: "image/png", buffer: await readFile(`${ASSETS}/pepper.png`) },
+    {
+      name: "drawing.svg",
+      mimeType: "image/svg+xml",
+      buffer: Buffer.from(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"><rect width="20" height="30"/></svg>',
+      ),
+    },
     { name: "broken.png", mimeType: "image/png", buffer: Buffer.from("no picture") },
     { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("no") },
   ]);
   await expect(dialog.getByRole("status")).toHaveText(/^1 left out/);
-  await expect(dialog.getByRole("listitem")).toHaveCount(4);
+  await expect(dialog.getByRole("listitem")).toHaveCount(5);
   await expectAccessible(page, "the export of many pictures");
   await choose(dialog, "Size", "256 px at most");
 
   const { files } = await unpack(page, () =>
     dialog.getByRole("button", { name: "Export", exact: true }).click(),
   );
-  expect(Object.keys(files).sort()).toEqual(["airplane.png", "lenna-2.png", "lenna.png"]);
+  expect(Object.keys(files).sort()).toEqual([
+    "airplane.png",
+    "drawing.png",
+    "lenna-2.png",
+    "lenna.png",
+  ]);
   const first = await readPng(page, files["lenna.png"]);
   expect(Math.max(first.width, first.height)).toBe(256);
   // The four greens of the filter, and not what is on the stage.
   expect(first.colors).toBeLessThanOrEqual(4);
   expect([...files["airplane.png"]]).not.toEqual([...files["lenna.png"]]);
-  await expect(dialog.getByRole("status")).toHaveText(/^Saved 3 pictures.*1 could not/);
+  await expect(dialog.getByRole("status")).toHaveText(/^Saved 4 pictures.*1 could not/);
 
   await page.setViewportSize(PHONE);
   await expectNoSidewaysScroll(page, "the export of many pictures");

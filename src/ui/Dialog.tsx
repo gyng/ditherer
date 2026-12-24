@@ -71,6 +71,11 @@ export const Dialog = ({
           aria-modal={modal ? true : undefined}
           className={cx(s.content, modal ? s[size] : s.docked)}
           aria-describedby={undefined}
+          onEscapeKeyDown={(event) => {
+            // For what takes Escape for itself, such as a name that is being edited.
+            if (event.target instanceof Element && event.target.closest("[data-own-escape]"))
+              event.preventDefault();
+          }}
           onInteractOutside={(event) => {
             if (!modal) event.preventDefault();
           }}

@@ -744,6 +744,7 @@ export const numericalContractSuites = (): ContractSuite[] => [
           filterFor("E-ink"),
           {
             ...defaultsFor("E-ink"),
+            mode: "GRAYSCALE",
             ...runtimeOptions(),
             _isAnimating: false,
             _prevOutput: null,

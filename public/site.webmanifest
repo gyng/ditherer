@@ -51,6 +51,28 @@
           "type": "image/png"
         }
       ]
+    },
+    {
+      "name": "Projects",
+      "url": "./?projects",
+      "icons": [
+        {
+          "src": "icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Use the camera",
+      "url": "./?camera",
+      "icons": [
+        {
+          "src": "icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     }
   ],
   "file_handlers": [
@@ -79,5 +101,21 @@
         }
       ]
     }
-  }
+  },
+  "screenshots": [
+    {
+      "src": "screenshots/wide.webp",
+      "sizes": "1280x800",
+      "type": "image/webp",
+      "form_factor": "wide",
+      "label": "A picture with a chain of filters"
+    },
+    {
+      "src": "screenshots/phone.webp",
+      "sizes": "780x1688",
+      "type": "image/webp",
+      "form_factor": "narrow",
+      "label": "On a phone"
+    }
+  ]
 }

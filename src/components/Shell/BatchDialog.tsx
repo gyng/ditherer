@@ -5,7 +5,9 @@ import { canvasToBlob, zipImages } from "components/SaveAs/export/exportArtifact
 import { downloadBlob } from "components/SaveAs/helpers";
 import { getAutoScale } from "context/autoScale";
 import { useFilter } from "context/useFilter";
+import { decodePicture } from "utils/decodeMedia";
 import { SCALING_ALGORITHM } from "@gyng/ditherer-filters";
+import { markFinished, useStayAwake } from "@src/pwa/attention";
 import type { ShellApp } from "./types";
 import s from "./BatchDialog.module.css";
 
@@ -62,6 +64,7 @@ export const BatchDialog = ({
   const [size, setSize] = useState("auto");
   const [withLayers, setWithLayers] = useState(true);
   const [running, setRunning] = useState(false);
+  useStayAwake(running);
   const [message, setMessage] = useState<string | null>(null);
   const [over, setOver] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -91,7 +94,7 @@ export const BatchDialog = ({
     setItems((now) => now.map((item) => (item.id === id ? { ...item, state: next } : item)));
 
   const renderOne = async (file: File) => {
-    const picture = await createImageBitmap(file);
+    const picture = await decodePicture(file);
     const sessionId = `batch-${crypto.randomUUID()}`;
     try {
       const scale = scaleFor(size, picture.width, picture.height);
@@ -123,7 +126,6 @@ export const BatchDialog = ({
       if (!blob) throw new Error("Not encoded");
       return blob;
     } finally {
-      picture.close();
       actions.clearExportSession(sessionId);
     }
   };
@@ -169,6 +171,7 @@ export const BatchDialog = ({
     } finally {
       release();
       setRunning(false);
+      markFinished();
       setItems((now) =>
         now.map((item) => (item.state === "working" ? { ...item, state: "waiting" } : item)),
       );

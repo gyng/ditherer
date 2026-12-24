@@ -4,6 +4,7 @@ import type { FilterActions, FilterState } from "context/filterContextValue";
 import {
   captureScreen,
   hasMoreCameras,
+  nextCamera,
   isLiveVideo,
   openCamera,
   type Facing,
@@ -46,6 +47,9 @@ type SourceMediaInputs = {
 export type OpenCamera = {
   stream: MediaStream;
   facing: Facing;
+  deviceId: string | undefined;
+  /** Whether the camera says where it looks, as those of phones do. */
+  knowsFacing: boolean;
   /** Shown the other way around, as in a mirror. */
   mirrored: boolean;
   canSwitch: boolean;
@@ -228,18 +232,22 @@ export const useSourceMedia = ({
 
   /** The file under a drawing that comes back. */
   const reopenFile = useCallback(
-    (file: File, href: string) => {
+    async (file: File, href: string) => {
       pendingLoadedMediaFilterRef.current = true;
       currentInputIsRandomTestVideoRef.current = false;
       const { videoVolume, videoPlaybackRate } = latestRef.current.state;
-      return withInputLoading("LOADING DRAWING", async () => {
+      let isOpen = false;
+      await withInputLoading("LOADING DRAWING", async () => {
         await actions.loadMediaAsync(file, videoVolume, videoPlaybackRate, { hold: true });
         setInputFilename(file.name);
         // A link names the picture that is open, and not the one from before.
         const shared = parseSharedTestMedia(new URL(href).search);
         if (shared) syncSharedTestMediaUrl(shared.kind, testAssetUrl(shared.kind, shared.file));
         else syncSharedTestMediaUrl(null);
+        isOpen = true;
       });
+      // Or the drawing would be put on the picture from before.
+      if (!isOpen) throw new Error("The picture under the drawing did not open");
     },
     [actions, latestRef, withInputLoading],
   );
@@ -439,6 +447,7 @@ export const useSourceMedia = ({
       async () => {
         const shared = await captureScreen();
         if (!shared) return;
+        startAnother();
         await showLive(shared.stream, shared.name, { preserveScale: preserveInputWidthOnNewMedia });
       },
       null,
@@ -454,31 +463,40 @@ export const useSourceMedia = ({
 
   /** Null once something else is open. */
   const camera = cameraInUse && cameraInUse.stream === state.video?.srcObject ? cameraInUse : null;
-  const showCamera = async (facing: Facing) => {
-    const opened = await openCamera(facing);
+  const showCamera = async (which: Facing | { deviceId: string }, isAnother = false) => {
+    const opened = await openCamera(which);
+    if (isAnother) startAnother();
     // As in a mirror, which people expect of a camera that looks at them.
     const mirrored = opened.facing === "user";
     const canSwitch = await hasMoreCameras().catch(() => false);
     await showLive(opened.stream, opened.name, {
       preserveScale: preserveInputWidthOnNewMedia,
-      camera: { facing: opened.facing, mirrored, canSwitch },
+      camera: {
+        facing: opened.facing,
+        deviceId: opened.deviceId,
+        knowsFacing: opened.knowsFacing,
+        mirrored,
+        canSwitch,
+      },
     });
   };
   const startCamera = () =>
-    withInputLoading("WAITING FOR THE CAMERA", () => showCamera("user"), null);
+    withInputLoading("WAITING FOR THE CAMERA", () => showCamera("user", true), null);
   const switchCamera = () =>
     withInputLoading(
       "WAITING FOR THE CAMERA",
       async () => {
         if (!camera) return;
         const { video } = latestRef.current.state;
+        const { facing, deviceId, knowsFacing } = camera;
+        const next = knowsFacing ? null : await nextCamera(deviceId);
         // Phones have only one of them on at a time.
         if (isLiveVideo(video))
           for (const track of (video?.srcObject as MediaStream).getTracks()) track.stop();
         try {
-          await showCamera(camera.facing === "user" ? "environment" : "user");
+          await showCamera(next ?? (facing === "user" ? "environment" : "user"));
         } catch (error) {
-          await showCamera(camera.facing);
+          await showCamera(!knowsFacing && deviceId ? { deviceId } : facing);
           throw error;
         }
       },

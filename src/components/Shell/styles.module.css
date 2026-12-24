@@ -244,6 +244,15 @@
   background: var(--ui-fill);
 }
 
+/* A long name must not widen the menu. */
+.recent {
+  display: block;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .fileName {
   min-width: 0;
   overflow: hidden;

@@ -123,6 +123,16 @@ export const readProjectFile = async (file: File): Promise<Drawing> => {
   };
 };
 
+/** Scales that this picture can be drawn at, as a file from someone else can ask for any. */
+export const fitScales = (
+  { width, height }: { width: number; height: number },
+  { scale, outputScale }: Pick<Drawing, "scale" | "outputScale">,
+) => {
+  const side = Math.max(width, height);
+  const fitted = Math.min(scale, Math.max(1, 8192 / side));
+  return { scale: fitted, outputScale: Math.min(outputScale, Math.max(1, 8192 / (side * fitted))) };
+};
+
 /** Without what a file name cannot have. */
 export const fileNameOf = (title: string) =>
-  `${title.replace(/[\\/:*?"<>|\p{Cc}]+/gu, " ").trim() || "Project"}${PROJECT_EXTENSION}`;
+  `${title.replace(/[\\/:*?"<>|\p{Cc}\s]+/gu, " ").trim() || "Project"}${PROJECT_EXTENSION}`;

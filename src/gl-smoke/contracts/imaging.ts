@@ -1936,6 +1936,7 @@ export const runEinkDisplayContracts = (): { ok: true } | { ok: false; reason: s
   const base = {
     ...(filter.defaults ?? {}),
     ...runtimeOptions(),
+    mode: "GRAYSCALE",
     refreshMode: "FULL",
     ghosting: 0,
     pixelGrid: false,

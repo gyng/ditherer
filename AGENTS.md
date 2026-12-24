@@ -91,6 +91,10 @@ into controls, including palettes, colours, curves and threshold previews.
 - `src/utils/reframe.ts`, `Shell/ResizeDialog` — crops or scales the picture with its drawing. Undo steps name the
   picture they belong to, which `useHistory.notePicture` holds
 - `SaveAs/export/animatedGif.ts`, `animatedPng.ts` — our own writers, as every frame must come out exactly
+- `Shell/SourceMenu` — all a picture can come from, behind the name of the open one. `Shell/useLocalFiles` and
+  `src/utils/localFiles.ts` hold handles of files on the device, where the browser has them: they open again from the
+  menu, and a project saves back to its file. Always leave a way without them, as Safari, Firefox and phones have none
+- Whatever opens another picture must call `startAnother` of `useAutosave` first, or it is saved into the open project
 - The camera is a live source, like a shared screen (`src/utils/liveVideo.ts`, `useSourceMedia`)
 - Projects: a kept drawing with a `title` stays until it is deleted, others make room for new ones.
   `src/utils/projectFile.ts` packs one with its picture into a `.ditherer` file. Check what comes out of such a file
@@ -101,7 +105,8 @@ into controls, including palettes, colours, curves and threshold previews.
 - `Shell/NewCanvasDialog` — an empty picture. While drawing, a pasted picture becomes a layer (`src/utils/layerImages.ts`)
 - `src/utils/ditherPattern.ts` — dither patterns of the pencil
 - `src/pwa/` — installing and offline use. `serviceWorker.js` becomes `sw.js` in a build
-  (`scripts/service-worker-plugin.mjs` lists the files). A new version takes over once all pages of the last are closed.
+  (`scripts/service-worker-plugin.mjs` lists the files). `src/pwa/attention.ts` keeps the screen on
+  while an export or slideshow runs, and marks the app icon when an export ends. A new version takes over once all pages of the last are closed.
   Browser specs block it; `pwa.spec.ts` does not. `useLaunchedFiles` opens what other apps share
 - Touch: `src/ui/longPress.ts` opens right-click menus inside `[data-long-press]`. While drawing, two fingers zoom, a
   tap of two undoes and of three redoes, holding takes a color, and after the first use of a pen a finger pans

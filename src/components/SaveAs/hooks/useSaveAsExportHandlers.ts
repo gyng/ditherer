@@ -1,3 +1,4 @@
+import { markFinished } from "@src/pwa/attention";
 import { useCallback, type RefObject } from "react";
 import type { FilterActions } from "context/filterContextValue";
 import { fastestRate, type CaptureMode } from "../constants";
@@ -299,6 +300,7 @@ export const useSaveAsExportHandlers = ({
       exportAbortRef.current = false;
       setStopping(false);
       setExporting(false);
+      markFinished();
       if (playing) {
         setManualPause(stateVideo, false);
         stateVideo.play().catch(() => {});

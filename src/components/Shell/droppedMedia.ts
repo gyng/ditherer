@@ -1,8 +1,9 @@
 import { assertProject } from "context/shareStateTypes";
+import type { LocalFile } from "utils/localFiles";
 import { isProjectFile } from "utils/projectFile";
 
 /** What can be opened from a drag: a file, or a picture or link from another page. */
-export type Dropped = { file: File } | { url: string };
+export type Dropped = { file: File; handle?: LocalFile | null } | { url: string };
 
 const isJson = ({ name, type }: File) => type === "application/json" || /\.json$/i.test(name);
 const opens = (file: File) =>
@@ -42,7 +43,7 @@ const fetchMedia = async (url: string) => {
 type Handlers = {
   loadFile: (file: File) => void;
   importState: (json: string) => void;
-  openProject: (file: File) => Promise<void>;
+  openProject: (file: File, handle: LocalFile | null) => Promise<void>;
   say: (message: string) => void;
 };
 
@@ -60,7 +61,7 @@ export const openDropped = async (
   }
   if (isProjectFile(dropped.file)) {
     try {
-      await openProject(dropped.file);
+      await openProject(dropped.file, dropped.handle ?? null);
     } catch (cause) {
       console.warn("Could not open the project:", cause);
       say(cause instanceof Error ? cause.message : "That project could not be opened");

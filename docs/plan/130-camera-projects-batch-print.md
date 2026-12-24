@@ -20,4 +20,17 @@ it elsewhere.
   Plates are black on white, with the same registration marks on each. The color of the paper is
   left out by itself only when it is close to white.
 
+- **Source menu and local files.** The button with the file name opens a menu of everything a picture
+  can come from. Where the browser gives handles to files, the last six are listed and open again,
+  and a project opened from or saved to a `.ditherer` file goes back to that file. It is not written
+  if the file changed since, for example through a synced folder. The handle is kept with the project,
+  and dropped when a second tab goes on with a copy, so that two tabs never write to one file.
+- **Installed app.** Several pictures opened together go to the export of many. The icon's menu has the
+  camera and the projects. The screen stays on during exports and slideshows, and the icon gets a dot
+  when an export ends in the background.
+
+Considered for the installed app and left out: notifications (a permission for little more than the
+dot), push and background sync (there is no server), drawing in the title bar (the app has no top
+bar), tabs and widgets (few systems have them), and links with a protocol of its own.
+
 Left out: videos in a batch, choosing real ink colors such as those of a risograph, and trapping.

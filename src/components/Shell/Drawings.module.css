@@ -133,3 +133,37 @@ section + section > .group {
 .open:hover img {
   scale: 1.04;
 }
+
+.lists:focus {
+  outline: none;
+}
+
+/* Over the picture that would go. */
+.asking {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-content: center;
+  gap: 8px;
+  padding: 8px;
+  border-radius: var(--ui-radius);
+  background: var(--ui-raised);
+  text-align: center;
+  animation: offer-in calc(var(--ui-quick) * 2) var(--ui-ease);
+}
+
+.asking > span {
+  grid-column: 1 / -1;
+  max-height: 4.5em;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.asking > button {
+  justify-content: center;
+}
+
+.asking > .delete {
+  color: var(--ui-danger);
+}

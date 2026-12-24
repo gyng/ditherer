@@ -26,6 +26,8 @@ type StageProps = {
   zoom: ZoomControl;
   sideBySide: boolean;
   dropping: boolean;
+  /** Asks for a file. */
+  onOpen: () => void;
   /** Reports the space one canvas can fill. */
   onSpace: (space: { width: number; height: number }) => void;
   /** Reports what is drawn, and how wide it is on screen. */
@@ -52,6 +54,7 @@ export const Stage = ({
   zoom,
   sideBySide,
   dropping,
+  onOpen,
   onSpace,
   onShown,
   onContextMenu,
@@ -366,11 +369,7 @@ export const Stage = ({
         {canvas.overlay}
       </div>
       {!state.inputImage && !media.loading ? (
-        <button
-          type="button"
-          className={s.empty}
-          onClick={() => media.fileInputRef.current?.click()}
-        >
+        <button type="button" className={s.empty} onClick={onOpen}>
           Open, drop or paste an image or video
         </button>
       ) : null}

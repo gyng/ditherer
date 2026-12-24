@@ -7,7 +7,6 @@ import LooksBrowser from "components/LooksBrowser";
 import SaveAs from "components/SaveAs";
 import { useFilter } from "context/useFilter";
 import { Button, Field, IconButton, Select } from "@src/ui";
-import { Icon } from "@src/ui/Icon";
 import { BarActions } from "./BarActions";
 import { useCommands, type ShellDialog, type ShellView } from "./commands";
 import {
@@ -23,6 +22,8 @@ import { QualityButton } from "./QualityButton";
 import { actualSize, Readout, type Shown } from "./Readout";
 import { SettingsDialog } from "./SettingsDialog";
 import { SeekBar } from "./SeekBar";
+import { SourceMenu } from "./SourceMenu";
+import { useLocalFiles } from "./useLocalFiles";
 import { LayerTools } from "components/LayerTools";
 import { LayersPanel } from "components/LayerTools/LayersPanel";
 import { layerName } from "utils/layers";
@@ -34,8 +35,7 @@ import { Wordmark } from "./Wordmark";
 import type { ShellApp } from "./types";
 import { onLayerImage } from "utils/layerImages";
 import { imagesOf } from "utils/layers";
-import { downloadBlob } from "components/SaveAs/helpers";
-import { fileNameOf } from "utils/projectFile";
+import { droppedHandle } from "utils/localFiles";
 import { BatchDialog } from "./BatchDialog";
 import { SeparationsDialog } from "./SeparationsDialog";
 import { HistoryPanel } from "./HistoryPanel";
@@ -89,11 +89,22 @@ const Shell = ({ app }: { app: ShellApp }) => {
   useEffect(() => {
     // From the menu of the installed app's icon.
     const url = new URL(window.location.href);
-    if (!url.searchParams.has("new")) return;
-    url.searchParams.delete("new");
+    const start = ["new", "projects", "camera"].find((one) => url.searchParams.has(one));
+    if (!start) return;
+    url.searchParams.delete(start);
     history.replaceState(null, "", url);
-    setDialog("new-canvas");
+    if (start === "camera") setStartsCamera(true);
+    else setDialog(start === "new" ? "new-canvas" : "drawings");
   }, []);
+  const [startsCamera, setStartsCamera] = useState(false);
+  const hasPicture = Boolean(state.inputImage) && !media.loading;
+  const { startCamera } = media;
+  useEffect(() => {
+    // The first picture would come after it, and take its place.
+    if (!startsCamera || !hasPicture) return;
+    setStartsCamera(false);
+    startCamera();
+  }, [startsCamera, hasPicture, startCamera]);
   const [looksQuery, setLooksQuery] = useState("");
   const [dropping, setDropping] = useState(false);
   const { notice } = noticed;
@@ -194,7 +205,22 @@ const Shell = ({ app }: { app: ShellApp }) => {
       openProject: media.drawings.openProjectFile,
       say: setNotice,
     });
-  useLaunchedFiles(Boolean(state.inputImage) && !media.loading, (file) => openAny({ file }));
+  const files = useLocalFiles({
+    drawings: media.drawings,
+    open: (file, handle) => openAny({ file, handle }),
+    pickOtherwise: () => media.fileInputRef.current?.click(),
+    say: setNotice,
+  });
+  const openMany = (pictures: File[]) => {
+    setBatchFiles(pictures);
+    setDialog("batch");
+  };
+  useLaunchedFiles(hasPicture, (launched) => {
+    const pictures = launched.flatMap(({ file }) => (file.type.startsWith("image/") ? file : []));
+    if (pictures.length > 1) return openMany(pictures);
+    openAny(launched[0]);
+    if (launched[0].handle) files.remember(launched[0].handle);
+  });
   const commands = useSteadyTree(
     useCommands({
       zoom,
@@ -214,14 +240,8 @@ const Shell = ({ app }: { app: ShellApp }) => {
       timings,
       setTimings,
       openDialog: setDialog,
-      saveProjectFile: () =>
-        void media.drawings.projectFile().then(
-          ({ file, title }) => downloadBlob(file, fileNameOf(title)),
-          (error: unknown) => {
-            console.warn("Could not save the project:", error);
-            setNotice("The project could not be saved to a file");
-          },
-        ),
+      pickFile: files.pick,
+      saveProjectFile: files.saveProject,
       showHistory: () => {
         if (panel !== "history") openPanel("history");
       },
@@ -423,13 +443,16 @@ const Shell = ({ app }: { app: ShellApp }) => {
           type.startsWith("image/"),
         );
         if (pictures.length > 1) {
-          setBatchFiles(pictures);
-          setDialog("batch");
+          openMany(pictures);
           return;
         }
         const dropped = readDrop(event.dataTransfer);
         if (!dropped) return;
-        openAny(dropped);
+        if ("url" in dropped) return openAny(dropped);
+        void droppedHandle(event.dataTransfer, dropped.file).then((handle) => {
+          openAny({ ...dropped, handle });
+          if (handle) files.remember(handle);
+        });
       }}
     >
       <main className={s.stage} data-part="stage" aria-label="Image">
@@ -438,6 +461,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
           zoom={zoom}
           sideBySide={view === "side"}
           dropping={dropping}
+          onOpen={files.pick}
           onSpace={handleSpace}
           onShown={setShown}
           onContextMenu={(event) => stageMenu.open(event, null)}
@@ -527,17 +551,12 @@ const Shell = ({ app }: { app: ShellApp }) => {
             onClick={app.history.redo}
           />
         </div>
-        <Button
-          ref={fileButtonRef}
-          variant="solid"
-          className={s.file}
-          data-tip="Open a file"
-          aria-label={media.filename ? `Open a file, ${media.filename} is open` : "Open a file"}
-          onClick={() => media.fileInputRef.current?.click()}
-        >
-          <Icon name="open" />
-          <span className={s.fileName}>{media.filename ?? "Open"}</span>
-        </Button>
+        <SourceMenu
+          commands={commands}
+          files={files}
+          name={media.filename}
+          buttonRef={fileButtonRef}
+        />
         {state.inputImage ? (
           <IconButton
             icon="picture"
@@ -659,7 +678,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
           canSave={Boolean(state.inputImage)}
           onOpenFile={() => {
             closeDialog();
-            media.fileInputRef.current?.click();
+            files.pick();
           }}
           onClose={closeDialog}
         />

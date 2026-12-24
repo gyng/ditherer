@@ -1,3 +1,4 @@
+import { useStayAwake } from "@src/pwa/attention";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { useFilter } from "context/useFilter";
 import { filterList, hasTemporalBehavior, SCALING_ALGORITHM } from "@gyng/ditherer-filters";
@@ -106,6 +107,7 @@ const SaveAs = ({ outputCanvasRef, onClose, marks, setMarks, renderSeekBar }: Sa
 
   // Export state
   const [exporting, setExporting] = useState(false);
+  useStayAwake(exporting);
   const [stopping, setStopping] = useState(false);
   const [progress, setProgress] = useState<string | null>(null);
   const [progressValue, setProgressValue] = useState<number | null>(null);

@@ -8,6 +8,7 @@ import { setAudioVizVideo } from "utils/audioVizBridge";
 import { setCycleBeatChannel, getCurrentScreensaverCycleSeconds } from "utils/randomCycleBridge";
 import { applyTheme, readStoredTheme, THEME_STORAGE_KEY } from "@src/ui/skin";
 import { getWebMCPAvailability, setupWebMCP, type WebMCPStatus } from "@src/webmcp";
+import { useStayAwake } from "@src/pwa/attention";
 import { TEST_IMAGE_OPTIONS, TEST_VIDEO_OPTIONS } from "./bundledMedia";
 import { useAudioMapping } from "./useAudioMapping";
 import { useHistory } from "./useHistory";
@@ -454,6 +455,7 @@ const App = () => {
   const { chainAudioBpmSwapEnabled } = audio;
   const { screensaverActive, screensaverBpmSwapEnabled } = slideshow;
   slideshowRunsRef.current = screensaverActive;
+  useStayAwake(screensaverActive);
   useEffect(() => {
     // The slideshow keeps its own time, so it goes first while its switch is on.
     if (screensaverBpmSwapEnabled && getCurrentScreensaverCycleSeconds()) {

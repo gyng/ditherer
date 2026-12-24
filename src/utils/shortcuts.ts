@@ -22,7 +22,7 @@ export const SHORTCUT_GROUPS: { label: string; shortcuts: Shortcut[] }[] = [
       { id: "copy-image", label: "Copy image", keys: ["Mod+C"] },
       { id: "project-file", label: "Save project to a file", keys: ["Mod+Shift+S"], typing: true },
       { id: "batch", label: "Export many pictures", keys: ["Shift+E"] },
-      { id: "separations", label: "Print separations", keys: ["Shift+P"] },
+      { id: "separations", label: "Print separations", keys: ["Shift+I"] },
       { id: "drawings", label: "Projects", keys: ["Shift+O"] },
     ],
   },

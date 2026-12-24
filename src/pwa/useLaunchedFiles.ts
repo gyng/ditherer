@@ -1,6 +1,8 @@
 import { useEffect, useRef } from "react";
+import type { LocalFile } from "utils/localFiles";
 
-type LaunchParams = { files?: { getFile: () => Promise<File> }[] };
+type LaunchParams = { files?: LocalFile[] };
+type Launched = { file: File; handle: LocalFile | null };
 type LaunchQueue = { setConsumer: (consumer: (params: LaunchParams) => void) => void };
 
 /** What another app shared with this one. See `takeShared` in serviceWorker.js. */
@@ -18,20 +20,23 @@ const readShared = async () => {
 };
 
 /** Opens files that the installed app was started with, or that were shared with it. */
-export const useLaunchedFiles = (isReady: boolean, open: (file: File) => void) => {
+export const useLaunchedFiles = (isReady: boolean, open: (files: Launched[]) => void) => {
   const openRef = useRef(open);
   openRef.current = open;
   useEffect(() => {
     // The first picture would come after it, and take its place.
     if (!isReady) return;
     void readShared().then(
-      (file) => file && openRef.current(file),
+      (file) => file && openRef.current([{ file, handle: null }]),
       (error: unknown) => console.warn("Could not read what was shared:", error),
     );
     const { launchQueue } = window as { launchQueue?: LaunchQueue };
     launchQueue?.setConsumer(({ files = [] }) => {
-      const [first] = files;
-      void first?.getFile().then((file) => openRef.current(file));
+      if (files.length === 0) return;
+      Promise.all(files.map(async (handle) => ({ file: await handle.getFile(), handle }))).then(
+        (launched) => openRef.current(launched),
+        (error: unknown) => console.warn("Could not read what was opened:", error),
+      );
     });
   }, [isReady]);
 };

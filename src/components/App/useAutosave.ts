@@ -12,9 +12,11 @@ import {
   withUnsaved,
   type Drawing,
   type DrawingEntry,
+  type LinkedFile,
 } from "utils/drawings";
 import { isInstalled } from "@src/pwa/install";
-import { readProjectFile, writeProjectFile } from "utils/projectFile";
+import { mediaSize } from "utils/decodeMedia";
+import { fitScales, readProjectFile, writeProjectFile } from "utils/projectFile";
 import { imagesOf } from "utils/layers";
 import { keepLayerImage, layerImageBlob } from "utils/layerImages";
 
@@ -28,6 +30,8 @@ const WAIT_MS = 900;
 const THUMB = 240;
 /** Larger videos would fill the storage of the browser. */
 const MOST_BYTES = 400e6;
+/** A project file is put together in memory. */
+const MOST_FILE_BYTES = 900e6;
 /** A drawing from long ago is only in the list. */
 const OFFER_MS = 14 * 24 * 3600e3;
 
@@ -92,6 +96,13 @@ export const useAutosave = ({
     setTitle(next);
   }, []);
   const idRef = useRef<string | null>(null);
+  /** The project file on this device that what is open came from or was saved to. */
+  const fileRef = useRef<LinkedFile | null>(null);
+  const [fileName, setFileName] = useState<string | null>(null);
+  const link = useCallback((file: LinkedFile | null) => {
+    fileRef.current = file;
+    setFileName(file?.handle.name ?? null);
+  }, []);
   /** When what this tab knows of the drawing was saved. */
   const knownRef = useRef<number | null>(null);
   const restoringRef = useRef(false);
@@ -107,7 +118,7 @@ export const useAutosave = ({
 
   /** All of what is open now, or null if there is nothing. */
   const collect = useCallback(
-    async (id: string, titled: string | null): Promise<Drawing | null> => {
+    async (id: string, titled: string | null, most = MOST_BYTES): Promise<Drawing | null> => {
       const { state: now, filename: name } = latestRef.current;
       if (!now.inputImage) return null;
       const project = actionsRef.current.exportState(now, { forUndo: true });
@@ -115,7 +126,9 @@ export const useAutosave = ({
       const thumb = output?.width ? copyOf(output, THUMB) : null;
       const from = now.video ?? now.inputImage;
       if (sourceRef.current?.from !== from) sourceRef.current = { from, blob: sourceOf(now) };
-      const source = await sourceRef.current.blob;
+      let source = await sourceRef.current.blob;
+      if (now.video && most > MOST_BYTES && !source?.type.startsWith("video/"))
+        source = await sourceOf(now, most);
       if (!source) return null;
       const images: Record<string, Blob> = {};
       for (const image of imagesOf(now.layers)) {
@@ -127,6 +140,7 @@ export const useAutosave = ({
         saved: Date.now(),
         name: name ?? "Drawing",
         ...(titled === null ? {} : { title: titled }),
+        ...(fileRef.current ? { file: fileRef.current } : {}),
         href: window.location.href,
         project,
         scale: now.scale,
@@ -150,6 +164,7 @@ export const useAutosave = ({
       if (!drawing || idRef.current !== id) return;
       const keptId = await keepDrawing(drawing, knownRef.current);
       if (idRef.current !== id) return;
+      if (keptId !== id) link(null);
       idRef.current = keptId;
       knownRef.current = drawing.saved;
       setDrawingOfTab(keptId);
@@ -166,7 +181,7 @@ export const useAutosave = ({
       },
     );
     return savingRef.current;
-  }, [collect, pausedRef, isPending]);
+  }, [collect, pausedRef, isPending, link]);
 
   const { layers, layersDraft, chain, scale, outputScale, inputImage, video } = state;
   // A playing video has a new picture with each frame.
@@ -234,6 +249,7 @@ export const useAutosave = ({
         idRef.current = drawing.id;
         knownRef.current = drawing.saved;
         nameProject(drawing.title ?? null);
+        link(drawing.file ?? null);
         setDrawingOfTab(drawing.id);
         const actions = actionsRef.current;
         actions.setScale(drawing.scale);
@@ -244,7 +260,7 @@ export const useAutosave = ({
         restoringRef.current = false;
       }
     },
-    [actionsRef, forgetHistory, openFile, nameProject],
+    [actionsRef, forgetHistory, openFile, nameProject, link],
   );
 
   /** After a reload. False if there is nothing of this tab to go on with. */
@@ -266,6 +282,7 @@ export const useAutosave = ({
   /** Leaves the last one in the list, and keeps what comes as another. */
   const startAnother = useCallback(() => {
     // The first picture, or one after another without a drawing.
+    if (!pausedRef.current) link(null);
     if (pausedRef.current || (idRef.current === null && !isPending())) return;
     if (isPending()) void save();
     void savingRef.current.then(() => {
@@ -277,7 +294,7 @@ export const useAutosave = ({
     nameProject(null);
     setOffer(null);
     setDrawingOfTab(null);
-  }, [save, pausedRef, isPending, nameProject]);
+  }, [save, pausedRef, isPending, nameProject, link]);
 
   const open = useCallback(
     async (id: string) => {
@@ -286,6 +303,11 @@ export const useAutosave = ({
       else await savingRef.current;
       const drawing = await readDrawing(id);
       if (!drawing) return false;
+      try {
+        await mediaSize(drawing.source);
+      } catch {
+        return false;
+      }
       await restore(drawing);
       return true;
     },
@@ -301,11 +323,14 @@ export const useAutosave = ({
         else await savingRef.current;
         idRef.current = null;
         knownRef.current = null;
+        link(null);
       }
       const before = titleRef.current;
       nameProject(name);
       changesRef.current += 1;
       await save();
+      // Over a name that another tab gave it.
+      if (idRef.current) await renameDrawing(idRef.current, name).catch(() => {});
       if (isPending()) {
         nameProject(before);
         return "failed";
@@ -314,7 +339,7 @@ export const useAutosave = ({
       const source = await sourceRef.current?.blob;
       return video && !source?.type.startsWith("video/") ? "frame" : "kept";
     },
-    [save, isPending, nameProject],
+    [save, isPending, nameProject, link],
   );
   const renameProject = useCallback(
     async (id: string, name: string) => {
@@ -331,15 +356,24 @@ export const useAutosave = ({
       if (id && id === idRef.current && isPending()) await save();
       const drawing = id
         ? await readDrawing(id)
-        : await collect(crypto.randomUUID(), titleRef.current);
+        : await collect(crypto.randomUUID(), titleRef.current, MOST_FILE_BYTES);
       if (!drawing) throw new Error("There is nothing to save");
-      return { file: await writeProjectFile(drawing), title: drawing.title ?? drawing.name };
+      const file = await writeProjectFile(drawing);
+      const isFrame =
+        !id && Boolean(latestRef.current.state.video) && !drawing.source.type.startsWith("video/");
+      return { file, title: drawing.title ?? drawing.name, id: idRef.current, isFrame };
     },
     [collect, save, isPending],
   );
   const openProjectFile = useCallback(
-    async (file: File) => {
+    async (file: File, handle: FileSystemFileHandle | null = null) => {
       const drawing = await readProjectFile(file);
+      // Before anything that is open is let go of.
+      const size = await mediaSize(drawing.source).catch(() => {
+        throw new Error("The picture in that project file is damaged");
+      });
+      Object.assign(drawing, fitScales(size, drawing));
+      if (handle) drawing.file = { handle, modified: file.lastModified };
       startAnother();
       // Without room for it, it still opens.
       const isKept = await keepDrawing(drawing, null).then(
@@ -369,8 +403,25 @@ export const useAutosave = ({
     [nameProject],
   );
 
+  /** After saving to a file, unless something else was opened meanwhile. */
+  const linkFile = useCallback(
+    (file: LinkedFile, id: string | null) => {
+      if (idRef.current !== id) return;
+      link(file);
+      if (id === null) return;
+      changesRef.current += 1;
+      void save();
+    },
+    [link, save],
+  );
+
   return {
     title,
+    /** Of the project file that saving goes to. */
+    fileName,
+    linkedFile: useCallback(() => fileRef.current, []),
+    linkFile,
+    nameNow: useCallback(() => latestRef.current.filename ?? "Drawing", []),
     saveProject,
     renameProject,
     projectFile,

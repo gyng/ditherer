@@ -1,7 +1,7 @@
 import { strToU8, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import type { Drawing } from "utils/drawings";
-import { fileNameOf, readProjectFile, writeProjectFile } from "utils/projectFile";
+import { fileNameOf, fitScales, readProjectFile, writeProjectFile } from "utils/projectFile";
 
 const drawing: Drawing = {
   id: "one",
@@ -52,6 +52,15 @@ describe("a project file", () => {
     );
     expect(read.source.type).toBe("image/png");
     expect(read.scale).toBe(1);
+  });
+
+  it("is drawn at a size that a browser can still make", () => {
+    const large = { width: 2000, height: 1000 };
+    expect(fitScales(large, { scale: 2, outputScale: 1 })).toEqual({ scale: 2, outputScale: 1 });
+    const { scale, outputScale } = fitScales(large, { scale: 16, outputScale: 16 });
+    expect(2000 * scale * outputScale).toBeLessThanOrEqual(8192);
+    // One that is larger already is left as it is.
+    expect(fitScales({ width: 9000, height: 9 }, { scale: 1, outputScale: 1 }).scale).toBe(1);
   });
 
   it("is named so that every system takes it", () => {

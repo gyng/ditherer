@@ -66,7 +66,7 @@ export const isDrawn = (canvas: Locator) =>
 export const expectDrawn = (canvas: Locator) => expect.poll(() => isDrawn(canvas)).toBe(true);
 
 /** The name of the open file. Not shown on phones. */
-export const source = (page: Page) => page.locator('[data-tip="Open a file"]');
+export const source = (page: Page) => page.locator("#source");
 export const fileInput = (page: Page) => page.getByLabel("Image, video or project file");
 export const sharedMedia = (page: Page) => new URL(page.url()).searchParams.get("testMedia");
 

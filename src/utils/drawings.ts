@@ -2,11 +2,14 @@
  * Drawings that are kept in this browser while people work, in IndexedDB as pictures are too
  * large for localStorage. Nothing here leaves the device.
  */
+export type LinkedFile = { handle: FileSystemFileHandle; modified: number };
 export type Drawing = {
   id: string;
   saved: number;
   /** Of the file under it. */
   name: string;
+  /** The project file on this device that it is saved to, and when that was changed last. */
+  file?: LinkedFile;
   /** What a person called it. It is a project then, and stays until it is deleted. */
   title?: string;
   /** The address then. Another one opens something else, which comes first. */
@@ -117,7 +120,16 @@ export const keepDrawing = async (drawing: Drawing, known: number | null): Promi
     request.onsuccess = () => {
       const there = request.result as Drawing | undefined;
       if (there && there.saved !== known) id = crypto.randomUUID();
-      drawings.put({ ...drawing, id });
+      const { file, ...rest } = drawing;
+      // Two tabs that saved to one file would undo each other's work.
+      // Another tab may have named it since. Only `renameDrawing` changes a name.
+      const title = id === drawing.id ? (there?.title ?? rest.title) : rest.title;
+      drawings.put({
+        ...rest,
+        ...(title === undefined ? {} : { title }),
+        ...(file && id === drawing.id ? { file } : {}),
+        id,
+      });
     };
   });
   for (const { id: old } of (await listDrawings())

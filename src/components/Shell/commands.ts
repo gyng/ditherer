@@ -99,7 +99,9 @@ type Shell = {
   setTimings: (on: boolean) => void;
   openDialog: (dialog: ShellDialog) => void;
   showHistory: () => void;
-  saveProjectFile: () => void;
+  pickFile: () => void;
+  /** With `another`, to a file that is chosen. */
+  saveProjectFile: (another: boolean) => void;
   copyLink: () => void;
   copyImage: () => void;
   /** Through the apps of the device, where the browser can. */
@@ -283,7 +285,7 @@ export const useCommands = (shell: Shell): Command[] => {
       label: state.inputImage ? "Replace file" : "Open file",
       value: media.filename ?? undefined,
       keywords: "load upload image video",
-      run: () => media.fileInputRef.current?.click(),
+      run: shell.pickFile,
     },
     ...(isLiveVideo(state.video)
       ? [
@@ -649,11 +651,23 @@ export const useCommands = (shell: Shell): Command[] => {
     {
       id: "project-file",
       group: "Share",
-      label: "Save project to a file",
-      keywords: "download backup export picture layers filters",
+      label: media.drawings.fileName ? "Save project" : "Save project to a file",
+      value: media.drawings.fileName ?? undefined,
+      keywords: "download backup export picture layers filters file",
       disabled: !state.inputImage,
-      run: shell.saveProjectFile,
+      run: () => shell.saveProjectFile(false),
     },
+    ...(media.drawings.fileName
+      ? [
+          {
+            id: "project-file-as",
+            group: "Share" as const,
+            label: "Save project as",
+            keywords: "copy another file",
+            run: () => shell.saveProjectFile(true),
+          },
+        ]
+      : []),
     {
       id: "export-json",
       group: "Share",

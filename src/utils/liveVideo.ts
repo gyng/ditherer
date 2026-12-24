@@ -53,7 +53,13 @@ export const captureScreen = async (): Promise<{ stream: MediaStream; name: stri
 export const canUseCamera = () => Boolean(navigator.mediaDevices?.getUserMedia);
 
 export type Facing = "user" | "environment";
-export type Camera = { stream: MediaStream; facing: Facing; name: string };
+export type Camera = {
+  stream: MediaStream;
+  facing: Facing;
+  deviceId: string | undefined;
+  knowsFacing: boolean;
+  name: string;
+};
 
 const REFUSED: Record<string, string> = {
   NotAllowedError: "Allow the camera for this page in your browser to use it.",
@@ -62,14 +68,16 @@ const REFUSED: Record<string, string> = {
 };
 
 /** Without sound, which would come back out of the speakers. The mixer can listen by itself. */
-export const openCamera = async (facing: Facing): Promise<Camera> => {
+export const openCamera = async (which: Facing | { deviceId: string }): Promise<Camera> => {
   let stream: MediaStream;
   try {
     stream = await navigator.mediaDevices.getUserMedia({
       audio: false,
       video: {
-        // Only a wish, so that a computer with one camera has it as well.
-        facingMode: facing,
+        // Where it looks is only a wish, so that a computer with one camera has it as well.
+        ...(typeof which === "string"
+          ? { facingMode: which }
+          : { deviceId: { exact: which.deviceId } }),
         width: { ideal: 1280 },
         height: { ideal: 720 },
         frameRate: { ideal: 30 },
@@ -79,12 +87,26 @@ export const openCamera = async (facing: Facing): Promise<Camera> => {
     const known = error instanceof DOMException ? REFUSED[error.name] : undefined;
     throw known ? new Error(known) : error;
   }
-  const got = stream.getVideoTracks()[0]?.getSettings().facingMode;
+  const { facingMode: got, deviceId } = stream.getVideoTracks()[0]?.getSettings() ?? {};
+  const knowsFacing = got === "environment" || got === "user";
   return {
     stream,
-    facing: got === "environment" ? "environment" : got === "user" ? "user" : facing,
+    // Those of computers do not say, and look at people.
+    facing: got === "environment" ? "environment" : "user",
+    deviceId,
+    knowsFacing,
     name: "Camera",
   };
+};
+
+/** The one after this, for cameras that do not say where they look. */
+export const nextCamera = async (deviceId: string | undefined) => {
+  const devices = (await navigator.mediaDevices.enumerateDevices?.()) ?? [];
+  const ids = devices.flatMap((one) =>
+    one.kind === "videoinput" && one.deviceId ? one.deviceId : [],
+  );
+  const next = ids[(ids.indexOf(deviceId ?? "") + 1) % ids.length];
+  return next ? { deviceId: next } : null;
 };
 
 /** Whether there is another to change to. The browser tells once one may be used. */

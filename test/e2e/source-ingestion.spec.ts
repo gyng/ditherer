@@ -73,12 +73,18 @@ const stubScreenPicker = async (page: Page) => {
   });
 };
 
+/** As in Safari and Firefox, which only have the file input. */
+const withoutPickers = (page: Page) =>
+  page.evaluate(() => Reflect.deleteProperty(window, "showOpenFilePicker"));
+
 test("images open from the file picker, a drop, a paste and the current result", async ({
   page,
 }) => {
   await openApp(page);
+  await withoutPickers(page);
   const chooser = page.waitForEvent("filechooser");
   await source(page).click();
+  await page.getByRole("menuitem", { name: "Open file" }).click();
   await (await chooser).setFiles("public/test-assets/image/lenna.png");
   await expect(source(page)).toHaveText("lenna.png");
   // A local file cannot be part of a shared link.
@@ -361,6 +367,43 @@ test("the camera opens as in a mirror, changes to the other one, and gives a pho
   await expect.poll(log).toContain("environment off");
   await expect(mirror).toHaveCount(0);
   expect(await left()).toBe("red");
+});
+
+test("a computer goes from one webcam to the next, which do not say where they look", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const asked: string[] = [];
+    Object.assign(window, { asked });
+    const cameras = ["desk", "monitor"];
+    navigator.mediaDevices.enumerateDevices = async () =>
+      cameras.map((deviceId) => ({ kind: "videoinput", deviceId })) as MediaDeviceInfo[];
+    navigator.mediaDevices.getUserMedia = async (constraints) => {
+      const { deviceId } = constraints!.video as { deviceId?: { exact: string } };
+      const id = deviceId?.exact ?? cameras[0];
+      asked.push(id);
+      const canvas = document.createElement("canvas");
+      const context = canvas.getContext("2d")!;
+      const draw = () => {
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        requestAnimationFrame(draw);
+      };
+      draw();
+      const stream = canvas.captureStream(30);
+      stream.getVideoTracks()[0].getSettings = () => ({ deviceId: id });
+      return stream;
+    };
+  });
+  await openApp(page);
+  await runCommand(page, "Use the camera");
+  const change = page.getByRole("button", { name: "Switch camera" });
+  const asked = () => page.evaluate(() => (window as unknown as { asked: string[] }).asked);
+  await change.click();
+  await expect.poll(asked).toEqual(["desk", "monitor"]);
+  await expect(source(page)).toHaveText("Camera");
+  await expect(change).toBeEnabled();
+  await change.click();
+  await expect.poll(asked).toEqual(["desk", "monitor", "desk"]);
 });
 
 test("a camera that is refused says what to do, and leaves the picture", async ({ page }) => {
