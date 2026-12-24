@@ -81,6 +81,14 @@ const SaveAs = ({ outputCanvasRef, onClose, marks, setMarks, renderSeekBar }: Sa
 
   // Recording state
   const [capturing, setCapturing] = useState(false);
+  const playsRef = useRef(() => () => {});
+  playsRef.current = () => {
+    if (!drawn || state.playingFrame !== null) return () => {};
+    actions.showFrame(0, true);
+    return () => actions.showFrame(state.frame);
+  };
+  // A recording takes what the stage shows, so its frames have to play.
+  useEffect(() => (capturing ? playsRef.current() : undefined), [capturing]);
   const [recordingTime, setRecordingTime] = useState(0);
   const [sourceTime, setSourceTime] = useState(0);
   const [sourceDuration, setSourceDuration] = useState(0);
@@ -493,10 +501,9 @@ const SaveAs = ({ outputCanvasRef, onClose, marks, setMarks, renderSeekBar }: Sa
     onSetVideoFormat: (value: string) => {
       setVideoFormat(value);
       clearProgress();
-      if (value === "contact") {
-        setFrames(30);
-        setContactColumns(5);
-      }
+      if (drawn) setFrames(drawn.frames);
+      else if (value === "contact") setFrames(30);
+      if (value === "contact") setContactColumns(5);
     },
     recordingPanel: recordingPanelProps,
     frameExportPanel: frameExportPanelProps,

@@ -1,5 +1,15 @@
+/* Stays while the list scrolls. */
+.search {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  margin: -8px 0 8px;
+  padding: 8px 0;
+  background: var(--ui-bg);
+}
+
 .groups {
-  columns: 2 220px;
+  columns: 3 230px;
   column-gap: 32px;
 }
 
@@ -10,8 +20,8 @@
 
 .group {
   margin: 0 0 4px;
-  color: var(--ui-mute);
   font: inherit;
+  font-weight: 600;
 }
 
 .row {
@@ -77,12 +87,38 @@
 
 .none,
 .fixed,
+.count,
+.empty,
 .message {
   color: var(--ui-mute);
 }
 
-.message {
+.fixed {
+  text-align: right;
+}
+
+.count {
   margin-right: auto;
+}
+
+.message {
+  margin: 0 0 8px;
+  animation: tell var(--ui-quick) var(--ui-ease);
+}
+
+@keyframes tell {
+  from {
+    opacity: 0;
+    translate: 0 -4px;
+  }
+}
+
+.spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 @media (hover: none) {
@@ -99,7 +135,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .waiting kbd {
+  .waiting kbd,
+  .message {
     animation: none;
   }
 }

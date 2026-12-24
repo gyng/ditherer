@@ -82,6 +82,8 @@ const isOnSmall = (
 };
 
 type Held = {
+  /** For a press that acts once it is over. */
+  onTap?: () => void;
   pointerId: number;
   /** The layers as they are at this point, or null while there is nothing to keep. */
   next: Layer[] | null;
@@ -174,6 +176,8 @@ export const DrawSurface = ({
       if (heldRef.current?.next) tools.preview(heldRef.current.next);
     });
   };
+  /** The kind of pointer that holds it. */
+  const heldByRef = useRef("");
   const drop = () => {
     const held = heldRef.current;
     heldRef.current = null;
@@ -442,19 +446,22 @@ export const DrawSurface = ({
   const moveHeld = (event: PointerEvent) => heldRef.current?.move(event);
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    const isPen = event.pointerType === "pen";
+    if (isPen) tools.notePen();
+    // A hand that comes down beside the pen changes nothing.
+    else if (heldRef.current && heldByRef.current === "pen") return;
     letGo();
     if (heldRef.current) {
-      // A second finger zooms or pans, so the first was not a stroke.
+      // A second finger zooms or pans, so the first was not a stroke. Nor was a hand before a pen.
       if (drop()?.next) tools.preview(null);
-      return;
+      if (!isPen) return;
     }
     if (event.button !== 0 || !event.isPrimary) return;
     // The first opens the right-click menu, and the second is the click that closes one.
     if (event.ctrlKey && IS_MAC) return;
     if (document.querySelector('[role="menu"][data-state="open"]')) return;
-    if (event.pointerType === "pen") tools.notePen();
     // The hand rests on the picture while the pen draws. One finger moves it then.
-    else if (event.pointerType === "touch" && tools.fingersPan) return;
+    if (event.pointerType === "touch" && tools.fingersPan) return;
     const { x, y, box } = placeOf(event);
     if (event.altKey && paints) {
       pick(colorAt(x, y));
@@ -510,18 +517,35 @@ export const DrawSurface = ({
     } else if (tool === "text") {
       // Otherwise the press would take focus from the field that opens.
       event.preventDefault();
-      tools.addText(round(x), round(y));
-      return;
+      const write = () => tools.addText(round(x), round(y));
+      if (event.pointerType !== "touch") {
+        write();
+        return;
+      }
+      // Once the finger lifts, as a second one may follow, to zoom or undo.
+      heldRef.current = {
+        pointerId: event.pointerId,
+        next: null,
+        targetId: "",
+        move: () => {},
+        onTap: write,
+      };
     } else if (active) {
       startMove(event, active);
     }
-    if (heldRef.current) event.currentTarget.setPointerCapture?.(event.pointerId);
+    if (!heldRef.current) return;
+    heldByRef.current = event.pointerType;
+    event.currentTarget.setPointerCapture?.(event.pointerId);
   };
 
   const onPointerEnd = (event: PointerEvent) => {
     letGo();
     if (event.pointerId !== heldRef.current?.pointerId) return;
     const held = drop();
+    if (held?.onTap) {
+      if (event.type === "pointerup") held.onTap();
+      return;
+    }
     if (!held?.next) {
       // A click takes the selection away.
       if (held && tool === "select" && isTiny(held.around ?? null, grid)) tools.setSelection(null);

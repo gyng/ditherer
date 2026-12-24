@@ -5,6 +5,16 @@ import path from "node:path";
 const SOURCE = path.resolve(import.meta.dirname, "../src/pwa/serviceWorker.js");
 /** All the app needs to start and work. The other examples are kept once they are opened. */
 const EXAMPLES = ["test-assets/video/akiyo.mp4", "test-assets/image/pepper.png"];
+const SOURCES = path.resolve(import.meta.dirname, "../src/components");
+/** The page asks for these with their version, so that a changed one is never mixed up. */
+const VERSIONS = {
+  "looks/atlas.webp": "ChainList/lookAtlas.json",
+  "looks/filters.webp": "FilterPicker/filterAtlas.json",
+};
+const addressOf = (file) =>
+  VERSIONS[file]
+    ? `${file}?${JSON.parse(readFileSync(path.join(SOURCES, VERSIONS[file]), "utf8")).version}`
+    : file;
 const isKept = (file) =>
   EXAMPLES.includes(file) ||
   file === "index.html" ||
@@ -42,7 +52,7 @@ export const serviceWorker = () => {
           path.join(folder, "sw.js"),
           source
             .replace("__VERSION__", hash.digest("hex").slice(0, 12))
-            .replace("__FILES__", JSON.stringify(files)),
+            .replace("__FILES__", JSON.stringify(files.map(addressOf))),
         );
       },
     },

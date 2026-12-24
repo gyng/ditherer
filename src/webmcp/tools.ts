@@ -695,13 +695,16 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
       if (!Number.isFinite(fps) || fps < 5 || fps > 60)
         throw new Error("fps must be between 5 and 60");
       const release = await bindings.holdQuality?.();
+      const plays = Boolean(state.animation) && !state.video && state.playingFrame === null;
       let blob: Blob;
       try {
+        if (plays) bindings.getActions().showFrame(0, true);
         blob = await recordCanvas(canvas, durationSeconds, fps, args.mimeType);
       } catch (error) {
         console.error("[webmcp] Video export failed", error);
         throw error;
       } finally {
+        if (plays) bindings.getActions().showFrame(state.frame);
         release?.();
       }
 

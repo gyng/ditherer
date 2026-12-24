@@ -721,6 +721,18 @@ export const useCommands = (shell: Shell): Command[] => {
       run: tools.deletePiece,
     },
     {
+      id: "smudge",
+      group: "Edit",
+      searchOnly: true,
+      label: "Smudge",
+      keywords: "brush blur mix paint",
+      disabled: !state.inputImage || canvas.fullscreen,
+      run: () => {
+        tools.take("brush");
+        tools.changeBrush({ tip: "smudge" });
+      },
+    },
+    {
       id: "dither-brush",
       group: "Edit",
       searchOnly: true,
@@ -775,7 +787,8 @@ export const useCommands = (shell: Shell): Command[] => {
       label: "Animate frame by frame",
       keywords: "frames animation flipbook onion skin gif draw cel",
       value: onOff(Boolean(frames.animation)),
-      disabled: !frames.canStart,
+      // Over a video they can still be taken away.
+      disabled: !frames.canStart && !frames.animation,
       run: () => {
         if (frames.animation) frames.end();
         else {
@@ -788,7 +801,7 @@ export const useCommands = (shell: Shell): Command[] => {
       ? [
           ["frame-previous", "Previous frame", () => frames.go(frames.frame - 1)] as const,
           ["frame-next", "Next frame", () => frames.go(frames.frame + 1)] as const,
-          ["frame-play", frames.isPlaying ? "Stop playing" : "Play frames", frames.toggle] as const,
+          ["play", frames.isPlaying ? "Stop playing" : "Play frames", frames.toggle] as const,
           ["frame-add", "Add frame", frames.add] as const,
         ].map(([id, label, run]): Command => ({
           id,
@@ -797,6 +810,26 @@ export const useCommands = (shell: Shell): Command[] => {
           label,
           keywords: "animation",
           disabled: id === "frame-add" && frames.isFull,
+          stay: true,
+          run: () => void run(),
+        }))
+      : []),
+    ...(state.video
+      ? [
+          ["play", app.video.paused ? "Play" : "Pause", app.video.toggle] as const,
+          ...(isLiveVideo(state.video)
+            ? []
+            : ([
+                ["frame-previous", "Previous frame", () => app.video.step(-1)],
+                ["frame-next", "Next frame", () => app.video.step(1)],
+                ["mute", state.videoVolume === 0 ? "Unmute" : "Mute", app.video.toggleMute],
+              ] as const)),
+        ].map(([id, label, run]): Command => ({
+          id,
+          group: "View",
+          searchOnly: true,
+          label,
+          keywords: "video playback sound",
           stay: true,
           run: () => void run(),
         }))

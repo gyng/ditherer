@@ -212,4 +212,25 @@ test("an agent animates frame by frame", async ({ page }) => {
   expect(await run(page, "draw", { frame: 9, strokes: [{}] })).toEqual({
     error: "frame must be a number from 1 to 3",
   });
+  // They play while a video is made.
+  const seen = page.evaluate(async () => {
+    const canvas = document.querySelector<HTMLCanvasElement>('canvas[aria-label="Result"]')!;
+    const pictures = new Set<string>();
+    const until = performance.now() + 2500;
+    while (performance.now() < until) {
+      pictures.add(canvas.toDataURL());
+      await new Promise(requestAnimationFrame);
+    }
+    return pictures.size;
+  });
+  await run(page, "exportVideo", { durationSeconds: 2, fps: 30 });
+  expect(await seen).toBe(3);
+  expect(await where()).toBe(1);
+  // Over a video, what is drawn is on every frame, and the frames can be taken away.
+  await run(page, "loadMedia", { url: "/test-assets/video/akiyo.mp4" });
+  const drawn = await run<{ layers: { frame?: number }[] }>(page, "draw", {
+    strokes: [{ tool: "pencil", points: [[5, 5]] }],
+  });
+  expect(drawn.layers.filter(({ frame }) => frame === undefined)).toHaveLength(1);
+  expect(await run(page, "setFrames", { stop: true })).toMatchObject({ animation: null });
 });

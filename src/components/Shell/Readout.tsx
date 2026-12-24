@@ -1,5 +1,6 @@
 import { memo } from "react";
 import { Button, IconButton, Menu, MenuItem } from "@src/ui";
+import { useShortcuts, withKey } from "utils/shortcuts";
 import { zoomPercent, type Size } from "./fit";
 import type { ZoomControl } from "./useZoom";
 import s from "./styles.module.css";
@@ -23,6 +24,7 @@ export const Readout = memo(function Readout({
   shown: Shown;
   control: ZoomControl;
 }) {
+  useShortcuts();
   const zoom = zoomPercent(shown.width, source.width);
   const { result } = shown;
   const resized = result.width !== source.width || result.height !== source.height;
@@ -41,6 +43,7 @@ export const Readout = memo(function Readout({
         <IconButton
           icon="minus"
           label="Zoom out"
+          tip={withKey("Zoom out", "zoom-out")}
 
           onClick={() => control.by(1 / ZOOM_STEP)}
         />
@@ -66,10 +69,11 @@ export const Readout = memo(function Readout({
         <IconButton
           icon="plus"
           label="Zoom in"
+          tip={withKey("Zoom in", "zoom-in")}
 
           onClick={() => control.by(ZOOM_STEP)}
         />
-        <IconButton icon="fit" label="Fit" onClick={control.fit} />
+        <IconButton icon="fit" label="Fit" tip={withKey("Fit", "zoom-fit")} onClick={control.fit} />
       </span>
     </span>
   );

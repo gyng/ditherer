@@ -42,6 +42,7 @@ import { useFrames } from "components/LayerTools/useFrames";
 import { cutPicture, reframe } from "utils/reframe";
 import { ShortcutsDialog } from "./ShortcutsDialog";
 import { useDockBottom } from "./useDockBottom";
+import { withKey } from "utils/shortcuts";
 import { isTyping, useShortcutKeys } from "./useShortcutKeys";
 import { withViewTransition } from "@src/ui/viewTransition";
 import { useContextMenu } from "@src/ui";
@@ -481,6 +482,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
           <IconButton
             icon="undo"
             label="Undo"
+            tip={withKey("Undo", "undo")}
             className={s.quiet}
             disabled={!app.history.canUndo}
             onClick={app.history.undo}
@@ -488,6 +490,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
           <IconButton
             icon="redo"
             label="Redo"
+            tip={withKey("Redo", "redo")}
             className={s.quiet}
             disabled={!app.history.canRedo}
             onClick={app.history.redo}

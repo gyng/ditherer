@@ -109,10 +109,13 @@ test("two fingers zoom while drawing, and one moves the picture once a pen is in
   await expect.poll(() => red(page)).toBeGreaterThan(0);
   const drawn = await red(page);
   const place = await left();
-  await touch.down(middle);
-  for (const x of [205, 225, 245, 265]) await touch.move([x, 200]);
-  await touch.up();
-  await expect.poll(left).toBeGreaterThan(place + 30);
+  // Right after the pen, a touch is that of the hand which holds it.
+  await expect(async () => {
+    await touch.down(middle);
+    for (const x of [205, 225, 245, 265]) await touch.move([x, 200]);
+    await touch.up();
+    expect(await left()).toBeGreaterThan(place + 30);
+  }).toPass();
   expect(await red(page)).toBe(drawn);
 
   await page.getByRole("button", { name: "Brush settings" }).click();
@@ -151,4 +154,51 @@ test("a long press opens the menus of a right click, and a tap still plays", asy
   await touch.down(middle);
   await touch.up();
   await expect(playing()).toHaveCount(0);
+});
+
+test("the hand that holds a pen changes nothing", async ({ page }) => {
+  const at = await openCanvas(page);
+  const touch = await fingers(page);
+  const place = () => result(page).boundingBox();
+  const before = await place();
+  const stroke = async (row: number, during = async () => {}) => {
+    await touch.pen("mousePressed", at(8, row));
+    await touch.pen("mouseMoved", at(10, row));
+    await during();
+    await touch.pen("mouseMoved", at(13, row));
+    await touch.pen("mouseReleased", at(13, row));
+  };
+  // It lies there before the first stroke.
+  await touch.down(at(24, 28));
+  await stroke(6);
+  await touch.up();
+  await expect.poll(() => red(page)).toBe(6);
+  // It comes down and shifts in the middle of one, and touches twice, as a tap to undo would.
+  await stroke(10, async () => {
+    await touch.down(at(24, 28));
+    await touch.move(at(20, 24));
+    await touch.up();
+    await touch.down(at(24, 28), at(28, 28));
+    await touch.up();
+  });
+  await expect.poll(() => red(page)).toBe(12);
+  expect(await place()).toEqual(before);
+});
+
+test("two fingers undo with the text tool as well, and one writes", async ({ page }) => {
+  const at = await openCanvas(page);
+  const touch = await fingers(page);
+  await touch.down(at(8, 20));
+  await touch.move(at(13, 20));
+  await touch.up();
+  await expect.poll(() => red(page)).toBe(6);
+  await page.keyboard.press("t");
+  await touch.down(at(10, 24), at(20, 24));
+  await touch.up();
+  await expect.poll(() => red(page)).toBe(0);
+  const text = page.getByRole("textbox", { name: "Text", exact: true });
+  await expect(text).toHaveCount(0);
+  await touch.down(at(4, 10));
+  await touch.up();
+  await expect(text).toBeFocused();
 });

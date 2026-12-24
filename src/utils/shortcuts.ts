@@ -28,8 +28,8 @@ export const SHORTCUT_GROUPS: { label: string; shortcuts: Shortcut[] }[] = [
       { id: "undo", label: "Undo", keys: ["Mod+Z"] },
       { id: "redo", label: "Redo", keys: ["Mod+Shift+Z", "Mod+Y"] },
       { id: "menu", label: "Menu", keys: ["/", "Mod+K"] },
-      { id: "looks", label: "Browse looks", keys: [] },
-      { id: "random-look", label: "Random look", keys: [] },
+      { id: "looks", label: "Browse looks", keys: ["Shift+L"] },
+      { id: "random-look", label: "Random look", keys: ["Shift+R"] },
       { id: "theme", label: "Settings", keys: ["Mod+,"] },
       { id: "shortcuts", label: "Keyboard shortcuts", keys: ["?"] },
     ],
@@ -40,27 +40,29 @@ export const SHORTCUT_GROUPS: { label: string; shortcuts: Shortcut[] }[] = [
       { id: "zoom-in", label: "Zoom in", keys: ["=", "+"] },
       { id: "zoom-out", label: "Zoom out", keys: ["-"] },
       { id: "zoom-fit", label: "Fit", keys: ["0"] },
-      { id: "fullscreen", label: "Fullscreen", keys: [] },
-      { id: "compare", label: "Compare", keys: [] },
-      { id: "slideshow", label: "Slideshow", keys: [] },
+      { id: "zoom-actual", label: "Zoom to 100%", keys: ["1"] },
+      { id: "fullscreen", label: "Fullscreen", keys: ["Shift+F"] },
+      { id: "compare", label: "Compare", keys: ["C"] },
+      { id: "side-by-side", label: "Side by side", keys: ["Shift+C"] },
+      { id: "slideshow", label: "Slideshow", keys: ["Shift+P"] },
     ],
   },
   {
-    label: "Video",
+    label: "Playback",
     shortcuts: [
+      { id: "play", label: "Play or pause", keys: ["K"] },
+      { id: "frame-previous", label: "Previous frame", keys: [","] },
+      { id: "frame-next", label: "Next frame", keys: ["."] },
+      { id: "mute", label: "Mute", keys: ["Shift+M"] },
       { id: "mark-start", label: "Set start here", keys: ["I"] },
       { id: "mark-end", label: "Set end here", keys: ["O"] },
     ],
   },
   {
-    label: "Drawing",
+    label: "Drawing tools",
     shortcuts: [
-      { id: "draw", label: "Paint and text", keys: ["D"] },
       { id: "tool-move", label: "Move", keys: ["V"] },
       { id: "tool-select", label: "Select", keys: ["A"] },
-      { id: "select-all", label: "Select all", keys: ["Mod+A"] },
-      { id: "cut-piece", label: "Cut", keys: ["Mod+X"] },
-      { id: "delete-piece", label: "Delete", keys: ["Delete", "Backspace"] },
       { id: "tool-brush", label: "Brush", keys: ["B"] },
       { id: "tool-pencil", label: "Pencil", keys: ["P"] },
       { id: "tool-area", label: "Filter brush", keys: ["F"] },
@@ -70,17 +72,21 @@ export const SHORTCUT_GROUPS: { label: string; shortcuts: Shortcut[] }[] = [
       { id: "tool-box", label: "Rectangle", keys: ["R"] },
       { id: "tool-text", label: "Text", keys: ["T"] },
       { id: "tool-sticker", label: "Stickers", keys: ["S"] },
-      { id: "brush-smaller", label: "Smaller brush", keys: ["["] },
-      { id: "brush-larger", label: "Larger brush", keys: ["]"] },
-      { id: "mirror", label: "Mirror", keys: ["M"] },
+      { id: "smudge", label: "Smudge", keys: ["U"] },
+      { id: "dither-brush", label: "Dither brush", keys: ["Shift+D"] },
     ],
   },
   {
-    label: "Frames",
+    label: "Drawing",
     shortcuts: [
-      { id: "frame-previous", label: "Previous frame", keys: [","] },
-      { id: "frame-next", label: "Next frame", keys: ["."] },
-      { id: "frame-play", label: "Play frames", keys: ["K"] },
+      { id: "draw", label: "Paint and text", keys: ["D"] },
+      { id: "select-all", label: "Select all", keys: ["Mod+A"] },
+      { id: "cut-piece", label: "Cut", keys: ["Mod+X"] },
+      { id: "delete-piece", label: "Delete", keys: ["Delete", "Backspace"] },
+      { id: "brush-smaller", label: "Smaller brush", keys: ["["] },
+      { id: "brush-larger", label: "Larger brush", keys: ["]"] },
+      { id: "mirror", label: "Mirror", keys: ["M"] },
+      { id: "animate", label: "Animate frame by frame", keys: ["Shift+A"] },
       { id: "frame-add", label: "Add frame", keys: ["N"] },
     ],
   },
@@ -178,6 +184,11 @@ export const shortcutLabel = (id: string) => {
   const [first] = keysOf(id);
   return first ? comboLabel(first) : undefined;
 };
+/** What a button does, and its key. Call `useShortcuts` where this is shown. */
+export const withKey = (label: string, id: string) => {
+  const key = shortcutLabel(id);
+  return key ? `${label} (${key})` : label;
+};
 /** For `aria-keyshortcuts`. */
 export const ariaKeys = (id: string) =>
   keysOf(id)
@@ -200,14 +211,22 @@ export const refusalOf = (combo: string, id?: string) => {
   return null;
 };
 
-/** Gives a command one combination, and takes it from the command that had it, which is returned. */
-export const setShortcut = (id: string, combo: string | null) => {
-  const next = { ...current(), [id]: combo ? [combo] : [] };
-  const before = combo ? findShortcut(combo) : undefined;
-  if (before && before.id !== id)
-    next[before.id] = keysOf(before.id).filter((key) => key !== combo);
+/** Gives a command these keys, and takes them from the commands that had them, which it returns. */
+const give = (id: string, keys: string[]) => {
+  const next = { ...current(), [id]: keys };
+  const before = ALL.filter(
+    (one) => one.id !== id && keysOf(one.id).some((key) => keys.includes(key)),
+  );
+  for (const one of before) next[one.id] = keysOf(one.id).filter((key) => !keys.includes(key));
+  // Those that are as they came are not kept, so that a later default reaches them.
+  for (const one of Object.keys(next))
+    if (next[one].join(" ") === byId.get(one)?.keys.join(" ")) delete next[one];
   store(next);
-  return before && before.id !== id ? before : null;
+  return before;
 };
+export const setShortcut = (id: string, combo: string | null) =>
+  give(id, combo ? [combo] : [])[0] ?? null;
+/** Back to the keys it came with. */
+export const resetShortcut = (id: string) => give(id, byId.get(id)?.keys ?? [])[0] ?? null;
 
 export const resetShortcuts = () => store({});

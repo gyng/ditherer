@@ -5,9 +5,11 @@ import type { ZoomControl } from "./useZoom";
 const DRAG_DISTANCE = 4;
 const TAP_DISTANCE = 12;
 const TAP_MS = 350;
+/** For so long after a pen, a touch is that of the hand that holds it. */
+const PEN_MS = 500;
 const TYPING = "input:not([type='range']), textarea, select, [contenteditable]";
 const CONTROLS =
-  "button, input, textarea, select, a, [role='slider'], [contenteditable], [data-draws]:not([data-pans])";
+  "button, input, textarea, select, a, [role='slider'], [contenteditable], [data-draws]";
 
 /** Safari's own events for a pinch on a touchpad. */
 type GestureEvent = UIEvent & { scale: number; clientX: number; clientY: number };
@@ -106,7 +108,21 @@ export const useZoomGestures = (
     /** Of a tap: when it began, with how many fingers, and where they were. */
     let tap = { time: 0, fingers: 0, places: new Map<number, { x: number; y: number }>() };
     let flick = trackSpeed();
+    /** When a pen was last on the screen or just above it. */
+    let penAt = -Infinity;
+    let penDown = false;
+    const onPen = (event: PointerEvent) => {
+      if (event.pointerType !== "pen") return;
+      penAt = event.timeStamp;
+      // The release can be missed, such as over another window.
+      penDown = event.buttons > 0;
+      if (event.type !== "pointerdown") return;
+      // What touches by now is the hand that holds it.
+      if (touches.size > 0) latestRef.current.control.release({ x: 0, y: 0 });
+      touches.clear();
+    };
     const onTouchDown = (event: PointerEvent) => {
+      if (penDown || event.timeStamp - penAt < PEN_MS) return;
       if (event.pointerType !== "touch" || !latestRef.current.enabled) return;
       if (touches.size === 0) {
         touched = false;
@@ -128,7 +144,9 @@ export const useZoomGestures = (
       const { control } = latestRef.current;
       const other = [...touches].find(([id]) => id !== event.pointerId)?.[1];
       if (!other) {
-        if (event.target instanceof Element && event.target.closest(CONTROLS)) return;
+        const under = event.target instanceof Element && event.target.closest(CONTROLS);
+        // While a pen draws, the picture is there for a finger to move, but not for a mouse.
+        if (under && !under.matches("[data-pans]")) return;
         if (!touched && Math.hypot(to.x - from.x, to.y - from.y) < DRAG_DISTANCE) return;
         control.drag(to.x - from.x, to.y - from.y);
         flick.add(event);
@@ -251,6 +269,10 @@ export const useZoomGestures = (
     stage.addEventListener("gesturestart", onGestureStart);
     stage.addEventListener("gesturechange", onGestureChange);
     stage.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("pointerdown", onPen, true);
+    window.addEventListener("pointermove", onPen, true);
+    window.addEventListener("pointerup", onPen, true);
+    window.addEventListener("pointercancel", onPen, true);
     stage.addEventListener("pointerdown", onTouchDown);
     window.addEventListener("pointermove", onTouchMove);
     window.addEventListener("pointerup", onTouchEnd);
@@ -265,6 +287,10 @@ export const useZoomGestures = (
       stage.removeEventListener("gesturestart", onGestureStart);
       stage.removeEventListener("gesturechange", onGestureChange);
       stage.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("pointerdown", onPen, true);
+      window.removeEventListener("pointermove", onPen, true);
+      window.removeEventListener("pointerup", onPen, true);
+      window.removeEventListener("pointercancel", onPen, true);
       stage.removeEventListener("pointerdown", onTouchDown);
       window.removeEventListener("pointermove", onTouchMove);
       window.removeEventListener("pointerup", onTouchEnd);

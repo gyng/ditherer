@@ -208,8 +208,9 @@ export const drawingTools = (bindings: WebMCPBindings, prefix: string): WebMCPTo
       throw new Error(`There are ${MAX_LAYERS} layers already. Remove one with setLayer first.`);
   };
   /** From the number an agent gives. Null if the drawing has no frames. */
-  const frameOf = ({ animation, frame }: FilterState, value: unknown) => {
-    if (value === undefined) return animation ? frame : null;
+  const frameOf = ({ animation, frame, video }: FilterState, value: unknown) => {
+    // Over a video the time chooses the frame, so what is drawn is on every one.
+    if (value === undefined) return animation && !video ? frame : null;
     if (!animation) throw new Error("There are no frames yet. Start them with setFrames.");
     return Math.round(numberOf(value, "frame", 1, animation.frames)) - 1;
   };
@@ -277,7 +278,7 @@ export const drawingTools = (bindings: WebMCPBindings, prefix: string): WebMCPTo
             ? [...layers]
                 .reverse()
                 .filter(isPaint)
-                .find((layer) => frame === null || layer.frame === frame)
+                .find((layer) => layer.frame === (frame ?? undefined))
             : args.layer === "new"
               ? undefined
               : findLayer(layers, args.layer);
@@ -461,7 +462,10 @@ export const drawingTools = (bindings: WebMCPBindings, prefix: string): WebMCPTo
         const args = (rawArgs || {}) as Record<string, unknown>;
         const state = bindings.getState();
         sizeOf(state);
-        if (state.video) throw new Error("Only a still picture can have frames, not a video.");
+        if (state.video && !args.stop)
+          throw new Error(
+            "Only a still picture can have frames, not a video. Over a video, stop takes them away.",
+          );
         const { animation, layers, frame } = state;
         const result = async (made: Promise<Record<string, unknown>>) => ({
           ...(await made),

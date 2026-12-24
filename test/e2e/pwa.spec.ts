@@ -8,8 +8,24 @@ test("the app opens and works without a network once it was visited", async ({ p
   await page.evaluate(() => navigator.serviceWorker.ready);
   await context.setOffline(true);
   await page.goto("/");
+  const missing: string[] = [];
+  page.on("requestfailed", (request) => {
+    // The examples that were not opened yet are fetched ahead, and not kept.
+    if (!request.url().includes("/test-assets/")) missing.push(request.url());
+  });
   await expect(source(page)).toHaveText("akiyo.mp4");
   await expect.poll(() => isDrawn(result(page))).toBe(true);
+  // With the pictures of the looks.
+  await page.keyboard.press("Shift+L");
+  const looks = page.getByRole("dialog", { name: "Looks" });
+  await expect(looks).toBeVisible();
+  const asked = () =>
+    page.evaluate(() =>
+      performance.getEntriesByType("resource").some(({ name }) => name.includes("looks/atlas")),
+    );
+  await expect.poll(asked).toBe(true);
+  expect(missing).toEqual([]);
+  await page.keyboard.press("Escape");
   // The clip goes on from another place, which players ask for as a part of the file.
   await page.getByRole("slider", { name: /seek|position/i }).press("End");
   await context.setOffline(false);

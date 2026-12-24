@@ -136,6 +136,6 @@ self.addEventListener("fetch", (event) => {
     return;
   }
   const isMedia = file.startsWith("test-assets/");
-  if (isMedia || FILES.includes(decodeURIComponent(file)))
+  if (isMedia || FILES.includes(decodeURIComponent(file) + url.search))
     event.respondWith(openFile(event, isMedia));
 });

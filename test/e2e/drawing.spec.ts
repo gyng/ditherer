@@ -176,6 +176,12 @@ test("shortcuts: Export, and changing one in Settings", async ({ page }) => {
   // One that is taken is given up by the other.
   await page.keyboard.press("b");
   await expect(dialog.getByRole("status")).toContainText("was for Brush");
+  await dialog.getByRole("searchbox", { name: "Search shortcuts" }).fill("brush");
+  await expect(
+    dialog.getByRole("button", { name: "Brush: no shortcut", exact: true }),
+  ).toBeVisible();
+  await expect(dialog.getByRole("button", { name: /^Undo:/ })).toHaveCount(0);
+  await dialog.getByRole("searchbox", { name: "Search shortcuts" }).fill("");
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await page.keyboard.press("b");
@@ -866,4 +872,32 @@ test("Select takes the drawing also after a reload, and Copy image the result on
       }),
     )
     .toBe(32);
+});
+
+test("a recording plays the frames of a drawing, and a contact sheet keeps their number", async ({
+  page,
+}) => {
+  await openApp(page);
+  await runCommand(page, "Animate frame by frame");
+  await draw(page, [0.3, 0.3], [0.6, 0.6]);
+  await page.keyboard.press("ControlOrMeta+s");
+  const dialog = page.getByRole("dialog", { name: "Export", exact: true });
+  await dialog.getByRole("radio", { name: "Contact sheet" }).check();
+  await dialog.getByRole("radio", { name: "GIF" }).check();
+  await dialog.getByRole("button", { name: "Render", exact: true }).click();
+  await expect(dialog.getByText(/2 frames/).first()).toBeVisible();
+
+  await dialog.getByRole("radio", { name: "Video", exact: true }).check();
+  await dialog.getByRole("button", { name: "Record" }).click();
+  // By its label alone, as the window hides the rest of the page from roles.
+  const shown = () => canvasPixels(page.locator('canvas[aria-label="Result"]'));
+  const first = await shown();
+  await expect.poll(shown).not.toBe(first);
+  await expect(dialog.getByText("0:01")).toBeVisible();
+  await dialog.getByRole("button", { name: "Stop" }).click();
+  const film = dialog.locator("video");
+  await expect(film).toBeVisible();
+  await expect
+    .poll(() => film.evaluate((node: HTMLVideoElement) => node.videoWidth))
+    .toBeGreaterThan(0);
 });

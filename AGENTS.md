@@ -77,7 +77,7 @@ into controls, including palettes, colours, curves and threshold previews.
   (watercolor, marker, chalk, charcoal). A stroke is painted again on undo, resize and
   export, so it must look the same each time: take chance from `seeded(stroke.seed)`, never `Math.random`
 - `src/utils/shortcuts.ts` — every keyboard shortcut. One runs the command with the same id, through
-  `Shell/useShortcutKeys`; do not add other key listeners for commands. `Shell/ShortcutsDialog` changes them
+  `Shell/useShortcutKeys`; do not add other key listeners for commands. Give a button its key in the tip with `withKey`. `Shell/ShortcutsDialog` changes them
 - `App/useAutosave` — keeps drawings in IndexedDB (`src/utils/drawings.ts`). A reload of the tab brings its drawing
   back, `Shell/Drawings` offers the last one on a later visit and lists the others
 - A layer is painted on a canvas in its own coordinates, which can reach beyond the picture (`regionOf` in

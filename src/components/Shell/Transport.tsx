@@ -4,6 +4,7 @@ import { Button, IconButton, Popover, TextField } from "@src/ui";
 import { hasMotion, springEasing } from "@src/ui/spring";
 import { isLiveVideo } from "utils/liveVideo";
 import { formatTime } from "./formatTime";
+import { withKey } from "utils/shortcuts";
 import { SeekBar } from "./SeekBar";
 import type { ShellApp } from "./types";
 import s from "./styles.module.css";
@@ -100,12 +101,14 @@ const RecordedControls = ({ video }: { video: ShellApp["video"] }) => {
           <IconButton
             icon="frameBack"
             label="Previous frame"
+            tip={withKey("Previous frame", "frame-previous")}
             className={s.quiet}
             onClick={() => video.step(-1)}
           />
           <IconButton
             icon="frameNext"
             label="Next frame"
+            tip={withKey("Next frame", "frame-next")}
             className={s.quiet}
             onClick={() => video.step(1)}
           />
@@ -115,6 +118,7 @@ const RecordedControls = ({ video }: { video: ShellApp["video"] }) => {
           <IconButton
             icon={state.videoVolume === 0 ? "speakerOff" : "speaker"}
             label={state.videoVolume === 0 ? "Unmute" : "Mute"}
+            tip={withKey(state.videoVolume === 0 ? "Unmute" : "Mute", "mute")}
             className={s.quiet}
             onClick={video.toggleMute}
           />
@@ -157,6 +161,7 @@ export const Transport = ({
       <IconButton
         icon={video.paused ? "play" : "pause"}
         label={video.paused ? "Play" : "Pause"}
+        tip={withKey(video.paused ? "Play" : "Pause", "play")}
         className={s.play}
         onClick={video.toggle}
       />

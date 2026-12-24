@@ -100,7 +100,8 @@ export const useLayerTools = (
 ) => {
   const { state, actions } = useCalmFilter();
   const { layers, chain, activeIndex, animation } = state;
-  const frame = animation ? state.frame : null;
+  // Over a video the time chooses the frame, so all layers are listed and new ones are on every frame.
+  const frame = animation && !state.video ? state.frame : null;
   /** Those of the frame that is chosen. */
   const visible = layersAt(layers, frame);
   const [onion, setOnion] = useState(true);
@@ -150,7 +151,7 @@ export const useLayerTools = (
   const active =
     visible.find(({ id, kind }) => (areaId ? id === areaId : id === activeId && kind !== "area")) ??
     null;
-  const isFull = !hasRoom(layers, frame);
+  const isFull = !hasRoom(layers, animation ? state.frame : null);
   const canAddArea = !isFull && chain.length < MAX_CHAIN_LENGTH;
   const canBling = !isFull || layers.some(({ id }) => id === BLING_ID);
   const { chainSetActive } = actions;
@@ -229,7 +230,7 @@ export const useLayerTools = (
         (layer): layer is PaintLayer =>
           layer.kind === "paint" &&
           // One that is on every frame has to be chosen.
-          (frame === null || layer.frame === frame) &&
+          layer.frame === (frame ?? undefined) &&
           (layer.id !== BLING_ID || kind === "eraser"),
       );
       // There is nothing to rub out or smudge on a new one.
@@ -425,7 +426,11 @@ export const useLayerTools = (
       change,
       paintTarget,
       withStroke,
-      preview: (next: Layer[] | null) => setLayers(next ?? layers, next !== null),
+      preview: (next: Layer[] | null) => {
+        if (next) setLayers(next, true);
+        // The very same ones, as others would mean a change, which ends what is being drawn.
+        else actions.setLayers(layers);
+      },
       commit: (next: Layer[], id?: string) => {
         setLayers(next);
         // A new area is chosen as it is added.

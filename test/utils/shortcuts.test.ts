@@ -2,8 +2,10 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   comboOf,
   findShortcut,
+  isChanged,
   keysOf,
   refusalOf,
+  resetShortcut,
   resetShortcuts,
   setShortcut,
   SHORTCUT_GROUPS,
@@ -49,5 +51,21 @@ describe("shortcuts", () => {
     for (const combo of ["Mod+W", "Tab", "Shift+Tab", "Space", "Mod+V"])
       expect(refusalOf(combo)).toBeTruthy();
     expect(refusalOf("Mod+S")).toBeNull();
+  });
+
+  it("gives one its own keys back, and forgets a change that changes nothing", () => {
+    setShortcut("tool-brush", "E");
+    expect(resetShortcut("tool-brush")).toBeNull();
+    expect(keysOf("tool-brush")).toEqual(["B"]);
+    // Its key is free again, and comes back with its own reset.
+    expect(isChanged("tool-eraser")).toBe(true);
+    resetShortcut("tool-eraser");
+    expect(keysOf("tool-eraser")).toEqual(["E"]);
+    expect(localStorage.getItem("ditherer-shortcuts")).toBeNull();
+    // Another has the key by now, and loses it.
+    setShortcut("tool-brush", null);
+    setShortcut("tool-fill", "B");
+    expect(resetShortcut("tool-brush")?.id).toBe("tool-fill");
+    expect(findShortcut("B")?.id).toBe("tool-brush");
   });
 });

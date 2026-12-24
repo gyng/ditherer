@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Button, Dialog, IconButton } from "@src/ui";
+import { Button, Dialog, IconButton, TextField } from "@src/ui";
 import { cx } from "@src/ui/cx";
 import {
   comboLabel,
@@ -7,6 +7,7 @@ import {
   isChanged,
   keysOf,
   refusalOf,
+  resetShortcut,
   resetShortcuts,
   setShortcut,
   SHORTCUT_GROUPS,
@@ -16,19 +17,43 @@ import s from "./ShortcutsDialog.module.css";
 
 /** What cannot be changed, as it is part of how something is held or typed. */
 const FIXED = [
-  { label: "Pan", keys: "Space + drag" },
-  { label: "Straight line, or a square", keys: "Shift + draw" },
-  { label: "Take a color from the picture", keys: `${comboLabel("Alt+")} click` },
-  { label: "Paste a picture", keys: comboLabel("Mod+V") },
+  {
+    label: "With the mouse",
+    rows: [
+      { label: "Pan", keys: "Space + drag" },
+      { label: "Straight line, or a square", keys: "Shift + draw" },
+      { label: "Take a color from the picture", keys: `${comboLabel("Alt+")} click` },
+      { label: "Resize from the middle", keys: `${comboLabel("Alt+")} drag` },
+      { label: "Paste a picture", keys: comboLabel("Mod+V") },
+    ],
+  },
+  {
+    label: "With fingers",
+    rows: [
+      { label: "Zoom and pan", keys: "Two fingers" },
+      { label: "Undo while drawing", keys: "Tap with two" },
+      { label: "Redo while drawing", keys: "Tap with three" },
+      { label: "Take a color from the picture", keys: "Hold while drawing" },
+      { label: "Menu of the picture", keys: "Hold" },
+    ],
+  },
 ];
+
+const plain = (text: string) => text.toLowerCase();
 
 /** Every shortcut. Press one, then the keys it should have. */
 export const ShortcutsDialog = ({ onClose }: { onClose: () => void }) => {
   useShortcuts();
+  const [query, setQuery] = useState("");
   const [waiting, setWaiting] = useState<string | null>(null);
-  const [message, setMessage] = useState("");
+  /** Shown below the shortcut it is about. */
+  const [message, setMessage] = useState<{ id: string; text: string } | null>(null);
   const waitingRef = useRef(waiting);
   waitingRef.current = waiting;
+  const tellOf = (id: string, combo: string, before: { label: string } | null) =>
+    setMessage(before && { id, text: `${combo} was for ${before.label}, which has lost it` });
+  const tellRef = useRef(tellOf);
+  tellRef.current = tellOf;
 
   useEffect(() => {
     if (!waiting) return;
@@ -38,42 +63,56 @@ export const ShortcutsDialog = ({ onClose }: { onClose: () => void }) => {
       event.stopImmediatePropagation();
       if (event.key === "Escape") {
         setWaiting(null);
-        setMessage("");
+        setMessage(null);
         return;
       }
       const combo = comboOf(event);
       if (!combo) return;
       const refusal = refusalOf(combo, waiting);
       if (refusal) {
-        setMessage(`${comboLabel(combo)}: ${refusal}`);
+        setMessage({ id: waiting, text: `${comboLabel(combo)}: ${refusal}` });
         return;
       }
-      const before = setShortcut(waiting, combo);
-      setMessage(before ? `${comboLabel(combo)} was for ${before.label}, which has lost it` : "");
+      tellRef.current(waiting, comboLabel(combo), setShortcut(waiting, combo));
       setWaiting(null);
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [waiting]);
 
-  const anyChanged = SHORTCUT_GROUPS.some(({ shortcuts }) =>
-    shortcuts.some(({ id }) => isChanged(id)),
-  );
+  const wanted = plain(query.trim());
+  /** By what it does, or by its keys. */
+  const matches = (group: string, label: string, keys: string[]) =>
+    [group, label, ...keys].some((text) => plain(text).includes(wanted));
+  const groups = SHORTCUT_GROUPS.map((group) => ({
+    ...group,
+    shortcuts: group.shortcuts.filter(({ id, label }) =>
+      matches(group.label, label, keysOf(id).map(comboLabel)),
+    ),
+  })).filter(({ shortcuts }) => shortcuts.length > 0);
+  const fixed = FIXED.map((group) => ({
+    ...group,
+    rows: group.rows.filter(({ label, keys }) => matches(group.label, label, [keys])),
+  })).filter(({ rows }) => rows.length > 0);
+  const changes = SHORTCUT_GROUPS.flatMap(({ shortcuts }) => shortcuts).filter(({ id }) =>
+    isChanged(id),
+  ).length;
+
   return (
     <Dialog
       title="Keyboard shortcuts"
-      size="medium"
+      size="large"
       onClose={onClose}
       footer={
         <>
-          <span className={s.message} role="status">
-            {message || (waiting ? "Press the new keys, or Escape to leave it" : "")}
+          <span className={s.count}>
+            {changes ? `${changes} changed` : "Press a shortcut to change it"}
           </span>
           <Button
-            disabled={!anyChanged}
+            disabled={!changes}
             onClick={() => {
               resetShortcuts();
-              setMessage("");
+              setMessage(null);
             }}
           >
             Reset all
@@ -81,63 +120,96 @@ export const ShortcutsDialog = ({ onClose }: { onClose: () => void }) => {
         </>
       }
     >
+      <div className={s.search}>
+        <TextField
+          label="Search shortcuts"
+          type="search"
+          placeholder="Search by name or key"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+      </div>
       <div className={s.groups}>
-        {SHORTCUT_GROUPS.map(({ label: group, shortcuts }) => (
+        {groups.map(({ label: group, shortcuts }) => (
           <section key={group} aria-label={group}>
             <h3 className={s.group}>{group}</h3>
             {shortcuts.map(({ id, label }) => {
               const keys = keysOf(id);
               const isWaiting = waiting === id;
               return (
-                <div key={id} className={s.row}>
-                  <span className={s.label}>{label}</span>
-                  {keys.length > 0 ? (
-                    <IconButton
-                      icon="close"
-                      tip=""
-                      className={s.clear}
-                      label={`Remove the shortcut of ${label}`}
+                <div key={id} className={s.item} data-waiting={isWaiting}>
+                  <div className={s.row}>
+                    <span className={s.label}>{label}</span>
+                    {isChanged(id) ? (
+                      <IconButton
+                        icon="undo"
+                        className={s.reset}
+                        label={`Reset the shortcut of ${label}`}
+                        tip="Reset"
+                        onClick={() => {
+                          const before = resetShortcut(id);
+                          tellOf(id, keysOf(id).map(comboLabel).join(" or "), before);
+                        }}
+                      />
+                    ) : null}
+                    {keys.length > 0 ? (
+                      <IconButton
+                        icon="close"
+                        tip=""
+                        className={s.clear}
+                        label={`Remove the shortcut of ${label}`}
+                        onClick={() => {
+                          setShortcut(id, null);
+                          setMessage(null);
+                        }}
+                      />
+                    ) : null}
+                    <button
+                      type="button"
+                      className={cx(s.keys, isWaiting && s.waiting)}
+                      aria-label={`${label}: ${isWaiting ? "press the new keys" : keys.map(comboLabel).join(" or ") || "no shortcut"}`}
                       onClick={() => {
-                        setShortcut(id, null);
-                        setMessage("");
+                        setMessage(null);
+                        setWaiting(isWaiting ? null : id);
                       }}
-                    />
-                  ) : null}
-                  <button
-                    type="button"
-                    className={cx(s.keys, isWaiting && s.waiting)}
-                    aria-label={`${label}: ${isWaiting ? "press the new keys" : keys.map(comboLabel).join(" or ") || "no shortcut"}`}
-                    onClick={() => {
-                      setMessage("");
-                      setWaiting(isWaiting ? null : id);
-                    }}
-                    onBlur={() => {
-                      if (waitingRef.current === id) setWaiting(null);
-                    }}
-                  >
-                    {isWaiting ? (
-                      <kbd>…</kbd>
-                    ) : keys.length > 0 ? (
-                      keys.map((key) => <kbd key={key}>{comboLabel(key)}</kbd>)
-                    ) : (
-                      <span className={s.none}>Set</span>
-                    )}
-                  </button>
+                      onBlur={() => {
+                        if (waitingRef.current === id) setWaiting(null);
+                      }}
+                    >
+                      {isWaiting ? (
+                        <kbd>Press keys</kbd>
+                      ) : keys.length > 0 ? (
+                        keys.map((key) => <kbd key={key}>{comboLabel(key)}</kbd>)
+                      ) : (
+                        <span className={s.none}>Set</span>
+                      )}
+                    </button>
+                  </div>
+                  {message?.id === id ? <p className={s.message}>{message.text}</p> : null}
                 </div>
               );
             })}
           </section>
         ))}
-        <section aria-label="With the mouse">
-          <h3 className={s.group}>With the mouse</h3>
-          {FIXED.map(({ label, keys }) => (
-            <div key={label} className={s.row}>
-              <span className={s.label}>{label}</span>
-              <span className={s.fixed}>{keys}</span>
-            </div>
-          ))}
-        </section>
+        {fixed.map(({ label: group, rows }) => (
+          <section key={group} aria-label={group}>
+            <h3 className={s.group}>{group}</h3>
+            {rows.map(({ label, keys }) => (
+              <div key={label} className={s.row}>
+                <span className={s.label}>{label}</span>
+                <span className={s.fixed}>{keys}</span>
+              </div>
+            ))}
+          </section>
+        ))}
       </div>
+      {groups.length + fixed.length === 0 ? (
+        <p className={s.empty}>No shortcut is called that.</p>
+      ) : null}
+      {/* Always there, as a region that appears with its text is not read out. */}
+      <span role="status" className={s.spoken}>
+        {message?.text ?? (waiting ? "Press the new keys, or Escape to leave it" : "")}
+      </span>
     </Dialog>
   );
 };

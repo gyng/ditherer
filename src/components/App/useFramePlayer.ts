@@ -12,16 +12,14 @@ export const useFramePlayer = (state: FilterState, actions: FilterActions) => {
   const fps = state.animation?.fps ?? 1;
   useEffect(() => {
     if (!plays) return;
-    let shown: unknown = null;
     let waited = 0;
     const timer = window.setInterval(() => {
       const { state, actions } = latestRef.current;
       const { animation, playingFrame } = state;
       if (document.hidden || !animation || playingFrame === null) return;
       // No frame is left out, so a slow chain plays slower.
-      if (state.realtimeFiltering && state.outputImage === shown && (waited += 1) < PATIENCE)
+      if (state.realtimeFiltering && state.outputFrame !== playingFrame && (waited += 1) < PATIENCE)
         return;
-      shown = state.outputImage;
       waited = 0;
       actions.showFrame((playingFrame + 1) % animation.frames, true);
     }, 1000 / fps);

@@ -199,6 +199,11 @@ export const useSaveAsExportHandlers = ({
       streamRef,
       chunksRef,
       onBlobReady: (blob) => {
+        // A canvas gives a picture only when it changes.
+        if (blob.size === 0) {
+          updateProgress("Nothing moved, so there is nothing to save.");
+          return;
+        }
         setRecordedResult(blob);
         clearProgress();
       },
@@ -231,6 +236,7 @@ export const useSaveAsExportHandlers = ({
     chunksRef,
     setRecordedResult,
     clearProgress,
+    updateProgress,
     setCapturing,
     setRecordingTime,
     timerRef,

@@ -4,7 +4,7 @@ import { cx } from "@src/ui/cx";
 import { PickColor } from "@src/ui/controls/ColorControl";
 import { RangeControl } from "@src/ui/controls/RangeControl";
 import { SHAPES, type Finish, type Shape } from "utils/bling";
-import { ariaKeys, shortcutLabel, useShortcuts } from "utils/shortcuts";
+import { ariaKeys, useShortcuts, withKey } from "utils/shortcuts";
 import { boxOf, FONTS, type ImageLayer, type TextFont, type TextLayer } from "utils/layers";
 import { BrushSettings } from "./BrushSettings";
 import type { LayerTools as Tools, SelectShape, Tool } from "./useLayerTools";
@@ -23,11 +23,6 @@ const TOOLS: { tool: Tool; icon: IconName; label: string }[] = [
   { tool: "text", icon: "text", label: "Text" },
   { tool: "sticker", icon: "sticker", label: "Stickers" },
 ];
-
-const withKey = (label: string, id: string) => {
-  const key = shortcutLabel(id);
-  return key ? `${label} (${key})` : label;
-};
 
 const FONT_OPTIONS = Object.entries(FONTS).map(([value, { label }]) => ({ value, label }));
 

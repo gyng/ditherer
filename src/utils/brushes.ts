@@ -237,8 +237,11 @@ type InHand = {
 };
 /** Strokes that were painted last and may go on. The newest is last. */
 const inHand: InHand[] = [];
-/** One, and its reflections. */
-const MOST_IN_HAND = 8;
+/** One and its repetitions, each with a picture of its own: 24 around the middle, or more in a tile. */
+const mostInHand = ({ columns, rows }: Bounds) =>
+  Math.min(48, Math.max(8, Math.floor(IN_HAND_PIXELS / (columns * rows))));
+/** About 240 MB. */
+const IN_HAND_PIXELS = 60_000_000;
 const LOOKS = ["tip", "seed", "color", "size", "load", "mix", "density"] as const;
 const goesOn = (from: Stroke, to: Stroke) =>
   LOOKS.every((key) => from[key] === to[key]) &&
@@ -308,7 +311,7 @@ const paintMedia = (
     // It is finished, or another begins.
     if (known) inHand.splice(index, 1);
     else if (drawing) inHand.push({ stroke, place });
-    if (inHand.length > MOST_IN_HAND) inHand.shift();
+    if (inHand.length > mostInHand(region)) inHand.shift();
   }
   const samples = samplesOf(points, pressure, width, height, spacing);
   let painted: PaintPart | null;

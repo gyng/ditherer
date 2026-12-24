@@ -10,7 +10,8 @@ export const isTyping = (target: HTMLElement | null) =>
   Boolean(target?.isContentEditable);
 
 /** The others switch something on and off, or open a window. */
-const REPEATS = /^(undo|redo|zoom-in|zoom-out|brush-smaller|brush-larger)$/;
+const REPEATS =
+  /^(undo|redo|zoom-in|zoom-out|brush-smaller|brush-larger|frame-previous|frame-next)$/;
 
 /** Lists use letters to find an item. */
 const LISTS = '[role="menu"], [role="listbox"], [role="combobox"], [cmdk-root]';
