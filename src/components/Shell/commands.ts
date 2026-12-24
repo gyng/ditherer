@@ -76,6 +76,8 @@ export type ShellDialog =
   | "new-canvas"
   | "resize"
   | "drawings"
+  | "batch"
+  | "separations"
   | "shortcuts";
 
 type Shell = {
@@ -628,6 +630,21 @@ export const useCommands = (shell: Shell): Command[] => {
       keywords: "save download gif",
       disabled: !state.outputImage,
       run: app.exporting.show,
+    },
+    {
+      id: "batch",
+      group: "Share",
+      label: "Export many pictures",
+      keywords: "batch bulk folder zip files",
+      run: () => shell.openDialog("batch"),
+    },
+    {
+      id: "separations",
+      group: "Share",
+      label: "Print separations",
+      keywords: "riso risograph screen printing plates cmyk ink spot color",
+      disabled: !state.outputImage,
+      run: () => shell.openDialog("separations"),
     },
     {
       id: "project-file",

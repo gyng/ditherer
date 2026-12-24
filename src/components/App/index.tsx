@@ -626,6 +626,7 @@ const App = () => {
       show: () => setShowSaveAs(true),
       close: () => setShowSaveAs(false),
       image: resultImage,
+      hold: holdQuality,
       // Given at once and filled in later, as Safari only allows it right after a click.
       copyImage: async () =>
         navigator.clipboard.write([new ClipboardItem({ "image/png": resultImage() })]),

@@ -1440,7 +1440,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
 
   const renderFrameForExport = async (
     inputCanvas: HTMLCanvasElement | null,
-    { sessionId, time = 0, video = null, withLayers = false }: ExportFrameOptions,
+    { sessionId, time = 0, video = null, withLayers = false, isOther = false }: ExportFrameOptions,
   ) => {
     if (!inputCanvas) return null;
 
@@ -1478,7 +1478,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       } = stateRef.current;
       const layers = layersAt(allLayers, animation && frameAt(animation, time));
       // A frame of a video file comes without the video, but it is not a still.
-      if (withLayers && !openVideo && inputImage) {
+      if (withLayers && !openVideo && inputImage && !isOther) {
         // The canvas of a still has its layers already, as they were at one moment.
         exportCtx.imageSmoothingEnabled = scalingAlgorithm === SCALING_ALGORITHM.AUTO;
         exportCtx.drawImage(inputImage, 0, 0, exportCanvas.width, exportCanvas.height);

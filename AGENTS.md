@@ -46,7 +46,7 @@ into controls, including palettes, colours, curves and threshold previews.
 - `App` — joins the state to `Shell`. Its logic is in hooks beside it:
   `useSourceMedia`, `useVideoTransport`, `useOutputFullscreen`, `useHistory`
   (undo), `useAudioMapping` and `useSlideshow`. `useSourceMedia` also starts and
-  stops live screen capture (`src/utils/liveVideo.ts`)
+  stops the camera and live screen capture (`src/utils/liveVideo.ts`)
 - `Shell` — stage, transport, bottom line, dialogs, and `commands.ts`, the one
   list of actions behind the Menu
 - `ChainColumn` — the chain list; `ChainList/useChainEditor.ts` has its logic
@@ -79,7 +79,7 @@ into controls, including palettes, colours, curves and threshold previews.
 - `src/utils/shortcuts.ts` — every keyboard shortcut. One runs the command with the same id, through
   `Shell/useShortcutKeys`; do not add other key listeners for commands. Give a button its key in the tip with `withKey`. `Shell/ShortcutsDialog` changes them
 - `App/useAutosave` — keeps drawings in IndexedDB (`src/utils/drawings.ts`). A reload of the tab brings its drawing
-  back, `Shell/Drawings` offers the last one on a later visit and lists the others
+  back, `Shell/Drawings` offers the last one on a later visit and lists the others with the projects
 - A layer is painted on a canvas in its own coordinates, which can reach beyond the picture (`regionOf` in
   `src/utils/layers.ts`), so moving it paints nothing anew
 - `src/utils/selection.ts` — a selected part of a layer: a `cut` stroke, a held image layer, then a `stamp` stroke
@@ -91,6 +91,13 @@ into controls, including palettes, colours, curves and threshold previews.
 - `src/utils/reframe.ts`, `Shell/ResizeDialog` — crops or scales the picture with its drawing. Undo steps name the
   picture they belong to, which `useHistory.notePicture` holds
 - `SaveAs/export/animatedGif.ts`, `animatedPng.ts` — our own writers, as every frame must come out exactly
+- The camera is a live source, like a shared screen (`src/utils/liveVideo.ts`, `useSourceMedia`)
+- Projects: a kept drawing with a `title` stays until it is deleted, others make room for new ones.
+  `src/utils/projectFile.ts` packs one with its picture into a `.ditherer` file. Check what comes out of such a file
+- `Shell/HistoryPanel` lists the undo steps. `src/utils/describeStep.ts` names each from what changed, so a new kind
+  of change needs a name there
+- `Shell/BatchDialog` runs the chain on many pictures with `renderFrameForExport`. `Shell/SeparationsDialog` splits
+  the result into a plate for each ink (`src/utils/separations.ts`)
 - `Shell/NewCanvasDialog` — an empty picture. While drawing, a pasted picture becomes a layer (`src/utils/layerImages.ts`)
 - `src/utils/ditherPattern.ts` — dither patterns of the pencil
 - `src/pwa/` — installing and offline use. `serviceWorker.js` becomes `sw.js` in a build
@@ -413,5 +420,7 @@ Implementation plans live in [docs/plan/](docs/plan/). Numbered chronologically:
 - 011 — export dialog (SaveAs)
 - 125 — modern UI: component library, single layout, and skins
 - 126 — iteration speed: prebuilt browser suite, cheaper checks, App split into hooks
+- 127 to 129 — paint and text, filter areas, drawing
+- 130 — camera, history, projects, batch export, print separations
 
 When making non-trivial changes, write a plan first under `docs/plan/NNN-name.md` and reference it from the commit.

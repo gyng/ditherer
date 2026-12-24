@@ -122,6 +122,8 @@ export interface ShellApp {
     /** The result at full quality, as a PNG. */
     image: () => Promise<Blob>;
     copyImage: () => Promise<void>;
+    /** Waits for full quality, and keeps it until the returned call. */
+    hold: () => Promise<() => void>;
   };
   menu: { open: boolean; setOpen: Setter<boolean> };
 

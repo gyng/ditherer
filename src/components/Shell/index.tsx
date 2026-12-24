@@ -36,6 +36,8 @@ import { onLayerImage } from "utils/layerImages";
 import { imagesOf } from "utils/layers";
 import { downloadBlob } from "components/SaveAs/helpers";
 import { fileNameOf } from "utils/projectFile";
+import { BatchDialog } from "./BatchDialog";
+import { SeparationsDialog } from "./SeparationsDialog";
 import { HistoryPanel } from "./HistoryPanel";
 import { DrawingOffer, ProjectsDialog } from "./Drawings";
 import { NewCanvasDialog } from "./NewCanvasDialog";
@@ -56,6 +58,8 @@ import { StageMenu } from "./StageMenu";
 import { useZoom } from "./useZoom";
 import { useSlowStep } from "./useSlowStep";
 import s from "./styles.module.css";
+
+const NO_FILES: File[] = [];
 
 const VIEW_KEY = "ditherer-view";
 const TIMINGS_KEY = "ditherer-timings";
@@ -78,6 +82,8 @@ const Shell = ({ app }: { app: ShellApp }) => {
     localStorage.getItem(VIEW_KEY) === "side" ? "side" : "output",
   );
   const [timings, setTimings] = useState(() => localStorage.getItem(TIMINGS_KEY) === "on");
+  /** Several pictures that were dropped together. */
+  const [batchFiles, setBatchFiles] = useState(NO_FILES);
   const [panel, setPanel] = useState<Exclude<Panel, "mixer"> | null>("filters");
   const [dialog, setDialog] = useState<ShellDialog | null>(null);
   useEffect(() => {
@@ -413,6 +419,14 @@ const Shell = ({ app }: { app: ShellApp }) => {
         if (!takesDrop(event)) return;
         event.preventDefault();
         setDropping(false);
+        const pictures = [...event.dataTransfer.files].filter(({ type }) =>
+          type.startsWith("image/"),
+        );
+        if (pictures.length > 1) {
+          setBatchFiles(pictures);
+          setDialog("batch");
+          return;
+        }
         const dropped = readDrop(event.dataTransfer);
         if (!dropped) return;
         openAny(dropped);
@@ -608,6 +622,23 @@ const Shell = ({ app }: { app: ShellApp }) => {
             if (!keepFilters) editor.clear();
             tools.take(Math.max(canvasOf.width, canvasOf.height) <= 128 ? "pencil" : "brush");
           }}
+        />
+      ) : null}
+      {dialog === "batch" ? (
+        <BatchDialog
+          files={batchFiles}
+          hold={app.exporting.hold}
+          onClose={() => {
+            setBatchFiles(NO_FILES);
+            closeDialog();
+          }}
+        />
+      ) : null}
+      {dialog === "separations" ? (
+        <SeparationsDialog
+          image={app.exporting.image}
+          name={media.filename}
+          onClose={closeDialog}
         />
       ) : null}
       {dialog === "resize" && state.inputImage ? (

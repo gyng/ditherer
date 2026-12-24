@@ -1,0 +1,106 @@
+.pictures {
+  display: grid;
+  min-height: 180px;
+  max-height: 34dvh;
+  overflow: auto;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius);
+  transition: background var(--ui-quick);
+}
+
+.pictures[data-over="true"] {
+  background: var(--ui-fill);
+}
+
+.empty {
+  color: var(--ui-mute);
+  cursor: pointer;
+}
+
+.empty:hover {
+  color: var(--ui-fg);
+}
+
+.list {
+  align-self: start;
+  margin: 0;
+  padding: 4px 8px;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  content-visibility: auto;
+  contain-intrinsic-height: 44px;
+}
+
+.item img {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 3px;
+  object-fit: cover;
+}
+
+.item[data-state="working"] img {
+  animation: at-work 0.6s ease-in-out infinite alternate;
+}
+
+@keyframes at-work {
+  to {
+    opacity: 0.4;
+  }
+}
+
+.item[data-state="done"] > svg {
+  animation: done var(--ui-bounce);
+}
+
+@keyframes done {
+  from {
+    scale: 0;
+  }
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.failed {
+  color: var(--ui-danger);
+}
+
+.remove {
+  color: var(--ui-mute);
+}
+
+.state {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--ui-row);
+  color: var(--ui-mute);
+}
+
+.state:empty {
+  display: none;
+}
+
+.count {
+  font-variant-numeric: tabular-nums;
+}
+
+.spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}

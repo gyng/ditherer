@@ -1,0 +1,73 @@
+.screen {
+  display: grid;
+  place-items: center;
+  height: min(260px, 32dvh);
+  padding: 8px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius);
+  background: var(--ui-fill);
+}
+
+.preview {
+  max-width: 100%;
+  max-height: calc(min(260px, 32dvh) - 18px);
+  image-rendering: pixelated;
+}
+
+.plates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-block: 8px;
+}
+
+.plate {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--ui-row);
+  padding-inline: 8px;
+  border-radius: var(--ui-radius);
+  color: var(--ui-mute);
+  cursor: pointer;
+}
+
+.plate:hover,
+.plate[aria-pressed="true"] {
+  color: var(--ui-fg);
+}
+
+.plate[aria-pressed="true"] {
+  background: var(--ui-fill);
+}
+
+.plate[data-off="true"] {
+  text-decoration: line-through;
+}
+
+.ink,
+.all {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--ink);
+  outline: 1px solid var(--ui-line);
+  transition: scale var(--ui-bounce);
+}
+
+.all {
+  background: conic-gradient(rgb(0 158 224) 0 33%, rgb(226 0 122) 0 66%, rgb(255 237 0) 0);
+}
+
+.plate:hover > span {
+  scale: 1.15;
+}
+
+.plate:active > span {
+  scale: 0.85;
+}
+
+.message {
+  flex: 1;
+  color: var(--ui-mute);
+}

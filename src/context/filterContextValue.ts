@@ -22,6 +22,8 @@ export type FilterOptionValue = unknown;
 export interface ExportFrameOptions {
   /** Draws the paint and text on it, for a picture that does not have them yet. */
   withLayers?: boolean;
+  /** A picture other than the open one, so its layers are not on it yet. */
+  isOther?: boolean;
   sessionId: string;
   time?: number;
   video?: AnimatedVideoElement | null;

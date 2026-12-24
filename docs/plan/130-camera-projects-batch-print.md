@@ -1,0 +1,23 @@
+# 130 — Camera, history, projects, batch export and print separations
+
+Five additions that are asked for by the same people: those who come back to a picture, and take
+it elsewhere.
+
+- **Camera.** One more live stream, like a shared screen, so filters, layers and recording need
+  nothing new. The camera that looks at people is mirrored, which is done as each frame is drawn, so
+  a photo and an export have what was on screen. Phones allow one camera at a time: the first is
+  stopped before the other starts, and starts again if that fails.
+- **History.** The undo steps, with names. A step stores only a snapshot, so its name is worked out
+  from what differs to the one before, and only while the list is open. This way old steps and new
+  kinds of edits need no bookkeeping. One that is not known is "Change settings".
+- **Projects.** A drawing that was given a name. It is the same record as an autosaved drawing, saves
+  the same way, and does not count toward the twelve that are kept. Unlike those it is also saved
+  with only filters on it. A `.ditherer` file is a ZIP with the picture or video, the pictures of
+  layers and `project.json`. What it unpacks to is limited, and only pictures and videos come out.
+- **Many pictures.** Each goes through `renderFrameForExport`, at the size it would have when opened,
+  as filters work on pixels. One that fails is named and does not stop the rest.
+- **Print separations.** Either a plate for each color of the result, or CMYK with or without dots.
+  Plates are black on white, with the same registration marks on each. The color of the paper is
+  left out by itself only when it is close to white.
+
+Left out: videos in a batch, choosing real ink colors such as those of a risograph, and trapping.

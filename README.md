@@ -16,11 +16,11 @@ Also useful for lightweight VJing and live visuals too: swap sources, keep outpu
 ## What it does
 
 - Build filter chains in the browser and reorder them with drag and drop
-- Process still images, video clips or a live capture of a screen, window or tab
+- Process still images, video clips, a webcam or phone camera, or a live capture of a screen, window or tab
 - Move filter settings with live audio or a MIDI controller
-- Share looks through URL state or exported JSON
+- Share looks through URL state or exported JSON, and keep projects in the browser or in one file
 - Pick a minimal modern look, a palette such as Solarized or Dracula, or a retro skin: Windows 98, XP, Aero or Mac OS X Aqua
-- Export processed output as images, GIFs, or video
+- Export processed output as images, GIFs, or video, many pictures at once, or as plates for printing
 - Install it as an app that also opens without a network, and draw with a mouse, a pen or fingers
 - Explore a large built-in library of filters, palettes, and curated presets
 

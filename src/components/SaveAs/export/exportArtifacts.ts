@@ -22,13 +22,17 @@ export const encodeGifBlob = async (frames: GifFrame[]) =>
   new Blob((await encodeGif(normalizeGifFrames(frames))) as BlobPart[], { type: "image/gif" });
 
 /** The images are packed already, so the archive only holds them. */
-export const zipFrames = async (images: Blob[]) => {
+export const zipImages = async (images: { name: string; blob: Blob }[]) => {
   const files: Record<string, Uint8Array> = {};
-  for (const [index, image] of images.entries()) {
-    files[`ditherer-seq-${String(index).padStart(4, "0")}.png`] = new Uint8Array(
-      await image.arrayBuffer(),
-    );
-  }
+  for (const { name, blob } of images) files[name] = new Uint8Array(await blob.arrayBuffer());
   const zipped = zipSync(files, { level: 0 });
   return new Blob([new Uint8Array(zipped)], { type: "application/zip" });
 };
+
+export const zipFrames = (images: Blob[]) =>
+  zipImages(
+    images.map((blob, index) => ({
+      name: `ditherer-seq-${String(index).padStart(4, "0")}.png`,
+      blob,
+    })),
+  );
