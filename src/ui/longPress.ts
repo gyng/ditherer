@@ -28,6 +28,11 @@ export const watchLongPress = () => {
     // A second finger ends the press of the first.
     if (down.pointerType !== "touch" || !down.isPrimary || !isInside(target)) return;
     let opened = false;
+    // A click and mouse events follow a touch. They would play the video, and take the focus from
+    // the menu, which closes it.
+    const onLift = (event: Event) => {
+      if (opened && event.cancelable) event.preventDefault();
+    };
     const timer = window.setTimeout(() => {
       opened = true;
       navigator.vibrate?.(8);
@@ -40,14 +45,13 @@ export const watchLongPress = () => {
         }),
       );
     }, HOLD_MS);
+    // These stay with the element that was touched, and come after the pointer events.
+    target.addEventListener("touchend", onLift, { once: true, passive: false });
     const onMove = (event: PointerEvent) => {
       if (Math.hypot(event.clientX - down.clientX, event.clientY - down.clientY) > STILL)
         window.clearTimeout(timer);
     };
-    const onEnd = () => {
-      if (opened) swallowClick();
-      stop();
-    };
+    const onEnd = () => stop();
     stop = () => {
       window.clearTimeout(timer);
       window.removeEventListener("pointermove", onMove);
