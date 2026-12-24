@@ -35,16 +35,16 @@ const makeVideo = () => {
   };
 };
 
-const loop = (marks: Marks, at = 0) => {
+const loop = (marks: Marks | null, at = 0) => {
   const made = makeVideo();
   made.playTo(at);
   const asked = { current: false };
-  const Host = ({ part }: { part: Marks }) => {
+  const Host = ({ part }: { part: Marks | null }) => {
     useMarkedLoop(made.video, part, asked);
     return null;
   };
   const root = createRoot(document.createElement("div"));
-  const mark = (part: Marks) => act(() => root.render(<Host part={part} />));
+  const mark = (part: Marks | null) => act(() => root.render(<Host part={part} />));
   mark(marks);
   return {
     ...made,
@@ -98,5 +98,15 @@ it("leaves a paused video where it is", () => {
 it("settles at a mark between two times the browser can have", () => {
   const { video, playTo } = loop({ start: 3.00004999, end: 7 }, 5);
   playTo(7.01);
+  expect(video.currentTime).toBe(3);
+});
+
+it("does not take a seek from before the marks for a later one", () => {
+  const { video, playTo, mark, seek } = loop(null, 1);
+  seek(4);
+  mark({ start: 3, end: 10 });
+  playTo(9.9);
+  // The browser starts it over.
+  video.currentTime = 0;
   expect(video.currentTime).toBe(3);
 });

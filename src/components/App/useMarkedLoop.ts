@@ -11,6 +11,16 @@ export const useMarkedLoop = (
   /** Set right before a seek that someone asked for. */
   askedRef: RefObject<boolean>,
 ) => {
+  // Also without marks, so that no earlier seek is taken for the next one.
+  useEffect(() => {
+    askedRef.current = false;
+    if (!video || marks) return;
+    const forget = () => {
+      askedRef.current = false;
+    };
+    video.addEventListener("seeking", forget);
+    return () => video.removeEventListener("seeking", forget);
+  }, [video, !marks, askedRef]);
   useEffect(() => {
     if (!video || !marks) return;
     /** Someone went past the part, so it plays on from there. */
