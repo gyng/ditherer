@@ -69,7 +69,7 @@ test("every brush shape paints, and the same again after undo and redo", async (
   const tools = page.getByRole("toolbar", { name: "Paint and text" });
   const shapes = page.getByRole("group", { name: "Brush shape" });
   let before = await canvasPixels(result(page));
-  for (const [index, tip] of ["Soft", "Nib", "Ink", "Spray", "Chalk", "Oil"].entries()) {
+  for (const [index, tip] of ["Soft", "Ink", "Chalk", "Watercolor", "Gouache", "Oil"].entries()) {
     await tools.getByRole("button", { name: "Brush settings" }).click();
     await shapes.getByRole("button", { name: tip, exact: true }).click();
     if (tip === "Oil") await expectAccessible(page, "brush settings");

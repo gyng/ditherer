@@ -1,5 +1,14 @@
 import type { FilterArea } from "@gyng/ditherer-filters";
-import { firstOf, flood, isTip, paintTip, pixelsOf, type Tip } from "./brushes";
+import {
+  hasOwnColor,
+  isClear,
+  firstOf,
+  flood,
+  isTip,
+  paintTip,
+  pixelsOf,
+  type Tip,
+} from "./brushes";
 import { layerImage } from "./layerImages";
 import { drawFrame, drawSticker, paintOf, SHAPES, type Finish, type Shape } from "./bling";
 
@@ -218,7 +227,7 @@ const paintBrush = (
     ctx.getImageData(Math.round(offset.x), Math.round(offset.y), width, height);
   paintTip(apart, stroke, width, height, readUnder, drawing);
   apart.setTransform(1, 0, 0, 1, 0, 0);
-  if (tip !== "oil" || finish) {
+  if (!hasOwnColor(tip) || finish) {
     apart.globalCompositeOperation = "source-in";
     apart.fillStyle = paintOf(apart, color, finish, glint, width);
     apart.fillRect(0, 0, width, height);
@@ -226,6 +235,8 @@ const paintBrush = (
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalAlpha = opacity;
+  // One wash over another gives a darker one.
+  if (isClear(tip) && stroke.kind === "brush") ctx.globalCompositeOperation = "multiply";
   ctx.drawImage(tipCanvas, 0, 0);
   ctx.restore();
 };

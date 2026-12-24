@@ -8,6 +8,8 @@ import type { Sample } from "./brushes";
 
 type Rgb = [number, number, number];
 type Oil = {
+  /** Opaque and flat like gouache, without ridges that shine. */
+  matte?: boolean;
   color: Rgb;
   /** Paint on the brush and how readily it mixes, both from 0 to 1. */
   load: number;
@@ -47,7 +49,7 @@ const smooth = (from: number, to: number, value: number) => {
 
 const NOISE = 64;
 /** Smooth noise from 0 to 1 over the width of the brush and along the stroke. */
-const makeNoise = (random: () => number) => {
+export const makeNoise = (random: () => number) => {
   const values = Float32Array.from({ length: NOISE * NOISE }, random);
   return (across: number, along: number) => {
     const [column, row] = [Math.floor(across), Math.floor(along)];
@@ -78,6 +80,9 @@ const dab = ({ x, y, pressure }: Sample, radius: number, angle: number): Sample[
     angle,
   }));
 
+/** A piece of the picture and where it belongs. */
+export type PaintPart = { image: ImageData; left: number; top: number };
+
 type Bounds = { left: number; top: number; columns: number; rows: number };
 
 /** Which way a stroke sets off. Unknown until it has gone a little. */
@@ -91,7 +96,7 @@ const setsOff = (samples: Sample[], radius: number) => {
 const setDown = (
   radius: number,
   { left, top, columns, rows }: Bounds,
-  { color, load, mix, random, grainAt }: Oil,
+  { color, load, mix, random, grainAt, matte = false }: Oil,
   under: ImageData | null,
 ) => {
   /** Color and cover, before the light. */
@@ -119,9 +124,14 @@ const setDown = (
     // Uneven at the sides, with a ridge where paint is pushed out.
     edge[hair] = Math.abs(u) < 0.9 + 0.1 * noise((u + 1) * hairs * 0.6, 9.5) ? 1 : 0;
     shape[hair] = 0.35 * smooth(0.6, 0.88, Math.abs(u));
+    const rough = noise((u + 1) * hairs * 0.35, 20.5) ** 2;
     // The middle of the brush is ahead of its sides, and no two hairs are as long.
-    delay[hair] = radius * (0.38 * u * u + 0.3 * noise((u + 1) * hairs * 0.35, 20.5) ** 2);
-    tone[hair] = 0.93 + 0.14 * noise((u + 1) * 5, 30.5);
+    delay[hair] = matte
+      ? radius * (0.75 * (1 - Math.sqrt(1 - 0.98 * u * u)) + 0.1 * rough)
+      : radius * (0.38 * u * u + 0.3 * rough);
+    tone[hair] = matte
+      ? 0.95 + 0.1 * noise((u + 1) * 3, 30.5) + 0.05 * noise((u + 1) * hairs * 0.5, 33.5)
+      : 0.93 + 0.14 * noise((u + 1) * 5, 30.5);
     paint[hair] = 0.7 + 0.3 * clump;
     // Some take up far more than others, which leaves streaks of both colors.
     thirst[hair] = 0.15 + 2.6 * noise((u + 1) * 7, 50.5) ** 2.5;
@@ -238,7 +248,7 @@ const setDown = (
     from = next;
   };
 
-  const depth = Math.min(1.7, 0.75 + radius / 45);
+  const depth = Math.min(1.7, 0.75 + radius / 45) * (matte ? 0.16 : 1);
   /** The part that has changed, in the light, and where it belongs. */
   const picture = () => {
     // Light and outline look at the pixels around.
@@ -261,7 +271,7 @@ const setDown = (
         const slope =
           (thickness[rightOf] - thickness[leftOf]) * 0.6 + (thickness[below] - thickness[above]);
         const lit = Math.max(-0.42, Math.min(0.5, slope * depth * 0.55));
-        const shine = Math.max(0, lit - 0.14) * 190;
+        const shine = matte ? 0 : Math.max(0, lit - 0.14) * 190;
         const to = ((row - startY) * image.width + column - startX) * 4;
         for (let part = 0; part < 3; part += 1)
           image.data[to + part] = data[at * 4 + part] * (1 + lit * 0.62) + shine;

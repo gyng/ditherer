@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { firstOf, flood, pixelsOf, samplesOf, seeded } from "utils/brushes";
+import { layField } from "utils/fieldPaint";
 import { mixPaint, oilInHand, oilStroke } from "utils/oilPaint";
 
 const image = (rows: string[], colors: Record<string, number[]>) => {
@@ -135,6 +136,46 @@ describe("a stroke of oil paint", () => {
     const { red, green, blue } = partOf(paint(0.5, yellow), 0.6, 0.9);
     expect(green).toBeGreaterThan(blue);
     expect(green).toBeGreaterThan(red);
+  });
+});
+
+describe("watercolor", () => {
+  const wash = () =>
+    layField(20, 200, 60, {
+      medium: "watercolor",
+      color: [28, 95, 184],
+      load: 0.5,
+      mix: 0.4,
+      density: 0.5,
+      random: seeded(3),
+      grainAt: () => 0.5,
+      dot: 1,
+    });
+  const line = samplesOf([0.2, 0.5, 0.8, 0.5], undefined, 200, 60, 2);
+
+  it("pools at the rim, and does not darken where a stroke crosses itself", () => {
+    const [once, twice] = [wash(), wash()];
+    once.paint(line);
+    twice.paint([...line, ...line]);
+    const picture = once.picture()!;
+    expect(twice.picture()!.image.data).toEqual(picture.image.data);
+    const { image } = picture;
+    const covers = Array.from(
+      { length: image.height },
+      (_, row) => image.data[(row * image.width + Math.floor(image.width / 2)) * 4 + 3],
+    ).filter((cover) => cover > 0);
+    const middle = covers[Math.floor(covers.length / 2)];
+    expect(middle).toBeLessThan(255);
+    expect(Math.max(...covers.slice(0, 6))).toBeGreaterThan(middle);
+  });
+
+  it("paints only what is new when it goes on", () => {
+    const stroke = wash();
+    stroke.paint(line);
+    expect(stroke.picture()).not.toBeNull();
+    expect(stroke.picture()).toBeNull();
+    stroke.paint([{ x: 180, y: 30, pressure: 1, angle: 0 }]);
+    expect(stroke.picture()!.left).toBeGreaterThanOrEqual(160);
   });
 });
 

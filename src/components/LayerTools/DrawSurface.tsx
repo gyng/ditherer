@@ -121,8 +121,8 @@ export const DrawSurface = ({
     return {
       ...(tip === "round" ? {} : { tip }),
       ...(opacity < 1 ? { opacity } : {}),
-      ...(tip === "oil" ? { load, mix } : {}),
-      ...(tip === "spray" || tip === "chalk" ? { density } : {}),
+      ...(tip === "oil" || tip === "gouache" || tip === "watercolor" ? { load, mix } : {}),
+      ...(tip === "spray" || tip === "chalk" || tip === "charcoal" ? { density } : {}),
       ...(tip === "round" ? {} : { seed: Math.floor(Math.random() * 1e6) }),
     };
   };

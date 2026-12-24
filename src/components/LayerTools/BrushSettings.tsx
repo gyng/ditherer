@@ -153,7 +153,13 @@ export const BrushSettings = ({ tools }: { tools: LayerTools }) => {
         </Field>
       )}
       {tool === "brush" ? percentage("Opacity", brush.opacity, "opacity") : null}
-      {tool === "brush" && brush.tip === "oil" ? (
+      {tool === "brush" && brush.tip === "watercolor" ? (
+        <>
+          {percentage("Pigment", brush.load, "load", "How strong the color is")}
+          {percentage("Water", brush.mix, "mix", "How far the wash runs, and how uneven it dries")}
+        </>
+      ) : null}
+      {tool === "brush" && (brush.tip === "oil" || brush.tip === "gouache") ? (
         <>
           {percentage(
             "Paint",
@@ -164,7 +170,7 @@ export const BrushSettings = ({ tools }: { tools: LayerTools }) => {
           {percentage("Mixing", brush.mix, "mix", "How much paint they pick up from the layer")}
         </>
       ) : null}
-      {tool === "brush" && (brush.tip === "spray" || brush.tip === "chalk")
+      {tool === "brush" && /^(spray|chalk|charcoal)$/.test(brush.tip)
         ? percentage("Density", brush.density, "density")
         : null}
       <Field label="Mirror sideways">

@@ -1,5 +1,6 @@
 import type { Stroke } from "./layers";
-import { oilInHand, oilStroke } from "./oilPaint";
+import { layField, type Medium } from "./fieldPaint";
+import { oilInHand, oilStroke, type PaintPart } from "./oilPaint";
 
 type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -10,8 +11,12 @@ export const TIPS = {
   square: { label: "Square" },
   nib: { label: "Nib" },
   ink: { label: "Ink" },
+  marker: { label: "Marker" },
   spray: { label: "Spray" },
   chalk: { label: "Chalk" },
+  charcoal: { label: "Charcoal" },
+  watercolor: { label: "Watercolor" },
+  gouache: { label: "Gouache" },
   oil: { label: "Oil" },
 } as const;
 export type Tip = keyof typeof TIPS;
@@ -220,72 +225,66 @@ const paintSpray = (
     }
 };
 
-/** Only the high places of the paper take chalk. */
-const paintChalk = (
-  ctx: Context,
-  samples: Sample[],
-  radius: number,
-  random: () => number,
-  density: number,
-  dot: number,
-) => {
-  const taken = new Set<number>();
-  const cells = Math.ceil(radius / dot);
-  for (const { x, y, pressure } of samples) {
-    const [column, row] = [Math.round(x / dot), Math.round(y / dot)];
-    const push = 0.3 + 0.35 * density * pressure;
-    for (let down = -cells; down <= cells; down += 1)
-      for (let right = -cells; right <= cells; right += 1) {
-        const far = Math.hypot(right, down) / Math.max(1, cells);
-        if (far > 1) continue;
-        const key = (row + down) * 100_003 + column + right;
-        if (taken.has(key)) continue;
-        const rough = grainAt(column + right, row + down);
-        if (rough + random() * 0.08 > push + (1 - far) * 0.18) continue;
-        taken.add(key);
-        ctx.fillRect((column + right) * dot, (row + down) * dot, dot, dot);
-      }
-  }
-};
-
 type Under = ImageData | null;
+type GoOn = (samples: Sample[]) => PaintPart | null;
 type InHand = {
   stroke: Stroke;
   width: number;
   height: number;
   /** Once it is known to be in hand, as most strokes are painted whole. */
-  goOn?: ReturnType<typeof oilInHand>;
+  goOn?: GoOn | null;
   canvas?: HTMLCanvasElement;
 };
 /** Strokes that were painted last and may go on. The newest is last. */
 const inHand: InHand[] = [];
 /** One, and its reflections. */
 const MOST_IN_HAND = 4;
+const LOOKS = ["tip", "seed", "color", "size", "load", "mix", "density"] as const;
 const goesOn = (from: Stroke, to: Stroke) =>
-  (["seed", "color", "size", "load", "mix"] as const).every((key) => from[key] === to[key]) &&
+  LOOKS.every((key) => from[key] === to[key]) &&
   from.points.length <= to.points.length &&
   from.points.every((value, index) => value === to.points[index]);
 
-const putOn = (
-  canvas: HTMLCanvasElement,
-  painted: { image: ImageData; left: number; top: number },
-) => canvas.getContext("2d")?.putImageData(painted.image, painted.left, painted.top);
+const putOn = (canvas: HTMLCanvasElement, { image, left, top }: PaintPart) =>
+  canvas.getContext("2d")?.putImageData(image, left, top);
 
-let oilCanvas: HTMLCanvasElement | undefined;
-const paintOil = (
+const MEDIA: readonly string[] = ["watercolor", "marker", "chalk", "charcoal"];
+
+let mediaCanvas: HTMLCanvasElement | undefined;
+/** Paints pixel by pixel, and only what is new of a stroke that is still being drawn. */
+const paintMedia = (
   ctx: Context,
   stroke: Stroke,
   radius: number,
   readUnder: () => Under,
   width: number,
   height: number,
+  dot: number,
   /** It may still go on. */
   drawing: boolean,
 ) => {
-  const { points, pressure, color, seed = 1, load = 0.6, mix = 0.4 } = stroke;
-  const spacing = Math.max(1, radius * 0.06);
-  const oil = () => ({ color: toRgb(color), load, mix, random: seeded(seed), grainAt });
+  const { tip, points, pressure, seed = 1, load = 0.6, mix = 0.4, density = 0.5 } = stroke;
+  const look = () => ({ color: toRgb(stroke.color), load, mix, random: seeded(seed), grainAt });
   const under = () => (mix === 0 ? null : readUnder());
+  const isField = MEDIA.includes(tip ?? "");
+  const field = () =>
+    layField(radius, width, height, { ...look(), medium: tip as Medium, density, dot });
+  // Gouache covers what is below, and takes up only a little of it.
+  const matte = tip === "gouache";
+  const oil = () => ({ ...look(), matte, mix: matte ? mix * 0.35 : mix });
+  const spacing = Math.max(1, radius * (isField ? 0.12 : 0.06));
+  const begin = (samples: Sample[]): GoOn | null => {
+    if (!isField) return oilInHand(samples, radius, width, height, oil(), under());
+    if (samples.length === 0) return null;
+    const laid = field();
+    let done = 0;
+    return (all) => {
+      laid.paint(all.slice(done));
+      done = all.length;
+      return laid.picture();
+    };
+  };
+
   const index = inHand.findIndex(
     (one) => one.width === width && one.height === height && goesOn(one.stroke, stroke),
   );
@@ -293,7 +292,7 @@ const paintOil = (
   if (drawing && known && known.stroke.points.length < points.length) {
     known.stroke = stroke;
     const samples = samplesOf(points, pressure, width, height, spacing, true);
-    known.goOn ??= oilInHand(samples, radius, width, height, oil(), under());
+    known.goOn ??= begin(samples);
     if (known.goOn) {
       if (!known.canvas) {
         known.canvas = document.createElement("canvas");
@@ -312,14 +311,25 @@ const paintOil = (
     if (inHand.length > MOST_IN_HAND) inHand.shift();
   }
   const samples = samplesOf(points, pressure, width, height, spacing);
-  const painted = oilStroke(samples, radius, width, height, oil(), under());
+  let painted: PaintPart | null;
+  if (isField) {
+    const laid = field();
+    laid.paint(samples);
+    painted = laid.picture();
+  } else painted = oilStroke(samples, radius, width, height, oil(), under());
   if (!painted) return;
-  oilCanvas ??= document.createElement("canvas");
-  oilCanvas.width = painted.image.width;
-  oilCanvas.height = painted.image.height;
-  putOn(oilCanvas, { ...painted, left: 0, top: 0 });
-  ctx.drawImage(oilCanvas, painted.left, painted.top);
+  mediaCanvas ??= document.createElement("canvas");
+  mediaCanvas.width = painted.image.width;
+  mediaCanvas.height = painted.image.height;
+  putOn(mediaCanvas, { ...painted, left: 0, top: 0 });
+  ctx.drawImage(mediaCanvas, painted.left, painted.top);
 };
+
+/** They bring a color of their own, which differs from pixel to pixel. */
+export const hasOwnColor = (tip: Tip | undefined) =>
+  tip === "oil" || tip === "gouache" || tip === "watercolor";
+/** Light goes through them to what is below and back. */
+export const isClear = (tip: Tip | undefined) => tip === "watercolor" || tip === "marker";
 
 /** Paints the shape of a stroke, in black unless the tip has colors of its own. */
 export const paintTip = (
@@ -342,10 +352,10 @@ export const paintTip = (
   if (tip === "soft") paintSoft(ctx, along(0.2), radius);
   else if (tip === "square") paintSquares(ctx, along(0.1), radius);
   else if (tip === "nib") paintNib(ctx, along(0.08), radius);
+  else if (MEDIA.includes(tip) || tip === "oil" || tip === "gouache")
+    paintMedia(ctx, stroke, radius, readUnder, width, height, dot, drawing);
   else if (tip === "ink") paintInk(ctx, stroke, width, height, radius);
   else if (tip === "spray") paintSpray(ctx, along(0.25, 1), radius, seeded(seed), density, dot);
-  else if (tip === "chalk") paintChalk(ctx, along(0.3, 1), radius, seeded(seed), density, dot);
-  else if (tip === "oil") paintOil(ctx, stroke, radius, readUnder, width, height, drawing);
   else paintDots(ctx, along(0.1), radius);
 };
 
