@@ -1,6 +1,13 @@
 import { useEffect, useRef, type KeyboardEvent, type PointerEvent } from "react";
 import { animate, createSpring, hasMotion } from "@src/ui/spring";
-import { boxOf, objectAt, type ImageLayer, type Layer, type Stroke } from "utils/layers";
+import {
+  boxOf,
+  objectAt,
+  type ImageLayer,
+  type Layer,
+  type Stroke,
+  type TextLayer,
+} from "utils/layers";
 import { firstOf } from "utils/brushes";
 import type { LayerTools, Tool } from "./useLayerTools";
 import s from "./styles.module.css";
@@ -20,8 +27,15 @@ const HANDLES: { handle: Handle; x: string; y: string }[] = [
   { handle: [1, -1], x: "100%", y: "0%" },
   { handle: [1, 1], x: "100%", y: "100%" },
   { handle: [-1, 1], x: "0%", y: "100%" },
+  { handle: [0, -1], x: "50%", y: "0%" },
+  { handle: [1, 0], x: "100%", y: "50%" },
+  { handle: [0, 1], x: "50%", y: "100%" },
+  { handle: [-1, 0], x: "0%", y: "50%" },
   { handle: "turn", x: "50%", y: "-28px" },
 ];
+
+/** Text has no width of its own to stretch, and does not turn. */
+const CORNERS = HANDLES.slice(0, 4);
 
 const isInside = (points: number[], x: number, y: number) => {
   let inside = false;
@@ -172,6 +186,9 @@ export const DrawSurface = ({
         : {}),
       ...(target.kind === "paint" && !inPixels ? tipOf(kind) : {}),
       ...(target.kind === "paint" && inPixels ? { grid } : {}),
+      ...(kind === "pencil" && tools.pattern
+        ? { dither: { pattern: tools.pattern, amount: tools.shade } }
+        : {}),
       ...(kind === "fill" ? { at: [target.x, target.y] as [number, number] } : {}),
       ...(kind === "sticker"
         ? { shape: tools.shape, turn: round((Math.random() - 0.5) * 0.7) }
@@ -273,7 +290,46 @@ export const DrawSurface = ({
     };
   };
 
-  /** Scales by a corner, whose opposite stays, or turns around the middle. */
+  /** Text scales by a corner, whose opposite stays. */
+  const startTextSize = (event: PointerEvent, layer: TextLayer, handle: Handle) => {
+    if (handle === "turn") return;
+    const { box } = placeOf(event);
+    const bounds = boxOf(layer, box.width, box.height);
+    const [signX, signY] = handle;
+    const [wide, high] = [bounds.width * box.width, bounds.height * box.height];
+    const fixed = {
+      x: bounds.x + (signX < 0 ? bounds.width : 0),
+      y: bounds.y + (signY < 0 ? bounds.height : 0),
+    };
+    heldRef.current = {
+      pointerId: event.pointerId,
+      next: null,
+      targetId: layer.id,
+      move: (moved) => {
+        const to = placeOf(moved);
+        const across = (to.x - fixed.x) * box.width * signX;
+        const down = (to.y - fixed.y) * box.height * signY;
+        const grown = (across * wide + down * high) / (wide * wide + high * high);
+        const size = Math.min(0.5, Math.max(0.01, layer.size * grown));
+        const by = size / layer.size;
+        const changed = {
+          size,
+          x: round(fixed.x - (signX < 0 ? bounds.width * by : 0)),
+          y: round(fixed.y - (signY < 0 ? bounds.height * by : 0)),
+        };
+        if (heldRef.current)
+          heldRef.current.next = layers.map((one) =>
+            one.id === layer.id ? { ...layer, ...changed } : one,
+          );
+        show();
+      },
+    };
+  };
+
+  /**
+   * Scales by a corner or a side, whose opposite stays, or turns around the middle. A corner keeps
+   * the proportions unless Shift is held, and Alt scales from the middle.
+   */
   const startTransform = (event: PointerEvent, layer: ImageLayer, handle: Handle) => {
     const { box } = placeOf(event);
     const turn = layer.turn ?? 0;
@@ -303,15 +359,20 @@ export const DrawSurface = ({
         } else {
           const [signX, signY] = handle;
           const [awayX, awayY] = rotate((-signX * wide) / 2, (-signY * high) / 2, turn);
-          const fixed = { x: middle.x + awayX, y: middle.y + awayY };
+          const both = moved.altKey;
+          const fixed = both ? middle : { x: middle.x + awayX, y: middle.y + awayY };
           const [across, down] = rotate(x - fixed.x, y - fixed.y, -turn);
-          let [growX, growY] = [(across * signX) / wide, (down * signY) / high];
-          if (!moved.shiftKey)
+          const reach = both ? 2 : 1;
+          let growX = signX === 0 ? 1 : (across * signX * reach) / wide;
+          let growY = signY === 0 ? 1 : (down * signY * reach) / high;
+          if (!moved.shiftKey && signX !== 0 && signY !== 0)
             growX = growY =
-              (across * signX * wide + down * signY * high) / (wide * wide + high * high);
+              ((across * signX * wide + down * signY * high) * reach) / (wide * wide + high * high);
           const newWide = Math.max(2, wide * growX);
           const newHigh = Math.max(2, high * growY);
-          const [backX, backY] = rotate((signX * newWide) / 2, (signY * newHigh) / 2, turn);
+          const [backX, backY] = both
+            ? [0, 0]
+            : rotate((signX * newWide) / 2, (signY * newHigh) / 2, turn);
           changed = {
             x: round((fixed.x + backX - newWide / 2) / box.width),
             y: round((fixed.y + backY - newHigh / 2) / box.height),
@@ -336,8 +397,9 @@ export const DrawSurface = ({
       targetId: layer.id,
       move: (moved) => {
         const to = placeOf(moved);
-        const x = round(layer.x + to.x - from.x);
-        const y = round(layer.y + to.y - from.y);
+        // Layers are laid on whole pixels, and strokes have to land where they show.
+        const x = Math.round((layer.x + to.x - from.x) * grid[0]) / grid[0];
+        const y = Math.round((layer.y + to.y - from.y) * grid[1]) / grid[1];
         if (heldRef.current)
           heldRef.current.next = all.map((one) => (one.id === layer.id ? { ...one, x, y } : one));
         show();
@@ -367,6 +429,8 @@ export const DrawSurface = ({
     const handle = event.target instanceof HTMLElement ? event.target.dataset.handle : undefined;
     if (handle && active?.kind === "image")
       startTransform(event, active, HANDLES[Number(handle)].handle);
+    else if (handle && active?.kind === "text")
+      startTextSize(event, active, HANDLES[Number(handle)].handle);
     else if (tool === "select") {
       if (active?.kind === "image" && object?.id === active.id) startMove(event, active);
       else if (tools.selection && isInside(tools.selection, x, y)) {
@@ -429,10 +493,10 @@ export const DrawSurface = ({
     if (!step || !active || !(tool === "move" || tools.piece)) return;
     event.preventDefault();
     event.stopPropagation();
-    const by = event.shiftKey ? 0.05 : 0.01;
+    const by = Math.max(1, Math.round(grid[0] * (event.shiftKey ? 0.05 : 0.01)));
     tools.change(active.id, {
-      x: round(active.x + step[0] * by),
-      y: round(active.y + step[1] * by * aspect),
+      x: Math.round(active.x * grid[0] + step[0] * by) / grid[0],
+      y: Math.round(active.y * grid[1] + step[1] * by) / grid[1],
     });
   };
 
@@ -504,16 +568,14 @@ export const DrawSurface = ({
             ...(active?.kind === "image" && active.turn ? { rotate: `${active.turn}rad` } : {}),
           }}
         >
-          {active?.kind === "image"
-            ? HANDLES.map(({ handle, x, y }, index) => (
-                <i
-                  key={`${x} ${y}`}
-                  data-handle={index}
-                  data-turn={handle === "turn"}
-                  style={{ left: x, top: y }}
-                />
-              ))
-            : null}
+          {(active?.kind === "image" ? HANDLES : CORNERS).map(({ handle, x, y }, index) => (
+            <i
+              key={`${x} ${y}`}
+              data-handle={index}
+              data-turn={handle === "turn"}
+              style={{ left: x, top: y }}
+            />
+          ))}
         </span>
       ) : null}
       {paints ? (

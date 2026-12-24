@@ -4,6 +4,7 @@ import type { Finish, Shape } from "utils/bling";
 import { findFilter } from "components/ChainList/randomLook";
 import { MAX_CHAIN_LENGTH } from "reducers/filters";
 import type { Tip } from "utils/brushes";
+import type { Pattern } from "utils/ditherPattern";
 import { addLayerImage, layerImage } from "utils/layerImages";
 import { cutStroke, pieceOf, settle } from "utils/selection";
 import { makeBling } from "./makeBling";
@@ -30,6 +31,8 @@ export type SelectShape = "box" | "lasso";
 /** The brush: its shape, and what the shape can be told. */
 export type Brush = { tip: Tip; opacity: number; load: number; mix: number; density: number };
 export type EraserTip = "round" | "soft" | "square" | "pixel";
+/** Null colors every pixel. */
+export type PencilPattern = Pattern | null;
 export type Mirror = { across: boolean; down: boolean };
 
 /** Up to this wide, a picture is taken for pixel art. */
@@ -59,6 +62,41 @@ type Target = PaintLayer | AreaLayer;
 
 /** Easy to see on most pictures. It is there to be replaced. */
 const FIRST_FILTER = "Pixelate";
+
+/** The colors of the chosen filter, or else of the last one that has a few. */
+const paletteOf = (
+  chain: { enabled: boolean; filter: { options?: Record<string, unknown> | undefined } }[],
+  activeIndex: number,
+): string[] => {
+  const colorsOf = (index: number): string[] => {
+    const entry = chain[index];
+    if (!entry?.enabled) return [];
+    const { palette } = (entry.filter.options ?? {}) as {
+      palette?: { options?: { colors?: unknown } };
+    };
+    const colors = palette?.options?.colors;
+    if (!Array.isArray(colors)) return [];
+    return colors.flatMap((one) =>
+      Array.isArray(one) && one.length >= 3
+        ? [
+            `#${one
+              .slice(0, 3)
+              .map((part) =>
+                Math.min(255, Math.max(0, Math.round(Number(part) || 0)))
+                  .toString(16)
+                  .padStart(2, "0"),
+              )
+              .join("")}`,
+          ]
+        : [],
+    );
+  };
+  for (const index of [activeIndex, ...chain.map((_, at) => chain.length - 1 - at)]) {
+    const colors = colorsOf(index);
+    if (colors.length > 0) return [...new Set(colors)].slice(0, 64);
+  }
+  return [];
+};
 
 const newPaint = (strokes: Stroke[]): PaintLayer => ({
   id: crypto.randomUUID(),
@@ -92,6 +130,9 @@ export const useLayerTools = (
     density: 0.5,
   });
   const [eraserTip, setEraserTip] = useState<EraserTip>("round");
+  const [pattern, setPattern] = useState<PencilPattern>(null);
+  /** How many of the pixels a pattern colors. */
+  const [shade, setShade] = useState(0.5);
   const [mirror, setMirror] = useState<Mirror>({ across: false, down: false });
   const [size, setSize] =
     tool === "sticker"
@@ -164,6 +205,7 @@ export const useLayerTools = (
   layersRef.current = layers;
   const setLayersRef = useRef(setLayers);
   setLayersRef.current = setLayers;
+  const palette = useMemo(() => paletteOf(chain, activeIndex), [chain, activeIndex]);
   const pictureWidth = picture?.width ?? 1;
   const pictureHeight = picture?.height ?? 1;
 
@@ -316,6 +358,12 @@ export const useLayerTools = (
       changeBrush: (next: Partial<Brush>) => setBrush((now) => ({ ...now, ...next })),
       eraserTip,
       setEraserTip,
+      pattern,
+      setPattern,
+      shade,
+      setShade,
+      /** Of the filters, to paint in the same ones. */
+      palette,
       mirror,
       setMirror,
       /** One step larger or smaller. */
@@ -459,6 +507,9 @@ export const useLayerTools = (
     pixels,
     brush,
     eraserTip,
+    pattern,
+    shade,
+    palette,
     mirror,
     pictureWidth,
     pictureHeight,

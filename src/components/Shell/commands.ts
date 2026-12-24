@@ -688,6 +688,18 @@ export const useCommands = (shell: Shell): Command[] => {
       run: tools.deletePiece,
     },
     {
+      id: "dither-brush",
+      group: "Edit",
+      searchOnly: true,
+      label: "Dither brush",
+      keywords: "pencil pattern bayer dots lines shade paint",
+      disabled: !state.inputImage || canvas.fullscreen,
+      run: () => {
+        tools.take("pencil");
+        tools.setPattern(tools.pattern ?? "bayer");
+      },
+    },
+    {
       id: "brush-smaller",
       group: "Edit",
       searchOnly: true,

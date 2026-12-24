@@ -182,7 +182,9 @@ export const ariaKeys = (id: string) =>
 export const findShortcut = (combo: string) => ALL.find(({ id }) => keysOf(id).includes(combo));
 
 /** Why a combination cannot be used, or null if it can. */
-export const refusalOf = (combo: string) => {
+export const refusalOf = (combo: string, id?: string) => {
+  // Fields and lists take these first, so a command may have the ones it came with.
+  if (id && byId.get(id)?.keys.includes(combo)) return null;
   if (FOCUS_KEYS.test(combo)) return "That key is needed to move around the page";
   if (TAKEN.includes(combo)) return "The browser keeps that one for itself";
   if (TEXT_KEYS.includes(combo)) return "That one is needed for text";

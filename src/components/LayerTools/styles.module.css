@@ -268,6 +268,27 @@
   box-shadow: inset 0 0 0 1px var(--ui-fg);
 }
 
+.palette {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(24px, 1fr));
+  max-height: 98px;
+  margin: 8px 8px 4px;
+  overflow: hidden auto;
+}
+
+.palette button {
+  height: 24px;
+  transition: scale var(--ui-bounce);
+}
+
+.palette button:is(:hover, [aria-pressed="true"]) {
+  position: relative;
+  outline: 2px solid var(--ui-fg);
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 4px var(--ui-raised);
+  scale: 1.12;
+}
+
 .finishes {
   display: flex;
   gap: 4px;
@@ -451,9 +472,22 @@
   cursor: nesw-resize;
 }
 
+.chosen i:is([data-handle="4"], [data-handle="6"]) {
+  cursor: ns-resize;
+}
+
+.chosen i:is([data-handle="5"], [data-handle="7"]) {
+  cursor: ew-resize;
+}
+
 .chosen i[data-turn="true"] {
   border-radius: 50%;
   cursor: grab;
+}
+
+/* On a small piece they lie over each other, and a corner can do more. */
+.chosen i:nth-child(-n + 4) {
+  z-index: 1;
 }
 
 .chosen i:hover {

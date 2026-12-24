@@ -43,7 +43,7 @@ export const ShortcutsDialog = ({ onClose }: { onClose: () => void }) => {
       }
       const combo = comboOf(event);
       if (!combo) return;
-      const refusal = refusalOf(combo);
+      const refusal = refusalOf(combo, waiting);
       if (refusal) {
         setMessage(`${comboLabel(combo)}: ${refusal}`);
         return;

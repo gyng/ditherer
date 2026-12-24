@@ -3,6 +3,7 @@ import { Field, Switch } from "@src/ui";
 import { RangeControl } from "@src/ui/controls/RangeControl";
 import { hasMotion, springEasing } from "@src/ui/spring";
 import { TIPS, type Tip } from "utils/brushes";
+import { PATTERNS, type Pattern } from "utils/ditherPattern";
 import { drawLayers, type Stroke } from "utils/layers";
 import type { EraserTip, LayerTools } from "./useLayerTools";
 import s from "./styles.module.css";
@@ -58,6 +59,9 @@ const ERASER_TIPS: { value: EraserTip; label: string; tip: Tip }[] = [
   { value: "square", label: "Square", tip: "square" },
   { value: "pixel", label: "Pixels", tip: "square" },
 ];
+
+/** As wide and high in pixels as a sample looks. */
+const SAMPLE_GRID: [number, number] = [32, 14];
 
 const percent = (value: number) => Math.round(value * 100);
 
@@ -115,6 +119,43 @@ export const BrushSettings = ({ tools }: { tools: LayerTools }) => {
             </button>
           ))}
         </div>
+      ) : null}
+      {tool === "pencil" ? (
+        <>
+          <div className={s.tips} role="group" aria-label="Pattern">
+            {[null, ...(Object.keys(PATTERNS) as Pattern[])].map((pattern) => (
+              <button
+                key={pattern}
+                type="button"
+                className={s.tip}
+                aria-pressed={tools.pattern === pattern}
+                onClick={() => tools.setPattern(pattern)}
+              >
+                <Sample
+                  stroke={{
+                    kind: "pencil",
+                    color: ink,
+                    size: 6 / SAMPLE_GRID[0],
+                    grid: SAMPLE_GRID,
+                    ...(pattern ? { dither: { pattern, amount: tools.shade } } : {}),
+                  }}
+                />
+                {pattern ? PATTERNS[pattern].label : "Solid"}
+              </button>
+            ))}
+          </div>
+          {tools.pattern ? (
+            <Field label="Shade" hint="How many of the pixels are colored">
+              <RangeControl
+                label="Shade"
+                value={percent(tools.shade)}
+                min={3}
+                max={100}
+                onChange={(next) => tools.setShade(next / 100)}
+              />
+            </Field>
+          ) : null}
+        </>
       ) : null}
       {tool === "brush" ? (
         <Sample

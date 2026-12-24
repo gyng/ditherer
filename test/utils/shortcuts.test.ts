@@ -26,9 +26,12 @@ describe("shortcuts", () => {
   });
 
   it("has no combination twice, and none that cannot be used", () => {
-    const keys = SHORTCUT_GROUPS.flatMap(({ shortcuts }) => shortcuts.flatMap((one) => one.keys));
+    const all = SHORTCUT_GROUPS.flatMap(({ shortcuts }) => shortcuts);
+    const keys = all.flatMap((one) => one.keys);
     expect(new Set(keys).size).toBe(keys.length);
-    expect(keys.filter((key) => refusalOf(key))).toEqual([]);
+    for (const { id, keys: own } of all)
+      expect(own.filter((key) => refusalOf(key, id))).toEqual([]);
+    expect(refusalOf("Delete", "tool-brush")).toBeTruthy();
   });
 
   it("takes a combination from the command that had it, and gives all back on reset", () => {

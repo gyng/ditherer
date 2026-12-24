@@ -199,6 +199,8 @@ export const LayerTools = ({ tools }: { tools: Tools }) => {
   useShortcuts();
   const toggleRef = useRef<HTMLButtonElement>(null);
   const [sizing, setSizing] = useState(false);
+  // The tools lie across the picture there, and there is no room beside them.
+  const across = window.matchMedia?.("(max-width: 960px)").matches ?? false;
   const sizeLabel = tool === "sticker" ? "Sticker size" : "Brush settings";
   const wasOpenRef = useRef(open);
   useEffect(() => {
@@ -249,7 +251,7 @@ export const LayerTools = ({ tools }: { tools: Tools }) => {
             ))}
             <Popover
               label="Color"
-              side="right"
+              side={across ? "bottom" : "right"}
               trigger={
                 <button
                   type="button"
@@ -262,6 +264,20 @@ export const LayerTools = ({ tools }: { tools: Tools }) => {
               }
             >
               <PickColor label="Color" hex={color} onChange={tools.setColor} />
+              {tools.palette.length > 0 ? (
+                <div className={s.palette} role="group" aria-label="Colors of the filter">
+                  {tools.palette.map((one) => (
+                    <button
+                      key={one}
+                      type="button"
+                      aria-label={one}
+                      aria-pressed={one === color.toLowerCase()}
+                      style={{ background: one }}
+                      onClick={() => tools.setColor(one)}
+                    />
+                  ))}
+                </div>
+              ) : null}
               <div className={s.finishes} role="group" aria-label="Finish">
                 {FINISHES.map(({ value, label }) => (
                   <button
@@ -278,7 +294,7 @@ export const LayerTools = ({ tools }: { tools: Tools }) => {
             </Popover>
             <Popover
               label={sizeLabel}
-              side="right"
+              side={across ? "bottom" : "right"}
               open={sizing}
               onOpenChange={setSizing}
               trigger={
