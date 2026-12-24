@@ -225,7 +225,7 @@ const Showcase = () => {
             </Button>
           }
         >
-          <p>Escape, Close or a click outside dismisses it.</p>
+          <p>Escape or Close dismisses it. A click outside does too, unless it is docked.</p>
         </Dialog>
       ) : null}
     </main>

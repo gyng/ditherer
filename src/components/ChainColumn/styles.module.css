@@ -279,6 +279,18 @@
   color: var(--ui-mute);
 }
 
+/* Hovering the name shows it. Screen readers still find it here. */
+@media (hover: hover) {
+  .description {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
 .preview {
   display: block;
   max-width: 100%;
