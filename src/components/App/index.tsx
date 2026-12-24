@@ -230,6 +230,35 @@ const App = () => {
     applyTheme(theme);
   }, []);
 
+  const undoRef = useRef({ canUndo, restoreHistory });
+  undoRef.current = { canUndo, restoreHistory };
+
+  const waitForResult = useCallback(
+    (previous: typeof state) =>
+      new Promise<boolean>((resolve) => {
+        const started = performance.now();
+        let asked = false;
+        const check = () => {
+          const { state: current } = latestRef.current;
+          const changed = current.chain !== previous.chain;
+          if (changed && current.outputChain === current.chain) {
+            requestAnimationFrame(() => resolve(true));
+            return;
+          }
+          const waited = performance.now() - started;
+          // Undo can leave the filters as they were.
+          if (waited > (changed ? 15_000 : 1000)) return resolve(!changed);
+          if (changed && !asked) {
+            asked = true;
+            latestRef.current.actions.filterImageAsync(inputCanvasRef.current);
+          }
+          setTimeout(check, 16);
+        };
+        setTimeout(check, 16);
+      }),
+    [],
+  );
+
   // Register WebMCP tools once (current document API, with a legacy navigator fallback).
   // Tool handlers read latest app state/actions via refs.
   useEffect(() => {
@@ -239,12 +268,19 @@ const App = () => {
         getActions: () => latestRef.current.actions,
         getFilterList: () => latestRef.current.filterList,
         getOutputCanvas: () => outputCanvasRef.current,
+        getSource: () => latestRef.current.state.inputImage as CanvasImageSource | null,
+        waitForResult,
+        undo: () => {
+          if (!undoRef.current.canUndo) return false;
+          undoRef.current.restoreHistory(-1);
+          return true;
+        },
         holdQuality,
         waitForMediaReady: waitForWebMCPMediaReady,
       },
       { onStatus: setWebMCPStatus },
     );
-  }, [waitForWebMCPMediaReady, holdQuality]);
+  }, [waitForWebMCPMediaReady, waitForResult, holdQuality]);
 
   // Register input canvas with state
   useEffect(() => {

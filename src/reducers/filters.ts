@@ -100,11 +100,19 @@ const withKeyframes = (value: unknown, filter: FilterDefinition) => {
   return keys ? { keys } : {};
 };
 
-const makeChainEntry = (displayName: string, filter: FilterDefinition): ChainEntry => ({
+/** What an entry can start with besides its filter. */
+export type EntryStart = { enabled?: boolean; mix?: FilterMix | null };
+
+const makeChainEntry = (
+  displayName: string,
+  filter: FilterDefinition,
+  { enabled = true, mix }: EntryStart = {},
+): ChainEntry => ({
   id: crypto.randomUUID(),
   displayName,
   filter,
-  enabled: true,
+  enabled,
+  ...(mix && { mix }),
   audioMod: null,
 });
 
@@ -247,6 +255,8 @@ export const initialState = {
   outputFrameToken: 0,
   /** Whether a filter worked at less than was chosen for it, to keep up. */
   outputReduced: false,
+  /** The chain as it was when the result was made. */
+  outputChain: null as ChainEntry[] | null,
   outputTime: null as number | null,
   video: null as HTMLVideoElement | null,
   videoVolume: localStorage.getItem("ditherer-mute") === "1" ? 0 : 1,
@@ -383,6 +393,7 @@ type LoadStateAction = {
 type ChainMutationAction =
   | {
       type: typeof CHAIN_ADD;
+      start?: EntryStart;
       displayName: string;
       filter: FilterDefinition;
     }
@@ -421,6 +432,7 @@ type ChainMutationAction =
 
 type FilterSelectionAction = {
   type: typeof SELECT_FILTER;
+  start?: EntryStart;
   name: string;
   filter: FilterDefinition | { filter: FilterDefinition };
 };
@@ -462,6 +474,7 @@ type ImageAction =
       passTime?: number | null;
       stepTimes?: StepTime[] | null;
       reduced?: boolean;
+      chain?: ChainEntry[];
     };
 
 type ScalarStateAction =
@@ -646,7 +659,7 @@ const filterReducer = (
     // --- Chain actions ---
     case CHAIN_ADD: {
       if (state.chain.length >= MAX_CHAIN_LENGTH) return state;
-      const entry = makeChainEntry(action.displayName, action.filter);
+      const entry = makeChainEntry(action.displayName, action.filter, action.start);
       const chain = [...state.chain, entry];
       return withSelected({
         ...state,
@@ -768,7 +781,7 @@ const filterReducer = (
     case SELECT_FILTER: {
       // action.filter may be a FilterObject directly or a wrapper { filter: FilterObject }
       const filterObj = "func" in action.filter ? action.filter : action.filter.filter;
-      const entry = makeChainEntry(action.name, filterObj);
+      const entry = makeChainEntry(action.name, filterObj, action.start);
       return withSelected({
         ...state,
         chain: [entry],
@@ -918,6 +931,7 @@ const filterReducer = (
         outputFrameToken: action.frameToken ?? state.outputFrameToken,
         outputTime: action.time ?? state.outputTime,
         outputReduced: action.reduced ?? false,
+        outputChain: action.chain ?? null,
         frameTime: action.frameTime ?? state.frameTime,
         passTime: action.passTime ?? state.passTime,
         stepTimes: action.stepTimes ?? state.stepTimes,

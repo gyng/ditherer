@@ -1,4 +1,9 @@
-import { getFilterHistory, hasTemporalBehavior } from "@gyng/ditherer-filters";
+import {
+  getFilterHistory,
+  hasTemporalBehavior,
+  mixWithInput,
+  type FilterMix,
+} from "@gyng/ditherer-filters";
 import type { FilterDefinition, FilterFunction, FilterOptionValues } from "@gyng/ditherer-filters";
 import { createFilterWorker, USE_WORKER } from "@gyng/ditherer-filters/client";
 import { serializeOptions } from "./serializeOptions";
@@ -11,6 +16,7 @@ export type PreviewRunStep = {
   name: string;
   filter: FilterDefinition;
   options: FilterOptionValues;
+  mix?: FilterMix | null;
 };
 
 type StepHistory = {
@@ -44,7 +50,7 @@ const updateEma = (previous: Float32Array | undefined, pixels: Uint8ClampedArray
 };
 
 const runHere = ({ input, steps, history, frameIndex, isAnimating, hasVideoInput }: PreviewFrame) =>
-  steps.reduce((current, { filter, options }, index) => {
+  steps.reduce((current, { filter, options, mix }, index) => {
     const pixels = hasTemporalBehavior({ filter } as never) ? readPixels(current) : undefined;
     const previous = history.get(index);
     const output = (filter.func as FilterFunction)(
@@ -69,7 +75,7 @@ const runHere = ({ input, steps, history, frameIndex, isAnimating, hasVideoInput
         ema: updateEma(previous?.ema, pixels),
       });
     }
-    return output;
+    return mixWithInput(current, output, mix ?? null) as HTMLCanvasElement;
   }, input);
 
 // Apart from the worker that draws the picture, which previews must not hold up.
@@ -110,11 +116,12 @@ const runInWorker = async ({
       imageData,
       width: input.width,
       height: input.height,
-      chain: steps.map(({ name, filter, options }, index) => ({
+      chain: steps.map(({ name, filter, options, mix }, index) => ({
         id: String(index),
         filterName: filter.name,
         displayName: name,
         options: serializeOptions(options),
+        ...(mix && { mix }),
       })),
       frameIndex,
       isAnimating,

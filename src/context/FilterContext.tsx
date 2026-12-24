@@ -1101,6 +1101,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     frameToken: number,
     sourceTime: number,
     reduced: boolean,
+    chain: ChainEntry[],
   ) => {
     frameCountRef.current += 1;
     filteringRef.current = false;
@@ -1113,6 +1114,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       passTime: performance.now() - passStartedRef.current,
       stepTimes,
       reduced,
+      chain,
     });
     if (pendingFilterRef.current) {
       pendingFilterRef.current = false;
@@ -1399,6 +1401,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
               sourceFrameToken,
               sourceTime,
               reduced,
+              curState.chain,
             );
           } finally {
             if (!transactionCommitted) {
@@ -1442,6 +1445,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
             sourceFrameToken,
             sourceTime,
             reduced,
+            curState.chain,
           );
         })
         .catch((fallbackError) => {
@@ -1486,6 +1490,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
             sourceFrameToken,
             sourceTime,
             reduced,
+            curState.chain,
           );
         } catch (error) {
           releasePreprocessingCanvas();
@@ -1821,7 +1826,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
         dispatch,
       });
     },
-    selectFilter: (name, filter) => {
+    selectFilter: (name, filter, start = {}) => {
       invalidateProcessingGeneration();
       stopAnimLoop();
       prevOutputMapRef.current.clear();
@@ -1829,7 +1834,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       emaMapRef.current.clear();
       clearMotionVectorsState();
       clearCachedOutputs();
-      dispatch({ type: "SELECT_FILTER", name, filter });
+      dispatch({ type: "SELECT_FILTER", name, filter, start });
       maybeStopAutoAnimLoop();
     },
     setConvertGrayscale: (value: boolean) => {
@@ -1951,10 +1956,10 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       dispatch({ type: "DELETE_CURRENT_COLOR_PALETTE", name });
     },
     // Chain actions
-    chainAdd: (displayName: string, filter) => {
+    chainAdd: (displayName: string, filter, start = {}) => {
       invalidateProcessingGeneration();
       clearMotionVectorsState();
-      dispatch({ type: "CHAIN_ADD", displayName, filter });
+      dispatch({ type: "CHAIN_ADD", displayName, filter, start });
       // Filters with `autoAnimate: true` in their metadata (e.g., CRT
       // Degauss) kick off the animation loop on add so the user doesn't
       // have to hunt for a Play/Stop control. Skip if a loop is already

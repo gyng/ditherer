@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { filterList, paletteList } from "@gyng/ditherer-filters";
 import { CHAIN_PRESETS } from "components/ChainList/presets";
-import { getWebMCPAvailability, setupWebMCP, type WebMCPStatus } from "../src/webmcp";
+import {
+  getWebMCPAvailability,
+  setupWebMCP,
+  WEBMCP_TOOL_COUNT,
+  type WebMCPStatus,
+} from "../src/webmcp";
 
 type Tool = { name: string; execute: (args?: unknown) => unknown | Promise<unknown> };
 
@@ -73,6 +79,8 @@ const makeHarness = async () => {
     selectFilter: vi.fn(),
     chainAdd: vi.fn(),
     setFilterOption: vi.fn(),
+    chainToggle: vi.fn(),
+    chainSetMix: vi.fn(),
     loadMediaAsync: vi.fn().mockResolvedValue(undefined),
   };
   const waitForMediaReady = vi.fn().mockResolvedValue(undefined);
@@ -92,6 +100,8 @@ const makeHarness = async () => {
   const canvas = document.createElement("canvas");
   canvas.width = 4;
   canvas.height = 3;
+  const source: { current: HTMLCanvasElement | null } = { current: null };
+  const undo = vi.fn(() => true);
   let resolveReady!: () => void;
   const ready = new Promise<void>((resolve) => {
     resolveReady = resolve;
@@ -102,6 +112,9 @@ const makeHarness = async () => {
       getActions: () => actions as never,
       getFilterList: () => filterList as never,
       getOutputCanvas: () => canvas,
+      getSource: () => source.current,
+      waitForResult: async () => true,
+      undo,
       waitForMediaReady,
     },
     {
@@ -111,8 +124,13 @@ const makeHarness = async () => {
     },
   );
   await ready;
-  const execute = (name: string, args?: unknown) =>
-    registered.get(`ditherer.${name}`)!.execute(args);
+  // A failure is returned, as Chrome does not pass on what a thrown error says.
+  const execute = async (name: string, args?: unknown) => {
+    const value = await registered.get(`ditherer.${name}`)!.execute(args);
+    const { error } = (value ?? {}) as { error?: string };
+    if (error) throw new Error(error);
+    return value;
+  };
   return {
     registered,
     unregisterTool,
@@ -121,6 +139,8 @@ const makeHarness = async () => {
     state,
     filterList,
     canvas,
+    source,
+    undo,
     cleanup,
     execute,
   };
@@ -161,12 +181,13 @@ describe("WebMCP tool contracts", () => {
 
   it("registers, filters read models, and unregisters every tool", async () => {
     const harness = await makeHarness();
-    expect(harness.registered.size).toBe(8);
+    expect(harness.registered.size).toBe(WEBMCP_TOOL_COUNT);
     await expect(
       harness.execute("listFilters", { category: " color ", query: "first" }),
     ).resolves.toEqual({
       count: 1,
       filters: [{ name: "Alpha", category: "Color", description: "First filter" }],
+      categories: ["Color", "Geometry"],
     });
     await expect(harness.execute("listFilters", { query: "missing" })).resolves.toMatchObject({
       count: 0,
@@ -177,88 +198,146 @@ describe("WebMCP tool contracts", () => {
     await expect(
       harness.execute("listPresets", { query: CHAIN_PRESETS[0].name }),
     ).resolves.toMatchObject({ count: 1 });
-    const chain = (await harness.execute("getCurrentChain")) as {
-      activeIndex: number;
-      chain: Array<{ displayName: string; enabled: boolean; options: Record<string, unknown> }>;
-    };
-    expect(chain).toMatchObject({
-      activeIndex: 0,
-      chain: [{ displayName: "Alpha", enabled: true }],
+    await expect(harness.execute("listFilters", { limit: 1 })).resolves.toMatchObject({
+      count: 2,
+      filters: [{ name: "Alpha" }],
     });
-    expect(chain.chain[0].options.palette).toEqual({ name: "nearest", options: { levels: 2 } });
+    await expect(harness.execute("describeFilter", { name: "alpha" })).resolves.toMatchObject({
+      name: "Alpha",
+      options: { amount: { range: [0, 10], default: 1 } },
+    });
+    await expect(harness.execute("describeFilter", { name: "Alph" })).rejects.toThrow(
+      "Did you mean Alpha?",
+    );
+    await expect(harness.execute("getCurrentChain")).resolves.toMatchObject({
+      source: null,
+      chain: [
+        {
+          name: "Alpha",
+          enabled: true,
+          strength: 100,
+          options: { palette: { name: "nearest", options: { levels: 2 } } },
+        },
+      ],
+    });
 
     harness.cleanup();
-    expect(harness.unregisterTool).toHaveBeenCalledTimes(8);
+    expect(harness.unregisterTool).toHaveBeenCalledTimes(WEBMCP_TOOL_COUNT);
   });
 
-  it("validates option mutation and applies valid changes", async () => {
+  it("checks every option before changing any", async () => {
     const harness = await makeHarness();
-    await expect(
-      harness.execute("setFilterOption", { index: -1, optionName: "amount", value: 2 }),
-    ).rejects.toThrow("non-negative integer");
-    await expect(harness.execute("setFilterOption", { index: 0, value: 2 })).rejects.toThrow(
-      "optionName is required",
-    );
-    await expect(
-      harness.execute("setFilterOption", { index: 9, optionName: "amount", value: 2 }),
-    ).rejects.toThrow("No chain entry");
-    await expect(
-      harness.execute("setFilterOption", { index: 0, optionName: "missing", value: 2 }),
-    ).rejects.toThrow("Unknown option");
-    await expect(
-      harness.execute("setFilterOption", { index: 0, optionName: "amount", value: 20 }),
-    ).rejects.toThrow("between 0 and 10");
-    await expect(
-      harness.execute("setFilterOption", { index: 0, optionName: "enabled", value: "yes" }),
-    ).rejects.toThrow("must be a boolean");
-    await expect(
-      harness.execute("setFilterOption", { index: 0, optionName: "amount", value: Number.NaN }),
-    ).rejects.toThrow("finite number");
-    await expect(
-      harness.execute("setFilterOption", { index: 0, optionName: "mode", value: "missing" }),
-    ).rejects.toThrow("must be one of");
-    await expect(
-      harness.execute("setFilterOption", { index: 0, optionName: "label", value: 1 }),
-    ).rejects.toThrow("must be a string");
-    await expect(
-      harness.execute("setFilterOption", { index: 0, optionName: "color", value: {} }),
-    ).rejects.toThrow("must be a color");
-    await expect(
-      harness.execute("setFilterOption", { index: 0, optionName: "colors", value: ["red"] }),
-    ).rejects.toThrow("array of color arrays");
-    await expect(
-      harness.execute("setFilterOption", { index: 0, optionName: "palette", value: [] }),
-    ).rejects.toThrow("palette object");
-    await expect(
-      harness.execute("setFilterOption", { index: 0, optionName: "run", value: true }),
-    ).rejects.toThrow("not directly editable");
-    await expect(
-      harness.execute("setFilterOption", { index: 0, optionName: "preview", value: true }),
-    ).rejects.toThrow("not directly editable");
-    await expect(
-      harness.execute("setFilterOption", { index: 0, optionName: "amount", value: 2 }),
-    ).resolves.toMatchObject({ ok: true, value: 2 });
-    for (const [optionName, value] of [
-      ["enabled", false],
-      ["mode", "b"],
-      ["label", "changed"],
-      ["code", "changed"],
-      ["curve", "0,0"],
-      ["color", [1, 2, 3]],
-      ["colors", [[1, 2, 3, 255]]],
-      ["palette", { name: "Other" }],
+    const update = (options: unknown, rest = {}) =>
+      harness.execute("updateFilter", { index: 0, options, ...rest });
+    await expect(harness.execute("updateFilter", { index: 9 })).rejects.toThrow("The chain has 1");
+    await expect(harness.execute("updateFilter")).rejects.toThrow("No filter at index");
+    await expect(update([])).rejects.toThrow("must be an object");
+    await expect(update({}, { strength: 101 })).rejects.toThrow("between 0 and 100");
+    for (const [options, message] of [
+      [{ amount: 2, missing: 2 }, "Available options"],
+      [{ amount: 20 }, "between 0 and 10"],
+      [{ amount: Number.NaN }, "finite number"],
+      [{ enabled: "yes" }, "must be a boolean"],
+      [{ mode: "missing" }, "must be one of"],
+      [{ label: 1 }, "must be a string"],
+      [{ color: "teal" }, "must be a color"],
+      [{ color: [1, 2] }, "must be a color"],
+      [{ colors: ["red"] }, "array of color arrays"],
+      [{ palette: [] }, "palette object"],
+      [{ palette: { name: "Other" } }, "must name one of these palettes"],
+      [{ run: true }, "not directly editable"],
+      [{ preview: true }, "not directly editable"],
     ] as const) {
-      await expect(
-        harness.execute("setFilterOption", { index: 0, optionName, value }),
-      ).resolves.toMatchObject({ ok: true, optionName, value });
+      await expect(update(options)).rejects.toThrow(message);
     }
-    expect(harness.actions.setFilterOption).toHaveBeenCalledWith("amount", 2, 0);
+    expect(harness.actions.setFilterOption).not.toHaveBeenCalled();
+  });
+
+  it("changes several options, the switch and the strength at once", async () => {
+    const harness = await makeHarness();
+    const name = paletteList[0].palette.name;
+    await expect(
+      harness.execute("updateFilter", {
+        index: 0,
+        options: { amount: 2, mode: "b", color: "#f80", palette: { name, options: { levels: 4 } } },
+        enabled: false,
+        strength: 40,
+      }),
+    ).resolves.toEqual({
+      name: "Alpha",
+      changed: ["amount", "mode", "color", "palette"],
+      rendered: true,
+    });
+    const { setFilterOption, chainToggle, chainSetMix } = harness.actions;
+    expect(setFilterOption).toHaveBeenCalledWith("amount", 2, 0);
+    expect(setFilterOption).toHaveBeenCalledWith("color", [255, 136, 0], 0);
+    // The filter also needs the palette's functions, which an agent cannot send.
+    expect(setFilterOption).toHaveBeenCalledWith(
+      "palette",
+      expect.objectContaining({
+        getColor: expect.any(Function),
+        options: expect.objectContaining({ levels: 4 }),
+      }),
+      0,
+    );
+    expect(chainToggle).toHaveBeenCalledWith("one");
+    expect(chainSetMix).toHaveBeenCalledWith("one", { strength: 0.4 });
+
+    chainToggle.mockClear();
+    await harness.execute("updateFilter", { index: 0, enabled: true, strength: 100 });
+    expect(chainToggle).not.toHaveBeenCalled();
+    expect(chainSetMix).toHaveBeenLastCalledWith("one", null);
+  });
+
+  it("sets a whole chain, or nothing if any of it is wrong", async () => {
+    const harness = await makeHarness();
+    const { selectFilter, chainAdd } = harness.actions;
+    for (const args of [
+      {},
+      { preset: "x", filters: [] },
+      { filters: [] },
+      { filters: Array(17).fill({ name: "Alpha" }) },
+      { filters: [{ name: "Alpha" }, { name: "Nope" }] },
+      { filters: [{ name: "Alpha" }, { name: "Beta", options: { amount: 99 } }] },
+    ]) {
+      await expect(harness.execute("setChain", args)).rejects.toThrow();
+    }
+    expect(selectFilter).not.toHaveBeenCalled();
+
+    await expect(
+      harness.execute("setChain", {
+        filters: [
+          { name: "alpha", options: { amount: 3 } },
+          { name: "Beta", enabled: false, strength: 25 },
+        ],
+      }),
+    ).resolves.toEqual({ filters: ["Alpha", "Beta"], rendered: true });
+    expect(selectFilter.mock.calls[0][1].options).toMatchObject({ amount: 3, mode: "a" });
+    // All at once, so that it is one undo step.
+    expect(chainAdd).toHaveBeenCalledWith("Beta", expect.anything(), {
+      enabled: false,
+      mix: { strength: 0.25 },
+    });
+  });
+
+  it("previews without changing the editor, and undoes changes", async () => {
+    const harness = await makeHarness();
+    await expect(harness.execute("preview")).rejects.toThrow("Use loadMedia first");
+    harness.source.current = harness.canvas;
+    await expect(harness.execute("preview", { size: 5000 })).rejects.toThrow("size must be");
+    await expect(
+      harness.execute("preview", { filters: [{ name: "Beta" }], size: 64 }),
+    ).resolves.toMatchObject({ width: 4, height: 3, dataUrl: expect.any(String) });
+    expect(harness.actions.selectFilter).not.toHaveBeenCalled();
+
+    await expect(harness.execute("undo")).resolves.toMatchObject({ rendered: true });
+    harness.undo.mockReturnValue(false);
+    await expect(harness.execute("undo")).rejects.toThrow("nothing to undo");
   });
 
   it("rejects invalid presets/media and loads a data URL with state defaults", async () => {
     const harness = await makeHarness();
-    await expect(harness.execute("applyPreset", {})).rejects.toThrow("required");
-    await expect(harness.execute("applyPreset", { name: "missing" })).rejects.toThrow("not found");
+    await expect(harness.execute("setChain", { preset: "missing" })).rejects.toThrow("not found");
     await expect(harness.execute("loadMedia", {})).rejects.toThrow("Provide exactly one");
     await expect(harness.execute("loadMedia", { dataUrl: "invalid" })).rejects.toThrow(
       "Invalid dataUrl",
@@ -414,7 +493,8 @@ describe("WebMCP tool contracts", () => {
       dataUrl: expect.stringMatching(/^data:video\/mp4/),
     });
     expect(captureStream).toHaveBeenCalledWith(13);
-    expect(requestFrame).toHaveBeenCalledTimes(2);
+    // A still picture has to be sent over and over.
+    expect(requestFrame.mock.calls.length).toBeGreaterThan(100);
     expect(stop).toHaveBeenCalledOnce();
     expect(click).toHaveBeenCalledOnce();
     expect(createUrl).toHaveBeenCalledOnce();
@@ -443,7 +523,7 @@ describe("WebMCP tool contracts", () => {
       },
     });
     expect(() => setupWebMCP({} as never)()).not.toThrow();
-    expect(warn).toHaveBeenCalledTimes(8);
+    expect(warn).toHaveBeenCalledTimes(WEBMCP_TOOL_COUNT);
   });
 
   it("prefers the current document API, awaits registration, reports status, and aborts cleanup", async () => {
@@ -483,19 +563,20 @@ describe("WebMCP tool contracts", () => {
             { displayName: "Alpha", category: "Color", description: "First", filter: noopFilter },
           ] as never,
         getOutputCanvas: () => canvas,
+        getSource: () => null,
       },
       { onStatus: (status) => statuses.push(status) },
     );
 
-    await vi.waitFor(() => expect(registered.size).toBe(8));
+    await vi.waitFor(() => expect(registered.size).toBe(WEBMCP_TOOL_COUNT));
     expect(legacyRegister).not.toHaveBeenCalled();
     expect(statuses.at(-1)).toMatchObject({
       phase: "ready",
       api: "document",
-      registered: 8,
-      total: 8,
+      registered: WEBMCP_TOOL_COUNT,
+      total: WEBMCP_TOOL_COUNT,
     });
-    expect(signals).toHaveLength(8);
+    expect(signals).toHaveLength(WEBMCP_TOOL_COUNT);
     expect(signals.every((signal) => !signal.aborted)).toBe(true);
 
     cleanup();
@@ -521,12 +602,17 @@ describe("WebMCP tool contracts", () => {
         getActions: () => ({}) as never,
         getFilterList: () => [] as never,
         getOutputCanvas: () => null,
+        getSource: () => null,
       },
       { onStatus: (status) => statuses.push(status) },
     );
 
     await vi.waitFor(() => expect(statuses.at(-1)?.phase).toBe("partial"));
-    expect(statuses.at(-1)).toMatchObject({ api: "document", registered: 7, total: 8 });
+    expect(statuses.at(-1)).toMatchObject({
+      api: "document",
+      registered: WEBMCP_TOOL_COUNT - 1,
+      total: WEBMCP_TOOL_COUNT,
+    });
     expect(statuses.at(-1)?.error).toContain("ditherer.exportVideo: video tools blocked");
     expect(warn).toHaveBeenCalledOnce();
     cleanup();
@@ -549,113 +635,31 @@ describe("WebMCP tool contracts", () => {
         getActions: () => ({}) as never,
         getFilterList: () => [],
         getOutputCanvas: () => null,
+        getSource: () => null,
       },
       { onStatus: (status) => statuses.push(status) },
     );
 
     await vi.waitFor(() => expect(statuses.at(-1)?.phase).toBe("error"));
-    expect(statuses.at(-1)).toMatchObject({ registered: 0, total: 8, api: "document" });
+    expect(statuses.at(-1)).toMatchObject({
+      registered: 0,
+      total: WEBMCP_TOOL_COUNT,
+      api: "document",
+    });
     expect(statuses.at(-1)?.error).toContain("blocked");
     cleanup();
   });
 
-  it("applies complete and partially available presets without inventing missing stages", async () => {
+  it("can set every preset in the real catalog", async () => {
     const harness = await makeHarness();
-    const preset = CHAIN_PRESETS.find(
-      (candidate) =>
-        candidate.filters.length > 1 && candidate.filters.some((entry) => entry.options),
-    )!;
-    expect(preset).toBeTruthy();
-    harness.filterList.splice(
-      0,
-      harness.filterList.length,
-      ...(preset.filters.map((entry) => ({
-        displayName: entry.name,
-        category: preset.category,
-        description: "Preset stage",
-        filter: { ...noopFilter, name: entry.name },
-      })) as never),
-    );
-
-    await expect(harness.execute("applyPreset", { name: preset.name })).resolves.toMatchObject({
-      ok: true,
-      preset: preset.name,
-      filtersApplied: preset.filters.length,
-    });
-    expect(harness.actions.selectFilter).toHaveBeenCalledOnce();
-    expect(harness.actions.chainAdd).toHaveBeenCalledTimes(preset.filters.length - 1);
-
-    harness.actions.chainAdd.mockClear();
-    harness.filterList.splice(1, 1);
-    await expect(harness.execute("applyPreset", { name: preset.name })).resolves.toMatchObject({
-      ok: true,
-    });
-    expect(harness.actions.chainAdd).toHaveBeenCalledTimes(preset.filters.length - 2);
-  });
-
-  it("describes sparse chain metadata and validates malformed extension definitions defensively", async () => {
-    const harness = await makeHarness();
-    (harness.state as unknown as { chain: unknown[] }).chain = [
-      {
-        id: "sparse",
-        displayName: "Sparse extension",
-        enabled: false,
-        filter: {
-          name: "Sparse extension",
-          options: {
-            palette: { name: 17, options: null },
-            custom: { arbitrary: true },
-          },
-          optionTypes: {
-            palette: { type: "PALETTE" },
-            custom: { type: "EXTENSION_CONTROL" },
-            rangeWithoutBounds: { type: "RANGE" },
-            enumWithoutChoices: { type: "ENUM" },
-          },
-        },
-      },
-    ];
-
-    await expect(harness.execute("listFilters")).resolves.toMatchObject({ count: 2 });
-    await expect(harness.execute("listPresets")).resolves.toMatchObject({
-      count: CHAIN_PRESETS.length,
-    });
-    const chain = (await harness.execute("getCurrentChain")) as {
-      chain: Array<{ enabled: boolean; options: Record<string, unknown> }>;
-    };
-    expect(chain.chain[0]).toMatchObject({
-      enabled: false,
-      options: { palette: { name: "unknown", options: {} } },
-    });
-
-    await expect(
-      harness.execute("setFilterOption", {
-        index: 0,
-        optionName: "rangeWithoutBounds",
-        value: 1,
-      }),
-    ).resolves.toMatchObject({ ok: true });
-    await expect(
-      harness.execute("setFilterOption", {
-        index: 0,
-        optionName: "enumWithoutChoices",
-        value: "anything",
-      }),
-    ).rejects.toThrow("must be one of");
-    await expect(
-      harness.execute("setFilterOption", {
-        index: 0,
-        optionName: "custom",
-        value: { arbitrary: true },
-      }),
-    ).resolves.toMatchObject({ ok: true });
-    await expect(
-      harness.execute("setFilterOption", {
-        index: 0,
-        optionName: "missing",
-        value: 1,
-      }),
-    ).rejects.toThrow("Available options");
+    harness.filterList.splice(0, harness.filterList.length, ...(filterList as never[]));
+    for (const { name, filters } of CHAIN_PRESETS) {
+      harness.actions.selectFilter.mockClear();
+      await expect(harness.execute("setChain", { preset: name })).resolves.toMatchObject({
+        filters: filters.map((step) => step.name),
+      });
+      expect(harness.actions.selectFilter).toHaveBeenCalledOnce();
+    }
   });
 
   it("uses data-URL filename and MIME fallbacks when callers omit metadata", async () => {
@@ -691,6 +695,7 @@ describe("WebMCP tool contracts", () => {
         getActions: () => ({}) as never,
         getFilterList: () => [],
         getOutputCanvas: () => null,
+        getSource: () => null,
       },
       { onStatus: (status) => statuses.push(status) },
     );

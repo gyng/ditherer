@@ -1,161 +1,126 @@
 import { expect, type Page } from "@playwright/test";
-import { expectCommandValue, menu, openApp, runCommand, stepSettings, test } from "./app";
+import {
+  canvasPixels,
+  expectCommandValue,
+  expectSteps,
+  menu,
+  openApp,
+  result,
+  runCommand,
+  stepSettings,
+  test,
+} from "./app";
 
 test.skip(process.env.PLAYWRIGHT_WEBMCP !== "1", "Run with PLAYWRIGHT_WEBMCP=1 and Chrome 159+");
 
-const openReady = async (page: Page) => {
-  await openApp(page);
+const watchErrors = (page: Page) => {
+  const errors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  return errors;
+};
+
+const PIXEL =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL4WQAAAABJRU5ErkJggg==";
+
+const openReady = async (page: Page, media?: string) => {
+  await openApp(page, media);
   await expectCommandValue(page, "Settings", "WebMCP", "Ready");
 };
 
-test("discovers and drives Ditherer through the current WebMCP API", async ({ page }) => {
+/** Runs a tool as an agent does, through the browser. */
+const run = <T = Record<string, unknown>>(page: Page, tool: string, args = {}): Promise<T> =>
+  page.evaluate(
+    async ({ tool, args }) => {
+      const context = document.modelContext!;
+      const found = (await context.getTools!()).find(({ name }) => name === `ditherer.${tool}`);
+      if (!found) throw new Error(`Missing WebMCP tool: ${tool}`);
+      const value = await context.executeTool!(found, args as never);
+      return typeof value === "string" ? JSON.parse(value) : value;
+    },
+    { tool, args },
+  ) as Promise<T>;
+
+test("an agent finds, previews, sets, changes and undoes filters", async ({ page }) => {
+  const errors = watchErrors(page);
   await openReady(page);
+  const before = await canvasPixels(result(page));
 
-  const result = await page.evaluate(async () => {
-    const modelContext = document.modelContext;
-    if (!modelContext?.getTools || !modelContext.executeTool) {
-      throw new Error("Current document.modelContext discovery APIs are unavailable");
-    }
-    const tools = await modelContext.getTools();
-    const byName = (name: string) => {
-      const tool = tools.find((candidate) => candidate.name === name);
-      if (!tool) throw new Error(`Missing WebMCP tool: ${name}`);
-      return tool;
-    };
-    const parseResult = <T>(value: unknown): T =>
-      typeof value === "string" ? (JSON.parse(value) as T) : (value as T);
-
-    const filters = parseResult<{ filters: Array<{ name: string }> }>(
-      await modelContext.executeTool(byName("ditherer.listFilters"), { query: "Floyd-Steinberg" }),
-    );
-    const chainBefore = parseResult<{ chain: Array<{ options: Record<string, unknown> }> }>(
-      await modelContext.executeTool(byName("ditherer.getCurrentChain"), {}),
-    );
-    await modelContext.executeTool(byName("ditherer.setFilterOption"), {
-      index: 0,
-      optionName: "serpentine",
-      value: false,
-    });
-    const chainAfter = parseResult<{ chain: Array<{ options: Record<string, unknown> }> }>(
-      await modelContext.executeTool(byName("ditherer.getCurrentChain"), {}),
-    );
-
-    return {
-      names: tools.map((tool) => tool.name),
-      filterNames: filters.filters.map((filter) => filter.name),
-      serpentineBefore: chainBefore.chain[0]?.options.serpentine,
-      serpentineAfter: chainAfter.chain[0]?.options.serpentine,
-    };
+  const { filters } = await run<{ filters: { name: string }[] }>(page, "listFilters", {
+    query: "floyd steinberg",
   });
+  expect(filters.map(({ name }) => name)).toContain("Floyd-Steinberg");
+  const { options } = await run<{ options: object }>(page, "describeFilter", { name: "Pixelate" });
+  expect(Object.keys(options).length).toBeGreaterThan(0);
 
-  expect(result.names).toHaveLength(8);
-  expect(result.names).toContain("ditherer.getCurrentChain");
-  expect(result.filterNames).toContain("Floyd-Steinberg");
-  expect(result.serpentineBefore).toBe(true);
-  expect(result.serpentineAfter).toBe(false);
+  const filtersToTry = [{ name: "Grayscale" }, { name: "Invert", strength: 50 }];
+  const preview = await run(page, "preview", { filters: filtersToTry, size: 128 });
+  expect(preview.dataUrl).toMatch(/^data:image\/webp;base64,/);
+  expect(preview.colors).toBeGreaterThan(0);
+  expect(await canvasPixels(result(page))).toBe(before);
+  await expectSteps(page, ["Floyd-Steinberg"]);
 
+  // The result is on screen when the tool returns.
+  expect(await run(page, "setChain", { filters: filtersToTry })).toMatchObject({ rendered: true });
+  await expectSteps(page, ["Grayscale", "Invert"]);
+  const set = await canvasPixels(result(page));
+  expect(set).not.toBe(before);
+  expect(await run(page, "updateFilter", { index: 1, strength: 100 })).toMatchObject({
+    rendered: true,
+  });
+  expect(await canvasPixels(result(page))).not.toBe(set);
+
+  await run(page, "undo");
+  await run(page, "undo");
+  await expectSteps(page, ["Floyd-Steinberg"]);
+  await run(page, "updateFilter", { index: 0, options: { serpentine: false } });
   await expect(
     stepSettings(page, "Floyd-Steinberg").getByRole("switch", { name: "Serpentine" }),
   ).not.toBeChecked();
 
+  expect(await run(page, "setChain", { filters: [{ name: "Floyd" }] })).toMatchObject({
+    error: expect.stringContaining("Did you mean"),
+  });
+
   await runCommand(page, "WebMCP");
   await expect(menu(page)).toHaveCount(0);
-  await expect(page.getByRole("dialog")).toContainText("8 tools are ready");
+  await expect(page.getByRole("dialog")).toContainText("11 tools are ready");
+  expect(errors).toEqual([]);
 });
 
-test("completes discovery, media, preset, and export workflows through every WebMCP tool", async ({
-  page,
-}) => {
-  const browserErrors: string[] = [];
-  page.on("console", (message) => {
-    if (message.type() === "error") browserErrors.push(message.text());
-  });
+test("an agent applies a preset, loads media and exports", async ({ page }) => {
+  const errors = watchErrors(page);
   await openReady(page);
+  const { presets } = await run<{ presets: { name: string; filters: string[] }[] }>(
+    page,
+    "listPresets",
+    { limit: 1 },
+  );
+  await run(page, "setChain", { preset: presets[0].name });
+  await expectSteps(page, presets[0].filters);
 
-  const workflow = page.evaluate(async () => {
-    const modelContext = document.modelContext;
-    if (!modelContext?.getTools || !modelContext.executeTool) {
-      throw new Error("Current document.modelContext discovery APIs are unavailable");
-    }
-    const tools = await modelContext.getTools();
-    const byName = (name: string) => {
-      const tool = tools.find((candidate) => candidate.name === name);
-      if (!tool) throw new Error(`Missing WebMCP tool: ${name}`);
-      return tool;
-    };
-    const execute = async <T>(name: string, args: Record<string, unknown> = {}): Promise<T> => {
-      try {
-        const value = await modelContext.executeTool(byName(name), args);
-        return (typeof value === "string" ? JSON.parse(value) : value) as T;
-      } catch (error) {
-        throw new Error(`${name} failed: ${String(error)}`, { cause: error });
-      }
-    };
-
-    // Round 1: discover a preset, apply it, and inspect the resulting chain.
-    const presets = await execute<{
-      presets: Array<{ name: string; filters: string[] }>;
-    }>("ditherer.listPresets");
-    const preset = presets.presets[0];
-    if (!preset) throw new Error("Expected at least one discoverable preset");
-    const applied = await execute<{ filtersApplied: number }>("ditherer.applyPreset", {
-      name: preset.name,
-    });
-    const presetChain = await execute<{ chain: Array<{ displayName: string }> }>(
-      "ditherer.getCurrentChain",
-    );
-
-    // Round 2: replace the source with a real image payload and verify the app can export it.
-    const loaded = await execute<{ filename: string; mimeType: string; sizeBytes: number }>(
-      "ditherer.loadMedia",
-      {
-        dataUrl:
-          "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL4WQAAAABJRU5ErkJggg==",
-        filename: "webmcp-pixel.png",
-      },
-    );
-    const image = await execute<{
-      mimeType: string;
-      width: number;
-      height: number;
-      sizeBytes: number;
-      dataUrl: string;
-    }>("ditherer.exportImage", { format: "png", returnDataUrl: true });
-
-    // Round 3: exercise the real canvas capture and MediaRecorder path.
-    const video = await execute<{
-      mimeType: string;
-      durationSeconds: number;
-      sizeBytes: number;
-      dataUrl: string;
-    }>("ditherer.exportVideo", { durationSeconds: 0.25, fps: 1, returnDataUrl: true });
-
-    return {
-      toolNames: tools.map((tool) => tool.name),
-      presetFilters: preset.filters,
-      filtersApplied: applied.filtersApplied,
-      chainNames: presetChain.chain.map((entry) => entry.displayName),
-      loaded,
-      image,
-      video,
-    };
+  expect(await run(page, "loadMedia", { dataUrl: PIXEL, filename: "pixel.png" })).toMatchObject({
+    filename: "pixel.png",
+    mimeType: "image/png",
   });
-  const result = await workflow.catch((error: unknown) => {
-    throw new Error(`${String(error)}\nBrowser errors:\n${browserErrors.join("\n")}`);
-  });
+  const image = await run(page, "exportImage", { format: "png", returnDataUrl: true });
+  expect(image.width).toBe(image.height);
+  expect(image.dataUrl).toMatch(/^data:image\/png;base64,/);
+  const video = await run(page, "exportVideo", { durationSeconds: 1, fps: 30 });
+  expect(video.mimeType).toContain("video/webm");
+  expect(video.sizeBytes).toBeGreaterThan(0);
+  expect(errors).toEqual([]);
+});
 
-  expect(result.toolNames).toHaveLength(8);
-  expect(result.filtersApplied).toBe(result.presetFilters.length);
-  expect(result.chainNames).toEqual(result.presetFilters);
-  expect(result.loaded).toMatchObject({ filename: "webmcp-pixel.png", mimeType: "image/png" });
-  expect(result.loaded.sizeBytes).toBeGreaterThan(0);
-  expect(result.image, browserErrors.join("\n")).toMatchObject({ mimeType: "image/png" });
-  expect(result.image.width).toBeGreaterThan(0);
-  expect(result.image.height).toBe(result.image.width);
-  expect(result.image.sizeBytes).toBeGreaterThan(0);
-  expect(result.image.dataUrl).toMatch(/^data:image\/png;base64,/);
-  expect(result.video.mimeType).toContain("video/webm");
-  expect(result.video.durationSeconds).toBe(0.25);
-  expect(result.video.sizeBytes).toBeGreaterThan(0);
-  expect(result.video.dataUrl).toMatch(/^data:video\/webm[^,]*;base64,/);
+test("an agent changes the chain while a video plays", async ({ page }) => {
+  await openReady(page, "video:akiyo.mp4");
+  expect(await run(page, "setChain", { filters: [{ name: "Invert" }] })).toMatchObject({
+    rendered: true,
+  });
+  expect(await run(page, "getCurrentChain")).toMatchObject({
+    source: { kind: "video" },
+    chain: [{ name: "Invert", strength: 100 }],
+  });
+  expect(await run(page, "preview", { size: 64 })).toMatchObject({ width: 64 });
 });

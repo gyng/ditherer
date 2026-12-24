@@ -3,7 +3,7 @@ import type { Keyframes } from "utils/keyframes";
 import type { Resolutions } from "utils/adaptiveResolution";
 import { createContext } from "react";
 import { filterIndex, filterList, type FilterDefinition } from "@gyng/ditherer-filters";
-import type { FilterReducerState } from "reducers/filters";
+import type { EntryStart, FilterReducerState } from "reducers/filters";
 import type { EntryAudioModulation } from "utils/audioVizBridge";
 
 export type FilterState = FilterReducerState;
@@ -57,7 +57,11 @@ export interface FilterActions {
     time?: number | null,
     video?: AnimatedVideoElement | null,
   ) => void;
-  selectFilter: (name: string, filter: FilterDefinition | { filter: FilterDefinition }) => void;
+  selectFilter: (
+    name: string,
+    filter: FilterDefinition | { filter: FilterDefinition },
+    start?: EntryStart,
+  ) => void;
   setConvertGrayscale: (value: boolean) => void;
   setLinearize: (value: boolean) => void;
   setWasmAcceleration: (value: boolean) => void;
@@ -81,7 +85,7 @@ export interface FilterActions {
   importState: (json: string) => void;
   saveCurrentColorPalette: (name: string, colors: number[][]) => void;
   deleteCurrentColorPalette: (name: string) => void;
-  chainAdd: (displayName: string, filter: FilterDefinition) => void;
+  chainAdd: (displayName: string, filter: FilterDefinition, start?: EntryStart) => void;
   chainRemove: (id: string) => void;
   chainReorder: (fromIndex: number, toIndex: number) => void;
   chainSetActive: (index: number) => void;
@@ -127,6 +131,7 @@ export const FRAME_KEYS = [
   "outputImage",
   "outputFrameToken",
   "outputReduced",
+  "outputChain",
   "outputTime",
   "frameTime",
   "passTime",
