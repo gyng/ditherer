@@ -166,7 +166,7 @@
 }
 
 /* Space takes the drag from the divider. */
-.stage[data-space="true"] .split {
+.stage[data-space="true"] :is(.split, [data-draws]) {
   pointer-events: none;
 }
 

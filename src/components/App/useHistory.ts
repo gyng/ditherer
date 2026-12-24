@@ -54,7 +54,15 @@ export const useHistory = (state: FilterState, actionsRef: RefObject<FilterActio
   useEffect(() => {
     const snapshot = exportStep(state);
     const chainStructure = JSON.stringify(
-      state.chain.map((entry) => [entry.id, entry.displayName, entry.enabled]),
+      // Each stroke is a step of its own as well.
+      [
+        ...state.chain.map((entry) => [entry.id, entry.displayName, entry.enabled]),
+        ...state.layers.map((layer) => [
+          layer.id,
+          layer.hidden,
+          layer.kind === "paint" && layer.strokes.length,
+        ]),
+      ],
     );
     const commitSnapshot = (snapshot: string) => {
       pendingSnapshotRef.current = null;
@@ -98,6 +106,7 @@ export const useHistory = (state: FilterState, actionsRef: RefObject<FilterActio
   }, [
     mixVersion,
     state.chain,
+    state.layers,
     state.convertGrayscale,
     state.linearize,
     state.outputScale,

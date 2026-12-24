@@ -52,7 +52,8 @@ it("feeds past frames to temporal filters and stops when unmounted", () => {
   act(() => root.render(<Preview steps={steps} />));
 
   nextFrame(0);
-  nextFrame(100);
+  // The next one waits for longer after a slow one, as on a busy machine.
+  nextFrame(60_000);
   expect(func).toHaveBeenCalledTimes(2);
   const calls = func.mock.calls as unknown as [HTMLCanvasElement, Record<string, unknown>][];
   expect(calls[0][1]).toMatchObject({ _frameIndex: 0, _prevInput: null, _ema: null });

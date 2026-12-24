@@ -1,0 +1,322 @@
+.root {
+  position: absolute;
+  z-index: 2;
+  top: 12px;
+  left: 12px;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-height: calc(100% - 24px);
+  pointer-events: none;
+}
+
+.root > * {
+  pointer-events: auto;
+}
+
+.bar,
+.panel {
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-surface);
+  background: var(--ui-raised);
+  color: var(--ui-fg);
+}
+
+.bar {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  max-height: 100%;
+  padding: 3px;
+  overflow: hidden auto;
+  scrollbar-width: none;
+  transition: box-shadow var(--ui-quick);
+}
+
+.bar[data-expanded="true"],
+.panel {
+  box-shadow: var(--ui-shadow);
+}
+
+.bar button {
+  width: 32px;
+  height: 32px;
+  min-height: 0;
+  padding: 0;
+}
+
+.tools {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+/* They drop out of the button one after another. */
+.tools > * {
+  animation: tool-in calc(var(--ui-quick) * 1.8) var(--ui-spring) backwards;
+}
+
+.tools > :nth-child(2) {
+  animation-delay: 15ms;
+}
+
+.tools > :nth-child(3) {
+  animation-delay: 30ms;
+}
+
+.tools > :nth-child(4) {
+  animation-delay: 45ms;
+}
+
+.tools > :nth-child(5) {
+  animation-delay: 60ms;
+}
+
+.tools > :nth-child(6) {
+  animation-delay: 75ms;
+}
+
+.tools > :nth-child(n + 7) {
+  animation-delay: 90ms;
+}
+
+@keyframes tool-in {
+  from {
+    opacity: 0;
+    translate: 0 -10px;
+    scale: 0.7;
+  }
+}
+
+.tool {
+  border-radius: var(--ui-radius);
+  transition: scale var(--ui-bounce);
+}
+
+.tool svg {
+  transition: scale var(--ui-bounce);
+}
+
+.tool:active svg {
+  scale: 0.8;
+}
+
+.tool:is([aria-pressed="true"], [aria-expanded="true"]) {
+  background: var(--ui-fill);
+  color: var(--ui-fg);
+}
+
+.tool[aria-pressed="true"] svg {
+  scale: 1.12;
+}
+
+.color {
+  display: grid;
+  place-items: center;
+}
+
+.color > * {
+  aspect-ratio: 1;
+  border-radius: 50%;
+  transition: scale var(--ui-bounce);
+}
+
+.color > span {
+  width: 18px;
+  box-shadow: inset 0 0 0 1px rgb(128 128 128 / 0.5);
+}
+
+.color > i {
+  background: currentcolor;
+}
+
+.color:hover > * {
+  scale: 1.12;
+}
+
+.color:active > * {
+  scale: 0.88;
+}
+
+.size {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  width: 264px;
+  max-height: 100%;
+  padding: 8px 12px 8px 24px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  transform-origin: 0 100%;
+  animation: panel-in calc(var(--ui-quick) * 1.4) var(--ui-spring);
+}
+
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    translate: -10px 0;
+    scale: 0.95;
+  }
+}
+
+.text {
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--ui-line);
+}
+
+.words {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius);
+  background: var(--ui-bg);
+  color: var(--ui-fg);
+  resize: vertical;
+}
+
+.note {
+  padding-block: 6px;
+  color: var(--ui-mute);
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: var(--ui-row);
+}
+
+.handle {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  align-self: stretch;
+  min-width: 0;
+}
+
+.name {
+  flex: 1;
+  align-self: stretch;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ui-mute);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row[data-chosen="true"] .name {
+  color: var(--ui-fg);
+  text-decoration: underline 1px;
+  text-underline-offset: 4px;
+}
+
+.adds {
+  display: flex;
+  gap: 20px;
+}
+
+/* Over the picture. */
+.draw {
+  position: absolute;
+  inset: 0;
+  cursor: none;
+  touch-action: none;
+}
+
+.draw[data-tool="move"] {
+  cursor: move;
+}
+
+.draw[data-tool="text"] {
+  cursor: text;
+}
+
+.draw:focus-visible {
+  outline: 2px solid var(--ui-fg);
+  outline-offset: 2px;
+}
+
+.cursor {
+  position: absolute;
+  aspect-ratio: 1;
+  min-width: 4px;
+  border-radius: 50%;
+  outline: 1px solid #fff;
+  box-shadow: 0 0 0 2px rgb(0 0 0 / 0.6);
+  translate: -50% -50%;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.draw:hover .cursor {
+  opacity: 1;
+}
+
+.chosen {
+  position: absolute;
+  outline: 1px dashed #fff;
+  outline-offset: 4px;
+  box-shadow: 0 0 0 5px rgb(0 0 0 / 0.35);
+  pointer-events: none;
+}
+
+@media (hover: none) {
+  .draw .cursor {
+    display: none;
+  }
+}
+
+@media (max-width: 960px), (pointer: coarse) {
+  .bar button {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/* The picture is at the top there, so the tools lie across it. */
+@media (max-width: 960px) {
+  .root {
+    top: 8px;
+    left: 8px;
+    flex-direction: column;
+    max-width: calc(100% - 16px);
+    max-height: calc(100% - 16px);
+  }
+
+  .bar {
+    flex-direction: row;
+    align-items: flex-start;
+    max-width: 100%;
+    overflow: visible;
+  }
+
+  .tools {
+    flex-flow: row wrap;
+  }
+
+  /* Over the filters, so that the picture stays in view. */
+  .panel {
+    position: fixed;
+    inset: calc(46dvh + env(safe-area-inset-top) + 8px) 8px auto;
+    width: auto;
+    max-height: calc(54dvh - 80px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  }
+}

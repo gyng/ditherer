@@ -371,6 +371,8 @@ export const useSourceMedia = ({
           const file = new File([blob], "filtered.webm", { type: mimeType });
           void withInputLoading("LOADING VIDEO", async () => {
             await actions.loadMediaAsync(file, state.videoVolume, state.videoPlaybackRate);
+            // The new picture has them already.
+            actions.setLayers([]);
             setInputFilename(file.name);
             syncSharedTestMediaUrl(null);
           });
@@ -417,6 +419,7 @@ export const useSourceMedia = ({
             image.onload = () => {
               syncSharedTestMediaUrl(null);
               actions.loadImage(image);
+              actions.setLayers([]);
               actions.setScale(1);
               setInputFilename("filtered-output.png");
               resolve();

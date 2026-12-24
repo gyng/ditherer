@@ -6,6 +6,8 @@ import { cx } from "@src/ui/cx";
 import { hasMotion } from "@src/ui/spring";
 import { Icon } from "@src/ui/Icon";
 import { pressPicture } from "./pressPicture";
+import { DrawSurface } from "components/LayerTools/DrawSurface";
+import type { LayerTools } from "components/LayerTools/useLayerTools";
 import { Dissolve } from "./Dissolve";
 import { fitCanvas, type Size } from "./fit";
 import type { Shown } from "./Readout";
@@ -25,6 +27,7 @@ type StageProps = {
   /** Reports what is drawn, and how wide it is on screen. */
   onShown: (shown: Shown) => void;
   onContextMenu: (event: MouseEvent) => void;
+  tools: LayerTools;
 };
 
 const GAP = 24;
@@ -48,6 +51,7 @@ export const Stage = ({
   onSpace,
   onShown,
   onContextMenu,
+  tools,
 }: StageProps) => {
   const { state } = useFilter();
   const { canvas, compare, media, video } = app;
@@ -276,6 +280,9 @@ export const Stage = ({
               aria-label="Original and result split. Hold Space for the original."
             />
           </>
+        ) : null}
+        {tools.open && state.inputImage && !original && !canvas.fullscreen ? (
+          <DrawSurface tools={tools} aspect={size.width / Math.max(1, size.height)} />
         ) : null}
         {mark ? (
           <span

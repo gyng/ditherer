@@ -10,6 +10,7 @@ import { THEMES } from "@src/ui/skin";
 import { formatFrameRate } from "utils/frameTiming";
 import { canCaptureScreen, isLiveVideo } from "utils/liveVideo";
 import { markEnd, markStart } from "utils/marks";
+import type { LayerTools } from "components/LayerTools/useLayerTools";
 import type { ShellApp } from "./types";
 
 export type CommandGroup =
@@ -76,6 +77,7 @@ type Shell = {
   view: ShellView;
   setView: (view: ShellView) => void;
   zoom: ZoomControl;
+  tools: Pick<LayerTools, "open" | "setOpen">;
   /** Shows the file at its own size. */
   actualSize: () => void;
   timings: boolean;
@@ -100,7 +102,7 @@ const withRandom = (options: Choice[], pick: (value: string) => void, random: ()
 
 export const useCommands = (shell: Shell): Command[] => {
   const { state, actions } = useFilter();
-  const { app, editor } = shell;
+  const { app, editor, tools } = shell;
   const { media, compare, canvas, history } = app;
   const [hasGL] = useState(glAvailable);
   const length = state.video?.duration ?? 0;
@@ -589,6 +591,15 @@ export const useCommands = (shell: Shell): Command[] => {
       run: () => window.open("https://github.com/gyng/ditherer/", "_blank", "noopener"),
     },
 
+    {
+      id: "draw",
+      group: "Source",
+      label: "Paint and text",
+      keywords: "draw brush eraser layers write caption shape line",
+      value: tools.open ? "On" : "Off",
+      disabled: !state.inputImage,
+      run: () => tools.setOpen(!tools.open),
+    },
     {
       id: "undo",
       group: "Edit",

@@ -1,3 +1,4 @@
+import type { Layer } from "utils/layers";
 import type { FilterMix } from "@gyng/ditherer-filters";
 import type { Keyframes } from "utils/keyframes";
 import type { Resolutions } from "utils/adaptiveResolution";
@@ -16,6 +17,8 @@ export type AnimatedVideoElement = HTMLVideoElement & {
 export type FilterOptionValue = unknown;
 
 export interface ExportFrameOptions {
+  /** Draws the paint and text on it, for a picture that does not have them yet. */
+  withLayers?: boolean;
   sessionId: string;
   time?: number;
   video?: AnimatedVideoElement | null;
@@ -104,7 +107,13 @@ export interface FilterActions {
   pasteChainFromClipboard: () => Promise<void>;
   getExportUrl: (filterState: FilterState) => string;
   /** `forUndo` leaves out the slideshow's own mix, which is not an edit, and always keeps ids. */
-  exportState: (filterState: FilterState, options?: { forUndo?: boolean }) => string;
+  exportState: (
+    filterState: FilterState,
+    /** Paint and text belong to the picture, so a look is saved without them. */
+    options?: { forUndo?: boolean; withLayers?: boolean },
+  ) => string;
+  /** A `draft` is shown, but is not an edit yet. */
+  setLayers: (layers: Layer[], draft?: boolean) => void;
   /**
    * The picture after a filter. While a video plays, asking keeps them coming with each frame, or
    * with `once` brings one more, as each is a full picture to copy.
@@ -127,6 +136,7 @@ export const FilterContext = createContext<FilterContextValue | null>(null);
 export const FRAME_KEYS = [
   "inputImage",
   "time",
+  "layersDraft",
   "inputFrameToken",
   "outputImage",
   "outputFrameToken",

@@ -76,6 +76,8 @@ export interface ShareStateV2 {
   l: boolean;
   w: boolean;
   r?: number;
+  /** Paint and text, only in undo steps and project files. */
+  y?: unknown;
   // Audio viz global modulations keyed by channel ("chain"|"screensaver")
   av?: {
     chain?: SerializedAudioVizChannel;

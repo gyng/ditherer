@@ -308,7 +308,9 @@ export const useSaveAsExportHandlers = ({
     inputScale,
     smoothInput,
     outputScale,
-    renderFrameForExport: actions.renderFrameForExport,
+    // Unlike the canvas on the stage, a frame of the file has no layers on it yet.
+    renderFrameForExport: (canvas, frame) =>
+      actions.renderFrameForExport(canvas, { ...frame, withLayers: true }),
     clearExportSession: actions.clearExportSession,
     createHiddenExportVideo,
     waitForVideoSeekSettled,

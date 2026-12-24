@@ -229,6 +229,27 @@ describe("FilterProvider action contract", () => {
     expect(latest.state.chain[0]).not.toHaveProperty("resolution");
   });
 
+  it("keeps paint and text in projects and undo steps, but not in looks", async () => {
+    const stroke = { kind: "brush" as const, color: "#ff0000", size: 0.1, points: [0.5, 0.5] };
+    const layers = [{ id: "a", kind: "paint" as const, x: 0, y: 0, strokes: [stroke] }];
+    const blank = latest.actions.exportState(latest.state, { forUndo: true });
+    await flush(() => latest.actions.setLayers(layers));
+    const token = latest.state.inputFrameToken;
+    await flush(() => latest.actions.setLayers([], true));
+    expect(latest.state).toMatchObject({ layers, layersDraft: [] });
+    expect(latest.state.inputFrameToken).not.toBe(token);
+
+    const look = latest.actions.exportState(latest.state);
+    const project = latest.actions.exportState(latest.state, { withLayers: true });
+    expect(look).not.toContain("strokes");
+    await flush(() => latest.actions.importState(look));
+    expect(latest.state.layers).toEqual(layers);
+    await flush(() => latest.actions.importState(blank));
+    expect(latest.state).toMatchObject({ layers: [], layersDraft: null });
+    await flush(() => latest.actions.importState(project));
+    expect(latest.state.layers).toEqual(layers);
+  });
+
   it("keeps the strength and mask of a filter, and drops ones that do nothing", async () => {
     const entryId = latest.state.chain[0].id;
     const mix = { strength: 0.4, mask: { by: "dark" as const, at: 0.3, soft: 0.1 } };

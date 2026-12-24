@@ -296,3 +296,22 @@ export const watchErrors = (page: Page) => {
   });
   return errors;
 };
+
+/** How light the green of each PNG is, up to 255. */
+export const brightness = (page: Page, files: Uint8Array[]) =>
+  page.evaluate(
+    (files) =>
+      Promise.all(
+        files.map(async (file) => {
+          const bytes = Uint8Array.from(atob(file), (char) => char.charCodeAt(0));
+          const image = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+          const context = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
+          context.drawImage(image, 0, 0);
+          const { data } = context.getImageData(0, 0, image.width, image.height);
+          return (
+            data.reduce((sum, value, i) => sum + (i % 4 === 1 ? value : 0), 0) / (data.length / 4)
+          );
+        }),
+      ),
+    files.map((file) => Buffer.from(file).toString("base64")),
+  );

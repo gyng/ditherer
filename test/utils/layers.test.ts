@@ -1,0 +1,79 @@
+import { describe, expect, it } from "vitest";
+import { drawLayers, layerName, validLayers, type Layer, type PaintLayer } from "utils/layers";
+
+const paint = (id: string, more: Partial<PaintLayer> = {}): PaintLayer => ({
+  id,
+  kind: "paint",
+  x: 0,
+  y: 0,
+  strokes: [{ kind: "brush", color: "#ff0000", size: 0.1, points: [0.5, 0.5] }],
+  ...more,
+});
+
+describe("saved layers", () => {
+  it("come back as they were", () => {
+    const layers: Layer[] = [
+      paint("a", { hidden: true, opacity: 0.5 }),
+      {
+        id: "b",
+        kind: "text",
+        x: 0.1,
+        y: 0.2,
+        text: "Hi",
+        color: "#00ff00",
+        size: 0.1,
+        font: "mono",
+      },
+    ];
+    expect(validLayers(JSON.parse(JSON.stringify(layers)))).toEqual(layers);
+  });
+
+  it("lose only what cannot be read", () => {
+    const [layer, text] = validLayers([
+      null,
+      { kind: "picture" },
+      paint("a", {
+        strokes: [
+          { kind: "brush", color: "url(x)", size: Number.NaN, points: [0.1, 0.2] },
+          { kind: "brush", color: "#ff0000", size: 0.1, points: [0.1] },
+          { kind: "spray", color: "#ff0000", size: 0.1, points: [0.1, 0.1] } as never,
+        ],
+      }),
+      { id: "a", kind: "text", text: "Hi", font: "toString" },
+    ]);
+    expect(layer).toMatchObject({ id: "a", strokes: [{ color: "#000000", size: 0.01 }] });
+    expect((layer as PaintLayer).strokes).toHaveLength(1);
+    expect(text).toMatchObject({ text: "Hi", font: "sans", x: 0 });
+    expect(text.id).not.toBe("a");
+    expect(validLayers("nonsense")).toEqual([]);
+  });
+});
+
+it("draws what is shown, at the size of the picture", () => {
+  const canvas = Object.assign(document.createElement("canvas"), { width: 200, height: 100 });
+  const ctx = canvas.getContext("2d")!;
+  const drawn: unknown[][] = [];
+  ctx.drawImage = (...args: unknown[]) => void drawn.push(args);
+  drawLayers(ctx, [paint("a", { x: 0.1, y: 0.5 }), paint("b", { hidden: true })]);
+  expect(drawn).toHaveLength(1);
+  const [layer, x, y] = drawn[0] as [HTMLCanvasElement, number, number];
+  expect([layer.width, layer.height, x, y]).toEqual([200, 100, 20, 50]);
+});
+
+it("numbers the paint layers, and names a text by its first line", () => {
+  const layers: Layer[] = [
+    paint("a"),
+    {
+      id: "t",
+      kind: "text",
+      x: 0,
+      y: 0,
+      text: "One\nTwo",
+      color: "#000000",
+      size: 0.1,
+      font: "sans",
+    },
+    paint("b"),
+  ];
+  expect(layers.map((layer) => layerName(layer, layers))).toEqual(["Paint 1", "One", "Paint 2"]);
+});

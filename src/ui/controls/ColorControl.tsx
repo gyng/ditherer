@@ -11,6 +11,24 @@ type ColorControlProps = {
   onChange: (rgb: number[]) => void;
 };
 
+type PickColorProps = { label: string; hex: string; onChange: (hex: string) => void };
+
+/** The picker on its own, for a control that opens it in its own way. */
+export const PickColor = ({ label, hex, onChange }: PickColorProps) => (
+  <div className={s.picker}>
+    <HexColorPicker color={hex} onChange={onChange} />
+    <HexColorInput
+      type="text"
+      data-part="text-field"
+      className={s.fill}
+      aria-label={`${label} hex`}
+      color={hex}
+      prefixed
+      onChange={onChange}
+    />
+  </div>
+);
+
 export const ColorControl = ({ label, value, onChange }: ColorControlProps) => {
   const hex = Array.isArray(value) ? rgbToHex(value) : value || "#000000";
   const change = (next: string) => onChange(hexToRgb(next));
@@ -32,18 +50,7 @@ export const ColorControl = ({ label, value, onChange }: ColorControlProps) => {
           </button>
         }
       >
-        <div className={s.picker}>
-          <HexColorPicker color={hex} onChange={change} />
-          <HexColorInput
-            type="text"
-            data-part="text-field"
-            className={s.fill}
-            aria-label={`${label} hex`}
-            color={hex}
-            prefixed
-            onChange={change}
-          />
-        </div>
+        <PickColor label={label} hex={hex} onChange={change} />
       </Popover>
     </span>
   );

@@ -41,7 +41,11 @@ const serializeAudioModulation = (
 };
 
 // Serialize state to v2 format with delta encoding
-const serializeState = (state: typeof initialState, forUndo = false): SerializedFilterState => {
+const serializeState = (
+  state: typeof initialState,
+  forUndo = false,
+  withLayers = forUndo,
+): SerializedFilterState => {
   const chain = state.chain;
   // Without the connections of filters that have since left the chain.
   const serializeGlobal = (channel: "chain" | "screensaver") => {
@@ -61,6 +65,7 @@ const serializeState = (state: typeof initialState, forUndo = false): Serialized
   // compact shape only when the sole entry is fully representable by that format.
   if (
     !forUndo &&
+    !(withLayers && state.layers.length > 0) &&
     chain.length === 1 &&
     chain[0].enabled === true &&
     chain[0].resolution === undefined &&
@@ -135,6 +140,7 @@ const serializeState = (state: typeof initialState, forUndo = false): Serialized
     l: state.linearize,
     w: state.wasmAcceleration,
     ...(state.randomCycleSeconds != null ? { r: state.randomCycleSeconds } : {}),
+    ...(forUndo || (withLayers && state.layers.length > 0) ? { y: state.layers } : {}),
   };
   const av: ShareStateV2["av"] = {};
   if (chainGlobal) av.chain = { m: chainGlobal };
@@ -198,8 +204,13 @@ export const restoreAudioVizFromShareState = (data: unknown) => {
 };
 
 // Produce JSON string for export
-export const serializeStateJson = (state: typeof initialState, pretty = false, forUndo = false) => {
-  const data = serializeState(state, forUndo);
+export const serializeStateJson = (
+  state: typeof initialState,
+  pretty = false,
+  forUndo = false,
+  withLayers = forUndo,
+) => {
+  const data = serializeState(state, forUndo, withLayers);
   const replacer = (k: string, v: unknown) => {
     if (k === "defaults" || k === "optionTypes" || typeof v === "function") return undefined;
     return v;

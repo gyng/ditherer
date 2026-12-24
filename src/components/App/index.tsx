@@ -21,11 +21,14 @@ import useSlowFrameWarning from "./useSlowFrameWarning";
 import { useSourceMedia } from "./useSourceMedia";
 import { useVideoTransport } from "./useVideoTransport";
 
+import { drawLayers, type Layer } from "utils/layers";
+
 type PreviousCanvasProps = {
   inputImage?: CanvasImageSource | null;
   outputImage?: CanvasImageSource | null;
   scale?: number;
   time?: number | null;
+  layers?: Layer[];
 };
 
 const App = () => {
@@ -265,7 +268,10 @@ const App = () => {
         getActions: () => latestRef.current.actions,
         getFilterList: () => latestRef.current.filterList,
         getOutputCanvas: () => outputCanvasRef.current,
-        getSource: () => latestRef.current.state.inputImage as CanvasImageSource | null,
+        getSource: () =>
+          latestRef.current.state.layers.length > 0
+            ? inputCanvasRef.current
+            : (latestRef.current.state.inputImage as CanvasImageSource | null),
         waitForResult,
         undo: () => restoreHistory(-1),
         holdQuality,
@@ -284,6 +290,7 @@ const App = () => {
 
   // Draw to canvas when input/output changes.
   const prevPropsRef = useRef<PreviousCanvasProps>({});
+  const layers = state.layersDraft ?? state.layers;
 
   // Before the next frame, which may filter the canvas. A pass over the old
   // pixels would leave its first steps in the cache for the new image.
@@ -294,6 +301,7 @@ const App = () => {
       canvas: HTMLCanvasElement,
       image: CanvasImageSource & { width: number; height: number },
       scale: number,
+      layers?: Layer[],
     ) => {
       const finalWidth = Math.max(1, image.width * scale);
       const finalHeight = Math.max(1, image.height * scale);
@@ -306,15 +314,21 @@ const App = () => {
       if (ctx) {
         ctx.imageSmoothingEnabled = state.scalingAlgorithm === SCALING_ALGORITHM.AUTO;
         ctx.drawImage(image, 0, 0, finalWidth, finalHeight);
+        if (layers) drawLayers(ctx, layers, state.layersDraft !== null);
       }
     };
 
     const newInput = state.inputImage !== prev.inputImage;
     const newScale = state.scale !== prev.scale;
     const newTime = state.time !== prev.time;
+    const newLayers = layers !== prev.layers;
 
-    if (inputCanvasRef.current && state.inputImage && (newTime || newInput || newScale)) {
-      drawToCanvas(inputCanvasRef.current, state.inputImage, state.scale);
+    if (
+      inputCanvasRef.current &&
+      state.inputImage &&
+      (newTime || newInput || newScale || newLayers)
+    ) {
+      drawToCanvas(inputCanvasRef.current, state.inputImage, state.scale, layers);
     }
 
     if (outputCanvasRef.current && state.outputImage && state.outputImage !== prev.outputImage) {
@@ -346,8 +360,10 @@ const App = () => {
       outputImage: state.outputImage,
       scale: state.scale,
       time: state.time,
+      layers,
     };
   }, [
+    layers,
     comparisonEnabled,
     showsOriginal,
     state.inputImage,
@@ -365,6 +381,7 @@ const App = () => {
       actions.filterImageAsync(inputCanvasRef.current);
     });
   }, [
+    layers,
     state.chain,
     state.linearize,
     state.wasmAcceleration,

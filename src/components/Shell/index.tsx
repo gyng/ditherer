@@ -22,6 +22,8 @@ import { QualityButton } from "./QualityButton";
 import { actualSize, Readout, type Shown } from "./Readout";
 import { SettingsDialog } from "./SettingsDialog";
 import { SeekBar } from "./SeekBar";
+import { LayerTools } from "components/LayerTools";
+import { useLayerTools } from "components/LayerTools/useLayerTools";
 import { Stage } from "./Stage";
 import { Transport } from "./Transport";
 import { Wordmark } from "./Wordmark";
@@ -47,6 +49,7 @@ const NOTICE_MS = 3000;
 const Shell = ({ app }: { app: ShellApp }) => {
   const { state, actions } = useFilter();
   const editor = useChainEditor();
+  const tools = useLayerTools();
   const { media, exporting, menu, canvas } = app;
   const [view, setView] = useState<ShellView>(() =>
     localStorage.getItem(VIEW_KEY) === "side" ? "side" : "output",
@@ -134,6 +137,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
   const commands = useSteadyTree(
     useCommands({
       zoom,
+      tools,
       actualSize: () => {
         if (state.inputImage && shown?.width) zoom.to(actualSize(state.inputImage, shown, zoom));
       },
@@ -253,7 +257,9 @@ const Shell = ({ app }: { app: ShellApp }) => {
           onSpace={handleSpace}
           onShown={setShown}
           onContextMenu={(event) => stageMenu.open(event, null)}
+          tools={tools}
         />
+        {state.inputImage && !canvas.fullscreen ? <LayerTools tools={tools} /> : null}
         <StageMenu menu={stageMenu} commands={commands} />
       </main>
 
@@ -368,7 +374,11 @@ const Shell = ({ app }: { app: ShellApp }) => {
       {dialog === "cycle" ? <CycleDialog editor={editor} onClose={closeDialog} /> : null}
       {dialog === "import" ? <ImportDialog onClose={closeDialog} /> : null}
       {dialog === "json" ? (
-        <CopyDialog title="Project JSON" text={actions.exportState(state)} onClose={closeDialog} />
+        <CopyDialog
+          title="Project JSON"
+          text={actions.exportState(state, { withLayers: true })}
+          onClose={closeDialog}
+        />
       ) : null}
       {dialog === "settings" ? (
         <SettingsDialog app={app} onAbout={() => setDialog("about-agents")} onClose={closeDialog} />

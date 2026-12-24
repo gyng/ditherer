@@ -65,6 +65,9 @@ into controls, including palettes, colours, curves and threshold previews.
 - `Shell/QualityButton` — scale, frame rates and the resolution each filter works at,
   which `App/useAdaptiveQuality.ts` chooses while it is on Auto. Anything that saves the picture must first await
   `holdQuality`, or it may save a reduced one
+- `LayerTools` — paint, text and layers on the picture. They are drawn before the filters
+  (`src/utils/layers.ts`), onto the input canvas and onto each frame of an export. Undo steps and
+  project files have them, links and looks do not
 - `src/webmcp/` — the tools browser agents use (`npm run test:e2e:webmcp`, Chrome 159+). Return a failure as
   `{ error }`: Chrome does not pass on what a thrown error says
 - `ContextMenu` (`src/ui`) — right-click menus; `Shell/StageMenu` is the picture's

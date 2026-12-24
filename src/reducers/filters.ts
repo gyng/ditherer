@@ -2,6 +2,7 @@ const LOAD_IMAGE = "LOAD_IMAGE";
 const LOAD_STATE = "LOAD_STATE";
 const FILTER_IMAGE = "FILTER_IMAGE";
 const SELECT_FILTER = "SELECT_FILTER";
+const SET_LAYERS = "SET_LAYERS";
 const SET_GRAYSCALE = "SET_GRAYSCALE";
 const SET_REAL_TIME_FILTERING = "SET_REAL_TIME_FILTERING";
 const SET_INPUT_CANVAS = "SET_INPUT_CANVAS";
@@ -49,6 +50,7 @@ import {
   type SerializedPaletteState,
 } from "context/shareStateTypes";
 import type { EntryAudioModulation } from "utils/audioVizBridge";
+import { validLayers, type Layer } from "utils/layers";
 import { isLiveVideo, stopLiveVideo } from "utils/liveVideo";
 import { RESOLUTIONS } from "utils/adaptiveResolution";
 import { validKeyframes, type Keyframes } from "utils/keyframes";
@@ -250,6 +252,10 @@ export const initialState = {
   inputImage: null as DrawableImage | null,
   outputImage: null as HTMLCanvasElement | OffscreenCanvas | null,
   realtimeFiltering: true,
+  /** What is painted and written on the picture, from the bottom up. */
+  layers: [] as Layer[],
+  /** The same while a stroke or a move goes on, which undo does not see. */
+  layersDraft: null as Layer[] | null,
   time: null as number | null,
   inputFrameToken: 0,
   outputFrameToken: 0,
@@ -457,6 +463,7 @@ type FilterOptionAction =
     };
 
 type ImageAction =
+  | { type: typeof SET_LAYERS; layers: Layer[]; draft?: boolean; frameToken: number }
   | {
       type: typeof LOAD_IMAGE;
       image: DrawableImage;
@@ -622,6 +629,8 @@ const filterReducer = (
           linearize: typeof data.l === "boolean" ? data.l : state.linearize,
           wasmAcceleration: typeof data.w === "boolean" ? data.w : state.wasmAcceleration,
           randomCycleSeconds: deserializeRandomCycleSeconds(data.r),
+          // Links and looks have none, and leave what is on the picture alone.
+          ...(data.y ? { layers: validLayers(data.y), layersDraft: null } : {}),
         });
       }
 
@@ -916,6 +925,14 @@ const filterReducer = (
       // The auto-filter effect in App.tsx picks up inputImage/time changes
       return newState;
     }
+    case SET_LAYERS:
+      return {
+        ...state,
+        ...(action.draft
+          ? { layersDraft: action.layers }
+          : { layers: action.layers, layersDraft: null }),
+        inputFrameToken: action.frameToken,
+      };
     case SET_GRAYSCALE:
       return { ...state, convertGrayscale: action.value };
     case SET_REAL_TIME_FILTERING:

@@ -30,11 +30,16 @@ const actions = {
   },
 } as unknown as FilterActions;
 
+const NO_LAYERS: never[] = [];
 const Probe = () => {
   const { steps, ...settings } = look;
   // Loading a snapshot gives steps new ids, as the app does.
   const chain = steps.map((displayName) => ({ id: displayName, displayName, enabled: true }));
-  const state = { ...settings, chain: useStable(chain) } as unknown as FilterState;
+  const state = {
+    ...settings,
+    layers: NO_LAYERS,
+    chain: useStable(chain),
+  } as unknown as FilterState;
   history = useHistory(state, { current: actions });
   return null;
 };

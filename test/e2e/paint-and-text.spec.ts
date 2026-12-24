@@ -1,0 +1,116 @@
+import { readFile } from "node:fs/promises";
+import { unzipSync } from "fflate";
+import { expect, type Page } from "@playwright/test";
+import {
+  brightness,
+  canvasPixels,
+  expectAccessible,
+  openApp,
+  playback,
+  result,
+  setSlider,
+  test,
+} from "./app";
+
+const openTools = async (page: Page) => {
+  await page.getByRole("button", { name: "Paint and text", exact: true }).click();
+  return page.getByRole("toolbar", { name: "Paint and text" });
+};
+
+const stroke = async (page: Page, from: [number, number], to: [number, number]) => {
+  const box = (await page.locator("[data-draws]").boundingBox())!;
+  const at = ([x, y]: [number, number]) => [box.x + box.width * x, box.y + box.height * y] as const;
+  await page.mouse.move(...at(from));
+  await page.mouse.down();
+  await page.mouse.move(...at(to), { steps: 6 });
+  await page.mouse.up();
+};
+
+const layerNames = (page: Page) =>
+  page.getByRole("list", { name: "Layers, from the top" }).getByRole("listitem");
+
+test("paint shows through the filters, and each stroke is a step to undo", async ({ page }) => {
+  await openApp(page);
+  const pixels = () => canvasPixels(result(page));
+  const blank = await pixels();
+  const tools = await openTools(page);
+  await tools.getByRole("button", { name: "Layers" }).click();
+  await stroke(page, [0.2, 0.7], [0.8, 0.8]);
+  await expect(layerNames(page)).toHaveText(["Paint 1"]);
+  await expect.poll(pixels).not.toBe(blank);
+  const painted = await pixels();
+
+  await tools.getByRole("button", { name: "Eraser" }).click();
+  await stroke(page, [0.4, 0.6], [0.6, 0.9]);
+  await expect.poll(pixels).not.toBe(painted);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(pixels).toBe(painted);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(pixels).toBe(blank);
+});
+
+test("text goes where the picture is clicked, and is written in the panel", async ({ page }) => {
+  await openApp(page);
+  const pixels = () => canvasPixels(result(page));
+  const blank = await pixels();
+  const tools = await openTools(page);
+  await tools.getByRole("button", { name: "Text", exact: true }).click();
+  await page.locator("[data-draws]").click();
+  await expect(page.getByRole("textbox", { name: "Text", exact: true })).toBeFocused();
+  await page.keyboard.type("Hello");
+  await expect(layerNames(page)).toHaveText(["Hello"]);
+  await expectAccessible(page, "paint and text");
+  await expect.poll(pixels).not.toBe(blank);
+
+  await page.getByRole("button", { name: "Hide Hello" }).click();
+  await expect.poll(pixels).toBe(blank);
+  await page.getByRole("button", { name: "Remove Hello" }).click();
+  await expect(layerNames(page)).toHaveCount(0);
+
+  await page.keyboard.press("Escape");
+  await expect(page.locator("[data-draws]")).toHaveCount(0);
+  await expect(tools.getByRole("button")).toBeFocused();
+});
+
+test("a video is exported with its paint", async ({ page }) => {
+  test.slow();
+  await openApp(page, "video:akiyo.mp4");
+  await playback(page).getByRole("button", { name: "Pause", exact: true }).click();
+  const greenOnStage = () =>
+    result(page).evaluate((canvas: HTMLCanvasElement) => {
+      const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+      return data.reduce((sum, value, i) => sum + (i % 4 === 1 ? value : 0), 0) / (data.length / 4);
+    });
+  const bare = await greenOnStage();
+  const tools = await openTools(page);
+  await tools.getByRole("button", { name: /^Color/ }).click();
+  await page.getByRole("textbox", { name: "Color hex" }).fill("#00ff00");
+  await page.keyboard.press("Escape");
+  await tools.getByRole("button", { name: "Brush size" }).click();
+  await page.getByRole("slider", { name: "Brush size" }).press("End");
+  await page.keyboard.press("Escape");
+  for (const y of [0.1, 0.35, 0.6, 0.85]) await stroke(page, [0, y], [1, y]);
+  // Nearly all of the picture is painted over.
+  await expect.poll(greenOnStage).toBeGreaterThan(bare + 40);
+  const painted = await greenOnStage();
+
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Export", exact: true });
+  await dialog.getByRole("radio", { name: "Image sequence", exact: true }).check();
+  await dialog.getByRole("button", { name: "Advanced settings" }).click();
+  await dialog.getByRole("switch", { name: "Match source frame rate" }).click();
+  await setSlider(dialog.getByRole("slider", { name: "Frame rate" }), 1);
+  await dialog.getByRole("button", { name: "Render", exact: true }).click();
+  await expect(dialog.getByText(/^Image sequence ready/)).toBeVisible({ timeout: 60_000 });
+  const downloadEvent = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  const files = unzipSync(await readFile(await (await downloadEvent).path()));
+  const levels = await brightness(
+    page,
+    Object.keys(files)
+      .filter((name) => name.endsWith(".png"))
+      .map((name) => files[name]),
+  );
+  expect(levels.length).toBeGreaterThan(5);
+  for (const level of levels) expect(Math.abs(level - painted)).toBeLessThan(15);
+});

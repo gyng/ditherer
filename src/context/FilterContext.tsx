@@ -6,6 +6,7 @@ import filterReducer, {
   type FilterReducerState,
 } from "reducers/filters";
 import type { Resolutions } from "utils/adaptiveResolution";
+import { drawLayers } from "utils/layers";
 import { serializeOptions } from "utils/serializeOptions";
 import {
   clearMotionVectorsState,
@@ -1364,7 +1365,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
 
   const renderFrameForExport = async (
     inputCanvas: HTMLCanvasElement | null,
-    { sessionId, time = 0, video = null }: ExportFrameOptions,
+    { sessionId, time = 0, video = null, withLayers = false }: ExportFrameOptions,
   ) => {
     if (!inputCanvas) return null;
 
@@ -1394,6 +1395,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       const exportCtx = exportCanvas.getContext("2d", { willReadFrequently: true });
       if (!exportCtx) return null;
       exportCtx.drawImage(inputCanvas, 0, 0);
+      if (withLayers) drawLayers(exportCtx, stateRef.current.layers);
 
       let canvas = exportCanvas;
       const exportState = {
@@ -1751,8 +1753,12 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       const search = getShareableTestMediaSearch(window.location.search);
       return `${window.location.origin}${getShareUrl(window.location.pathname, search, hash)}`;
     },
-    exportState: (filterState: FilterReducerState, options?: { forUndo?: boolean }) => {
-      return serializeStateJson(filterState, true, options?.forUndo);
+    exportState: (filterState, options) =>
+      serializeStateJson(filterState, true, options?.forUndo, options?.withLayers),
+    setLayers: (layers, draft = false) => {
+      supersedeRun();
+      const frameToken = ++videoFrameTokenRef.current;
+      dispatch({ type: "SET_LAYERS", layers, draft, frameToken });
     },
     getIntermediatePreview: (entryId: string, once = false): HTMLCanvasElement | null => {
       if (once) stepsOnceRef.current = true;

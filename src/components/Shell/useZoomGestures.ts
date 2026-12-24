@@ -3,7 +3,8 @@ import type { ZoomControl } from "./useZoom";
 
 const DRAG_DISTANCE = 4;
 const TYPING = "input:not([type='range']), textarea, select, [contenteditable]";
-const CONTROLS = "button, input, textarea, select, a, [role='slider'], [contenteditable]";
+const CONTROLS =
+  "button, input, textarea, select, a, [role='slider'], [contenteditable], [data-draws]";
 
 /** Safari's own events for a pinch on a touchpad. */
 type GestureEvent = UIEvent & { scale: number; clientX: number; clientY: number };

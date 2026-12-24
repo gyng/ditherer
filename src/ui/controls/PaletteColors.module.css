@@ -79,10 +79,6 @@
   gap: 20px;
 }
 
-.sources > :last-child {
-  margin-left: auto;
-}
-
 .channels {
   display: grid;
   grid-template-columns: repeat(4, 1fr);

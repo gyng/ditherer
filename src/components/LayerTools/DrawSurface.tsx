@@ -1,0 +1,247 @@
+import { useEffect, useRef, type KeyboardEvent, type PointerEvent } from "react";
+import { animate, createSpring, hasMotion } from "@src/ui/spring";
+import { textAt, textBox, type Layer, type Stroke } from "utils/layers";
+import type { LayerTools } from "./useLayerTools";
+import s from "./styles.module.css";
+
+/** Closer points than this, in CSS pixels, add nothing that shows. */
+const SPACING = 1.5;
+const round = (value: number) => Math.round(value * 10_000) / 10_000;
+
+type Held = {
+  pointerId: number;
+  /** The layers as they are at this point, or null while there is nothing to keep. */
+  next: Layer[] | null;
+  targetId: string;
+  move: (event: PointerEvent) => void;
+};
+
+/** Lies over the picture and takes the pointer while the tools are open. */
+export const DrawSurface = ({ tools, aspect }: { tools: LayerTools; aspect: number }) => {
+  const surfaceRef = useRef<HTMLDivElement>(null);
+  const cursorRef = useRef<HTMLSpanElement>(null);
+  const heldRef = useRef<Held | null>(null);
+  const frameRef = useRef(0);
+  const { tool, layers, active, size, color } = tools;
+  const paints = tool !== "move" && tool !== "text";
+
+  // Escape, or another tool, can take the surface away in the middle of a stroke.
+  const previewRef = useRef(tools.preview);
+  previewRef.current = tools.preview;
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(frameRef.current);
+      if (heldRef.current?.next) previewRef.current(null);
+      heldRef.current = null;
+    },
+    [],
+  );
+
+  // The ring around the brush gives when pressed, and swings back.
+  const pressRef = useRef({
+    spring: createSpring(1, { stiffness: 520, damping: 16 }),
+    stop: () => {},
+  });
+  const press = (target: number) => {
+    const cursor = cursorRef.current;
+    const { spring } = pressRef.current;
+    if (!cursor || !hasMotion(cursor)) return;
+    spring.target = target;
+    pressRef.current.stop();
+    pressRef.current.stop = animate((seconds) => {
+      const moving = spring.step(seconds);
+      cursor.style.scale = String(spring.value);
+      return moving;
+    });
+  };
+  useEffect(() => () => pressRef.current.stop(), []);
+
+  const placeOf = ({ clientX, clientY }: { clientX: number; clientY: number }) => {
+    const box = surfaceRef.current!.getBoundingClientRect();
+    return { x: (clientX - box.left) / box.width, y: (clientY - box.top) / box.height, box };
+  };
+
+  /** At most once for each frame the screen shows. */
+  const show = () => {
+    cancelAnimationFrame(frameRef.current);
+    frameRef.current = requestAnimationFrame(() => {
+      if (heldRef.current?.next) tools.preview(heldRef.current.next);
+    });
+  };
+  const drop = () => {
+    const held = heldRef.current;
+    heldRef.current = null;
+    cancelAnimationFrame(frameRef.current);
+    press(1);
+    return held;
+  };
+
+  const startStroke = (event: PointerEvent, kind: Stroke["kind"]) => {
+    const target = tools.paintTarget(kind);
+    if (!target) return;
+    const { x, y, box } = placeOf(event);
+    const shape = kind === "line" || kind === "box";
+    const start = [round(x - target.x), round(y - target.y)];
+    let points = shape ? [...start, ...start] : start;
+    let last = event as { clientX: number; clientY: number };
+    const update = () => {
+      if (heldRef.current)
+        heldRef.current.next = tools.withStroke(target, { kind, color, size, points });
+      show();
+    };
+    heldRef.current = {
+      pointerId: event.pointerId,
+      next: null,
+      targetId: target.id,
+      move: (moved) => {
+        const native = moved.nativeEvent;
+        const steps = shape ? [native] : (native.getCoalescedEvents?.() ?? []);
+        for (const step of steps.length > 0 ? steps : [native]) {
+          if (
+            !shape &&
+            Math.hypot(step.clientX - last.clientX, step.clientY - last.clientY) < SPACING
+          )
+            continue;
+          last = step;
+          const place = placeOf(step);
+          let end = [place.x - target.x, place.y - target.y];
+          if (shape && step.shiftKey) {
+            // A square, or a line that is level, upright or halfway between.
+            const across = (end[0] - start[0]) * box.width;
+            const down = (end[1] - start[1]) * box.height;
+            const most = Math.max(Math.abs(across), Math.abs(down));
+            const straight =
+              kind === "line" && Math.min(Math.abs(across), Math.abs(down)) < most * 0.41;
+            const flat = straight && Math.abs(across) > Math.abs(down);
+            end = [
+              start[0] + (straight && !flat ? 0 : (Math.sign(across) * most) / box.width),
+              start[1] + (flat ? 0 : (Math.sign(down) * most) / box.height),
+            ];
+          }
+          points = shape ? [...start, ...end.map(round)] : [...points, ...end.map(round)];
+        }
+        update();
+      },
+    };
+    if (!shape) update();
+  };
+
+  const startMove = (event: PointerEvent, layer: Layer) => {
+    const from = placeOf(event);
+    heldRef.current = {
+      pointerId: event.pointerId,
+      next: null,
+      targetId: layer.id,
+      move: (moved) => {
+        const to = placeOf(moved);
+        const x = round(layer.x + to.x - from.x);
+        const y = round(layer.y + to.y - from.y);
+        if (heldRef.current)
+          heldRef.current.next = layers.map((one) =>
+            one.id === layer.id ? { ...one, x, y } : one,
+          );
+        show();
+      },
+    };
+  };
+
+  const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (heldRef.current) {
+      // A second finger zooms or pans, so the first was not a stroke.
+      if (drop()?.next) tools.preview(null);
+      return;
+    }
+    if (event.button !== 0 || !event.isPrimary) return;
+    const { x, y, box } = placeOf(event);
+    const text = textAt(layers, x, y, box.width, box.height);
+    if (paints) {
+      press(0.8);
+      startStroke(event, tool);
+    } else if (text) {
+      tools.setActiveId(text.id);
+      startMove(event, text);
+    } else if (tool === "text") {
+      // Otherwise the press would take focus from the field that opens.
+      event.preventDefault();
+      tools.addText(round(x), round(y));
+      return;
+    } else if (active) {
+      startMove(event, active);
+    }
+    if (heldRef.current) event.currentTarget.setPointerCapture?.(event.pointerId);
+  };
+
+  const onPointerEnd = (event: PointerEvent) => {
+    if (event.pointerId !== heldRef.current?.pointerId) return;
+    const held = drop();
+    if (!held?.next) return;
+    if (event.type === "pointercancel") tools.preview(null);
+    else tools.commit(held.next, held.targetId);
+  };
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[
+      event.key
+    ];
+    if (!step || !active || tool !== "move") return;
+    event.preventDefault();
+    event.stopPropagation();
+    const by = event.shiftKey ? 0.05 : 0.01;
+    tools.change(active.id, {
+      x: round(active.x + step[0] * by),
+      y: round(active.y + step[1] * by * aspect),
+    });
+  };
+
+  // Any size gives the same shares.
+  const chosen =
+    active?.kind === "text" && !active.hidden && !paints
+      ? textBox(active, 1000, 1000 / aspect)
+      : null;
+  return (
+    <div
+      ref={surfaceRef}
+      className={s.draw}
+      data-draws
+      data-tool={tool}
+      role="application"
+      aria-label={
+        tool === "move" ? "Picture. Arrow keys move the chosen layer." : "Picture to draw on"
+      }
+      tabIndex={0}
+      onPointerDown={onPointerDown}
+      onPointerMove={(event) => {
+        const cursor = cursorRef.current;
+        if (cursor && event.pointerType === "mouse") {
+          const { x, y } = placeOf(event);
+          cursor.style.left = `${x * 100}%`;
+          cursor.style.top = `${y * 100}%`;
+        }
+        if (event.pointerId === heldRef.current?.pointerId) heldRef.current.move(event);
+      }}
+      onPointerUp={onPointerEnd}
+      onPointerCancel={onPointerEnd}
+      onKeyDown={onKeyDown}
+    >
+      {chosen ? (
+        <span
+          className={s.chosen}
+          style={{
+            left: `${chosen.x * 100}%`,
+            top: `${chosen.y * 100}%`,
+            width: `${chosen.width * 100}%`,
+            height: `${chosen.height * 100}%`,
+          }}
+        />
+      ) : null}
+      {paints ? (
+        <span
+          ref={cursorRef}
+          className={s.cursor}
+          style={{ width: `${size * 100}%` }}
+          aria-hidden="true"
+        />
+      ) : null}
+    </div>
+  );
+};
