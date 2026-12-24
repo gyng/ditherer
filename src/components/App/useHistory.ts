@@ -136,9 +136,27 @@ export const useHistory = (state: FilterState, actionsRef: RefObject<FilterActio
     return true;
   }, []);
 
+  /** For when they have become part of the picture, which undo does not bring back. */
+  const forgetLayers = useCallback(() => {
+    const without = (snapshot: string) => JSON.stringify({ ...JSON.parse(snapshot), y: [] });
+    const kept: string[] = [];
+    let index = -1;
+    historyRef.current.forEach((snapshot, at) => {
+      const next = without(snapshot);
+      if (kept[kept.length - 1] !== next) kept.push(next);
+      if (at === historyIndexRef.current) index = kept.length - 1;
+    });
+    historyRef.current = kept;
+    historyIndexRef.current = index;
+    if (pendingSnapshotRef.current !== null)
+      pendingSnapshotRef.current = without(pendingSnapshotRef.current);
+    actionsRef.current.setLayers([]);
+    setHistoryVersion((version) => version + 1);
+  }, [actionsRef]);
+
   const canUndo = historyVersion >= 0 && historyIndexRef.current > 0;
 
   const canRedo = historyVersion >= 0 && historyIndexRef.current < historyRef.current.length - 1;
 
-  return { canUndo, canRedo, restoreHistory, mixFollowsChainRef, restoredRef };
+  return { canUndo, canRedo, restoreHistory, mixFollowsChainRef, restoredRef, forgetLayers };
 };

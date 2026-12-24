@@ -196,17 +196,29 @@ export const useZoomGestures = (
       window.addEventListener("blur", end);
     };
 
+    /** What a click left the focus on. Browsers show that as from the keyboard once a key is pressed. */
+    let clicked: Element | null = null;
+    const onPointerUp = () => {
+      clicked = document.activeElement;
+    };
+
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Tab") clicked = null;
       if (event.key !== " " || event.ctrlKey || event.metaKey || event.altKey) return;
       if (latestRef.current.space) {
         event.preventDefault();
         return;
       }
       const { target } = event;
+      const control = target instanceof Element && target.closest(CONTROLS);
       // Someone on the keyboard uses Space for the control. One left focused by a click does not count.
       if (
         target instanceof Element &&
-        (target.closest(TYPING) || (target.closest(CONTROLS) && target.matches(":focus-visible")))
+        (target.closest(TYPING) ||
+          (control &&
+            !control.matches("[data-draws]") &&
+            target !== clicked &&
+            target.matches(":focus-visible")))
       )
         return;
       if (!stage.matches(":hover")) return;
@@ -229,6 +241,7 @@ export const useZoomGestures = (
     window.addEventListener("pointermove", onTouchMove);
     window.addEventListener("pointerup", onTouchEnd);
     window.addEventListener("pointercancel", onTouchEnd);
+    window.addEventListener("pointerup", onPointerUp, true);
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", onBlur);
@@ -242,6 +255,7 @@ export const useZoomGestures = (
       window.removeEventListener("pointermove", onTouchMove);
       window.removeEventListener("pointerup", onTouchEnd);
       window.removeEventListener("pointercancel", onTouchEnd);
+      window.removeEventListener("pointerup", onPointerUp, true);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);

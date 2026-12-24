@@ -139,14 +139,20 @@ const paintStroke = (
   ctx.stroke();
 };
 
-type Painted = { canvas: HTMLCanvasElement; width: number; height: number };
+type Painted = { canvas: HTMLCanvasElement; place: string };
 /** Strokes stay the same object until they are changed, so each is painted once. */
 const painted = new WeakMap<Stroke[], Painted>();
 let scratch: HTMLCanvasElement | null = null;
 
-const paintLayer = (strokes: Stroke[], width: number, height: number, keep: boolean) => {
+const paintLayer = (
+  { strokes, x, y }: PaintLayer,
+  width: number,
+  height: number,
+  keep: boolean,
+) => {
   const known = painted.get(strokes);
-  if (known?.width === width && known.height === height) return known.canvas;
+  const place = [width, height, x, y].join();
+  if (known?.place === place) return known.canvas;
   const canvas = keep
     ? document.createElement("canvas")
     : (scratch ??= document.createElement("canvas"));
@@ -154,8 +160,10 @@ const paintLayer = (strokes: Stroke[], width: number, height: number, keep: bool
   canvas.height = height;
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
+  // Moved here, as a stroke may start outside the place the layer was moved to.
+  ctx.translate(x * width, y * height);
   for (const stroke of strokes) paintStroke(ctx, stroke, width, height);
-  if (keep) painted.set(strokes, { canvas, width, height });
+  if (keep) painted.set(strokes, { canvas, place });
   return canvas;
 };
 
@@ -179,8 +187,8 @@ export const drawLayers = (ctx: Context, layers: Layer[], changing = false) => {
       });
     } else if (layer.strokes.length > 0) {
       // On a canvas of its own, as the eraser must not reach what lies below.
-      const canvas = paintLayer(layer.strokes, width, height, !changing);
-      if (canvas) ctx.drawImage(canvas, layer.x * width, layer.y * height);
+      const canvas = paintLayer(layer, width, height, !changing);
+      if (canvas) ctx.drawImage(canvas, 0, 0);
     }
     ctx.restore();
   }

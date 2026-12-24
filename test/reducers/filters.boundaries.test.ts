@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import reducer, { initialState, MAX_CHAIN_LENGTH, type ChainEntry } from "reducers/filters";
 import { filterIndex } from "@gyng/ditherer-filters";
-import { SCALING_ALGORITHM } from "constants/optionTypes";
 
 const entry = (id: string, overrides: Partial<ChainEntry> = {}): ChainEntry => ({
   id,
@@ -212,38 +211,6 @@ describe("filters reducer boundary decisions", () => {
       wasmAcceleration: false,
     });
     expect((loaded.chain[0].filter.options?.palette as { name: string }).name).toBe("nearest");
-  });
-
-  it("redraws a scaled canvas with the requested smoothing mode", () => {
-    const drawImage = vi.fn();
-    const context = { imageSmoothingEnabled: false, drawImage };
-    const canvas = { getContext: vi.fn(() => context) } as unknown as HTMLCanvasElement;
-    const image = { width: 20, height: 10 } as CanvasImageSource & {
-      width: number;
-      height: number;
-    };
-    const state = { ...initialState, inputCanvas: canvas, inputImage: image, scale: 0 };
-
-    const auto = reducer(state, {
-      type: "SET_SCALING_ALGORITHM",
-      algorithm: SCALING_ALGORITHM.AUTO,
-    });
-    expect(context.imageSmoothingEnabled).toBe(true);
-    expect(drawImage).toHaveBeenCalledWith(image, 0, 0, 20, 10);
-    expect(auto.scalingAlgorithm).toBe(SCALING_ALGORITHM.AUTO);
-
-    context.imageSmoothingEnabled = true;
-    reducer(state, { type: "SET_SCALING_ALGORITHM", algorithm: SCALING_ALGORITHM.PIXELATED });
-    expect(context.imageSmoothingEnabled).toBe(false);
-    expect(
-      reducer(
-        { ...state, inputCanvas: null },
-        {
-          type: "SET_SCALING_ALGORITHM",
-          algorithm: SCALING_ALGORITHM.AUTO,
-        },
-      ).scalingAlgorithm,
-    ).toBe(SCALING_ALGORITHM.AUTO);
   });
 
   it("updates live video controls and fully disposes a replaced object-URL video", () => {

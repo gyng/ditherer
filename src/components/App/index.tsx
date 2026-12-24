@@ -29,6 +29,7 @@ type PreviousCanvasProps = {
   scale?: number;
   time?: number | null;
   layers?: Layer[];
+  scalingAlgorithm?: string;
 };
 
 const App = () => {
@@ -187,10 +188,8 @@ const App = () => {
   );
 
   const fullscreen = useOutputFullscreen();
-  const { canUndo, canRedo, restoreHistory, mixFollowsChainRef, restoredRef } = useHistory(
-    state,
-    actionsRef,
-  );
+  const { canUndo, canRedo, restoreHistory, mixFollowsChainRef, restoredRef, forgetLayers } =
+    useHistory(state, actionsRef);
 
   useEffect(() => {
     const handleWorkbenchShortcut = (event: KeyboardEvent) => {
@@ -322,11 +321,12 @@ const App = () => {
     const newScale = state.scale !== prev.scale;
     const newTime = state.time !== prev.time;
     const newLayers = layers !== prev.layers;
+    const newScaling = state.scalingAlgorithm !== prev.scalingAlgorithm;
 
     if (
       inputCanvasRef.current &&
       state.inputImage &&
-      (newTime || newInput || newScale || newLayers)
+      (newTime || newInput || newScale || newLayers || newScaling)
     ) {
       drawToCanvas(inputCanvasRef.current, state.inputImage, state.scale, layers);
     }
@@ -361,6 +361,7 @@ const App = () => {
       scale: state.scale,
       time: state.time,
       layers,
+      scalingAlgorithm: state.scalingAlgorithm,
     };
   }, [
     layers,
@@ -406,6 +407,7 @@ const App = () => {
     inputCanvasRef,
     outputCanvasRef,
     holdQuality,
+    forgetLayers,
   });
   const audio = useAudioMapping({ state, actions, actionsRef, mixFollowsChainRef, restoredRef });
   const slideshow = useSlideshow({ state, actions, latestRef, media, audio, fullscreen });

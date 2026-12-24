@@ -855,26 +855,8 @@ const filterReducer = (
     }
 
     // --- Unchanged actions ---
-    case SET_SCALING_ALGORITHM: {
-      if (state.inputCanvas) {
-        const context = state.inputCanvas.getContext("2d") as
-          | CanvasRenderingContext2D
-          | OffscreenCanvasRenderingContext2D
-          | null;
-        if (context && state.inputImage) {
-          const smoothingEnabled = action.algorithm === SCALING_ALGORITHM.AUTO;
-          context.imageSmoothingEnabled = smoothingEnabled;
-          context.drawImage(
-            state.inputImage,
-            0,
-            0,
-            state.inputImage.width * (state.scale || 1),
-            state.inputImage.height * (state.scale || 1),
-          );
-        }
-      }
+    case SET_SCALING_ALGORITHM:
       return { ...state, scalingAlgorithm: action.algorithm };
-    }
     case SET_INPUT_CANVAS:
       return { ...state, inputCanvas: action.canvas };
     case SET_INPUT_VOLUME:

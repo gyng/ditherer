@@ -7,6 +7,7 @@ import { hasMotion } from "@src/ui/spring";
 import { Icon } from "@src/ui/Icon";
 import { pressPicture } from "./pressPicture";
 import { DrawSurface } from "components/LayerTools/DrawSurface";
+import { PendingLayers } from "components/LayerTools/PendingLayers";
 import type { LayerTools } from "components/LayerTools/useLayerTools";
 import { Dissolve } from "./Dissolve";
 import { fitCanvas, type Size } from "./fit";
@@ -265,6 +266,15 @@ export const Stage = ({
             <input
               type="range"
               className={s.split}
+              // Only the divider, as the rest is to draw on.
+              style={
+                tools.open
+                  ? {
+                      zIndex: 1,
+                      clipPath: `inset(0 calc(${100 - split}% - 12px) 0 calc(${split}% - 12px))`,
+                    }
+                  : undefined
+              }
               min={0}
               max={100}
               value={compare.position}
@@ -280,6 +290,9 @@ export const Stage = ({
               aria-label="Original and result split. Hold Space for the original."
             />
           </>
+        ) : null}
+        {!state.realtimeFiltering && state.inputImage && !original ? (
+          <PendingLayers layers={state.layersDraft ?? state.layers} result={state.outputImage} />
         ) : null}
         {tools.open && state.inputImage && !original && !canvas.fullscreen ? (
           <DrawSurface tools={tools} aspect={size.width / Math.max(1, size.height)} />

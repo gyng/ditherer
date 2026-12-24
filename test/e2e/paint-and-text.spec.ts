@@ -4,10 +4,13 @@ import { expect, type Page } from "@playwright/test";
 import {
   brightness,
   canvasPixels,
+  closeMenu,
   expectAccessible,
   openApp,
+  original,
   playback,
   result,
+  runCommand,
   setSlider,
   test,
 } from "./app";
@@ -17,12 +20,18 @@ const openTools = async (page: Page) => {
   return page.getByRole("toolbar", { name: "Paint and text" });
 };
 
-const stroke = async (page: Page, from: [number, number], to: [number, number]) => {
+const stroke = async (
+  page: Page,
+  from: [number, number],
+  to: [number, number],
+  during?: () => Promise<void>,
+) => {
   const box = (await page.locator("[data-draws]").boundingBox())!;
   const at = ([x, y]: [number, number]) => [box.x + box.width * x, box.y + box.height * y] as const;
   await page.mouse.move(...at(from));
   await page.mouse.down();
   await page.mouse.move(...at(to), { steps: 6 });
+  await during?.();
   await page.mouse.up();
 };
 
@@ -70,6 +79,58 @@ test("text goes where the picture is clicked, and is written in the panel", asyn
   await page.keyboard.press("Escape");
   await expect(page.locator("[data-draws]")).toHaveCount(0);
   await expect(tools.getByRole("button")).toBeFocused();
+});
+
+test("paint stays through moving, scaling, and undo in the middle of a stroke", async ({
+  page,
+}) => {
+  await openApp(page);
+  const pixels = () => canvasPixels(result(page));
+  const blank = await pixels();
+  const tools = await openTools(page);
+  await stroke(page, [0.5, 0.6], [0.8, 0.6]);
+  await expect.poll(pixels).not.toBe(blank);
+  const painted = await pixels();
+
+  // To the left of where the moved layer begins.
+  await tools.getByRole("button", { name: "Move" }).click();
+  await stroke(page, [0.5, 0.5], [0.8, 0.5]);
+  await expect.poll(pixels).not.toBe(painted);
+  const moved = await pixels();
+  await tools.getByRole("button", { name: "Brush", exact: true }).click();
+  await stroke(page, [0.05, 0.9], [0.2, 0.9]);
+  await expect.poll(pixels).not.toBe(moved);
+
+  // The stroke in hand goes with the one that is undone.
+  const undo = page.getByRole("button", { name: "Undo", exact: true });
+  await stroke(page, [0.05, 0.3], [0.2, 0.3], () => page.keyboard.press("ControlOrMeta+z"));
+  await expect.poll(pixels).toBe(moved);
+  await expect(page.getByRole("button", { name: "Redo", exact: true })).toBeEnabled();
+
+  await page.keyboard.press("Escape");
+  await expect(page.locator("[data-draws]")).toHaveCount(0);
+  const source = await canvasPixels(original(page));
+  await runCommand(page, "Scaling", "Pixelated");
+  await closeMenu(page);
+  await runCommand(page, "Scaling", "Auto");
+  await closeMenu(page);
+  await expect.poll(() => canvasPixels(original(page))).toBe(source);
+  await expect(undo).toBeEnabled();
+});
+
+test("Space pans while drawing, and a stroke shows before it is applied", async ({ page }) => {
+  await openApp(page);
+  await openTools(page);
+  const frame = page.locator("[data-draws]");
+  await stroke(page, [0.3, 0.6], [0.6, 0.6]);
+  const before = (await frame.boundingBox())!;
+  await page.keyboard.down("Space");
+  await stroke(page, [0.5, 0.5], [0.7, 0.5]);
+  await page.keyboard.up("Space");
+  await expect.poll(async () => (await frame.boundingBox())!.x).toBeGreaterThan(before.x + 30);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  // Only the first stroke was there to undo.
+  await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeDisabled();
 });
 
 test("a video is exported with its paint", async ({ page }) => {

@@ -57,7 +57,20 @@ it("draws what is shown, at the size of the picture", () => {
   drawLayers(ctx, [paint("a", { x: 0.1, y: 0.5 }), paint("b", { hidden: true })]);
   expect(drawn).toHaveLength(1);
   const [layer, x, y] = drawn[0] as [HTMLCanvasElement, number, number];
-  expect([layer.width, layer.height, x, y]).toEqual([200, 100, 20, 50]);
+  expect([layer.width, layer.height, x, y]).toEqual([200, 100, 0, 0]);
+});
+
+it("paints again when the layer has moved, so that no part of a stroke is cut off", () => {
+  const canvas = Object.assign(document.createElement("canvas"), { width: 200, height: 100 });
+  const ctx = canvas.getContext("2d")!;
+  const drawn: unknown[] = [];
+  ctx.drawImage = (image: unknown) => void drawn.push(image);
+  const layer = paint("a", { x: 0.3 });
+  drawLayers(ctx, [layer]);
+  drawLayers(ctx, [{ ...layer, opacity: 0.5 }]);
+  drawLayers(ctx, [{ ...layer, x: 0.4 }]);
+  expect(drawn[1]).toBe(drawn[0]);
+  expect(drawn[2]).not.toBe(drawn[0]);
 });
 
 it("numbers the paint layers, and names a text by its first line", () => {

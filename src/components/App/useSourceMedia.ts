@@ -24,6 +24,8 @@ type SourceMediaInputs = {
   outputCanvasRef: RefObject<HTMLCanvasElement | null>;
   /** Waits for results at full quality, until the returned call. */
   holdQuality: () => Promise<() => void>;
+  /** Clears the layers, also from the undo history. */
+  forgetLayers: () => void;
 };
 
 /** Opens files, pasted images, bundled examples and the current result. */
@@ -34,6 +36,7 @@ export const useSourceMedia = ({
   inputCanvasRef,
   outputCanvasRef,
   holdQuality,
+  forgetLayers,
 }: SourceMediaInputs) => {
   const [preserveInputWidthOnNewMedia, setPreserveInputWidthOnNewMedia] = useState(false);
 
@@ -372,7 +375,7 @@ export const useSourceMedia = ({
           void withInputLoading("LOADING VIDEO", async () => {
             await actions.loadMediaAsync(file, state.videoVolume, state.videoPlaybackRate);
             // The new picture has them already.
-            actions.setLayers([]);
+            forgetLayers();
             setInputFilename(file.name);
             syncSharedTestMediaUrl(null);
           });
@@ -419,7 +422,7 @@ export const useSourceMedia = ({
             image.onload = () => {
               syncSharedTestMediaUrl(null);
               actions.loadImage(image);
-              actions.setLayers([]);
+              forgetLayers();
               actions.setScale(1);
               setInputFilename("filtered-output.png");
               resolve();

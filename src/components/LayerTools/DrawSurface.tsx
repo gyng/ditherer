@@ -6,6 +6,7 @@ import s from "./styles.module.css";
 
 /** Closer points than this, in CSS pixels, add nothing that shows. */
 const SPACING = 1.5;
+const IS_MAC = /Mac/.test(navigator.platform);
 const round = (value: number) => Math.round(value * 10_000) / 10_000;
 
 type Held = {
@@ -36,6 +37,15 @@ export const DrawSurface = ({ tools, aspect }: { tools: LayerTools; aspect: numb
     },
     [],
   );
+
+  // Undo, or a new file, can change the layers under a stroke, which then has no place.
+  useEffect(() => {
+    const held = heldRef.current;
+    if (!held) return;
+    heldRef.current = null;
+    cancelAnimationFrame(frameRef.current);
+    if (held.next) previewRef.current(null);
+  }, [layers]);
 
   // The ring around the brush gives when pressed, and swings back.
   const pressRef = useRef({
@@ -152,6 +162,9 @@ export const DrawSurface = ({ tools, aspect }: { tools: LayerTools; aspect: numb
       return;
     }
     if (event.button !== 0 || !event.isPrimary) return;
+    // The first opens the right-click menu, and the second is the click that closes one.
+    if (event.ctrlKey && IS_MAC) return;
+    if (document.querySelector('[role="menu"][data-state="open"]')) return;
     const { x, y, box } = placeOf(event);
     const text = textAt(layers, x, y, box.width, box.height);
     if (paints) {
@@ -180,6 +193,12 @@ export const DrawSurface = ({ tools, aspect }: { tools: LayerTools; aspect: numb
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === "Escape") {
+      event.stopPropagation();
+      if (!heldRef.current) tools.setOpen(false);
+      else if (drop()?.next) tools.preview(null);
+      return;
+    }
     const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[
       event.key
     ];
@@ -217,10 +236,14 @@ export const DrawSurface = ({ tools, aspect }: { tools: LayerTools; aspect: numb
           cursor.style.left = `${x * 100}%`;
           cursor.style.top = `${y * 100}%`;
         }
-        if (event.pointerId === heldRef.current?.pointerId) heldRef.current.move(event);
+        if (event.pointerId !== heldRef.current?.pointerId) return;
+        // The release can be missed, such as over another window.
+        if (event.buttons === 0) onPointerEnd(event);
+        else heldRef.current.move(event);
       }}
       onPointerUp={onPointerEnd}
       onPointerCancel={onPointerEnd}
+      onLostPointerCapture={onPointerEnd}
       onKeyDown={onKeyDown}
     >
       {chosen ? (

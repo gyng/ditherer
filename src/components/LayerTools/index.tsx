@@ -157,17 +157,20 @@ export const LayerTools = ({ tools }: { tools: Tools }) => {
   const { open, tool, color } = tools;
   const toggleRef = useRef<HTMLButtonElement>(null);
   const [sizing, setSizing] = useState(false);
-  const close = () => {
-    tools.setOpen(false);
-    toggleRef.current?.focus();
-  };
+  const wasOpenRef = useRef(open);
+  useEffect(() => {
+    // What had the focus went away with the tools.
+    if (wasOpenRef.current && !open && document.activeElement === document.body)
+      toggleRef.current?.focus();
+    wasOpenRef.current = open;
+  }, [open]);
   return (
     <div
       className={s.root}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || event.defaultPrevented || !open) return;
         event.stopPropagation();
-        close();
+        tools.setOpen(false);
       }}
     >
       <div
