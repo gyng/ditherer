@@ -117,6 +117,9 @@ const mixNow = (entry: ChainEntry, time: number | null) => {
 type FilterRunner = (input: HTMLCanvasElement | OffscreenCanvas | null) => void;
 type AnimationParams = { inputCanvas: HTMLCanvasElement | null; fps: number };
 
+/** How long a run may go on after its setting has changed. */
+const SUPERSEDED_MS = 2500;
+
 export const FilterProvider = ({ children }: { children: ReactNode }) => {
   const [state, dispatch] = useReducer(
     filterReducer as React.Reducer<FilterReducerState, FilterReducerAction>,
@@ -149,6 +152,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
   const processingGenerationRef = useRef(0);
   /** A setting changed during the current run, so what it leaves in the cache is out of date. */
   const editedDuringRunRef = useRef(false);
+  const workerHasAnsweredRef = useRef(false);
   /** Counts on from one file to the next, so that a late result of the last one stays older. */
   const videoFrameTokenRef = useRef(0);
   const mediaLoadGenerationRef = useRef(0);
@@ -185,20 +189,43 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     processingGenerationRef.current += 1;
     filteringRef.current = false;
     pendingFilterRef.current = false;
-    editedDuringRunRef.current = false;
+    if (editedDuringRunRef.current) {
+      editedDuringRunRef.current = false;
+      clearCachedOutputs();
+    }
     if (workerRequestInFlightRef.current) {
       workerRequestInFlightRef.current = false;
+      workerHasAnsweredRef.current = false;
       disposeFilterWorker();
     }
-  }, []);
+  }, [clearCachedOutputs]);
 
   /**
    * For a changed setting. The worker finishes what it is drawing, and the new value comes next:
    * starting a worker takes longer than most filters, so a dragged slider would show nothing.
    */
   const supersedeRun = useCallback(() => {
-    if (workerRequestInFlightRef.current) editedDuringRunRef.current = true;
-    else invalidateProcessingGeneration();
+    if (!workerRequestInFlightRef.current) {
+      invalidateProcessingGeneration();
+      return;
+    }
+    if (editedDuringRunRef.current) return;
+    editedDuringRunRef.current = true;
+    // One that has not answered yet may still be loading, and starting over would take longer.
+    if (!workerHasAnsweredRef.current) return;
+    const generation = processingGenerationRef.current;
+    const run = passStartedRef.current;
+    setTimeout(() => {
+      if (
+        generation !== processingGenerationRef.current ||
+        run !== passStartedRef.current ||
+        !workerRequestInFlightRef.current
+      )
+        return;
+      const drawAgain = pendingFilterRef.current;
+      invalidateProcessingGeneration();
+      if (drawAgain) filterImageAsyncRef.current?.(stateRef.current.inputCanvas);
+    }, SUPERSEDED_MS);
   }, [invalidateProcessingGeneration]);
 
   const disposeWorkerRealm = useCallback(() => {
@@ -1025,6 +1052,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
             return;
           }
           workerRequestInFlightRef.current = false;
+          workerHasAnsweredRef.current = true;
           const stagedWorkerOutputs = new Map<string, HTMLCanvasElement>();
           const ownedWorkerCanvases = new Set<HTMLCanvasElement>();
           const stagedWorkerTemporalState = cloneLiveTemporalState();
@@ -1130,6 +1158,17 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
             return;
           }
           workerRequestInFlightRef.current = false;
+          workerHasAnsweredRef.current = false;
+          if (editedDuringRunRef.current) {
+            // The setting that failed is gone, and here it could hold up the page.
+            releasePreprocessingCanvas();
+            const drawAgain = pendingFilterRef.current;
+            filteringRef.current = false;
+            pendingFilterRef.current = false;
+            console.warn("Worker failed on a setting that has changed since:", err);
+            if (drawAgain) filterImageAsyncRef.current?.(stateRef.current.inputCanvas);
+            return;
+          }
           console.error("Worker failed, falling back to main thread:", err);
           const fallbackTemporalState = cloneLiveTemporalState();
           const fallback = await filterOnMainThread(

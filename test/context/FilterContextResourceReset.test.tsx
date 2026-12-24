@@ -52,6 +52,8 @@ const Probe = () => {
 
 afterEach(() => {
   document.body.replaceChildren();
+  // Otherwise the next provider starts with this one's chain.
+  history.replaceState(null, "", "/");
   vi.restoreAllMocks();
 });
 
@@ -164,6 +166,113 @@ describe("FilterProvider processing reset", () => {
     expect(latest.state.outputImage).toMatchObject({ width: 1, height: 1 });
     await vi.waitFor(() => expect(resourceMocks.workerRPC).toHaveBeenCalledTimes(2));
     expect(resourceMocks.workerRPC.mock.calls[1][0].chain[0].mix).toEqual({ strength: 0.5 });
+    await act(async () => root.unmount());
+  });
+
+  const pending = () => {
+    let resolve!: (value: unknown) => void;
+    let reject!: (error: Error) => void;
+    const promise = new Promise((onResolve, onReject) => {
+      resolve = onResolve;
+      reject = onReject;
+    });
+    return { promise, resolve, reject };
+  };
+  const pixel = new Uint8ClampedArray([9, 9, 9, 255]);
+  const inputPixel = () =>
+    Object.assign(document.createElement("canvas"), { width: 1, height: 1 }) as HTMLCanvasElement;
+
+  it("does not reuse steps drawn with a setting that changed during the run", async () => {
+    const root = await mountProvider();
+    const input = inputPixel();
+    await act(async () => latest.actions.chainAdd("Invert", filterIndex.Invert));
+    await act(async () => latest.actions.setInputCanvas(input));
+    const [first, second] = latest.state.chain;
+    const run = pending();
+    resourceMocks.workerRPC.mockReturnValueOnce(run.promise);
+    resourceMocks.workerRPC.mockReturnValue(new Promise(() => {}));
+    latest.actions.filterImageAsync(input);
+
+    await act(async () => latest.actions.chainSetMix(first.id, { strength: 0.5 }));
+    await act(async () =>
+      run.resolve({
+        imageData: pixel.slice().buffer,
+        width: 1,
+        height: 1,
+        stepTimes: [],
+        prevOutputs: Object.fromEntries(
+          [first, second].map(({ id }) => [
+            id,
+            { imageData: pixel.slice().buffer, width: 1, height: 1 },
+          ]),
+        ),
+        prevInputs: {},
+        emaMaps: {},
+      }),
+    );
+    await act(async () => latest.actions.chainSetMix(second.id, { strength: 0.5 }));
+    latest.actions.filterImageAsync(input);
+
+    const [again] =
+      resourceMocks.workerRPC.mock.calls[resourceMocks.workerRPC.mock.calls.length - 1];
+    expect(again.chain.map((entry: { id: string }) => entry.id)).toEqual([first.id, second.id]);
+    await act(async () => root.unmount());
+  });
+
+  it("does not try a failed setting again once it has changed", async () => {
+    const root = await mountProvider();
+    const input = inputPixel();
+    await act(async () => latest.actions.setInputCanvas(input));
+    const run = pending();
+    resourceMocks.workerRPC.mockReturnValueOnce(run.promise);
+    resourceMocks.workerRPC.mockReturnValue(new Promise(() => {}));
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    latest.actions.filterImageAsync(input);
+    await act(async () => {
+      latest.actions.chainSetMix(latest.state.chain[0].id, { strength: 0.5 });
+      latest.actions.filterImageAsync(input);
+    });
+    await act(async () => run.reject(new Error("Worker timeout")));
+
+    expect(resourceMocks.workerRPC).toHaveBeenCalledTimes(2);
+    expect(resourceMocks.workerRPC.mock.calls[1][0].chain[0].mix).toEqual({ strength: 0.5 });
+    expect(error).not.toHaveBeenCalled();
+    await act(async () => root.unmount());
+  });
+
+  it("gives up on a slow run some time after its setting has changed", async () => {
+    const root = await mountProvider();
+    const input = inputPixel();
+    await act(async () => latest.actions.setInputCanvas(input));
+    const answer = {
+      imageData: pixel.slice().buffer,
+      width: 1,
+      height: 1,
+      stepTimes: [],
+      prevOutputs: {},
+      prevInputs: {},
+      emaMaps: {},
+    };
+    resourceMocks.workerRPC.mockResolvedValueOnce(answer);
+    await act(async () => latest.actions.filterImageAsync(input));
+    resourceMocks.workerRPC.mockReturnValue(new Promise(() => {}));
+    resourceMocks.disposeFilterWorker.mockClear();
+    vi.useFakeTimers();
+    try {
+      await act(async () => {
+        latest.actions.filterImageAsync(input);
+        latest.actions.chainSetMix(latest.state.chain[0].id, { strength: 0.5 });
+        latest.actions.filterImageAsync(input);
+      });
+      await act(async () => vi.advanceTimersByTime(2000));
+      expect(resourceMocks.disposeFilterWorker).not.toHaveBeenCalled();
+      await act(async () => vi.advanceTimersByTime(1000));
+      expect(resourceMocks.disposeFilterWorker).toHaveBeenCalledOnce();
+      expect(resourceMocks.workerRPC).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
     await act(async () => root.unmount());
   });
 
