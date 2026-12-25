@@ -32,7 +32,9 @@ export const placesOf = (filter: FilterDefinition, options: FilterOptionValues):
     const name = x === "x" ? "" : x.slice(0, -1);
     const tint = options[`${name}Color`];
     const [r, g, b] = Array.isArray(tint) ? (tint as number[]) : [255, 255, 255];
-    const label = name ? `${name[0].toUpperCase()}${name.slice(1)} position` : "Position";
+    const word = `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+    const label =
+      !name || name === "position" ? "Position" : name === "center" ? word : `${word} position`;
     return [{ x, y, ranges: [ranges[0], ranges[1]], color: `rgb(${r} ${g} ${b})`, label }];
   });
 };
@@ -47,7 +49,8 @@ const clampTo = ({ range = [0, 1], step = 0.01 }: Range, value: number) => {
 export const PictureHandles = ({ entry }: { entry: ChainEntry }) => {
   const layer = useContext(HandleLayerContext);
   const { state, actions } = useFilter();
-  const [held, setHeld] = useState<string | null>(null);
+  /** Where the pointer has it, which its settings only reach in steps. */
+  const [held, setHeld] = useState<{ x: string; at: number[] } | null>(null);
   const holdRef = useRef({ dx: 0, dy: 0, time: 0 });
   if (!layer) return null;
 
@@ -74,13 +77,14 @@ export const PictureHandles = ({ entry }: { entry: ChainEntry }) => {
       };
       const drop = () => setHeld(null);
       // What lies beside the picture is reached from its edge.
-      const shownAt = at.map((value) => Math.min(1, Math.max(0, value)));
+      const isHeld = held?.x === pair.x;
+      const shownAt = (isHeld ? held.at : at).map((value) => Math.min(1, Math.max(0, value)));
       return (
         <button
           key={pair.x}
           type="button"
           className={s.handle}
-          data-held={held === pair.x}
+          data-held={isHeld}
           data-beside={at.some((value) => value < 0 || value > 1)}
           style={
             {
@@ -96,12 +100,13 @@ export const PictureHandles = ({ entry }: { entry: ChainEntry }) => {
             const [x, y] = placeOf(event);
             holdRef.current = { dx: shownAt[0] - x, dy: shownAt[1] - y, time: now() };
             event.currentTarget.setPointerCapture(event.pointerId);
-            setHeld(pair.x);
+            setHeld({ x: pair.x, at: shownAt });
           }}
           onPointerMove={(event) => {
-            if (held !== pair.x) return;
+            if (!isHeld) return;
             const [x, y] = placeOf(event);
             const { dx, dy, time } = holdRef.current;
+            setHeld({ x: pair.x, at: [x + dx, y + dy] });
             move(pair, [x + dx, y + dy], time);
           }}
           onPointerUp={drop}
