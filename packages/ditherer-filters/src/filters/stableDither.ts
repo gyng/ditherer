@@ -141,12 +141,13 @@ void main() {
   ivec2 blocks = textureSize(u_settled, 0);
   vec4 found = texelFetch(u_settled, min(ivec2(p) / ${BLOCK}, blocks - 1), 0);
   vec2 from = found.xy;
-  // A block without a match is something new, which gets the pattern of the screen.
+  // A block without a match is something new, which gets the pattern of the screen and no dots
+  // from before.
   bool isNew = found.z > 24.0;
   vec2 q = p + from;
   vec2 offset = isNew ? vec2(0.0) : texelFetch(u_carried, ivec2(clamp(vec2(q.x, u_res.y - q.y), vec2(0.0), u_res - 1.0)), 0).rg + from * u_stick;
   // Large numbers would lose their fractions.
-  fragColor = vec4(mod(offset, 64.0 * 60.0), from / 64.0 + 0.5);
+  fragColor = vec4(mod(offset, 64.0 * 60.0), isNew ? vec2(-999.0) : from / 64.0 + 0.5);
 }`;
 
 const DITHER_FS = `#version 300 es
@@ -159,6 +160,7 @@ uniform sampler2D u_last;
 uniform vec2 u_res;
 uniform float u_scale;
 uniform float u_hold;
+uniform float u_stick;
 uniform int u_levels;
 uniform int u_byColor;
 uniform int u_linearize;
@@ -167,8 +169,9 @@ ${COLORS_GLSL}
 vec3 mixing(vec3 c) { return u_linearize == 1 ? toLight(c) : c; }
 
 /** Leans toward the dot that was here, so that only a real change turns it over. */
+float hold;
 float lean(float share, bool was, bool known) {
-  return known ? share + (was ? 0.5 : -0.5) * u_hold : share;
+  return known ? share + (was ? 0.5 : -0.5) * hold : share;
 }
 
 vec3 byColor(vec3 color, float threshold, vec4 last) {
@@ -223,6 +226,8 @@ void main() {
   vec4 carried = texelFetch(u_carried, at, 0);
   vec2 p = vec2(gl_FragCoord.x, u_res.y - gl_FragCoord.y);
   vec2 from = floor((carried.ba - 0.5) * 64.0 + 0.5);
+  // Dots that move away from the pattern would pile up.
+  hold = u_hold * (from == vec2(0.0) ? 1.0 : u_stick);
   vec2 q = p + from;
   bool inside = all(greaterThanEqual(q, vec2(0.0))) && all(lessThan(q, u_res));
   vec4 last = inside ? texelFetch(u_last, ivec2(q.x, u_res.y - q.y), 0) : vec4(0.0);
@@ -247,6 +252,7 @@ const programsOf = (gl: WebGL2RenderingContext) =>
       "u_res",
       "u_scale",
       "u_hold",
+      "u_stick",
       "u_levels",
       "u_byColor",
       "u_linearize",
@@ -284,6 +290,7 @@ type Options = FilterOptionValues & {
   _frameIndex?: number;
   _linearize?: boolean;
   _prevInput?: Uint8ClampedArray | null;
+  _isAnimating?: boolean;
 };
 
 const limited = (value: unknown, usual: number, least: number, most: number) =>
@@ -315,23 +322,25 @@ const stableDither = (input: FilterCanvas, options: Options = defaults): FilterC
   const frame = options._frameIndex ?? 0;
   const size = `${width}x${height}`;
   const previous = options._prevInput;
+  const isMoving = options._isAnimating !== false;
   // After a jump, or on a still, there is nothing to follow.
   const follows =
+    isMoving &&
     state.size === size &&
     frame > state.frame &&
     frame - state.frame <= 2 &&
     previous?.length === width * height * 4;
-  // The same frame once more, as after a changed setting. The pattern stays where it is.
-  const isRepeat = state.size === size && frame === state.frame;
+  // The same frame once more, as after a changed setting. It starts from the one before again.
+  const isRepeat = state.size === size && frame === state.frame && isMoving;
   state.size = size;
   state.frame = frame;
 
   const own = (name: string) => `stableDither:${slot}:${name}`;
   const carriedOf = (turn: number) => ensureFloatTexture(gl, own(`carried${turn}`), width, height);
   const shownOf = (turn: number) => ensureTexture(gl, own(`shown${turn}`), width, height);
-  const next = 1 - state.turn;
-  const [carriedBefore, carried] = [carriedOf(state.turn), carriedOf(next)];
-  const [shownBefore, shown] = [shownOf(state.turn), shownOf(next)];
+  const next = isRepeat ? state.turn : 1 - state.turn;
+  const [carriedBefore, carried] = [carriedOf(1 - next), carriedOf(next)];
+  const [shownBefore, shown] = [shownOf(1 - next), shownOf(next)];
   const threshold = thresholdTexture(gl, pattern);
   if (!carriedBefore || !carried || !threshold) return input;
   state.turn = next;
@@ -363,11 +372,7 @@ const stableDither = (input: FilterCanvas, options: Options = defaults): FilterC
         mode: MOTION_SOURCE.LUMA,
       })
     : null;
-  const settled =
-    field || isRepeat
-      ? ensureFloatTexture(gl, "stableDither:settled", field?.w ?? 1, field?.h ?? 1)
-      : null;
-  if (settled && !field) clear(settled, [0, 0, 0, 1]);
+  const settled = field && ensureFloatTexture(gl, "stableDither:settled", field.w, field.h);
   if (field && settled) {
     const before = uploadRows(gl, "stableDither:previous", previous!, width, height);
     drawPass(
@@ -400,7 +405,7 @@ const stableDither = (input: FilterCanvas, options: Options = defaults): FilterC
       },
       vao,
     );
-  } else {
+  } else if (!isRepeat) {
     clear(carried, [0, 0, 0.5, 0.5]);
     clear(shownBefore, [0, 0, 0, 0]);
   }
@@ -421,6 +426,7 @@ const stableDither = (input: FilterCanvas, options: Options = defaults): FilterC
         gl.uniform2f(at.u_res ?? null, width, height);
         gl.uniform1f(at.u_scale ?? null, Math.round(limited(options.scale, 1, 1, 6)));
         gl.uniform1f(at.u_hold ?? null, hold);
+        gl.uniform1f(at.u_stick ?? null, stick);
         gl.uniform1i(at.u_levels ?? null, Math.round(limited(levels, 2, 2, 256)));
         gl.uniform1i(at.u_linearize ?? null, options._linearize ? 1 : 0);
         gl.uniform1i(at.u_byColor ?? null, byColor ? 1 : 0);

@@ -103,6 +103,18 @@ export const runStableDither = (): Result => {
     before = canvasPixels(input);
     last = now;
   }
+  // Another picture in its place must not keep dots of this one.
+  const other = drawing((context) => {
+    context.fillStyle = "#282828";
+    context.fillRect(0, 0, WIDTH, HEIGHT);
+  });
+  const alone = render("Stable Dither", other, { ...options, _frameIndex: 0, _chainIndex: 6 });
+  for (const _isAnimating of [true, false]) {
+    const next = { ...options, _isAnimating, _frameIndex: 105, _prevInput: before };
+    const after = render("Stable Dither", other, next);
+    const left = after.filter((value, i) => value !== alone[i]).length / after.length;
+    if (left > 0.02) return { ok: false, reason: `${left} of the picture before is left` };
+  }
   const share = flipped / looked;
   return share < 0.03
     ? { ok: true }

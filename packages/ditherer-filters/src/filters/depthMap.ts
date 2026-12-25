@@ -21,14 +21,14 @@ const filter = shaderFilter({
       type: RANGE,
       range: [0.5, 4],
       step: 0.1,
-      default: 1.6,
+      default: 1.9,
       desc: "How far apart near and far are",
     },
     middle: {
       type: RANGE,
       range: [0, 1],
       step: 0.01,
-      default: 0.45,
+      default: 0.37,
       desc: "The depth that becomes middle gray",
     },
     detail: {
