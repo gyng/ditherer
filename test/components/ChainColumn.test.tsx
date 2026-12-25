@@ -212,20 +212,31 @@ describe("useChainEditor", () => {
       ...container.querySelectorAll<HTMLButtonElement>('button:has([data-loaded="true"])'),
     ];
     const offered = () => starters().map((button) => button.textContent!);
+    // There is no WebGL2 here, so nothing that needs it may be offered.
+    const works = (names: string[]) =>
+      names.every((name) => !filterList.find((e) => e?.displayName === name)?.filter.requiresGL);
+    const stepsOf = (name: string) =>
+      CHAIN_PRESETS.find((preset) => preset.name === name)?.filters.map((step) => step.name);
     const isLook = (name: string) => CHAIN_PRESETS.some((preset) => preset.name === name);
     expect(new Set(offered()).size).toBe(12);
     expect(offered().some(isLook)).toBe(true);
     expect(offered().every(isLook)).toBe(false);
 
+    expect(offered().every((name) => works(stepsOf(name) ?? [name]))).toBe(true);
+
+    const look = CHAIN_PRESETS.find((preset) => works(stepsOf(preset.name)!))!.name;
+    const needsGL = CHAIN_PRESETS.find((preset) => !works(stepsOf(preset.name)!))!.name;
     act(() => {
       favoriteLooks.toggle("saved:Gone");
-      favoriteLooks.toggle("preset:Noir");
+      favoriteLooks.toggle(`preset:${look}`);
+      favoriteLooks.toggle(`preset:${needsGL}`);
       favoriteFilters.toggle("Floyd-Steinberg");
     });
-    expect(offered().slice(0, 2)).toEqual(["Noir", "Floyd-Steinberg"]);
+    expect(offered().slice(0, 2)).toEqual([look, "Floyd-Steinberg"]);
     expect(new Set(offered()).size).toBe(12);
 
     act(() => starters()[1].click());
     expect(names()).toEqual(["Floyd-Steinberg"]);
+    expect(document.activeElement?.textContent).toContain("Floyd-Steinberg");
   });
 });

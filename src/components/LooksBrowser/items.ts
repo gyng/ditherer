@@ -1,8 +1,8 @@
-import { ACTION, glAvailable, hasTemporalBehavior } from "@gyng/ditherer-filters";
+import { ACTION, hasTemporalBehavior } from "@gyng/ditherer-filters";
 import type { FilterDefinition, FilterMix, FilterOptionValues } from "@gyng/ditherer-filters";
 import { CHAIN_PRESETS, PRESET_CATEGORIES, type ChainPreset } from "components/ChainList/presets";
 import type { ThumbChainStep } from "components/ChainList/Thumbnail";
-import { allFilters, filterByName, type FilterEntry } from "components/filterCatalog";
+import { allFilters, canRun, filterByName, type FilterEntry } from "components/filterCatalog";
 import type { SerializedFilterState } from "context/shareStateTypes";
 import filterReducer, { initialState } from "reducers/filters";
 import { mixAt, optionsAt } from "utils/keyframes";
@@ -96,13 +96,17 @@ export const resolveFilterOptions = (
   ...(overrideOptions || {}),
 });
 
+const blockedBy = (names: readonly string[]) =>
+  canRun(names) ? null : "Needs WebGL2, which is not available on this device.";
+
 const lookItem = (kind: LookItem["kind"], preset: ChainPreset, id: string): LookItem => ({
   kind,
   id,
   name: preset.name,
   description: preset.desc,
   thumbnail: preset.filters,
-  blocked: null,
+  // What a user saved is theirs to open, whatever this device can do.
+  blocked: kind === "preset" ? blockedBy(preset.filters.map((step) => step.name)) : null,
   preset,
 });
 
@@ -110,7 +114,6 @@ const PRESET_ITEMS = CHAIN_PRESETS.map((preset) =>
   lookItem("preset", preset, `preset:${preset.name}`),
 );
 
-const HAS_GL = glAvailable();
 const FILTER_CATEGORIES = [...new Set(allFilters.map((entry) => entry.category))];
 
 const FILTER_ITEMS = allFilters.map((entry): FilterItem => ({
@@ -119,10 +122,7 @@ const FILTER_ITEMS = allFilters.map((entry): FilterItem => ({
   name: entry.displayName,
   description: entry.description || "",
   thumbnail: [{ name: entry.displayName }],
-  blocked:
-    entry.filter.requiresGL && !HAS_GL
-      ? "Needs WebGL2, which is not available on this device."
-      : null,
+  blocked: blockedBy([entry.displayName]),
   entry,
 }));
 

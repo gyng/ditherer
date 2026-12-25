@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { memo, useLayoutEffect, useMemo, useRef } from "react";
 import type { KeyboardEvent } from "react";
 import { deal } from "@src/ui/deal";
 import Thumbnail, { type ThumbSize } from "components/ChainList/Thumbnail";
@@ -106,7 +106,8 @@ const LookGrid = ({
 }: GridProps) => {
   const ref = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
+  // Before the pictures are dealt, which looks at what is in view.
+  useLayoutEffect(() => {
     ref.current?.scrollTo({ top: 0 });
   }, [listKey]);
 

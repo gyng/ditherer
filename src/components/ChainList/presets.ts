@@ -924,8 +924,14 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   },
   {
     name: "Noir",
-    desc: "High-contrast black and white with grain and vignette",
-    filters: [f("Grayscale"), f("Levels"), f("Sharpen"), f("Vignette"), f("Film grain")],
+    desc: "Hard black and white with grain and dark corners",
+    filters: [
+      f("Grayscale"),
+      f("Levels", { blackPoint: 28, whitePoint: 215 }),
+      f("Sharpen", { strength: 0.8 }),
+      f("Vignette"),
+      f("Film grain", { amount: 0.25 }),
+    ],
     category: "Film & Photo",
   },
   {
@@ -1222,7 +1228,7 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   },
   {
     name: "Retro 3D",
-    desc: "Classic red/cyan glasses effect with posterized comic contrast",
+    desc: "Two offset pictures for red and cyan glasses",
     filters: [f("Anaglyph 3D"), f("Sharpen")],
     category: "Light & Depth",
   },
@@ -1244,8 +1250,6 @@ export const CHAIN_PRESETS: ChainPreset[] = [
       f("CRT emulation", {
         tubeProfile: "ARCADE_240P",
         strength: 0.6,
-        visibleScanlines: 140,
-        brightness: 8,
       }),
     ],
     category: "Screens & Cameras",
@@ -1301,8 +1305,14 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   },
   {
     name: "Matrix",
-    desc: "Digital rain — source image visible through falling katakana characters",
-    filters: [f("Levels"), f("Matrix rain")],
+    desc: "Green code raining over the picture",
+    filters: [
+      f("Grayscale"),
+      f("CLAHE", { clipLimit: 2 }),
+      f("Gradient map", { color1: [0, 8, 2], color2: [10, 120, 40], color3: [190, 255, 190] }),
+      { ...f("Matrix rain", { density: 3, columnWidth: 7 }), mix: { strength: 0.55 } },
+      f("Levels", { whitePoint: 150 }),
+    ],
     category: "Screens & Cameras",
   },
   {

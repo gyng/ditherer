@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { glAvailable, hasTemporalBehavior } from "@gyng/ditherer-filters";
+import { hasTemporalBehavior } from "@gyng/ditherer-filters";
 import { Button } from "@src/ui";
 import { deal } from "@src/ui/deal";
 import { Icon } from "@src/ui/Icon";
@@ -9,14 +9,15 @@ import { CHAIN_PRESETS, type ChainPreset } from "components/ChainList/presets";
 import type { ChainEditor } from "components/ChainList/useChainEditor";
 import { FILTER_ATLAS, filterTile } from "components/FilterPicker/filterAtlas";
 import { favoriteFilters, favoriteLooks } from "components/favorites";
-import { allFilters, filterByName, type FilterEntry } from "components/filterCatalog";
+import { allFilters, canRun, filterByName, type FilterEntry } from "components/filterCatalog";
 import s from "./styles.module.css";
 
 const COUNT = 12;
 /** One of this many is a single filter, the others are looks. */
 const FILTER_EVERY = 3;
 
-const usable = ({ filter }: FilterEntry) => !filter.requiresGL || glAvailable();
+const usable = (item: FilterEntry | ChainPreset) =>
+  canRun("filters" in item ? item.filters.map((step) => step.name) : [item.displayName]);
 
 const shuffled = <T,>(list: readonly T[]) => {
   const result = [...list];
@@ -42,7 +43,9 @@ const varied = <T extends { category: string }>(list: readonly T[]) => {
 
 /** What needs motion shows nothing on a still, so it is left out. */
 const pick = () => {
-  const looks = varied(CHAIN_PRESETS.filter((preset) => preset.category !== "Motion"));
+  const looks = varied(
+    CHAIN_PRESETS.filter((preset) => preset.category !== "Motion" && usable(preset)),
+  );
   const filters = varied(
     allFilters.filter(
       (entry) => usable(entry) && !hasTemporalBehavior(entry) && filterTile(entry.displayName),
@@ -50,8 +53,8 @@ const pick = () => {
   );
   // Twice as many as there are places, as some can be favorites.
   return Array.from({ length: COUNT * 2 }, (_, index) =>
-    index % FILTER_EVERY === FILTER_EVERY - 1 ? filters.shift()! : looks.shift()!,
-  );
+    index % FILTER_EVERY === FILTER_EVERY - 1 ? filters.shift() : looks.shift(),
+  ).filter((item) => item !== undefined);
 };
 
 type Starter = {
@@ -65,7 +68,7 @@ type Starter = {
 };
 
 /** What to begin an empty chain with: favorites, then looks and filters by chance. */
-export const Starters = ({ editor }: { editor: ChainEditor }) => {
+export const Starters = ({ editor, onUse }: { editor: ChainEditor; onUse: () => void }) => {
   const looks = favoriteLooks.use();
   const filters = favoriteFilters.use();
   const [chance] = useState(pick);
@@ -99,7 +102,7 @@ export const Starters = ({ editor }: { editor: ChainEditor }) => {
       const name = key.slice(key.indexOf(":") + 1);
       if (key.startsWith("preset:")) {
         const preset = CHAIN_PRESETS.find((candidate) => candidate.name === name);
-        return preset ? [fromPreset(preset)] : [];
+        return preset && usable(preset) ? [fromPreset(preset)] : [];
       }
       return editor.savedChains.some((saved) => saved.name === name)
         ? [{ key, name, isLook: true, tile: null, use: () => editor.loadSavedChain(name) }]
@@ -121,7 +124,15 @@ export const Starters = ({ editor }: { editor: ChainEditor }) => {
         {[...favorites, ...others]
           .slice(0, COUNT)
           .map(({ key, name, isLook, tip, tile, atlas, use }) => (
-            <Button key={key} data-tip={tip} onClick={use}>
+            <Button
+              key={key}
+              // The name as well, as a long one is cut off.
+              data-tip={tip ? `${name}\n${tip}` : name}
+              onClick={() => {
+                onUse();
+                use();
+              }}
+            >
               {tile ? (
                 <AtlasThumbnail tile={tile} atlas={atlas ?? ATLAS} className={s.starterPicture} />
               ) : (
