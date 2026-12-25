@@ -1001,8 +1001,7 @@ const catalog = [
     displayName: "Flip-Dot Display",
     filter: flipDotDisplay,
     category: "Stylize",
-    description:
-      "Electromechanical dot-sign board with bi-stable cells, hysteresis, and limited flip throughput",
+    description: "A bus sign of dots that flip over to their bright side, only so many at a time",
   },
   {
     displayName: "Engraving (Blueprint)",
@@ -1077,7 +1076,7 @@ const catalog = [
     displayName: "Pixel art upscale",
     filter: scale2x,
     category: "Stylize",
-    description: "Upscale with pixel art algorithms — Scale2x, Eagle, or nearest neighbor",
+    description: "Make big pixels and round their corners with Scale2x or Eagle, as emulators do",
   },
   {
     displayName: "Pixel outline",
@@ -1220,8 +1219,7 @@ const catalog = [
     displayName: "Flow Crosshatch",
     filter: flowCrosshatch,
     category: "Stylize",
-    description:
-      "Crosshatch ink strokes that follow the image's edge flow rather than a fixed angle",
+    description: "Ink hatching whose strokes follow the shapes in the picture, not a fixed angle",
   },
   {
     displayName: "Line Integral Convolution",
@@ -1302,12 +1300,13 @@ const catalog = [
     displayName: "Lens distortion",
     filter: lensDistortion,
     category: "Distort",
-    description: "Apply barrel distortion like a wide-angle lens",
+    description:
+      "Bend the picture like a lens: the edges stretch outwards, or bulge as a barrel below zero",
   },
   {
     displayName: "Lens distortion (pincushion)",
     category: "Distort",
-    description: "Apply inward pincushion distortion like a telephoto lens",
+    description: "Bulge the picture like the barrel of a wide-angle lens",
     filter: { ...lensDistortion, options: { ...lensDistortion.options, k1: -0.3 } },
   },
   {

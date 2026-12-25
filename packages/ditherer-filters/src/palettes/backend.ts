@@ -209,10 +209,6 @@ export const applyPalettePassToCanvas = (
   return canvas;
 };
 
-// Palettes always match in sRGB: the old linear variant converted each byte to
-// light and straight back before matching, which gives the same bytes (checked for
-// levels, RGB and Lab palettes). Kept as a name for callers that ask for it.
-
 // GLSL snippet: call `applyNearestLevels(v, levels)` per channel in a
 // fragment shader to apply the `nearest` palette quantization. Matches JS
 // semantics for levels ∈ [1, 255]; 256 is the identity and callers should
