@@ -30,6 +30,8 @@
   /* Room on the left for the grips and for a lifted row. */
   padding: 24px 12px 24px 36px;
   overflow: hidden auto;
+  /* Where scrollbars take room, the icons must not move when long settings open. */
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
   animation: panel-in calc(var(--ui-quick) * 1.4) var(--ui-ease);
 }
