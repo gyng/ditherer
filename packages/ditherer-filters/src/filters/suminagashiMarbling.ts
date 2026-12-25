@@ -71,7 +71,7 @@ void main() {
   vec3 marbled = mix(paper, inkColor, ink);
   vec3 source = texture(u_source, v_uv).rgb;
   vec3 sourceGlaze = marbled * mix(vec3(0.55), source * 1.15 + 0.2, 0.7);
-  fragColor = vec4(clamp(mix(marbled, sourceGlaze, u_sourceMix), 0.0, 1.0), 1.0);
+  fragColor = vec4(clamp(mix(marbled, sourceGlaze, u_sourceMix), 0.0, 1.0), texture(u_source, v_uv).a);
 }`;
 
 export const optionTypes = {

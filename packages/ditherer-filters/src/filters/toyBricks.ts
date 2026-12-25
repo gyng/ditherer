@@ -13,9 +13,9 @@ vec3 shade(vec2 p) {
   float gap = min(side, 0.5 - abs(q.y));
   c *= mix(0.6, 1.0, smoothstep(0.0, 0.07, gap));
   float r = length(q);
-  float shadow = smoothstep(0.38, 0.28, length(q - vec2(0.07, 0.08)));
+  float shadow = 1.0 - smoothstep(0.28, 0.38, length(q - vec2(0.07, 0.08)));
   c *= 1.0 - 0.35 * shadow * smoothstep(0.29, 0.33, r);
-  float rim = smoothstep(0.2, 0.27, r) * smoothstep(0.34, 0.29, r);
+  float rim = smoothstep(0.2, 0.27, r) * (1.0 - smoothstep(0.29, 0.34, r));
   float light = dot(q / max(r, 0.001), vec2(-0.7071));
   c *= 1.0 + rim * light * 0.45 + 0.06 * step(r, 0.3);
   return c + u_gloss * rim * pow(max(light, 0.0), 6.0) * 0.6;

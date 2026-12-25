@@ -123,7 +123,8 @@ void main() {
   float lvls = float(u_washLevels);
   float band = floor(inverted * lvls) / lvls;
   float frac = inverted * lvls - floor(inverted * lvls);
-  float softEdge = smoothstep(0.5 - u_washSoftness * 0.5, 0.5 + u_washSoftness * 0.5, frac);
+  float soft = max(u_washSoftness * 0.5, 0.001);
+  float softEdge = smoothstep(0.5 - soft, 0.5 + soft, frac);
   float wash = band + softEdge / lvls;
   wash *= u_washStrength;
 

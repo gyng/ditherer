@@ -64,7 +64,7 @@ void main() {
     float quantizer = u_levels - 1.0;
     rgb = floor(rgb * quantizer + 0.5) / quantizer;
   }
-  fragColor = vec4(rgb, 1.0);
+  fragColor = vec4(rgb, texture(u_source, v_uv).a);
 }
 `;
 

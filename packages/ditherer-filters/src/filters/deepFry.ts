@@ -277,7 +277,7 @@ void main() {
     float q2 = u_levels - 1.0;
     c = floor(c * q2 + 0.5) / q2;
   }
-  fragColor = vec4(c, 1.0);
+  fragColor = vec4(c, texture(u_source, v_uv).a);
 }
 `;
 

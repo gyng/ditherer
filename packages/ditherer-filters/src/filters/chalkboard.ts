@@ -13,7 +13,7 @@ vec3 shade(vec2 p) {
                    lum(area(p + vec2(0, s), 3.0)) - lum(area(p - vec2(0, s), 3.0)));
   float outline = smoothstep(0.05, 0.28, length(edge) * u_lines);
   float lane = abs(fract(q.y / u_stroke) - 0.5) * 2.0;
-  float hatch = smoothstep(light * 1.35, light * 1.35 - 0.35, lane) * smoothstep(0.12, 0.4, light);
+  float hatch = (1.0 - smoothstep(light * 1.35 - 0.35, light * 1.35, lane)) * smoothstep(0.12, 0.4, light);
   float broad = smoothstep(0.62, 0.95, light);
   // Chalk only takes on the high spots of the board.
   float tooth = 0.6 * noise(p * 0.85) + 0.4 * noise(q * vec2(0.12, 1.3));
