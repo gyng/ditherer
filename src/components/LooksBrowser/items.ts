@@ -116,6 +116,11 @@ const PRESET_ITEMS = CHAIN_PRESETS.map((preset) =>
   lookItem("preset", preset, `preset:${preset.name}`),
 );
 
+/** In the order they are featured in. */
+const FEATURED_ITEMS = FEATURED_PRESETS.map((preset) =>
+  PRESET_ITEMS.find((item) => item.preset === preset)!,
+);
+
 const HAS_GL = glAvailable();
 const FILTER_CATEGORIES = [...new Set(allFilters.map((entry) => entry.category))];
 
@@ -194,14 +199,15 @@ export const findLooks = (
   category: string,
   query: string,
   favorites: ReadonlySet<string>,
-): Item[] =>
-  [...saved, ...PRESET_ITEMS].filter((item) => {
+): Item[] => {
+  if (category === FEATURED && !query.trim()) return FEATURED_ITEMS;
+  return [...saved, ...PRESET_ITEMS].filter((item) => {
     const { preset } = item;
     if (query.trim()) return matchesPresetQuery(preset, query);
     if (category === FAVORITES) return favorites.has(favoriteKey(item));
-    if (category === FEATURED) return FEATURED_PRESETS.includes(preset);
     return category === ALL || preset.category === category;
   });
+};
 
 export const findFilters = (
   category: string,

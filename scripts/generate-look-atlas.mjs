@@ -80,9 +80,10 @@ try {
     });
     globalThis.engine = engine;
     globalThis.lists = {
-      looks: presets.CHAIN_PRESETS.map((preset) =>
-        picture(atlas.lookKey(preset.filters), preset.name, preset.filters),
-      ),
+      looks: presets.CHAIN_PRESETS.map((preset) => ({
+        ...picture(atlas.lookKey(preset.filters), preset.name, preset.filters),
+        moves: preset.category === "Motion",
+      })),
       filters: engine.filterList
         .filter((entry) => entry && entry.displayName !== "None")
         .map(({ displayName: name, filter }) =>
@@ -92,7 +93,7 @@ try {
     return Object.fromEntries(
       Object.entries(globalThis.lists).map(([kind, list]) => [
         kind,
-        list.map(({ key, name }) => ({ key, name })),
+        list.map(({ key, name, moves }) => ({ key, name, moves })),
       ]),
     );
   });
@@ -108,7 +109,12 @@ try {
     );
     fs.mkdirSync(cacheDir, { recursive: true });
     const cacheFile = (look) => path.join(cacheDir, `${look.key}.png`);
-    const due = looks.filter((look) => all || !fs.existsSync(cacheFile(look)));
+    // The width of a kept strip, from its PNG header, says how many frames it has.
+    const framesOf = (look) =>
+      Math.round(fs.readFileSync(cacheFile(look)).readUInt32BE(16) / TILE.width);
+    const due = looks.filter(
+      (look) => all || !fs.existsSync(cacheFile(look)) || (look.moves && framesOf(look) === 1),
+    );
     if (due.length > 0)
       await page.evaluate(
         async ({ kind, tile, size, count, still, clip }) => {
@@ -168,7 +174,7 @@ try {
           };
           globalThis.drawLook = async (key) => {
             const look = globalThis.lists[kind].find((entry) => entry.key === key);
-            if (look.temporal) look.moving = await needsMotion(look);
+            if (look.temporal) look.moving = look.moves || (await needsMotion(look));
             // What builds up over time starts out empty.
             const inputs = look.moving ? clipInputs : Array(look.temporal ? 4 : 1).fill(stillInput);
             const frames = look.moving ? count : 1;
@@ -204,9 +210,6 @@ try {
       const { png } = await page.evaluate((key) => globalThis.drawLook(key), look.key);
       fs.writeFileSync(cacheFile(look), Buffer.from(png, "base64"));
     }
-    // The width of a kept strip, from its PNG header, says how many frames it has.
-    const framesOf = (look) =>
-      Math.round(fs.readFileSync(cacheFile(look)).readUInt32BE(16) / TILE.width);
     for (const look of looks) look.moving = framesOf(look) > 1;
 
     // Strips first, each kept on one row, then single pictures in what is left.

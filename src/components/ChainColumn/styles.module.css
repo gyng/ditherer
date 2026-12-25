@@ -328,3 +328,26 @@
 .starters button {
   min-height: var(--row);
 }
+
+.featured {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+
+.featured button {
+  text-align: start;
+}
+
+.featuredPicture {
+  aspect-ratio: 8 / 5;
+}
+
+.featuredName {
+  display: block;
+  overflow: hidden;
+  padding: 4px 0;
+  font-size: 12px;
+  text-overflow: ellipsis;
+}
