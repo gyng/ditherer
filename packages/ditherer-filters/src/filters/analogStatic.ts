@@ -164,9 +164,9 @@ uniform float u_frameIndex;
 uniform float u_levels;
 
 float hash(vec2 p, float s) {
-  p = fract(p * vec2(443.897, 441.423) + s);
-  p += dot(p, p.yx + 19.19);
-  return fract((p.x + p.y) * p.x);
+  vec3 q = fract(p.xyx * 0.1031 + s);
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.x + q.y) * q.z);
 }
 
 vec4 samplePx4(float sx, float sy) {
@@ -213,9 +213,10 @@ void main() {
 
   if (amp > 0.0) {
     if (u_color == 1) {
-      float nr = (hash(vec2(x, y), u_seed + 1.0) - 0.5) * amp * 2.0;
-      float ng = (hash(vec2(x, y), u_seed + 2.0) - 0.5) * amp * 2.0;
-      float nb = (hash(vec2(x, y), u_seed + 3.0) - 0.5) * amp * 2.0;
+      // Parts of one, as the hash drops whole numbers.
+      float nr = (hash(vec2(x, y), u_seed + 0.17) - 0.5) * amp * 2.0;
+      float ng = (hash(vec2(x, y), u_seed + 0.43) - 0.5) * amp * 2.0;
+      float nb = (hash(vec2(x, y), u_seed + 0.71) - 0.5) * amp * 2.0;
       c += vec3(nr, ng, nb);
     } else {
       float n = (hash(vec2(x, y), u_seed) - 0.5) * amp * 2.0;
