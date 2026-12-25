@@ -21,8 +21,8 @@ const DRIFT = {
   BANK_SHIFT: "BANK_SHIFT",
 };
 
-let driftMap: number[] = [];
-let driftSize = 0;
+/** How the colors are swapped by now, for each place in the chain. */
+const driftMaps = new Map<number, number[]>();
 
 const mulberry32 = (seed: number) => {
   let s = seed | 0;
@@ -43,21 +43,24 @@ type PaletteLike = {
   options?: FilterOptionValues;
 } & Record<string, unknown>;
 
+/** About this many pixels are enough to find the colors of a picture. */
+const SAMPLES = 40000;
+/** Colors closer than about this count as much the same. */
+const SPREAD = 48;
+
+/**
+ * Common colors of the picture that also differ from each other. Exact counts
+ * alone would give many shades of the largest area and none of the rest.
+ */
 const buildPalette = (src: Uint8ClampedArray, size: number, palette?: PaletteLike) => {
+  // Sums of the colors that share their upper four bits.
   const bins = new Map<number, { count: number; r: number; g: number; b: number }>();
-
-  for (let i = 0; i < src.length; i += 4) {
-    let r = src[i];
-    let g = src[i + 1];
-    let b = src[i + 2];
-    if (palette && typeof palette.getColor === "function") {
-      const c = paletteGetColor(palette, rgba(r, g, b, 255), palette.options, false);
-      r = c[0];
-      g = c[1];
-      b = c[2];
-    }
-
-    const key = (r << 16) | (g << 8) | b;
+  const step = Math.max(1, Math.floor(src.length / 4 / SAMPLES)) * 4;
+  for (let i = 0; i < src.length; i += step) {
+    const r = src[i];
+    const g = src[i + 1];
+    const b = src[i + 2];
+    const key = ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4);
     const hit = bins.get(key);
     if (hit) {
       hit.count += 1;
@@ -69,20 +72,36 @@ const buildPalette = (src: Uint8ClampedArray, size: number, palette?: PaletteLik
     }
   }
 
-  const entries = [...bins.values()].sort((a, b) => b.count - a.count).slice(0, Math.max(2, size));
-
-  if (entries.length === 0) {
-    return [
-      [0, 0, 0],
-      [255, 255, 255],
-    ];
+  const found = new Map<number, { color: number[]; weight: number }>();
+  for (const { count, r, g, b } of bins.values()) {
+    let color = [Math.round(r / count), Math.round(g / count), Math.round(b / count)];
+    if (palette && typeof palette.getColor === "function") {
+      const [cr, cg, cb] = color;
+      color = paletteGetColor(palette, rgba(cr, cg, cb, 255), palette.options, false).slice(0, 3);
+    }
+    const key = (color[0] << 16) | (color[1] << 8) | color[2];
+    const hit = found.get(key);
+    if (hit) hit.weight += count;
+    else found.set(key, { color, weight: count });
   }
 
-  return entries.map((e) => [
-    Math.round(e.r / e.count),
-    Math.round(e.g / e.count),
-    Math.round(e.b / e.count),
-  ]);
+  const rest = [...found.values()];
+  const chosen: number[][] = [];
+  while (chosen.length < size && rest.length > 0) {
+    let best = 0;
+    for (let i = 1; i < rest.length; i++) if (rest[i].weight > rest[best].weight) best = i;
+    const [{ color }] = rest.splice(best, 1);
+    chosen.push(color);
+    for (const other of rest) {
+      const dr = other.color[0] - color[0];
+      const dg = other.color[1] - color[1];
+      const db = other.color[2] - color[2];
+      other.weight *= 1 - Math.exp(-(dr * dr + dg * dg + db * db) / (SPREAD * SPREAD));
+    }
+  }
+
+  // By brightness, so that an index means much the same color in the next frame.
+  return chosen.sort((a, b) => luminance(a[0], a[1], a[2]) - luminance(b[0], b[1], b[2]));
 };
 
 const nearestPaletteIndex = (r: number, g: number, b: number, palette: number[][]) => {
@@ -102,15 +121,14 @@ const nearestPaletteIndex = (r: number, g: number, b: number, palette: number[][
   return best;
 };
 
-const ensureDriftMap = (size: number) => {
-  if (size !== driftSize || driftMap.length !== size) {
-    driftMap = Array.from({ length: size }, (_, i) => i);
-    driftSize = size;
-  }
-};
-
-const applyDrift = (mode: string, driftRate: number, rng: () => number) => {
-  if (driftMap.length < 2 || rng() >= driftRate) return;
+const applyDrift = (
+  driftMap: number[],
+  mode: string,
+  driftRate: number,
+  rng: () => number,
+  always: boolean,
+) => {
+  if (driftMap.length < 2 || (rng() >= driftRate && !always)) return;
 
   if (mode === DRIFT.ROTATE) {
     const dir = rng() < 0.5 ? -1 : 1;
@@ -215,6 +233,9 @@ type PaletteIndexDriftOptions = FilterOptionValues & {
   animSpeed?: number;
   palette?: PaletteLike;
   _frameIndex?: number;
+  _chainIndex?: number;
+  _isAnimating?: boolean;
+  _hasVideoInput?: boolean;
 };
 
 const paletteIndexDrift = (input: any, options: PaletteIndexDriftOptions = defaults) => {
@@ -226,21 +247,25 @@ const paletteIndexDrift = (input: any, options: PaletteIndexDriftOptions = defau
   const palette = options.palette ?? defaults.palette;
   const frameIndex = Number(options._frameIndex ?? 0);
 
-  const output = cloneCanvas(input, false);
   const inputCtx = input.getContext("2d");
-  const outputCtx = output.getContext("2d");
-  if (!inputCtx || !outputCtx) return input;
+  if (!inputCtx) return input;
 
   const w = input.width;
   const h = input.height;
   const src = inputCtx.getImageData(0, 0, w, h).data;
-  const outBuf = new Uint8ClampedArray(src.length);
 
   const indexPalette = buildPalette(src, Math.max(2, Math.round(paletteSize)), palette);
-  ensureDriftMap(indexPalette.length);
+  const place = options._chainIndex ?? 0;
+  let driftMap = driftMaps.get(place);
+  if (!driftMap || driftMap.length !== indexPalette.length || frameIndex === 0) {
+    driftMap = indexPalette.map((_, i) => i);
+    driftMaps.set(place, driftMap);
+  }
 
+  // A still picture has no next frame, so it shows the first step at once.
+  const still = !options._isAnimating && !options._hasVideoInput;
   const rng = mulberry32(frameIndex * 4591 + 71);
-  applyDrift(driftMode, driftRate, rng);
+  applyDrift(driftMap, driftMode, driftRate, rng, still && driftRate > 0);
 
   // GL fast path: CPU still builds the indexed palette + evolves driftMap
   // (histogram / sort / mutable LUT state across frames don't fit GL cleanly),
@@ -251,7 +276,8 @@ const paletteIndexDrift = (input: any, options: PaletteIndexDriftOptions = defau
     (options as { _webglAcceleration?: boolean })._webglAcceleration !== false &&
     indexPalette.length <= DRIFT_MAX_PALETTE
   ) {
-    const ditherSeed = frameIndex * 10007 + 13;
+    // Within one turn of the sine of the hash, where it is still exact.
+    const ditherSeed = (frameIndex * 0.61803398875 + 0.13) % (2 * Math.PI);
     const rendered = renderPaletteIndexDriftGL(
       input,
       w,
@@ -271,6 +297,11 @@ const paletteIndexDrift = (input: any, options: PaletteIndexDriftOptions = defau
       return rendered;
     }
   }
+
+  const output = cloneCanvas(input, false);
+  const outputCtx = output.getContext("2d");
+  if (!outputCtx) return input;
+  const outBuf = new Uint8ClampedArray(src.length);
 
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
