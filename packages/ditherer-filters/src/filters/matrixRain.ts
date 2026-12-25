@@ -352,8 +352,7 @@ const matrixRain = (input: any, options: MatrixRainOptions = defaults) => {
 
   const W = input.width,
     H = input.height;
-  const buf = inputCtx.getImageData(0, 0, W, H).data;
-  const outBuf = new Uint8ClampedArray(buf.length);
+  const readInput = () => inputCtx.getImageData(0, 0, W, H).data;
   const chars =
     charset === CUSTOM_CHARSET
       ? String(customCharset || "").trim() || getCharsetString(CHARSET.MATRIX_FILM)
@@ -372,14 +371,6 @@ const matrixRain = (input: any, options: MatrixRainOptions = defaults) => {
   const laneInset = Math.min(0.45, 0.18 + columnOverlap * 0.22);
   const laneSpan = Math.max(0.1, cols - 1 - laneInset * 2);
   const laneSpacing = laneCount > 1 ? laneSpan / (laneCount - 1) : 0;
-
-  // Dark background
-  for (let i = 0; i < outBuf.length; i += 4) {
-    outBuf[i] = 0;
-    outBuf[i + 1] = 2;
-    outBuf[i + 2] = 0;
-    outBuf[i + 3] = 255;
-  }
 
   // Static lane grid — characters are fixed, illumination sweeps down
   if (
@@ -420,6 +411,7 @@ const matrixRain = (input: any, options: MatrixRainOptions = defaults) => {
   // Pre-compute per-cell motion from EMA
   let motionMap: Float32Array | null = null;
   if (ema && motionSensitivity > 0) {
+    const buf = readInput();
     motionMap = new Float32Array(laneCount * rows);
     for (let lane = 0; lane < laneCount; lane++) {
       const laneCenter = laneSeeds[lane]?.center ?? (lane + 0.5) * laneSpacing - 0.5;
@@ -573,6 +565,9 @@ const matrixRain = (input: any, options: MatrixRainOptions = defaults) => {
       rows,
       charH,
       laneInfo,
+      laneOrigin: laneInset * columnWidth,
+      laneSpacing: laneSpacing * columnWidth,
+      largestGlyph: 1 + characterSizeVariation,
       cellData,
       sourceInfluence,
       classicGreen,
@@ -589,6 +584,16 @@ const matrixRain = (input: any, options: MatrixRainOptions = defaults) => {
         return out;
       }
     }
+  }
+
+  const buf = readInput();
+  const outBuf = new Uint8ClampedArray(buf.length);
+  // Dark background
+  for (let i = 0; i < outBuf.length; i += 4) {
+    outBuf[i] = 0;
+    outBuf[i + 1] = 2;
+    outBuf[i + 2] = 0;
+    outBuf[i + 3] = 255;
   }
 
   // Render characters — fixed per-lane grid, modulated by illumination and source.

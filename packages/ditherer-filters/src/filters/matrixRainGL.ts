@@ -27,6 +27,10 @@ uniform sampler2D u_laneInfo;  // laneCount × 1: (centerPx, widthPx, _, _)
 uniform sampler2D u_cellData;  // laneCount × rows: (charIdx, transformMode, illum, glyphScale)
 uniform vec2  u_res;
 uniform float u_laneCount;
+uniform float u_laneOrigin;  // where lane 0 would be without jitter, px
+uniform float u_laneSpacing; // px
+uniform float u_laneReach;   // farthest a glyph gets from there, px
+uniform int   u_rowReach;    // 1 if glyphs are taller than their row
 uniform float u_rows;
 uniform float u_charH;
 uniform float u_charCount;
@@ -70,11 +74,7 @@ void main() {
   float x = floor(px.x);
   float y = u_res.y - 1.0 - floor(px.y);
 
-  float row = floor(y / u_charH);
-  if (row < 0.0 || row >= u_rows) {
-    fragColor = vec4(0.0, 2.0 / 255.0, 0.0, 1.0);
-    return;
-  }
+  float ownRow = floor(y / u_charH);
 
   vec3 bgColor = vec3(0.0, 2.0 / 255.0, 0.0);
   vec3 bestColor = bgColor;
@@ -84,14 +84,20 @@ void main() {
   float srcLum = 0.2126 * srcRGB.r + 0.7152 * srcRGB.g + 0.0722 * srcRGB.b;
   float effectiveLum = srcLum * u_sourceInfluence + (1.0 - u_sourceInfluence);
 
-  int laneN = int(u_laneCount);
-  for (int lane = 0; lane < 512; lane++) {
-    if (lane >= laneN) break;
-    vec4 li = laneAt(float(lane));
+  // Only the lanes whose glyphs can reach this pixel.
+  float firstLane = max(0.0, ceil((x - u_laneReach - u_laneOrigin) / u_laneSpacing));
+  float lastLane = min(u_laneCount - 1.0, floor((x + u_laneReach - u_laneOrigin) / u_laneSpacing));
+  for (int i = 0; i < 128; i++) {
+    float lane = firstLane + float(i);
+    if (lane > lastLane) break;
+    vec4 li = laneAt(lane);
     float centerPx = li.r;
     float baseWidth = li.g;
 
-    vec4 cd = cellAt(float(lane), row);
+    for (int below = -u_rowReach; below <= u_rowReach; below++) {
+    float row = ownRow + float(below);
+    if (row < 0.0 || row >= u_rows) continue;
+    vec4 cd = cellAt(lane, row);
     float charIdx = cd.r;
     float transformMode = cd.g;
     float illum = cd.b;
@@ -152,6 +158,7 @@ void main() {
       bestLumSum = newLum;
       bestColor = c / 255.0;
     }
+    }
   }
 
   fragColor = vec4(bestColor, 1.0);
@@ -170,6 +177,10 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
       "u_cellData",
       "u_res",
       "u_laneCount",
+      "u_laneOrigin",
+      "u_laneSpacing",
+      "u_laneReach",
+      "u_rowReach",
       "u_rows",
       "u_charH",
       "u_charCount",
@@ -240,6 +251,9 @@ export type MatrixRainGLParams = {
   rows: number;
   charH: number;
   laneInfo: Float32Array; // laneCount × 4: centerPx, widthPx, _, _
+  laneOrigin: number; // px
+  laneSpacing: number; // px, 0 for a single lane
+  largestGlyph: number; // scale
   cellData: Float32Array; // laneCount × rows × 4: charIdx, flipMode, illum, glyphScale
   sourceInfluence: number;
   classicGreen: boolean;
@@ -265,6 +279,16 @@ export const renderMatrixRainGL = (
   const laneTex = uploadRGBA32F(gl, 2, params.laneInfo, params.laneCount, 1);
   const cellTex = uploadRGBA32F(gl, 3, params.cellData, params.laneCount, params.rows);
 
+  // One lane, or lanes without a distance, are all looked at.
+  const spacing = params.laneSpacing || 1;
+  let laneReach = 0;
+  for (let lane = 0; lane < params.laneCount; lane++) {
+    const center = params.laneInfo[lane * 4]!;
+    const half = (params.laneInfo[lane * 4 + 1]! * params.largestGlyph) / 2;
+    const away = Math.abs(center - (params.laneOrigin + lane * spacing));
+    laneReach = Math.max(laneReach, away + half + 2);
+  }
+
   drawPass(
     gl,
     null,
@@ -286,6 +310,10 @@ export const renderMatrixRainGL = (
       gl.uniform1i(cache.prog.uniforms.u_cellData, 3);
       gl.uniform2f(cache.prog.uniforms.u_res, width, height);
       gl.uniform1f(cache.prog.uniforms.u_laneCount, params.laneCount);
+      gl.uniform1f(cache.prog.uniforms.u_laneOrigin, params.laneOrigin);
+      gl.uniform1f(cache.prog.uniforms.u_laneSpacing, spacing);
+      gl.uniform1f(cache.prog.uniforms.u_laneReach, laneReach);
+      gl.uniform1i(cache.prog.uniforms.u_rowReach, params.largestGlyph > 1 ? 1 : 0);
       gl.uniform1f(cache.prog.uniforms.u_rows, params.rows);
       gl.uniform1f(cache.prog.uniforms.u_charH, params.charH);
       gl.uniform1f(cache.prog.uniforms.u_charCount, params.charBitmaps.length);
