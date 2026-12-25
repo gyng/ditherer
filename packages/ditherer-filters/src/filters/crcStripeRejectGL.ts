@@ -67,10 +67,11 @@ void main() {
     // jitter offset, clamp. Pixel is rejected if its row falls into the
     // jittered stripe AND the stripe's hash rolls below rejectChance.
     int band = max(1, u_stripeHeight);
-    // Iterate the stripes that can overlap this pixel (at most one without
-    // jitter, possibly two with jitter). Worst case: ±u_jitter overlap.
-    // Checking the current-row stripe + neighbours keeps it bounded.
-    for (int k = -1; k <= 1; k++) {
+    // Jitter can bring a stripe here from as far away as u_jitter.
+    int reach = (u_jitter + band - 1) / band;
+    for (int i = 0; i <= 64; i++) {
+      int k = i - reach;
+      if (k > reach) break;
       int baseY = ((yo_js / band) + k) * band;
       if (baseY < -band || baseY >= H) continue;
       float r1 = hash1(vec2(float(baseY), 0.0), u_frameSeed);
@@ -90,9 +91,13 @@ void main() {
     }
   } else {
     int cell = max(2, u_tileSize);
-    // Same idea for tiles — iterate current + immediate neighbours.
-    for (int kj = -1; kj <= 1; kj++) {
-      for (int ki = -1; ki <= 1; ki++) {
+    int reach = (u_jitter + cell - 1) / cell;
+    for (int j = 0; j <= 32; j++) {
+      int kj = j - reach;
+      if (kj > reach) break;
+      for (int i = 0; i <= 32; i++) {
+        int ki = i - reach;
+        if (ki > reach) break;
         int baseY = ((yo_js / cell) + kj) * cell;
         int baseX = ((xo / cell) + ki) * cell;
         if (baseX < -cell || baseX >= W || baseY < -cell || baseY >= H) continue;
@@ -180,8 +185,7 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
 
 export const crcStripeRejectGLAvailable = (): boolean => glAvailable();
 
-// Upload a Uint8ClampedArray as RGBA8 texture with FLIP_Y disabled (caller
-// delivers in memory-order RGBA matching the render-target convention).
+/** The previous frame, the same way up as the source. */
 const uploadPrev = (
   gl: WebGL2RenderingContext,
   data: Uint8ClampedArray,
@@ -189,26 +193,10 @@ const uploadPrev = (
   h: number,
 ): WebGLTexture | null => {
   if (data.byteLength !== w * h * 4) return null;
-  const tex = gl.createTexture();
-  if (!tex) return null;
+  const { tex } = ensureTexture(gl, "crcStripeReject:prev", w, h);
   gl.bindTexture(gl.TEXTURE_2D, tex);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-  gl.texImage2D(
-    gl.TEXTURE_2D,
-    0,
-    gl.RGBA8,
-    w,
-    h,
-    0,
-    gl.RGBA,
-    gl.UNSIGNED_BYTE,
-    new Uint8Array(data.buffer, data.byteOffset, data.byteLength),
-  );
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, data);
   return tex;
 };
 
@@ -275,13 +263,14 @@ export const renderCrcStripeRejectGL = (
       gl.uniform1f(cache.prog.uniforms.u_rejectChance, rejectChance);
       gl.uniform1i(cache.prog.uniforms.u_jitter, Math.max(0, Math.round(jitter)));
       gl.uniform1i(cache.prog.uniforms.u_conceal, concealId);
-      gl.uniform1f(cache.prog.uniforms.u_frameSeed, frameIndex * 2851 + 17);
+      gl.uniform1f(
+        cache.prog.uniforms.u_frameSeed, // Kept small: sin() has too few digits left for a large one.
+        ((frameIndex + 1) * 0.618034) % 1,
+      );
       gl.uniform1f(cache.prog.uniforms.u_levels, levels);
     },
     vao,
   );
 
-  const out = readoutToCanvas(canvas, width, height);
-  if (prevTex) gl.deleteTexture(prevTex);
-  return out;
+  return readoutToCanvas(canvas, width, height);
 };

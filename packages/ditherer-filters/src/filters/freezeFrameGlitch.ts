@@ -13,10 +13,8 @@ const mulberry32 = (seed: number) => {
   };
 };
 
-// Module-level freeze grid persists across frames
-let freezeGrid: Uint8Array | null = null;
-let freezeGridW = 0;
-let freezeGridH = 0;
+/** What is frozen, for each place in the chain. */
+const grids = new Map<number, { cells: Uint8Array; size: string }>();
 
 export const optionTypes = {
   blockSize: {
@@ -76,6 +74,7 @@ type FreezeFrameGlitchOptions = FilterOptionValues & {
   animSpeed?: number;
   _prevOutput?: Uint8ClampedArray | null;
   _frameIndex?: number;
+  _chainIndex?: number;
 };
 
 const freezeFrameGlitch = (input: any, options: FreezeFrameGlitchOptions = defaults) => {
@@ -85,15 +84,8 @@ const freezeFrameGlitch = (input: any, options: FreezeFrameGlitchOptions = defau
   const channelIndependent = Boolean(options.channelIndependent ?? defaults.channelIndependent);
   const prevOutput = options._prevOutput ?? null;
   const frameIndex = Number(options._frameIndex ?? 0);
-  const output = cloneCanvas(input, false);
-  const inputCtx = input.getContext("2d");
-  const outputCtx = output.getContext("2d");
-  if (!inputCtx || !outputCtx) return input;
-
   const W = input.width,
     H = input.height;
-  const buf = inputCtx.getImageData(0, 0, W, H).data;
-  const outBuf = new Uint8ClampedArray(buf.length);
 
   const blocksX = Math.ceil(W / blockSize);
   const blocksY = Math.ceil(H / blockSize);
@@ -101,12 +93,14 @@ const freezeFrameGlitch = (input: any, options: FreezeFrameGlitchOptions = defau
   const channels = channelIndependent ? 3 : 1;
   const gridSize = totalBlocks * channels;
 
-  // Reset grid if dimensions changed
-  if (!freezeGrid || freezeGrid.length !== gridSize || freezeGridW !== W || freezeGridH !== H) {
-    freezeGrid = new Uint8Array(gridSize);
-    freezeGridW = W;
-    freezeGridH = H;
+  const place = options._chainIndex ?? 0;
+  const size = `${W}x${H}x${gridSize}`;
+  let grid = grids.get(place);
+  if (!grid || grid.size !== size || frameIndex === 0) {
+    grid = { cells: new Uint8Array(gridSize), size };
+    grids.set(place, grid);
   }
+  const freezeGrid = grid.cells;
 
   // Update freeze/thaw state
   const rng = mulberry32(frameIndex * 7919 + 31337);
@@ -144,6 +138,13 @@ const freezeFrameGlitch = (input: any, options: FreezeFrameGlitchOptions = defau
     }
   }
 
+  const output = cloneCanvas(input, false);
+  const inputCtx = input.getContext("2d");
+  const outputCtx = output.getContext("2d");
+  if (!inputCtx || !outputCtx) return input;
+  const buf = inputCtx.getImageData(0, 0, W, H).data;
+  const outBuf = new Uint8ClampedArray(buf.length);
+
   // Apply freeze/thaw per pixel
   for (let by = 0; by < blocksY; by++) {
     for (let bx = 0; bx < blocksX; bx++) {
@@ -169,7 +170,7 @@ const freezeFrameGlitch = (input: any, options: FreezeFrameGlitchOptions = defau
             outBuf[i + 1] = buf[i + 1];
             outBuf[i + 2] = buf[i + 2];
           }
-          outBuf[i + 3] = 255;
+          outBuf[i + 3] = buf[i + 3];
         }
       }
     }
