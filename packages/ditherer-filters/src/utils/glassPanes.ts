@@ -8,6 +8,8 @@ export type GlassPlan = {
   /** The pane of each pixel, from 0. */
   panes: Uint16Array;
   count: number;
+  /** A number for each pane, clearly unlike those of the panes next to it. */
+  tones: Uint8Array;
 };
 
 type PlanOptions = {
@@ -328,6 +330,45 @@ const cut = (
   return out;
 };
 
+const TONES = 24;
+
+const toneOf = (panes: Int32Array, count: number, width: number, height: number) => {
+  const beside: Set<number>[] = Array.from({ length: count }, () => new Set());
+  // Two pixels apart, as the outlines are smoothed over about that far.
+  const steps = [
+    [1, 0],
+    [0, 1],
+    [1, 1],
+    [-1, 1],
+    [2, 0],
+    [0, 2],
+  ];
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const pane = panes[y * width + x];
+      for (const [dx, dy] of steps) {
+        if (x + dx < 0 || x + dx >= width || y + dy >= height) continue;
+        const other = panes[(y + dy) * width + x + dx];
+        if (other === pane) continue;
+        beside[pane].add(other);
+        beside[other].add(pane);
+      }
+    }
+  }
+  const tones = new Uint8Array(count);
+  for (let pane = 0; pane < count; pane++) {
+    const taken = new Set([...beside[pane]].map((other) => tones[other]));
+    const first = (pane * 7919) % TONES;
+    let tone = 0;
+    for (let i = 0; i < TONES; i++) {
+      tone = 5 + ((first + i) % TONES) * 10;
+      if (!taken.has(tone)) break;
+    }
+    tones[pane] = tone;
+  }
+  return tones;
+};
+
 export const planGlass = (
   rgba: Uint8ClampedArray,
   width: number,
@@ -346,11 +387,16 @@ export const planGlass = (
   for (let i = 0; i < 2; i++) shapes.panes = vote(shapes.panes, width, height);
   shapes = tidy(shapes.panes);
   const pieces = tidy(cut(shapes.panes, shapes.count, width, area * 1.7, irregularity, seed));
-  return { width, height, panes: Uint16Array.from(pieces.panes), count: pieces.count };
+  const { panes, count } = pieces;
+  const tones = toneOf(panes, count, width, height);
+  return { width, height, panes: Uint16Array.from(panes), count, tones };
 };
 
 /** The color of each pane, as RGBA. */
-export const colorPanes = ({ panes, count }: GlassPlan, rgba: Uint8ClampedArray): Uint8Array => {
+export const colorPanes = (
+  { panes, count, tones }: GlassPlan,
+  rgba: Uint8ClampedArray,
+): Uint8Array => {
   const sums = new Float64Array(count * 4);
   panes.forEach((pane, i) => {
     const alpha = rgba[i * 4 + 3];
@@ -361,7 +407,7 @@ export const colorPanes = ({ panes, count }: GlassPlan, rgba: Uint8ClampedArray)
   for (let pane = 0; pane < count; pane++) {
     const total = sums[pane * 4 + 3];
     for (let k = 0; k < 3; k++) out[pane * 4 + k] = total ? sums[pane * 4 + k] / total : 0;
-    out[pane * 4 + 3] = 255;
+    out[pane * 4 + 3] = tones[pane];
   }
   return out;
 };

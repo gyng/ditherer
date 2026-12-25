@@ -2,7 +2,7 @@ import { COLOR, RANGE } from "../constants/controlTypes";
 import { releasePooledCanvas, takePooledCanvas } from "../utils/index";
 import { createEntryState } from "../utils/entryState";
 import { colorPanes, planGlass, type GlassPlan } from "../utils/glassPanes";
-import { shaderFilter } from "../utils/shaderFilter";
+import { numberOr, shaderFilter } from "../utils/shaderFilter";
 import { defineFilter, type FilterCanvas } from "./types";
 
 const optionTypes = {
@@ -60,8 +60,13 @@ const optionTypes = {
 // The shapes are looked for in a small copy, in which a pane is about this wide.
 const PANE = 9;
 const LONGEST = 320;
+// Small panes in a large picture need a larger copy to have a shape at all.
+const LEAST_PANE = 4;
+const LONGEST_FINE = { video: 426, still: 800 };
 // Planning a window takes several frames of a video, so a moving one keeps each for a while.
 const LEAST_FRAMES = 12;
+// Something small that moves changes little of the picture, but still needs its own lead.
+const SMALL_CHANGE = { share: 0.004, frames: 30 };
 
 type Window = { key: string; plan: GlassPlan | null; seen: Uint8ClampedArray; age: number };
 const windowOf = createEntryState<Window>(() => ({
@@ -90,12 +95,18 @@ const changeOf = (before: Uint8ClampedArray, now: Uint8ClampedArray) => {
 /** The pane of each pixel in the first rows, then the colors, and last how many rows are the first. */
 const table = (input: FilterCanvas, options: Record<string, unknown>) => {
   const numberOf = (key: "cellSize" | "follow" | "irregularity" | "seed") => {
-    const value = Number(options[key]);
     const { range, default: usual } = optionTypes[key];
-    return Number.isFinite(value) ? Math.min(range[1], Math.max(range[0], value)) : usual;
+    return Math.min(range[1], Math.max(range[0], numberOr(options[key], usual)));
   };
   const size = numberOf("cellSize");
-  const scale = Math.min(1, PANE / size, LONGEST / Math.max(input.width, input.height));
+  const isVideo = !!options._hasVideoInput;
+  const longest = Math.max(input.width, input.height);
+  const fine = LONGEST_FINE[isVideo ? "video" : "still"];
+  const scale = Math.min(
+    1,
+    PANE / size,
+    Math.max(LONGEST / longest, Math.min(LEAST_PANE / size, fine / longest)),
+  );
   const width = Math.max(1, Math.round(input.width * scale));
   const height = Math.max(1, Math.round(input.height * scale));
   const small = takePooledCanvas(width, height);
@@ -114,11 +125,14 @@ const table = (input: FilterCanvas, options: Record<string, unknown>) => {
   };
   const key = [width, height, ...Object.values(plan)].join();
   const own = windowOf(options);
-  const isVideo = !!options._hasVideoInput;
   own.age += 1;
   const change = own.plan && own.key === key && isVideo ? changeOf(own.seen, rgba) : 1;
-  // A new scene gets its window at once.
-  if (!own.plan || change > 0.4 || (change > 0.04 && own.age >= LEAST_FRAMES)) {
+  // A new scene gets its window at once, and so does another place in a video that is paused.
+  const isDue =
+    change > 0.4 ||
+    (change > 0.04 && (own.age >= LEAST_FRAMES || !options._isAnimating)) ||
+    (change > SMALL_CHANGE.share && own.age >= SMALL_CHANGE.frames);
+  if (!own.plan || isDue) {
     own.age = 0;
     own.key = key;
     own.plan = planGlass(rgba, width, height, plan);
@@ -158,8 +172,9 @@ vec3 shade(vec2 p) {
     weights[k] += exp(-dot(d, d) * 0.55);
     if (weights[k] > most) { most = weights[k]; best = id; }
   }
-  high = hash(vec2(best % 97, best / 97) + 3.0);
-  return texelFetch(u_flow, ivec2(best % size.x, size.y + best / size.x), 0).rgb;
+  vec4 pane = texelFetch(u_flow, ivec2(best % size.x, size.y + best / size.x), 0);
+  high = pane.a;
+  return pane.rgb;
 }`;
 
 const finish = `

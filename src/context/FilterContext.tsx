@@ -1086,6 +1086,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
             chain: chainConfig,
             frameIndex: frameCountRef.current,
             isAnimating,
+            hasVideoInput: !!curState.video,
             stepOutputs,
             linearize: curState.linearize,
             wasmAcceleration: curState.wasmAcceleration,

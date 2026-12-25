@@ -43,6 +43,23 @@ describe("planGlass", () => {
     expect(Math.min(...area)).toBeGreaterThan(12);
   });
 
+  it("numbers panes of one color unlike the ones beside them", () => {
+    const { panes, tones } = planGlass(
+      picture(() => BLUE),
+      WIDTH,
+      HEIGHT,
+      options,
+    );
+    let least = 255;
+    for (let i = 0; i < panes.length; i++) {
+      const right = i % WIDTH < WIDTH - 1 ? panes[i + 1] : panes[i];
+      const below = panes[i + WIDTH] ?? panes[i];
+      for (const other of [right, below])
+        if (other !== panes[i]) least = Math.min(least, Math.abs(tones[other] - tones[panes[i]]));
+    }
+    expect(least).toBeGreaterThanOrEqual(10);
+  });
+
   it("gives the same window for the same picture", () => {
     expect(planGlass(disk, WIDTH, HEIGHT, options)).toEqual(
       planGlass(disk, WIDTH, HEIGHT, options),
@@ -59,8 +76,14 @@ describe("planGlass", () => {
   });
 
   it("colors panes without what is cut out", () => {
-    const plan = { width: 2, height: 1, panes: Uint16Array.from([0, 0]), count: 1 };
+    const plan = {
+      width: 2,
+      height: 1,
+      panes: Uint16Array.from([0, 0]),
+      count: 1,
+      tones: Uint8Array.of(9),
+    };
     const colors = colorPanes(plan, Uint8ClampedArray.from([200, 100, 50, 255, 0, 0, 0, 0]));
-    expect(Array.from(colors)).toEqual([200, 100, 50, 255]);
+    expect(Array.from(colors)).toEqual([200, 100, 50, 9]);
   });
 });
