@@ -18,7 +18,7 @@ vec3 inkOf(vec3 c) {
   float l = lum(c);
   vec3 d = c - l;
   float strong = length(d);
-  vec3 best = mix(vec3(0.20, 0.23, 0.29), vec3(0.93, 0.87, 0.74), smoothstep(0.08, 0.72, l));
+  vec3 best = mix(vec3(0.08, 0.17, 0.33), vec3(0.95, 0.9, 0.78), smoothstep(0.06, 0.62, l));
   // The pigments of the time: indigo, red ocher, yellow, and green mixed from them.
   vec3 hue = d / max(strong, 0.001);
   float blue = max(dot(hue, normalize(vec3(-0.45, -0.1, 0.85))), 0.0);
@@ -27,7 +27,7 @@ vec3 inkOf(vec3 c) {
   float green = max(dot(hue, normalize(vec3(-0.45, 0.6, -0.4))), 0.0);
   vec4 w = pow(vec4(blue, red, yellow, green), vec4(4.0));
   vec3 pigment = (w.x * vec3(0.16, 0.34, 0.52) + w.y * vec3(0.76, 0.28, 0.2) + w.z * vec3(0.87, 0.67, 0.29) + w.w * vec3(0.34, 0.47, 0.32)) / (w.x + w.y + w.z + w.w + 0.001);
-  pigment = l < 0.35 ? pigment * mix(0.35, 1.0, l / 0.35) : mix(pigment, vec3(0.94, 0.88, 0.76), (l - 0.35) * 1.1);
+  pigment = l < 0.3 ? mix(vec3(0.07, 0.15, 0.3), pigment, smoothstep(0.02, 0.26, l)) : mix(pigment, vec3(0.95, 0.9, 0.78), min((l - 0.3) * 1.35, 1.0));
   return mix(best, pigment, smoothstep(0.04, 0.2, strong));
 }
 vec3 shade(vec2 p) {
@@ -44,9 +44,9 @@ vec3 shade(vec2 p) {
   float grain = noise(vec2(p.x * 0.012, p.y * 0.5 + knots * 26.0)) * 0.6 + noise(vec2(p.x * 0.03, p.y * 1.1)) * 0.4;
   vec3 paper = vec3(0.95, 0.9, 0.78);
   float thin = u_grain * (0.55 * smoothstep(0.45, 0.8, grain) + 0.15);
-  c = mix(c, paper, thin * 0.6);
-  float line = smoothstep(0.022, 0.06, key_(p + (vec2(noise(p * 0.08), noise(p * 0.08 + 9.0)) - 0.5) * 1.5, u_line)) * step(0.01, u_line);
-  c = mix(c, vec3(0.13, 0.13, 0.18), line * 0.92);
+  c = mix(c, paper, thin * 0.42);
+  float line = smoothstep(0.03, 0.062, key_(p + (vec2(noise(p * 0.08), noise(p * 0.08 + 9.0)) - 0.5) * 1.5, u_line)) * step(0.01, u_line);
+  c = mix(c, vec3(0.07, 0.11, 0.23), line * 0.94);
   return c * (0.965 + 0.05 * noise(p * vec2(0.5, 0.12)));
 }`;
 
@@ -84,7 +84,7 @@ const filter = shaderFilter({
       type: RANGE,
       range: [0, 1],
       step: 0.05,
-      default: 0.6,
+      default: 0.45,
       label: "Graded sky",
       desc: "How dark the color fades in from the top",
     },

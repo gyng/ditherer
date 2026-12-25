@@ -17,7 +17,7 @@ vec3 shade(vec2 p) {
   float reach = abs(dot(u_res, abs(out_)));
   float breathe = 0.02 * sin(u_time * 1.7);
   float line = -reach * clamp(u_amount + breathe * step(0.001, u_time), 0.0, 1.0);
-  float r = clamp(u_radius, 1.0, max(1.0, 0.15 * min(u_res.x, u_res.y)));
+  float r = clamp(u_radius, 1.0, max(1.0, 0.3 * min(u_res.x, u_res.y)));
   float d = dot(p - from, out_) - line; // beyond zero the page has left the ground
   if (d > r) return below(p, exp(-(d - r) / (r * 0.8)) * 0.9);
   vec3 c;

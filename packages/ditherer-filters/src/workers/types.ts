@@ -4,6 +4,8 @@ import type { FilterMix } from "../utils/mix";
 export type SerializedOptionMap = Record<string, unknown>;
 
 export interface WorkerChainEntry {
+  /** Its place among the entries that are on, as earlier ones may not be sent again. */
+  place?: number;
   id: string;
   filterName: string;
   displayName: string;

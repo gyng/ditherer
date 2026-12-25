@@ -33,9 +33,9 @@ vec4 layer(vec2 p, vec4 under, float w, float seed) {
     float moving = step(0.0001, abs(u_speed));
     vec2 d = p - at - dir * (life - 0.5) * w * 0.9 * moving;
     vec2 q = vec2(dot(d, dir), dot(d, vec2(-dir.y, dir.x)));
-    if (length(vec2(q.x / reach, q.y / (w * 0.5))) > 1.3) continue;
+    if (length(vec2(q.x / reach, q.y / (w * 0.4))) > 1.3) continue;
     float hair = noise(vec2(q.x / w * 0.6 + own * 40.0, q.y / w * 5.0 + own * 9.0));
-    float c = clamp((1.0 - length(vec2(q.x / reach, q.y / (w * 0.5))) - 0.2 * hair) * w * 0.5 + 0.5, 0.0, 1.0);
+    float c = clamp((1.0 - length(vec2(q.x / reach, q.y / (w * 0.4))) - 0.2 * hair) * w * 0.5 + 0.5, 0.0, 1.0);
     c *= mix(1.0, smoothstep(0.0, 0.2, life) * smoothstep(1.0, 0.8, life), moving);
     if (c <= 0.004) continue;
     vec3 tone = dab(at, w * 0.5);
@@ -53,7 +53,7 @@ vec4 layer(vec2 p, vec4 under, float w, float seed) {
   return total > 0.0 ? mix(under, sum / total, cover) : under;
 }
 vec3 shade(vec2 p) {
-  vec4 c = vec4(dab(p, u_size) * vec3(0.35, 0.42, 0.55), 0.1);
+  vec4 c = vec4(dab(p, u_size) * vec3(0.3, 0.38, 0.52) + vec3(0.0, 0.01, 0.05), 0.1);
   c = layer(p, c, u_size * 1.3, 1.0);
   c = layer(p, c, u_size * 0.85, 2.0);
   high = c.a;
@@ -76,7 +76,7 @@ const filter = shaderFilter({
       type: RANGE,
       range: [3, 24],
       step: 0.5,
-      default: 8,
+      default: 7,
       label: "Stroke width",
       desc: "Width of a stroke in pixels",
     },
@@ -99,7 +99,7 @@ const filter = shaderFilter({
       type: RANGE,
       range: [0, 1],
       step: 0.05,
-      default: 0.35,
+      default: 0.2,
       desc: "How much the light picks out the paint",
     },
     speed: {

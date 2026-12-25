@@ -1,3 +1,4 @@
+import { releaseIdleEntries } from "../utils/entryState";
 import { filterIndex, getFilterHistory } from "../filters/index";
 import type { FilterCanvas, FilterDefinition, FilterOptionValues } from "../filters/types";
 import { deserializePalette } from "../palettes/index";
@@ -124,6 +125,7 @@ export const runWorkerFilterRequest = async (
           ?.putImageData(new ImageData(new Uint8ClampedArray(sourceData), width, height), 0, 0);
       }
     }
+    releaseIdleEntries();
     const areas = trackAreas(known, source ?? canvas);
     const release = (spent: WorkerCanvasLike) => {
       if (spent !== source && spent !== areas.below()) releasePooledCanvas(spent);
@@ -146,6 +148,7 @@ export const runWorkerFilterRequest = async (
       const work = shrinkForFilter(canvas, validResolution(entry.resolution)) as WorkerCanvasLike;
       const shrinkMs = performance.now() - shrinkStarted;
       const opts = deserializeOptions(entry.options);
+      opts._chainIndex = entry.place ?? index;
       opts._frameIndex = frameIndex;
       opts._isAnimating = isAnimating;
       opts._hasVideoInput = hasVideoInput;

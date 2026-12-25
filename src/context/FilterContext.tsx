@@ -1028,8 +1028,9 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
         if (!ctx) throw new Error("Failed to initialize filter input canvas");
         const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
 
-        const chainConfig = entriesToRun.map((e) => ({
+        const chainConfig = entriesToRun.map((e, index) => ({
           id: e.id,
+          place: startIdx + index,
           filterName: e.filter.name,
           displayName: e.displayName,
           options: serializeOptions(optionsNow(e, time)),

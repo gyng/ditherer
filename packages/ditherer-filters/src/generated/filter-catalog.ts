@@ -2196,7 +2196,7 @@ export const filterCatalog = [
     "displayName": "Gold Leaf",
     "filterName": "Gold Leaf",
     "category": "Stylize",
-    "description": "Gild the light or the dark parts with leaf, seams, cracks and pressed patterns, as Klimt did"
+    "description": "Gild the light or the dark parts and set them with spirals, blocks and colored rings, as Klimt did"
   },
   {
     "displayName": "Fresco",

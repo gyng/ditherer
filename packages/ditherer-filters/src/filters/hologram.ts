@@ -27,7 +27,7 @@ vec3 shade(vec2 p) {
   c *= 0.62 + 0.5 * line;
   // A brighter bar travels up through the light.
   float bar = fract(p.y / u_res.y + u_time * 0.22);
-  c *= 1.0 + 0.5 * exp(-pow((bar - 0.5) * 11.0, 2.0));
+  c *= 1.0 + 0.5 * exp(-121.0 * (bar - 0.5) * (bar - 0.5));
   c *= 1.0 - 0.18 * u_glitch * hash(vec2(beat, 3.0)) - 0.35 * u_glitch * step(0.94, hash(vec2(beat, 4.0)));
   c *= 0.9 + 0.2 * hash(floor(p / 2.0) + beat);
   return mix(c, c + src(p) * 0.5, u_solid);

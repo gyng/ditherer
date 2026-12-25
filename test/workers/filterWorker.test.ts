@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { runWorkerFilterRequest } from "workers/filterWorker";
 import {
   filterIndex,
@@ -48,6 +48,32 @@ describe("runWorkerFilterRequest", () => {
     // OffscreenCanvas; we inject makeCanvas via the factory argument so
     // no polyfill is needed here.
     expect(typeof document).toBe("object");
+  });
+
+  it("tells a filter its place in the whole chain, also when earlier entries are not sent", async () => {
+    const places: unknown[] = [];
+    const invert = filterIndex.Invert;
+    const spy = vi.spyOn(invert, "func").mockImplementation(((input, options) => {
+      places.push((options as { _chainIndex?: number })._chainIndex);
+      return input;
+    }) as typeof invert.func);
+    const entry = { filterName: "Invert", displayName: "Invert", options: {} };
+    const request = { ...baseRequest(), imageData: seedImageData(4, 4), width: 4, height: 4 };
+    try {
+      await runWorkerFilterRequest(
+        {
+          ...request,
+          chain: [
+            { ...entry, id: "a", place: 2 },
+            { ...entry, id: "b", place: 3 },
+          ],
+        },
+        makeCanvas as never,
+      );
+    } finally {
+      spy.mockRestore();
+    }
+    expect(places).toEqual([2, 3]);
   });
 
   it("returns full-size steps from a filter at a lower resolution", async () => {

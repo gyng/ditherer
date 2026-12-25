@@ -13,6 +13,16 @@ struct Brush {
   float vary;     // difference in color between strokes
   float need;     // paints only where the picture has this much detail
 };
+/** The direction of a wide surrounding, so that noise does not turn a stroke. */
+float calmHeading(vec2 p, float r) {
+  vec2 t = vec2(0.0);
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec4 f = flowAt(p + vec2(x, y) * r);
+    t += (f.rg * 2.0 - 1.0) * (f.b * f.b + 0.02);
+  }
+  t += vec2(0.0, -0.05);
+  return 0.5 * atan(t.x, -t.y + 1e-5) - 0.25 * PI;
+}
 vec3 dab(vec2 p, float r) {
   return (src(p) * 2.0 + src(p + vec2(r, 0.0)) + src(p - vec2(r, 0.0)) + src(p + vec2(0.0, r)) + src(p - vec2(0.0, r))) / 6.0;
 }
@@ -28,7 +38,7 @@ vec4 strokesOver(vec2 p, vec4 under, Brush b) {
     vec2 at = (id + 0.15 + 0.7 * j) * cell, d = p - at;
     if (dot(d, d) > (reach + b.width) * (reach + b.width)) continue;
     float own = hash(id * 1.7 + b.seed * 5.3 + 11.0);
-    vec2 q = turn(-heading(at) - (own - 0.5) * b.swing) * d;
+    vec2 q = turn(-calmHeading(at, b.width * 0.5) - (own - 0.5) * b.swing) * d;
     q.y += q.x * q.x / (reach * reach) * (j.x - 0.5) * b.width * 0.5;
     vec2 u = vec2(q.x / reach, q.y / (b.width * 0.5));
     if (abs(u.x) > 1.1 || abs(u.y) > 1.2) continue;

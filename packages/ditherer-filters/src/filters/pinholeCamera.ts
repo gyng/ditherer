@@ -6,7 +6,7 @@ const shader = `
 vec3 shade(vec2 p) {
   vec2 n = (p - u_res * 0.5) / (min(u_res.x, u_res.y) * 0.5);
   // The paper is bent in the box, which stretches the sides.
-  vec2 q = u_res * 0.5 + n * (1.0 - u_bend * 0.16 * (dot(n, n) - 0.4)) * min(u_res.x, u_res.y) * 0.5;
+  vec2 q = u_res * 0.5 + n * (1.0 - u_bend * 0.16 * (min(dot(n, n), 1.7 / max(u_bend, 0.01)) - 0.4)) * min(u_res.x, u_res.y) * 0.5;
   vec3 c = vec3(0.0);
   for (int i = 0; i < 20; i++) {
     float a = float(i) * 2.39996, r = sqrt((float(i) + 0.5) / 20.0) * u_hole;

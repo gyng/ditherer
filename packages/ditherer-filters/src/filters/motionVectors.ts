@@ -463,6 +463,9 @@ const motionVectors = (input: any, options: MotionVectorsOptions = defaults) => 
   }
 
   if (!prevInput || prevInput.length !== buf.length) {
+    // Another run begins, which must not go on from the last one.
+    for (const key of vectorStateCache.keys())
+      if (key.startsWith(`${chainSlot(options)}:`)) vectorStateCache.delete(key);
     if (!trailDisplay) {
       if (overlayDisplay) {
         outBuf.set(buf);
@@ -492,8 +495,6 @@ const motionVectors = (input: any, options: MotionVectorsOptions = defaults) => 
         : RGB_SPLIT_COLORS;
   const cacheMode = splitDisplay ? display : sourceMode;
   const cacheKey = `${chainSlot(options)}:${width}x${height}:${cellSize}:${searchRadius}:${cacheMode}`;
-  // Another run begins, which must not go on from the last one.
-  if ((options as { _frameIndex?: number })._frameIndex === 0) vectorStateCache.delete(cacheKey);
   const needsSourceColor = colorMode === COLOR.SOURCE && !splitDisplay;
 
   let backend = "JS";

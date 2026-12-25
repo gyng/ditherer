@@ -1,6 +1,6 @@
 import type { ChainEntry } from "reducers/filters";
 import type { EntryAudioModulation } from "utils/audioVizBridge";
-import { deserializeAudioModulation } from "./serializeState";
+import { restoreMix } from "./serializeState";
 import { isShareStateV2, type SerializedFilterState } from "./shareStateTypes";
 
 /** Loading a look replaces one group of filters. These are the ones that stay. */
@@ -46,7 +46,7 @@ export const mixBeside = (
   staying: ChainEntry[],
   current: EntryAudioModulation | null,
 ): EntryAudioModulation | null => {
-  const loaded = deserializeAudioModulation(isShareStateV2(data) ? data.av?.chain?.m : undefined);
+  const loaded = restoreMix(data, "chain");
   const isStaying = (target: string) => staying.some(({ id }) => target.startsWith(`${id}:`));
   const kept = (current?.connections ?? []).filter(({ target }) => isStaying(target));
   const added = (loaded?.connections ?? []).filter(({ target }) => !isStaying(target));
