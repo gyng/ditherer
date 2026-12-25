@@ -35,9 +35,11 @@ uniform sampler2D u_source;
 uniform vec2 u_sourceRes;
 uniform int u_subsampling;
 
+// The plane has its first row at the top, so that the blocks begin there and any
+// cut ones are at the bottom, as in a JPEG.
 vec4 sourceAt(ivec2 p) {
   p = clamp(p, ivec2(0), ivec2(u_sourceRes) - ivec2(1));
-  return texelFetch(u_source, p, 0);
+  return texelFetch(u_source, ivec2(p.x, int(u_sourceRes.y) - 1 - p.y), 0);
 }
 
 vec3 ycbcr(vec3 rgb01) {
@@ -290,7 +292,7 @@ vec3 sampleP(int x, int y) {
 void main() {
   vec2 px = v_uv * u_res;
   int xo = int(floor(px.x));
-  int yo = int(floor(px.y));
+  int yo = int(u_res.y) - 1 - int(floor(px.y));
 
   vec3 c = sampleP(xo, yo);
 
@@ -542,13 +544,10 @@ export const renderJpegArtifactGL = (
 
   const paddedWidth = Math.ceil(width / 8) * 8;
   const paddedHeight = Math.ceil(height / 8) * 8;
-  const ycbcr = ensureJpegFloatTexture(gl, "ycbcr", paddedWidth, paddedHeight);
-  const dct1 = ensureJpegFloatTexture(gl, "dct1", paddedWidth, paddedHeight);
-  const dct2 = ensureJpegFloatTexture(gl, "dct2", paddedWidth, paddedHeight);
-  const quant = ensureJpegFloatTexture(gl, "quant", paddedWidth, paddedHeight);
-  const idct1 = ensureJpegFloatTexture(gl, "idct1", paddedWidth, paddedHeight);
-  const idct2 = ensureJpegFloatTexture(gl, "idct2", paddedWidth, paddedHeight);
-  if (!ycbcr || !dct1 || !dct2 || !quant || !idct1 || !idct2) return null;
+  // The passes take turns with two textures, as each reads only the one before.
+  const ping = ensureJpegFloatTexture(gl, "ping", paddedWidth, paddedHeight);
+  const pong = ensureJpegFloatTexture(gl, "pong", paddedWidth, paddedHeight);
+  if (!ping || !pong) return null;
 
   // drawPass expects { tex, fbo } shape to match its TexEntry type; our float
   // entries are compatible.
@@ -561,7 +560,7 @@ export const renderJpegArtifactGL = (
 
   drawPass(
     gl,
-    asEntry(ycbcr),
+    asEntry(ping),
     paddedWidth,
     paddedHeight,
     cache.toYcbcr,
@@ -580,13 +579,13 @@ export const renderJpegArtifactGL = (
 
   drawPass(
     gl,
-    asEntry(dct1),
+    asEntry(pong),
     paddedWidth,
     paddedHeight,
     cache.dctRow,
     () => {
       gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, ycbcr.tex);
+      gl.bindTexture(gl.TEXTURE_2D, ping.tex);
       gl.uniform1i(cache.dctRow.uniforms.u_input, 0);
       gl.uniform2f(cache.dctRow.uniforms.u_res, paddedWidth, paddedHeight);
     },
@@ -595,13 +594,13 @@ export const renderJpegArtifactGL = (
 
   drawPass(
     gl,
-    asEntry(dct2),
+    asEntry(ping),
     paddedWidth,
     paddedHeight,
     cache.dctCol,
     () => {
       gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, dct1.tex);
+      gl.bindTexture(gl.TEXTURE_2D, pong.tex);
       gl.uniform1i(cache.dctCol.uniforms.u_input, 0);
       gl.uniform2f(cache.dctCol.uniforms.u_res, paddedWidth, paddedHeight);
     },
@@ -610,13 +609,13 @@ export const renderJpegArtifactGL = (
 
   drawPass(
     gl,
-    asEntry(quant),
+    asEntry(pong),
     paddedWidth,
     paddedHeight,
     cache.quant,
     () => {
       gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, dct2.tex);
+      gl.bindTexture(gl.TEXTURE_2D, ping.tex);
       gl.uniform1i(cache.quant.uniforms.u_input, 0);
       gl.uniform2f(cache.quant.uniforms.u_res, paddedWidth, paddedHeight);
       gl.uniform1f(cache.quant.uniforms.u_qLumaScale, qualityLumaScale);
@@ -630,13 +629,13 @@ export const renderJpegArtifactGL = (
 
   drawPass(
     gl,
-    asEntry(idct1),
+    asEntry(ping),
     paddedWidth,
     paddedHeight,
     cache.idctCol,
     () => {
       gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, quant.tex);
+      gl.bindTexture(gl.TEXTURE_2D, pong.tex);
       gl.uniform1i(cache.idctCol.uniforms.u_input, 0);
       gl.uniform2f(cache.idctCol.uniforms.u_res, paddedWidth, paddedHeight);
     },
@@ -645,13 +644,13 @@ export const renderJpegArtifactGL = (
 
   drawPass(
     gl,
-    asEntry(idct2),
+    asEntry(pong),
     paddedWidth,
     paddedHeight,
     cache.idctRow,
     () => {
       gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, idct1.tex);
+      gl.bindTexture(gl.TEXTURE_2D, ping.tex);
       gl.uniform1i(cache.idctRow.uniforms.u_input, 0);
       gl.uniform2f(cache.idctRow.uniforms.u_res, paddedWidth, paddedHeight);
     },
@@ -666,7 +665,7 @@ export const renderJpegArtifactGL = (
     cache.composite,
     () => {
       gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, idct2.tex);
+      gl.bindTexture(gl.TEXTURE_2D, pong.tex);
       gl.uniform1i(cache.composite.uniforms.u_plane, 0);
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
