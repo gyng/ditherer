@@ -98,8 +98,9 @@ void main() {
   vec3 sourceChroma = source - vec3(sourceLuma);
   vec3 banded = clamp(vec3(targetLuma) + sourceChroma * 0.82, 0.0, 1.0);
 
-  float shadowRegion = 1.0 - smoothstep(shadowEdge - u_edgeSoftness, shadowEdge + u_edgeSoftness, structureLuma);
-  float highlightRegion = smoothstep(highlightEdge - u_edgeSoftness, highlightEdge + u_edgeSoftness, structureLuma);
+  float softness = max(u_edgeSoftness, 1e-4);
+  float shadowRegion = 1.0 - smoothstep(shadowEdge - softness, shadowEdge + softness, structureLuma);
+  float highlightRegion = smoothstep(highlightEdge - softness, highlightEdge + softness, structureLuma);
   vec3 authored = banded;
   authored = mix(authored, tintAtLuma(u_shadowTint, targetLuma), shadowRegion * u_colorSeparation);
   authored = mix(authored, tintAtLuma(u_highlightTint, targetLuma), highlightRegion * u_colorSeparation);

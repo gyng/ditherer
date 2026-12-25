@@ -75,7 +75,7 @@ void main() {
   float skyMask = region * smoothstep(0.12, 0.72, confidence) * u_blend;
 
   vec3 target = mix(u_gradientTop, u_gradientBottom, pow(skyPosition, 0.82));
-  float horizon = exp(-pow((skyPosition - 0.88) / 0.2, 2.0));
+  float horizon = exp(-((skyPosition - 0.88) / 0.2) * ((skyPosition - 0.88) / 0.2));
   target = mix(target, vec3(1.0, 0.79, 0.58), horizon * u_horizonGlow * 0.24);
 
   if (u_mode == 1 && u_cloudAmount > 0.0) {
