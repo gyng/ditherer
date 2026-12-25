@@ -127,6 +127,7 @@ into controls, including palettes, colours, curves and threshold previews.
   `{ error }`: Chrome does not pass on what a thrown error says
 - `ContextMenu` (`src/ui`) — right-click menus; `Shell/StageMenu` is the picture's. Give what a right click offers
   a second way as well, such as a menu button, as phones have none where holding drags
+- `ChainColumn/useLineMotion.ts` — what the line does when filters come, are copied or show their pictures
 - `ChainList/filterClipboard.ts` — copied filters, for `CHAIN_PASTE`. Not the clipboard of the device, which has the picture
 - `Shell/useSlowStep` — names the filter that makes the video slow
 - `Shell/Dissolve` — covers the result with the previous picture and dithers it

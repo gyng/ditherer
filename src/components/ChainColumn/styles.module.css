@@ -135,12 +135,22 @@
   translate: 0 -50%;
   transition:
     scale var(--ui-bounce),
+    rotate var(--ui-bounce),
     opacity var(--ui-quick);
 }
 
 .insert:is(:hover, [data-open="true"]) > span {
   opacity: 1;
   scale: 1;
+}
+
+.insert:active > span {
+  scale: 0.75;
+}
+
+/* While its list is open, it closes it. */
+.insert[data-open="true"] > span {
+  rotate: 45deg;
 }
 
 .list[data-sorting] .insert {

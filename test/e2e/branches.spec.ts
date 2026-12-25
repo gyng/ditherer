@@ -67,6 +67,7 @@ test("all previews are pinned to the line, and stay after a reload", async ({ pa
   await startBranch(page);
   const pictures = page.getByRole("list", { name: "Filters" }).locator("canvas");
   await page.getByRole("button", { name: /^Posterize/ }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Preview" }).click();
   await page.getByRole("menuitem", { name: "Pin all previews" }).click();
   await expect(pictures).toHaveCount(2);
   await expectDrawn(pictures.first());
@@ -83,6 +84,7 @@ test("while a video plays, each pinned preview is of its own filter", async ({ p
     await pickFilter(page, name);
   }
   await page.getByRole("button", { name: /^Grayscale/ }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Preview" }).click();
   await page.getByRole("menuitem", { name: "Pin all previews" }).click();
   const first = page.getByRole("list", { name: "Filters" }).locator("canvas").first();
   await expectDrawn(first);

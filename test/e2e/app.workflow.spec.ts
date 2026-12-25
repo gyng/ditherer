@@ -110,7 +110,8 @@ test("a step can be turned off, re-rolled, reset, duplicated, replaced and remov
   await stepAction(page, "Posterize", "Reset settings");
   await expect(levels).toHaveValue(initial);
 
-  await stepAction(page, "Posterize", "Pin preview");
+  await stepAction(page, "Posterize", "Preview");
+  await page.getByRole("menuitem", { name: "Pin preview" }).click();
   await expectDrawn(page.getByRole("img", { name: "The image after Posterize" }));
 
   await stepAction(page, "Posterize", "Duplicate");
@@ -376,7 +377,8 @@ test("a look's filters open in the filter list", async ({ page }) => {
 
 test("undo on a single filter keeps its pinned preview", async ({ page }) => {
   await openApp(page);
-  await stepAction(page, "Floyd-Steinberg", "Pin preview");
+  await stepAction(page, "Floyd-Steinberg", "Preview");
+  await page.getByRole("menuitem", { name: "Pin preview" }).click();
   const pinned = page.getByRole("img", { name: "The image after Floyd-Steinberg" });
   await expectDrawn(pinned);
   await stepAction(page, "Floyd-Steinberg", "Randomize settings");

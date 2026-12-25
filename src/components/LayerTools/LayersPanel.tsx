@@ -101,7 +101,13 @@ export const LayersPanel = ({
   const rename = (id: string, text: string | null) => {
     if (text !== null) tools.rename(id, text);
     setRenaming(null);
-    requestAnimationFrame(() => rowOf(id)?.focus());
+    requestAnimationFrame(() => {
+      const row = rowOf(id);
+      row?.focus();
+      const title = row?.querySelector(`.${s.title}`);
+      if (text !== null && title && hasMotion(title))
+        title.animate?.([{ scale: 1.18 }, { scale: 1 }], POP);
+    });
   };
   const remove = (id: string) => {
     setPointedId(null);

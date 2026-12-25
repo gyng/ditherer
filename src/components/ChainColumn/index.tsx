@@ -33,13 +33,14 @@ import { enter } from "@src/ui/enter";
 import { Icon } from "@src/ui/Icon";
 import { IconButton } from "@src/ui/IconButton";
 import { randomFilter } from "components/filterCatalog";
-import { glAvailable } from "@gyng/ditherer-filters";
+import { glAvailable, sameTrack } from "@gyng/ditherer-filters";
 import { resolutionChoices } from "./resolutionChoices";
 import { BranchControls } from "./BranchControls";
 import { EntrySettings } from "./EntrySettings";
 import { Starters } from "./Starters";
 import { StepPreview } from "./StepPreview";
 import type { Resolutions } from "utils/adaptiveResolution";
+import { useLineMotion } from "./useLineMotion";
 import { useSettle } from "./useSettle";
 import { lanesOf } from "reducers/branches";
 import { withViewTransition } from "@src/ui/viewTransition";
@@ -185,6 +186,8 @@ export const ChainColumn = memo(function ChainColumn({
     },
   );
 
+  const signal = useLineMotion(columnRef, chain, showPictures);
+
   const announceToggle = (index: number) =>
     setAnnouncement(`${chain[index].displayName} ${chain[index].enabled ? "off" : "on"}.`);
 
@@ -213,8 +216,9 @@ export const ChainColumn = memo(function ChainColumn({
   }, [contextGone]);
 
   const { copied } = editor;
-  const copy = (label: string, run: () => void) => {
+  const copy = (label: string, run: () => void, which: ChainEditor["chain"]) => {
     run();
+    signal(which.map((entry) => entry.id));
     setAnnouncement(`${label} copied.`);
   };
   const paste = (entryId?: string, onMain = false) => {
@@ -252,9 +256,17 @@ export const ChainColumn = memo(function ChainColumn({
           )}
         />
         <MenuSeparator />
-        <MenuItem onSelect={() => copy(name, () => editor.copy(entryId))}>Copy</MenuItem>
+        <MenuItem onSelect={() => copy(name, () => editor.copy(entryId), [entry])}>Copy</MenuItem>
         {entry.branch ? (
-          <MenuItem onSelect={() => copy("Branch", () => editor.copyBranch(entryId))}>
+          <MenuItem
+            onSelect={() =>
+              copy(
+                "Branch",
+                () => editor.copyBranch(entryId),
+                chain.filter((one) => sameTrack(one, entry)),
+              )
+            }
+          >
             Copy branch
           </MenuItem>
         ) : null}
@@ -267,6 +279,7 @@ export const ChainColumn = memo(function ChainColumn({
           <MenuItem
             onSelect={() => {
               editor.pasteSettings(entryId);
+              signal([entryId]);
               setAnnouncement(`Settings pasted on ${name}.`);
             }}
           >
@@ -435,6 +448,7 @@ export const ChainColumn = memo(function ChainColumn({
                       key={`${branch.id} ${first}`}
                       className={s.track}
                       style={{ "--lane": lane } as CSSProperties}
+                      data-branch={branch.id}
                       data-from={branch.from}
                       data-splits={index === start}
                       data-joins={index === last}
@@ -709,7 +723,7 @@ export const ChainColumn = memo(function ChainColumn({
           ) : null}
           <MenuItem
             disabled={editor.isEmpty}
-            onSelect={() => copy(chain.length === 1 ? "Filter" : "Filters", editor.copyAll)}
+            onSelect={() => copy(chain.length === 1 ? "Filter" : "Filters", editor.copyAll, chain)}
           >
             Copy all filters
           </MenuItem>
