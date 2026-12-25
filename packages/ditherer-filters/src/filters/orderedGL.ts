@@ -35,13 +35,14 @@ uniform ivec2 u_mapBaseSize;        // unscaled threshold-map dimensions
 uniform ivec2 u_mapScale;           // thresholdMapScaleX, thresholdMapScaleY
 uniform ivec2 u_tempOffset;         // temporalOffsetX, temporalOffsetY
 uniform float u_levels;
+uniform float u_spread;             // palette modes: dither range, 0..1 of the working space
 uniform int   u_paletteLevels;      // final Nearest-palette channel levels
 uniform int   u_invertThreshold;    // 1 = 1.0 - threshold before bias
 uniform int   u_linearize;          // 0 = sRGB, 1 = linear
 uniform int   u_palMode;            // 0 LEVELS, 1 RGB, 2 RGB_APPROX, 3 HSV, 4 LAB
 uniform int   u_paletteCount;
 uniform vec3  u_paletteRgb[${MAX_PALETTE}];   // 0..255
-uniform vec3  u_paletteAux[${MAX_PALETTE}];   // LAB (mode 4) or HSV (mode 3), unused otherwise
+uniform vec3  u_paletteAux[${MAX_PALETTE}];   // the palette in the space it is matched in
 uniform vec3  u_labRef;             // LAB whitepoint (ref_x, ref_y, ref_z), default D65
 
 // --- sRGB transfer (matches utils/index.ts SRGB_TO_LINEAR_F) ---
@@ -121,7 +122,13 @@ void main() {
 
   // --- Dither + quantise ---
   vec3 quant;
-  if (u_linearize == 1) {
+  if (u_palMode != 0 && u_paletteCount > 0) {
+    // The colors of a palette are the steps, so the pattern spans the gap between them.
+    float bias = u_spread * (threshold - 0.5);
+    quant = u_linearize == 1
+      ? linearToSrgb(clamp(srgbToLinear(src255 / 255.0) + bias, 0.0, 1.0)) * 255.0
+      : src255 + bias * 255.0;
+  } else if (u_linearize == 1) {
     float stepF = 1.0 / (u_levels - 1.0);
     vec3 lin = srgbToLinear(src255 / 255.0);
     float bias = stepF * (threshold - 0.5);
@@ -154,6 +161,8 @@ void main() {
     if (u_palMode == 4) aux = rgbToLab(quant);
     else if (u_palMode == 5) aux = rgbToOklab(quant);
     else if (u_palMode == 3) aux = rgbToHsv(quant);
+    // Mixing in linear light needs the halfway point there too, or the result is too light.
+    else if (u_linearize == 1) quant = srgbToLinear(quant / 255.0) * 255.0;
 
     int bestIdx = 0;
     float bestD = 1e30;
@@ -161,11 +170,11 @@ void main() {
       if (i >= u_paletteCount) break;
       float d;
       if (u_palMode == 1) {
-        vec3 dv = quant - u_paletteRgb[i];
+        vec3 dv = quant - u_paletteAux[i];
         d = dot(dv, dv);
       } else if (u_palMode == 2) {
-        float rm = (quant.r + u_paletteRgb[i].r) * 0.5;
-        vec3 dv = quant - u_paletteRgb[i];
+        float rm = (quant.r + u_paletteAux[i].r) * 0.5;
+        vec3 dv = quant - u_paletteAux[i];
         d = (2.0 + rm / 256.0) * dv.r * dv.r
           + 4.0 * dv.g * dv.g
           + (2.0 + (255.0 - rm) / 256.0) * dv.b * dv.b;
@@ -203,6 +212,7 @@ const uniformNames = [
   "u_mapScale",
   "u_tempOffset",
   "u_levels",
+  "u_spread",
   "u_paletteLevels",
   "u_invertThreshold",
   "u_linearize",
@@ -326,6 +336,10 @@ const rgbToLabJs = (
   return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
 };
 
+/** Both 0..1. */
+export const srgbToLinearJs = (value: number) =>
+  value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+
 export const renderOrderedGL = (
   source: HTMLCanvasElement | OffscreenCanvas,
   width: number,
@@ -338,6 +352,7 @@ export const renderOrderedGL = (
     tempOffsetX: number;
     tempOffsetY: number;
     levels: number;
+    spread: number;
     paletteLevels: number;
     invertThreshold: boolean;
     linearize: boolean;
@@ -355,8 +370,7 @@ export const renderOrderedGL = (
   const threshTex = uploadThresholdMap(gl, opts.thresholdMap, opts.thresholdMapKey);
   if (!threshTex) return null;
 
-  // Flatten palettes. We always upload both arrays to keep the shader's
-  // uniform layout constant; the unused one stays at zeros.
+  // Flatten palettes: as it is shown, and in the space where it is matched.
   const paletteCount = Math.min(MAX_PALETTE, opts.paletteRgb?.length ?? 0);
   const flatRgb = new Float32Array(MAX_PALETTE * 3);
   const flatAux = new Float32Array(MAX_PALETTE * 3);
@@ -381,6 +395,9 @@ export const renderOrderedGL = (
         flatAux[i * 3] = hsv[0];
         flatAux[i * 3 + 1] = hsv[1];
         flatAux[i * 3 + 2] = hsv[2];
+      } else {
+        for (let k = 0; k < 3; k++)
+          flatAux[i * 3 + k] = opts.linearize ? srgbToLinearJs(c[k] / 255) * 255 : c[k];
       }
     }
   }
@@ -410,6 +427,7 @@ export const renderOrderedGL = (
         cache.prog.uniforms.u_levels,
         opts.palMode === ORDERED_PAL_MODE.LEVELS ? opts.paletteLevels : opts.levels,
       );
+      gl.uniform1f(cache.prog.uniforms.u_spread, opts.spread);
       gl.uniform1i(cache.prog.uniforms.u_paletteLevels, opts.paletteLevels);
       gl.uniform1i(cache.prog.uniforms.u_invertThreshold, opts.invertThreshold ? 1 : 0);
       gl.uniform1i(cache.prog.uniforms.u_linearize, opts.linearize ? 1 : 0);

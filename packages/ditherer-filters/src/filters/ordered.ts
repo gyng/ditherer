@@ -8,7 +8,7 @@ import {
   logFilterBackend,
   reducePaletteToCap,
 } from "../utils/index";
-import { renderOrderedGL, ORDERED_PAL_MODE, MAX_PALETTE } from "./orderedGL";
+import { renderOrderedGL, srgbToLinearJs, ORDERED_PAL_MODE, MAX_PALETTE } from "./orderedGL";
 import {
   RGB_NEAREST,
   RGB_APPROX,
@@ -547,6 +547,39 @@ const defaults: OrderedOptions = {
   palette: { ...optionTypes.palette.default, options: { levels: 2 } },
 };
 
+/**
+ * How far apart the neighboring colors of a palette are per channel, 0 to 1: the mean step of the
+ * shortest path that joins them all. A pattern as strong as this mixes neighbors, and no others.
+ */
+export const paletteSpread = (colors: number[][], linearize = false) => {
+  const points = colors.map((color) =>
+    color.slice(0, 3).map((value) => (linearize ? srgbToLinearJs(value / 255) : value / 255)),
+  );
+  const nearest = points.map(() => Infinity);
+  const joined = points.map(() => false);
+  let total = 0;
+  let steps = 0;
+  let last = 0;
+  for (let count = 1; count < points.length; count += 1) {
+    joined[last] = true;
+    let next = -1;
+    for (let i = 0; i < points.length; i += 1) {
+      if (joined[i]) continue;
+      const [r, g, b] = points[last];
+      nearest[i] = Math.min(
+        nearest[i],
+        Math.hypot(points[i][0] - r, points[i][1] - g, points[i][2] - b),
+      );
+      if (next < 0 || nearest[i] < nearest[next]) next = i;
+    }
+    // The same color twice is no step.
+    if (nearest[next] > 0) steps += 1;
+    total += nearest[next];
+    last = next;
+  }
+  return steps ? total / steps / Math.sqrt(3) : 0;
+};
+
 // Ordered (matrix) dither. The GL path (orderedGL.ts) bundles dither + palette
 // match into one fragment-shader pass with all four palette algorithms
 // (RGB / redmean / HSV / LAB) implemented in-shader, plus sRGB / linear modes.
@@ -618,6 +651,7 @@ const ordered = (input: any, options: OrderedOptions = defaults) => {
     tempOffsetX: temporalOffsetX,
     tempOffsetY: temporalOffsetY,
     levels,
+    spread: paletteColors ? paletteSpread(paletteColors, !!options._linearize) : 0,
     paletteLevels: pOpts?.levels ?? 256,
     invertThreshold: thresholdPolarity === THRESHOLD_POLARITY.CLASSIC,
     linearize: !!options._linearize,
