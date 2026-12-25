@@ -13,6 +13,10 @@ vec3 shade(vec2 p) {
   for (int y = -2; y <= 5; y++) for (int x = -2; x <= 4; x++) {
     vec2 cell = base + vec2(x, y);
     vec2 foot = (cell + vec2(0.5 + mod(cell.y, 2.0) * 0.5, 0.5)) * grid;
+    // Neither the head nor the shaft can reach this far, whatever the height.
+    vec2 along = p - foot;
+    float near = clamp(dot(along, lift) / max(dot(lift, lift), 0.001), 0.0, 1.0);
+    if (length(along - lift * near) > u_size * 0.48) continue;
     vec3 seen = area(foot, u_size);
     float height = smoothstep(0.08, 0.8, lum(seen));
     if (u_invert > 0.5) height = 1.0 - height;
@@ -25,7 +29,6 @@ vec3 shade(vec2 p) {
       found = mix(u_metal, seen, u_tint) * (0.1 + 0.9 * height * height) * (0.35 + 0.8 * light) + pow(light, 24.0) * 0.6 * height;
     }
     // The shaft below the head.
-    vec2 along = p - foot;
     float t = clamp(dot(along, lift) / max(dot(lift, lift), 0.001), 0.0, height);
     if (length(along - lift * t) < u_size * 0.12 && best < 0.0) c = u_metal * 0.35 * (0.4 + t);
   }
