@@ -233,10 +233,22 @@ describe("filters reducer — LOAD_STATE v2 (chain format)", () => {
   it("loads the removed Color Pop as Color threshold with the same settings", () => {
     const state = reducer(initialState, {
       type: "LOAD_STATE",
-      data: { v: 2, chain: [{ n: "Color Pop", o: { targetHue: 200, desaturateOthers: 0.6 } }] },
+      data: {
+        v: 2,
+        chain: [
+          {
+            n: "Color Pop",
+            o: { targetHue: 200, desaturateOthers: 0.6 },
+            k: { targetHue: [{ t: 0, v: 10 }], softness: [{ t: 1, v: 0.5 }] },
+            m: { c: [{ k: "bass", o: "targetHue", w: 1 }] },
+          },
+        ],
+      },
     });
     expect(state.chain).toHaveLength(1);
     expect(state.chain[0].filter.name).toBe("Color Threshold");
+    expect(Object.keys(state.chain[0].keys ?? {})).toEqual(["hueCenter", "softness"]);
+    expect(state.chain[0].audioMod?.connections[0].target).toBe("hueCenter");
     expect(state.chain[0].filter.options).toMatchObject({
       hueCenter: 200,
       hueRange: 25,

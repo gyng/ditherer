@@ -20,11 +20,12 @@ vec3 shade(vec2 p) {
   vec2 block = floor(p / u_block);
   // Losses come in slices: runs of blocks along a row.
   vec2 slice = vec2(floor((block.x + floor(hash(vec2(block.y, gop)) * 9.0)) / 9.0), block.y);
-  float lost = step(1.0 - u_damage, 0.55 * hash(slice + gop * 11.0) + 0.45 * noise(block * vec2(0.09, 0.2) + gop * 9.0) + 0.12);
+  float lost = step(1.13 * (1.0 - u_damage), 0.55 * hash(slice + gop * 11.0) + 0.45 * noise(block * vec2(0.09, 0.2) + gop * 9.0) + 0.12);
   if (lost < 0.5) return src(p);
   vec2 q = p;
   // Each step carries on from where the last one left off, so shapes smear out.
   for (int i = 0; i < 4; i++) q += motion(floor(q / u_block), age * 0.5, gop) * u_block * 0.5;
+  seen = raw(q).a;
   vec3 c = yuv(src(q));
   // The color is kept at half the size, and its last blocks are often gone.
   float half_ = u_block * 0.5;

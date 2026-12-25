@@ -58,7 +58,7 @@ import { validLayers, type Layer } from "utils/layers";
 import { isLiveVideo, stopLiveVideo } from "utils/liveVideo";
 import { RESOLUTIONS } from "utils/adaptiveResolution";
 import { validKeyframes, type Keyframes } from "utils/keyframes";
-import { resolveRegisteredFilter } from "utils/registeredFilters";
+import { currentOptionName, resolveRegisteredFilter } from "utils/registeredFilters";
 
 type FilterOptionMap = FilterOptionValues;
 type PaletteColor = number[];
@@ -103,8 +103,14 @@ const withMix = (value: unknown) => {
   return mix ? { mix } : {};
 };
 
-const withKeyframes = (value: unknown, filter: FilterDefinition) => {
-  const keys = validKeyframes(value, filter);
+const withKeyframes = (value: unknown, filter: FilterDefinition, savedName = "") => {
+  const named =
+    typeof value === "object" && value !== null
+      ? Object.fromEntries(
+          Object.entries(value).map(([name, keys]) => [currentOptionName(savedName, name), keys]),
+        )
+      : value;
+  const keys = validKeyframes(named, filter);
   return keys ? { keys } : {};
 };
 
@@ -158,6 +164,7 @@ const deserializeDisplayName = (fallback: string, ...values: unknown[]): string 
 
 const deserializeAudioMod = (
   value: SerializedAudioVizModulation | null | undefined,
+  savedName: string,
 ): EntryAudioModulation | null => {
   if (!value || typeof value !== "object") return null;
   const connections = Array.isArray(value.c)
@@ -170,7 +177,7 @@ const deserializeAudioMod = (
         )
         .map((connection) => ({
           metric: connection.k as EntryAudioModulation["connections"][number]["metric"],
-          target: connection.o,
+          target: currentOptionName(savedName, connection.o),
           weight: connection.w,
           ...(connection.x ? { muted: true } : {}),
         }))
@@ -197,7 +204,7 @@ const deserializeAudioMod = (
         )
         .map((metric) => ({
           metric: metric.k as EntryAudioModulation["connections"][number]["metric"],
-          target: metric.o,
+          target: currentOptionName(savedName, metric.o),
           weight: metric.w,
         }))
     : [];
@@ -684,10 +691,10 @@ const filterReducer = (
             displayName: deserializeDisplayName(localFilter.name, entry.d),
             filter: { ...localFilter, options: migratedOpts },
             enabled: entry.e !== false,
-            audioMod: deserializeAudioMod(entry.m),
+            audioMod: deserializeAudioMod(entry.m, entry.n),
             ...(isResolution(entry.s) ? { resolution: entry.s } : {}),
             ...withMix(entry.x),
-            ...withKeyframes(entry.k, localFilter),
+            ...withKeyframes(entry.k, localFilter, entry.n),
             ...(data.y && typeof entry.a === "string" ? { area: entry.a } : {}),
           });
         }

@@ -23,11 +23,15 @@ vec3 shade(vec2 p) {
   wobble += 0.5 * (vec2(noise(rise * 7.0), noise(rise * 7.0 + 50.0)) - 0.5);
   vec2 move = wobble * vec2(1.0, 0.6) * heat;
   vec3 c = vec3(0.0);
+  float all_ = 0.0;
   for (int i = 0; i < 6; i++) {
     float a = float(i) * 2.4;
-    c += src(p + move + vec2(cos(a), sin(a)) * heat * 0.09 * sqrt(float(i) / 6.0));
+    vec4 one = raw(p + move + vec2(cos(a), sin(a)) * heat * 0.09 * sqrt(float(i) / 6.0));
+    c += one.rgb * one.a;
+    all_ += one.a;
   }
-  c /= 6.0;
+  c /= max(all_, 0.001);
+  seen = all_ / 6.0;
   return c * (1.0 + 0.012 * heat * wobble.y);
 }`;
 

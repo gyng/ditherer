@@ -25,6 +25,7 @@ vec3 shade(vec2 p) {
   vec2 splinter = vec2(spoke + side * 0.5, hoop) + u_seed;
   float loose = smoothstep(reach, reach * 0.3, r);
   vec2 q = p + (hash2(splinter) - 0.5) * u_shift * 2.0 * loose;
+  seen = raw(q).a;
   vec3 c = src(q) * (1.0 + (hash(splinter + 3.0) - 0.5) * 0.3 * loose);
   // The layer below is dead around the hit: black ink that spreads, with a purple rim.
   float blot = r / max(u_ink * 0.36, 0.001) + (fbm(p / size * 7.0 + u_seed) - 0.5) * 1.1;

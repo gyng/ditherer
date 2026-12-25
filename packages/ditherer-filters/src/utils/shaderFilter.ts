@@ -22,6 +22,8 @@ const PALETTE_OPTION = { type: PALETTE, default: nearest, desc: "Optional output
 /** Helpers for every shader. The light comes from the top left. */
 const COMMON = `
 const float PI = 3.14159265;
+/** The alpha of what is shown. A shader sets it when it shows another place than p. */
+float seen = -1.0;
 float lum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 vec4 raw(vec2 p) { vec2 uv = clamp(p / u_res, 0.0, 1.0); return texture(u_source, vec2(uv.x, 1.0 - uv.y)); }
 vec3 src(vec2 p) { return raw(p).rgb; }
@@ -82,7 +84,8 @@ ${COMMON}
 ${shader}
 void main() {
   vec2 p = vec2(v_uv.x, 1.0 - v_uv.y) * u_res;
-  fragColor = vec4(clamp(shade(p), 0.0, 1.0), raw(p).a);
+  vec3 c = shade(p);
+  fragColor = vec4(clamp(c, 0.0, 1.0), seen < 0.0 ? raw(p).a : seen);
 }`;
 
   const func = (input: FilterCanvas, given: Record<string, unknown> = defaults) => {

@@ -492,6 +492,8 @@ const motionVectors = (input: any, options: MotionVectorsOptions = defaults) => 
         : RGB_SPLIT_COLORS;
   const cacheMode = splitDisplay ? display : sourceMode;
   const cacheKey = `${chainSlot(options)}:${width}x${height}:${cellSize}:${searchRadius}:${cacheMode}`;
+  // Another run begins, which must not go on from the last one.
+  if ((options as { _frameIndex?: number })._frameIndex === 0) vectorStateCache.delete(cacheKey);
   const needsSourceColor = colorMode === COLOR.SOURCE && !splitDisplay;
 
   let backend = "JS";

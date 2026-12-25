@@ -13,7 +13,8 @@ vec3 shade(vec2 p) {
   vec2 w = vec2(log(max(length(z), 1e-5)), atan(z.y, z.x));
   float twist = u_twist * period / (2.0 * PI);
   w = cmul(w, vec2(1.0, -twist));
-  w.x -= u_time * 0.25 * period;
+  // One period further the picture is the same again.
+  w.x -= fract(u_time * 0.25) * period;
   vec2 q = exp(w.x) * vec2(cos(w.y), sin(w.y));
   q.x /= u_res.x / u_res.y;
   // The copies are frames of the picture, so the step is decided by its border, not by a circle.
@@ -33,6 +34,7 @@ vec3 shade(vec2 p) {
   vec2 rim = min(at, u_res - at);
   float edge = min(rim.x, rim.y);
   vec3 c = src(at);
+  seen = raw(at).a;
   return c * mix(1.0, smoothstep(u_frame * 0.5 - 1.0, u_frame * 0.5 + 1.0, edge), step(0.5, u_frame));
 }`;
 

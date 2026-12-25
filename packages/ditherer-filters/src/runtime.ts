@@ -13,6 +13,7 @@ import { ofSize, restoreFromFilter, shrinkForFilter, validResolution } from "./u
 import { mixWithInput, validMix, type FilterMix } from "./utils/mix";
 import { trackAreas, type FilterArea } from "./utils/area";
 import { clearMotionVectorsState } from "./filters/motionVectors";
+import { releaseIdleEntries } from "./utils/entryState";
 import { releaseJpegArtifactFloatTextures } from "./filters/jpegArtifactGL";
 
 export interface FilterChainEntry {
@@ -342,6 +343,7 @@ export const runFilterChain = async (
       canvas = input;
     }
     if (!aborted) temporal.frameIndex = frameIndex + 1;
+    releaseIdleEntries();
     return { canvas, steps, totalTime, frameIndex };
   } catch (cause) {
     if (shrunk) releasePooledCanvas(shrunk);

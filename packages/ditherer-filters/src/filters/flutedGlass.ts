@@ -11,16 +11,19 @@ vec3 shade(vec2 p) {
   // A rib is a lens: a full one turns what is behind it around.
   float bend = u_profile < 0.5 ? x : u_profile < 1.5 ? x * x * x : sign(x) * (1.0 - abs(x));
   float slope = u_profile < 0.5 ? x : u_profile < 1.5 ? x * x * x : x > 0.0 ? 0.6 : -0.6;
-  vec3 c = vec3(0.0);
+  vec3 c = vec3(0.0), all_ = vec3(0.0);
   for (int k = 0; k < 9; k++) {
     float t = (float(k) - 4.0) / 4.0;
     vec2 at = q + vec2(-bend * u_bend * u_width, t * u_frost * 14.0);
     at.x += (hash(p + float(k) * 9.0) - 0.5) * u_frost * 5.0;
     vec2 split = vec2(bend * u_split * 0.12 * u_width, 0.0);
     mat2 back = turn(-radians(u_angle));
-    c += vec3(src(back * (at - split) + mid).r, src(back * at + mid).g, src(back * (at + split) + mid).b);
+    vec4 one = raw(back * (at - split) + mid), two = raw(back * at + mid), three = raw(back * (at + split) + mid);
+    c += vec3(one.r * one.a, two.g * two.a, three.b * three.a);
+    all_ += vec3(one.a, two.a, three.a);
   }
-  c /= 9.0;
+  c /= max(all_, 0.001);
+  seen = all_.g / 9.0;
   float edge = 1.0 - abs(x);
   c *= 1.0 - 0.35 * u_shine * (1.0 - smoothstep(0.0, 0.22, edge));
   c += u_shine * (0.16 * smoothstep(0.16, 0.0, abs(slope + 0.55)) + 0.07 * smoothstep(0.1, 0.0, abs(slope - 0.72)));

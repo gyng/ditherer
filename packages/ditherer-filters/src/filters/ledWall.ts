@@ -19,6 +19,8 @@ float wall(vec2 p, vec3 pick) {
   return dot(c, pick) * light;
 }
 vec3 shade(vec2 p) {
+  vec2 mid = u_res * 0.5, q = turn(radians(u_angle)) * (p - mid) + mid;
+  seen = raw(turn(-radians(u_angle)) * ((floor(q / u_pitch) + 0.5) * u_pitch - mid) + mid).a;
   vec3 fine = vec3(0.0), soft = vec3(0.0);
   for (int i = 0; i < 3; i++) {
     vec3 pick = vec3(i == 0, i == 1, i == 2);

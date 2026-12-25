@@ -1,6 +1,9 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
-import { createEntryState } from "../../packages/ditherer-filters/src/utils/entryState";
+import {
+  createEntryState,
+  releaseIdleEntries,
+} from "../../packages/ditherer-filters/src/utils/entryState";
 
 describe("createEntryState", () => {
   it("keeps the memory of two entries apart", () => {
@@ -27,5 +30,18 @@ describe("createEntryState", () => {
     for (let frame = 0; frame < 10; frame += 1)
       for (let place = 0; place < 16; place += 1) stateOf({ _chainIndex: place });
     expect(release).not.toHaveBeenCalled();
+  });
+
+  it("lets go of a filter that is in no chain any more", () => {
+    const release = vi.fn();
+    const stateOf = createEntryState(() => ({}), release);
+    const kept = createEntryState(() => ({}));
+    const still = kept({ _chainIndex: 0 });
+    stateOf({ _chainIndex: 0 });
+    for (let run = 0; run < 400; run += 1) {
+      expect(kept({ _chainIndex: 0 })).toBe(still);
+      releaseIdleEntries();
+    }
+    expect(release).toHaveBeenCalledOnce();
   });
 });

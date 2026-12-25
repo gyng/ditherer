@@ -22,6 +22,7 @@ vec3 shade(vec2 p) {
     vec3 look = reflect(vec3(d * 0.12, -1.0), normalize(mix(flat_, n, 0.12)));
     vec2 at = u_res * (0.5 + 0.5 * look.xy * vec2(0.98, 0.98));
     if (look.z < 0.0) at = u_res * (0.5 + 0.5 * normalize(look.xy + 1e-4) * (2.0 - length(look.xy)) * 0.7);
+    seen = 1.0;
     vec3 c = src(at) * (0.35 + 0.75 * max(flat_.z, 0.0));
     vec3 lamp = normalize(vec3(-0.45, -0.65, 0.62));
     float hit = max(dot(flat_, lamp), 0.0);

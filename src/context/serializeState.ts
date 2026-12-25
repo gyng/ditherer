@@ -6,7 +6,7 @@ import {
   type AudioVizMetric,
   type EntryAudioModulation,
 } from "utils/audioVizBridge";
-import { resolveRegisteredFilter } from "utils/registeredFilters";
+import { currentOptionName, resolveRegisteredFilter } from "utils/registeredFilters";
 import {
   hasV1SelectedState,
   isShareStateV2,
@@ -211,8 +211,22 @@ const hasResolvableSerializedFilter = (data: unknown): data is SerializedFilterS
 export const restoreAudioVizFromShareState = (data: unknown) => {
   if (!hasResolvableSerializedFilter(data)) return;
   const av = isShareStateV2(data) ? data.av : undefined;
-  setGlobalAudioVizModulation("chain", deserializeAudioModulation(av?.chain?.m));
-  setGlobalAudioVizModulation("screensaver", deserializeAudioModulation(av?.screensaver?.m));
+  const savedNames = new Map(
+    isShareStateV2(data) ? data.chain.map((entry) => [entry?.i, entry?.n] as const) : [],
+  );
+  const restored = (value: unknown) => {
+    const modulation = deserializeAudioModulation(value);
+    for (const connection of modulation?.connections ?? []) {
+      // A link of the mixer names the entry and its option.
+      const at = connection.target.indexOf(":");
+      const name = savedNames.get(connection.target.slice(0, at));
+      if (at > 0 && name)
+        connection.target = `${connection.target.slice(0, at)}:${currentOptionName(name, connection.target.slice(at + 1))}`;
+    }
+    return modulation;
+  };
+  setGlobalAudioVizModulation("chain", restored(av?.chain?.m));
+  setGlobalAudioVizModulation("screensaver", restored(av?.screensaver?.m));
 };
 
 // Produce JSON string for export

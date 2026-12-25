@@ -5,6 +5,7 @@ import { defineFilter } from "./types";
 const shader = `
 bool onPage(vec2 p) { return p.x >= 0.0 && p.y >= 0.0 && p.x <= u_res.x && p.y <= u_res.y; }
 vec3 below(vec2 p, float shadow) {
+  seen = 1.0;
   vec3 c = u_under * (0.94 + 0.08 * noise(p * 0.4));
   return c * (1.0 - 0.6 * shadow);
 }
@@ -16,7 +17,7 @@ vec3 shade(vec2 p) {
   float reach = abs(dot(u_res, abs(out_)));
   float breathe = 0.02 * sin(u_time * 1.7);
   float line = -reach * clamp(u_amount + breathe * step(0.001, u_time), 0.0, 1.0);
-  float r = max(u_radius, 1.0);
+  float r = clamp(u_radius, 1.0, max(1.0, 0.15 * min(u_res.x, u_res.y)));
   float d = dot(p - from, out_) - line; // beyond zero the page has left the ground
   if (d > r) return below(p, exp(-(d - r) / (r * 0.8)) * 0.9);
   vec3 c;
@@ -25,15 +26,18 @@ vec3 shade(vec2 p) {
     // First the far side of the roll, which is on top, then the near one.
     vec2 back = p + out_ * ((PI - a) * r - d);
     if (onPage(back)) {
+      seen = raw(back).a;
       vec3 paper = mix(vec3(0.93, 0.92, 0.89), src(back), u_through);
       return paper * (0.62 + 0.42 * cos(a - 0.5)) ;
     }
     vec2 front = p + out_ * (a * r - d);
+    seen = onPage(front) ? raw(front).a : 1.0;
     if (onPage(front)) return src(front) * (0.5 + 0.5 * cos(a)) ;
     return below(p, 0.8 * exp(-d / r));
   }
   vec2 over = p + out_ * (PI * r - d * 2.0);
   if (onPage(over)) {
+    seen = raw(over).a;
     vec3 paper = mix(vec3(0.93, 0.92, 0.89), src(over), u_through);
     return paper * (0.9 + 0.1 * smoothstep(-r, 0.0, d));
   }
