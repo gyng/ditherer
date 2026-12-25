@@ -16,6 +16,9 @@ package follows semantic versioning.
   **Frost**, **Rain on Glass**, **Raked Sand**. Drawing: **Guilloché**, **Spiral Line**,
   **Truchet Tiles**, **Iron Filings**, **Chalkboard**. Instruments: **Seven-Segment**,
   **Autostereogram**, **Chladni Plate**.
+- Fourteen more. Screens and film: **Color E-Paper**, **Plasma Display**, **Split-Flap Board**, **LED Wall**,
+  **Technicolor**, **Slide Projector**. Anime and manga: **Speed Lines**, **Manga Page**, **Anime Sparkles**. Glass and
+  distortion: **Fluted Glass**, **Heat Haze**, **Print Gallery**, **Page Curl**, **Macroblock Smear**.
 - **Median filter** has a threshold, which removes specks and keeps detail.
 - **Color threshold** can fade out at the edge of the band, and mute the rest only in part.
 - **Anime Color Grade** has the looks cherry blossom, nineties cel and rainy day; **Anime Ink Lines**

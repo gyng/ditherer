@@ -1402,6 +1402,64 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     ],
     category: "Dithering",
   },
+  {
+    name: "Final Blow",
+    desc: "An impact frame with black rush lines",
+    filters: [f("Speed Lines", { impact: "FLASH", ink: [0, 0, 0], clear: 0.5, count: 160 })],
+    category: "Anime & Paint-over",
+  },
+  {
+    name: "Weekly Manga",
+    desc: "A page in five panels on cheap paper",
+    filters: [f("Manga Page", { layout: "FIVE", dots: 4 }), f("Paper Texture")],
+    category: "Anime & Paint-over",
+  },
+  {
+    name: "Magical Girl",
+    desc: "Pastel light, sparkles and soft disks",
+    filters: [
+      f("Anime Color Grade"),
+      f("Bloom"),
+      f("Anime Sparkles", { amount: 0.6, threshold: 0.35, disks: 0.9 }),
+    ],
+    category: "Anime & Paint-over",
+  },
+  {
+    name: "Departures Hall",
+    desc: "A split-flap board behind glass",
+    filters: [f("Split-Flap Board", { flaps: "LETTERS", size: 10 }), f("Bloom")],
+    category: "Simulate",
+  },
+  {
+    name: "Glorious Technicolor",
+    desc: "A dye-transfer print, projected",
+    filters: [f("Technicolor", { dye: 0.8, contrast: 0.5 }), f("Projection film")],
+    category: "Photo",
+  },
+  {
+    name: "Holiday Slides",
+    desc: "A faded slide from the attic",
+    filters: [f("Slide Projector", { film: "FADED", dust: 0.6, focus: 1.6 }), f("Film grain")],
+    category: "Photo",
+  },
+  {
+    name: "Stadium Screen",
+    desc: "A video wall seen from the stands",
+    filters: [f("LED Wall", { pitch: 6.1, moire: 0.35, angle: 5 }), f("Bloom")],
+    category: "Simulate",
+  },
+  {
+    name: "Broken Stream",
+    desc: "A video call falling apart",
+    filters: [f("Macroblock Smear", { damage: 0.7, drag: 1.6 }), f("Chromatic aberration")],
+    category: "Glitch",
+  },
+  {
+    name: "Bathroom Window",
+    desc: "Ribbed glass with drops on it",
+    filters: [f("Fluted Glass", { width: 28, frost: 0.4 }), f("Rain on Glass")],
+    category: "Distort",
+  },
 ];
 
 /** Shown first, where there is room for only a few. Varied, and good on most pictures. */

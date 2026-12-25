@@ -1993,5 +1993,89 @@ export const filterCatalog = [
     "filterName": "Chalkboard",
     "category": "Stylize",
     "description": "Sketch the picture in chalk on a school blackboard"
+  },
+  {
+    "displayName": "Color E-Paper",
+    "filterName": "Color E-Paper",
+    "category": "Simulate",
+    "description": "Gray ink under a printed color filter, as in readers with color e-paper"
+  },
+  {
+    "displayName": "Plasma Display",
+    "filterName": "Plasma Display",
+    "category": "Simulate",
+    "description": "A plasma TV: light in pulses, with false contours on motion and noise in the dark"
+  },
+  {
+    "displayName": "Split-Flap Board",
+    "filterName": "Split-Flap Board",
+    "category": "Simulate",
+    "description": "A departures board of falling cards that show the picture in letters or colors"
+  },
+  {
+    "displayName": "Technicolor",
+    "filterName": "Technicolor",
+    "category": "Simulate",
+    "description": "Three black and white strips printed over each other in cyan, magenta and yellow dye"
+  },
+  {
+    "displayName": "LED Wall",
+    "filterName": "LED Wall",
+    "category": "Simulate",
+    "description": "A video wall filmed by a camera, with moiré, dark rolling bands and uneven panels"
+  },
+  {
+    "displayName": "Slide Projector",
+    "filterName": "Slide Projector",
+    "category": "Simulate",
+    "description": "A color slide thrown on the wall, with a hot lamp, soft edges and dust"
+  },
+  {
+    "displayName": "Speed Lines",
+    "filterName": "Speed Lines",
+    "category": "Stylize",
+    "description": "Rush lines around a point as in manga and anime, with impact frames"
+  },
+  {
+    "displayName": "Manga Page",
+    "filterName": "Manga Page",
+    "category": "Stylize",
+    "description": "Ink lines, solid blacks and sheets of screentone, cut into the panels of a page"
+  },
+  {
+    "displayName": "Anime Sparkles",
+    "filterName": "Anime Sparkles",
+    "category": "Stylize",
+    "description": "Twinkling stars on what is bright, and soft disks of light"
+  },
+  {
+    "displayName": "Fluted Glass",
+    "filterName": "Fluted Glass",
+    "category": "Distort",
+    "description": "Look through a pane of ribbed glass that repeats and stretches what is behind it"
+  },
+  {
+    "displayName": "Heat Haze",
+    "filterName": "Heat Haze",
+    "category": "Distort",
+    "description": "Air that shimmers over hot ground, or over whatever glows in the picture"
+  },
+  {
+    "displayName": "Print Gallery",
+    "filterName": "Print Gallery",
+    "category": "Distort",
+    "description": "The picture within itself without end, turned so that one round leads into the next copy"
+  },
+  {
+    "displayName": "Page Curl",
+    "filterName": "Page Curl",
+    "category": "Distort",
+    "description": "Peel the picture off from a corner like the page of a book"
+  },
+  {
+    "displayName": "Macroblock Smear",
+    "filterName": "Macroblock Smear",
+    "category": "Glitch",
+    "description": "A damaged video stream: blocks slide along old motion and drag the picture with them"
   }
 ] as const satisfies readonly FilterCatalogEntry[];

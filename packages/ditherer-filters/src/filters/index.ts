@@ -319,6 +319,20 @@ import rakedSand from "./rakedSand";
 import rainOnGlass from "./rainOnGlass";
 import frost from "./frost";
 import kintsugi from "./kintsugi";
+import colorEpaper from "./colorEpaper";
+import plasmaDisplay from "./plasmaDisplay";
+import splitFlap from "./splitFlap";
+import technicolor from "./technicolor";
+import ledWall from "./ledWall";
+import slideProjector from "./slideProjector";
+import speedLines from "./speedLines";
+import mangaPage from "./mangaPage";
+import animeSparkles from "./animeSparkles";
+import flutedGlass from "./flutedGlass";
+import heatHaze from "./heatHaze";
+import printGallery from "./printGallery";
+import pageCurl from "./pageCurl";
+import macroblockSmear from "./macroblockSmear";
 import bubbleWrap from "./bubbleWrap";
 import chalkboard from "./chalkboard";
 import {
@@ -506,6 +520,20 @@ export { default as rakedSand } from "./rakedSand";
 export { default as rainOnGlass } from "./rainOnGlass";
 export { default as frost } from "./frost";
 export { default as kintsugi } from "./kintsugi";
+export { default as colorEpaper } from "./colorEpaper";
+export { default as plasmaDisplay } from "./plasmaDisplay";
+export { default as splitFlap } from "./splitFlap";
+export { default as technicolor } from "./technicolor";
+export { default as ledWall } from "./ledWall";
+export { default as slideProjector } from "./slideProjector";
+export { default as speedLines } from "./speedLines";
+export { default as mangaPage } from "./mangaPage";
+export { default as animeSparkles } from "./animeSparkles";
+export { default as flutedGlass } from "./flutedGlass";
+export { default as heatHaze } from "./heatHaze";
+export { default as printGallery } from "./printGallery";
+export { default as pageCurl } from "./pageCurl";
+export { default as macroblockSmear } from "./macroblockSmear";
 export { default as bubbleWrap } from "./bubbleWrap";
 export { default as chalkboard } from "./chalkboard";
 export { default as temporalPosterHold } from "./temporalPosterHold";
@@ -2739,6 +2767,95 @@ const catalog = [
     filter: chalkboard,
     category: "Stylize",
     description: "Sketch the picture in chalk on a school blackboard",
+  },
+  {
+    displayName: "Color E-Paper",
+    filter: colorEpaper,
+    category: "Simulate",
+    description: "Gray ink under a printed color filter, as in readers with color e-paper",
+  },
+  {
+    displayName: "Plasma Display",
+    filter: plasmaDisplay,
+    category: "Simulate",
+    description:
+      "A plasma TV: light in pulses, with false contours on motion and noise in the dark",
+  },
+  {
+    displayName: "Split-Flap Board",
+    filter: splitFlap,
+    category: "Simulate",
+    description: "A departures board of falling cards that show the picture in letters or colors",
+  },
+  {
+    displayName: "Technicolor",
+    filter: technicolor,
+    category: "Simulate",
+    description:
+      "Three black and white strips printed over each other in cyan, magenta and yellow dye",
+  },
+  {
+    displayName: "LED Wall",
+    filter: ledWall,
+    category: "Simulate",
+    description:
+      "A video wall filmed by a camera, with moiré, dark rolling bands and uneven panels",
+  },
+  {
+    displayName: "Slide Projector",
+    filter: slideProjector,
+    category: "Simulate",
+    description: "A color slide thrown on the wall, with a hot lamp, soft edges and dust",
+  },
+  {
+    displayName: "Speed Lines",
+    filter: speedLines,
+    category: "Stylize",
+    description: "Rush lines around a point as in manga and anime, with impact frames",
+  },
+  {
+    displayName: "Manga Page",
+    filter: mangaPage,
+    category: "Stylize",
+    description: "Ink lines, solid blacks and sheets of screentone, cut into the panels of a page",
+  },
+  {
+    displayName: "Anime Sparkles",
+    filter: animeSparkles,
+    category: "Stylize",
+    description: "Twinkling stars on what is bright, and soft disks of light",
+  },
+  {
+    displayName: "Fluted Glass",
+    filter: flutedGlass,
+    category: "Distort",
+    description: "Look through a pane of ribbed glass that repeats and stretches what is behind it",
+  },
+  {
+    displayName: "Heat Haze",
+    filter: heatHaze,
+    category: "Distort",
+    description: "Air that shimmers over hot ground, or over whatever glows in the picture",
+  },
+  {
+    displayName: "Print Gallery",
+    filter: printGallery,
+    category: "Distort",
+    description:
+      "The picture within itself without end, turned so that one round leads into the next copy",
+  },
+  {
+    displayName: "Page Curl",
+    filter: pageCurl,
+    category: "Distort",
+    description: "Peel the picture off from a corner like the page of a book",
+  },
+  {
+    displayName: "Macroblock Smear",
+    filter: macroblockSmear,
+    category: "Glitch",
+    description:
+      "A damaged video stream: blocks slide along old motion and drag the picture with them",
   },
 ] satisfies FilterListEntry[];
 
