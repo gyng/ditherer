@@ -94,9 +94,8 @@ const mulberry32 = (seed: number) => {
   };
 };
 
-// Jitter maps are built on CPU (sequential RNG chain with exponential
-// carry-over — not parallelisable), pre-wrapped to [0, 1) of axis dim, and
-// uploaded as RGBA8 normalised. R=dy/H, G=dx/W — shader rescales by res.
+// The offsets are worked out on the CPU, as each carries over to the next, and
+// uploaded in pixels: R moves a column up or down, G moves a row sideways.
 const JITTER_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
@@ -105,32 +104,15 @@ out vec4 fragColor;
 uniform sampler2D u_source;
 uniform sampler2D u_maps;
 uniform vec2  u_res;
-uniform int   u_mapLen;
-
-vec4 samplePx(float sx, float sy) {
-  float cx = clamp(floor(sx), 0.0, u_res.x - 1.0);
-  float cy = clamp(floor(sy), 0.0, u_res.y - 1.0);
-  vec2 uv = vec2((cx + 0.5) / u_res.x, 1.0 - (cy + 0.5) / u_res.y);
-  return texture(u_source, uv);
-}
 
 void main() {
-  vec2 px = v_uv * u_res;
-  float x = floor(px.x);
-  float y = u_res.y - 1.0 - floor(px.y);
-
-  // jitterYMap[x]: dy applied to x sampling
-  float xIdx = clamp(x, 0.0, float(u_mapLen) - 1.0);
-  float dy = texelFetch(u_maps, ivec2(int(xIdx), 0), 0).r * u_res.y;
-
-  // jitterXMap[y]: dx applied to y sampling (same array, indexed by y —
-  // JS path reuses the width-sized map here and just clamps).
-  float yIdx = clamp(y, 0.0, float(u_mapLen) - 1.0);
-  float dx = texelFetch(u_maps, ivec2(int(yIdx), 0), 0).g * u_res.x;
-
-  float sx = mod(x + dy, u_res.x);
-  float sy = mod(y + dx, u_res.y);
-  fragColor = samplePx(sx, sy);
+  ivec2 size = ivec2(u_res);
+  ivec2 p = ivec2(v_uv * u_res);
+  p.y = size.y - 1 - p.y;
+  int dy = int(texelFetch(u_maps, ivec2(p.x, 0), 0).r);
+  int dx = int(texelFetch(u_maps, ivec2(p.y, 0), 0).g);
+  ivec2 from = (p + ivec2(dx, dy)) % size;
+  fragColor = texelFetch(u_source, ivec2(from.x, size.y - 1 - from.y), 0);
 }
 `;
 
@@ -139,7 +121,7 @@ let _cache: Cache | null = null;
 const initCache = (gl: WebGL2RenderingContext): Cache => {
   if (_cache) return _cache;
   _cache = {
-    prog: linkProgram(gl, JITTER_FS, ["u_source", "u_maps", "u_res", "u_mapLen"] as const),
+    prog: linkProgram(gl, JITTER_FS, ["u_source", "u_maps", "u_res"] as const),
     mapTex: null,
     mapLen: 0,
   };
@@ -156,7 +138,7 @@ const ensureMapTex = (gl: WebGL2RenderingContext, cache: Cache, len: number) => 
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, len, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG32F, len, 1, 0, gl.RG, gl.FLOAT, null);
   cache.mapTex = tex;
   cache.mapLen = len;
   return tex;
@@ -171,7 +153,7 @@ const jitterFilter = (input: any, options = defaults) => {
   // Build both jitter maps — sequential dependency forces CPU.
   const rng = mulberry32(frameIndex * 7919 + 31337);
   const jitterYMap = new Int32Array(W);
-  const jitterXMap = new Int32Array(W);
+  const jitterXMap = new Int32Array(H);
   let jitterFactor = 0;
   for (let i = 0; i < W; i++) {
     jitterFactor += rng() * jitterY;
@@ -179,7 +161,7 @@ const jitterFilter = (input: any, options = defaults) => {
     jitterFactor *= jitterYSpread;
   }
   jitterFactor = 0;
-  for (let i = 0; i < W; i++) {
+  for (let i = 0; i < H; i++) {
     jitterFactor += rng() * jitterX;
     jitterXMap[i] = Math.round(jitterFactor);
     jitterFactor *= jitterXSpread;
@@ -195,24 +177,14 @@ const jitterFilter = (input: any, options = defaults) => {
       const sourceTex = ensureTexture(gl, "jitter:source", W, H);
       uploadSourceTexture(gl, sourceTex, input);
 
-      const mapTex = ensureMapTex(gl, cache, W);
+      const mapLen = Math.max(W, H);
+      const mapTex = ensureMapTex(gl, cache, mapLen);
       if (mapTex) {
-        // Pre-wrap to [0, axis) then encode as a fraction 0..255 of the
-        // axis dim. Shader multiplies by res.x/res.y to recover the pixel
-        // offset, then applies mod(axis) again which is idempotent.
-        const bytes = new Uint8Array(W * 4);
-        for (let i = 0; i < W; i++) {
-          const dy = ((jitterYMap[i] % H) + H) % H;
-          const dx = ((jitterXMap[i] % W) + W) % W;
-          bytes[i * 4] = Math.min(254, Math.round((dy / H) * 255));
-          bytes[i * 4 + 1] = Math.min(254, Math.round((dx / W) * 255));
-        }
+        const offsets = new Float32Array(mapLen * 2);
+        for (let i = 0; i < W; i++) offsets[i * 2] = jitterYMap[i];
+        for (let i = 0; i < H; i++) offsets[i * 2 + 1] = jitterXMap[i];
         gl.bindTexture(gl.TEXTURE_2D, mapTex);
-        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, W, 1, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
-        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, mapLen, 1, gl.RG, gl.FLOAT, offsets);
 
         drawPass(
           gl,
@@ -228,7 +200,6 @@ const jitterFilter = (input: any, options = defaults) => {
             gl.bindTexture(gl.TEXTURE_2D, mapTex);
             gl.uniform1i(cache.prog.uniforms.u_maps, 1);
             gl.uniform2f(cache.prog.uniforms.u_res, W, H);
-            gl.uniform1i(cache.prog.uniforms.u_mapLen, W);
           },
           vao,
         );
@@ -257,19 +228,20 @@ const jitterFilter = (input: any, options = defaults) => {
   if (!inputCtx || !outputCtx) return input;
 
   const buf = inputCtx.getImageData(0, 0, W, H).data;
+  const outBuf = new Uint8ClampedArray(buf.length);
 
   for (let x = 0; x < W; x += 1) {
     for (let y = 0; y < H; y += 1) {
       const i = getBufferIndex(x, y, W);
-      const jI = getBufferIndex((x + jitterYMap[x]) % W, (y + jitterXMap[y]) % H, W);
+      const jI = getBufferIndex((x + jitterXMap[y]) % W, (y + jitterYMap[x]) % H, W);
 
       const pixel = rgba(buf[jI], buf[jI + 1], buf[jI + 2], buf[jI + 3]);
       const color = paletteGetColor(palette, pixel, palette.options, false);
-      fillBufferPixel(buf, i, color[0], color[1], color[2], color[3]);
+      fillBufferPixel(outBuf, i, color[0], color[1], color[2], color[3]);
     }
   }
 
-  outputCtx.putImageData(new ImageData(buf, output.width, output.height), 0, 0);
+  outputCtx.putImageData(new ImageData(outBuf, output.width, output.height), 0, 0);
   return output;
 };
 
