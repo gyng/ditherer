@@ -21,7 +21,12 @@ const themeLabel = (key: string) =>
 
 /** Hard color bands, so a theme can be recognised without choosing it. */
 const bands = (colors: PaletteColor[]) => {
-  const shown = colors.slice(0, 16);
+  // As many as can be told apart, taken from all over a large palette.
+  const count = Math.min(colors.length, 32);
+  const shown = Array.from(
+    { length: count },
+    (_, index) => colors[Math.floor((index * colors.length) / count)]!,
+  );
   const stops = shown.map(
     ([r, g, b], index) =>
       `rgb(${r} ${g} ${b}) ${(index / shown.length) * 100}% ${((index + 1) / shown.length) * 100}%`,
