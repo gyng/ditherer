@@ -1,7 +1,7 @@
 {
-  "version": "1b09de9c",
+  "version": "910b3599",
   "columns": 20,
-  "rows": 17,
+  "rows": 18,
   "filters": [
     "Atkinson",
     "Binarize",
@@ -333,6 +333,20 @@
     "Frost",
     "Kintsugi",
     "Bubble Wrap",
-    "Chalkboard"
+    "Chalkboard",
+    "Color E-Paper",
+    "Plasma Display",
+    "Split-Flap Board",
+    "Technicolor",
+    "LED Wall",
+    "Slide Projector",
+    "Speed Lines",
+    "Manga Page",
+    "Anime Sparkles",
+    "Fluted Glass",
+    "Heat Haze",
+    "Print Gallery",
+    "Page Curl",
+    "Macroblock Smear"
   ]
 }
