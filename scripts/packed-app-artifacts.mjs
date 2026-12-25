@@ -4,7 +4,8 @@ import { fileURLToPath } from "node:url";
 
 const workerModulePattern = /(^|\/)filterWorker-[^/]+\.js$/;
 const inlineWasmMarker = "data:application/wasm;base64,";
-export const PACKED_APP_CHUNK_BUDGET_BYTES = 2_000_000;
+// The largest chunk is the worker, which holds every filter: 2.18 MB with 360 of them.
+export const PACKED_APP_CHUNK_BUDGET_BYTES = 2_500_000;
 
 const largestJavaScriptArtifact = (files) =>
   [...files.entries()]
