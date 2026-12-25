@@ -4,6 +4,7 @@ import * as palettes from "../palettes/index";
 import { cloneCanvas, getBufferIndex, luminance, rgba, rgba2hsva, rgba2laba } from "../utils/index";
 import { applyPaletteToBuffer } from "../palettes/backend";
 import { sortSpan } from "../utils/sortSpan";
+import { transpose } from "../utils/transpose";
 
 type IteratorInit = { x: number; y: number; i: number; w: number; h: number };
 type IteratorResult = IteratorInit & { wrapX: boolean; wrapY: boolean; endInterval: boolean };
@@ -487,21 +488,6 @@ const mulberry32 = (seed: number) => {
     value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
     return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
   };
-};
-
-/** Turns rows into columns, in blocks that fit the cache of the processor. */
-const transpose = (from: Uint32Array, to: Uint32Array, w: number, h: number): Uint32Array => {
-  const block = 32;
-  for (let top = 0; top < h; top += block) {
-    const bottom = Math.min(top + block, h);
-    for (let left = 0; left < w; left += block) {
-      const right = Math.min(left + block, w);
-      for (let y = top; y < bottom; y += 1) {
-        for (let x = left; x < right; x += 1) to[x * h + y] = from[y * w + x];
-      }
-    }
-  }
-  return to;
 };
 
 // The way through a picture depends only on its size, and following it is slow, so keep the last

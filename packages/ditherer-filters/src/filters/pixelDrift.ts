@@ -1,13 +1,9 @@
 import { ACTION, RANGE, ENUM, PALETTE } from "../constants/controlTypes";
 import { nearest } from "../palettes/index";
 import { defineFilter } from "./types";
-import {
-  cloneCanvas,
-  fillBufferPixel,
-  getBufferIndex,
-  rgba,
-  paletteGetColor,
-} from "../utils/index";
+import { applyPaletteToBuffer, paletteIsIdentity } from "../palettes/backend";
+import { cloneCanvas } from "../utils/index";
+import { transpose } from "../utils/transpose";
 
 const DRIFT_DIR = { DOWN: "DOWN", UP: "UP", LEFT: "LEFT", RIGHT: "RIGHT" };
 
@@ -69,10 +65,12 @@ export const defaults = {
   palette: { ...optionTypes.palette.default, options: { levels: 256 } },
 };
 
+// The state is in an array, as a plain number that a function keeps takes up memory each time it
+// changes.
 const mulberry32 = (seed: number) => {
-  let s = seed | 0;
+  const state = Int32Array.of(seed);
   return () => {
-    s = (s + 0x6d2b79f5) | 0;
+    const s = (state[0] += 0x6d2b79f5);
     let t = Math.imul(s ^ (s >>> 15), 1 | s);
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
@@ -88,32 +86,47 @@ const pixelDrift = (input: any, options = defaults) => {
   const outputCtx = output.getContext("2d");
   if (!inputCtx || !outputCtx) return input;
 
-  const W = input.width;
-  const H = input.height;
-  const buf = inputCtx.getImageData(0, 0, W, H).data;
-  const outBuf = new Uint8ClampedArray(buf.length);
-
-  // Copy input to output first
-  outBuf.set(buf);
+  const { width, height } = input;
+  const frame = inputCtx.getImageData(0, 0, width, height);
+  const buf = frame.data;
+  const source = new Uint32Array(buf.buffer, buf.byteOffset, width * height);
 
   const rng = mulberry32(frameIndex * 7919 + 31337);
   const isVertical = direction === DRIFT_DIR.DOWN || direction === DRIFT_DIR.UP;
   const isPositive = direction === DRIFT_DIR.DOWN || direction === DRIFT_DIR.RIGHT;
 
-  for (let primary = 0; primary < (isVertical ? W : H); primary++) {
+  // The pixels as they arrive, in the colors of the palette.
+  let arriving = source;
+  if (!paletteIsIdentity(palette)) {
+    const mapped = new Uint8ClampedArray(buf.length);
+    const usesWasm = (options as { _wasmAcceleration?: boolean })._wasmAcceleration !== false;
+    applyPaletteToBuffer(buf, mapped, width, height, palette, usesWasm);
+    arriving = new Uint32Array(mapped.buffer);
+  }
+
+  // Going down the columns of a picture is slow, so turn it and follow its rows.
+  const len = isVertical ? height : width;
+  const lines = isVertical ? width : height;
+  const turned = (pixels: Uint32Array) =>
+    isVertical ? transpose(pixels, new Uint32Array(pixels.length), width, height) : pixels;
+  const pixels = turned(source);
+  const moved = arriving === source ? pixels : turned(arriving);
+  const result = pixels.slice();
+
+  const [red, green, blue] = [0.2126, 0.7152, 0.0722].map((share) =>
+    Float64Array.from({ length: 256 }, (_, value) => share * value),
+  );
+  const start = isPositive ? len - 1 : 0;
+  const end = isPositive ? -1 : len;
+  const step = isPositive ? -1 : 1;
+
+  for (let line = 0; line < lines; line += 1) {
+    const first = line * len;
     // Accumulate drift per column/row
     let drift = 0;
-
-    const len = isVertical ? H : W;
-    const start = isPositive ? len - 1 : 0;
-    const end = isPositive ? -1 : len;
-    const step = isPositive ? -1 : 1;
-
-    for (let secondary = start; secondary !== end; secondary += step) {
-      const x = isVertical ? primary : secondary;
-      const y = isVertical ? secondary : primary;
-      const i = getBufferIndex(x, y, W);
-      const lum = 0.2126 * buf[i] + 0.7152 * buf[i + 1] + 0.0722 * buf[i + 2];
+    for (let place = start; place !== end; place += step) {
+      const pixel = pixels[first + place];
+      const lum = red[pixel & 255] + green[(pixel >>> 8) & 255] + blue[(pixel >>> 16) & 255];
 
       // Darker pixels drift more (heavier)
       if (lum < threshold) {
@@ -124,27 +137,14 @@ const pixelDrift = (input: any, options = defaults) => {
 
       const driftPx = Math.round(drift);
       if (driftPx === 0) continue;
-
-      // Move this pixel along the drift direction
-      let destX = x,
-        destY = y;
-      if (isVertical) destY = isPositive ? Math.min(H - 1, y + driftPx) : Math.max(0, y - driftPx);
-      else destX = isPositive ? Math.min(W - 1, x + driftPx) : Math.max(0, x - driftPx);
-
-      const si = getBufferIndex(x, y, W);
-      const di = getBufferIndex(destX, destY, W);
-
-      const color = paletteGetColor(
-        palette,
-        rgba(buf[si], buf[si + 1], buf[si + 2], buf[si + 3]),
-        palette.options,
-        false,
-      );
-      fillBufferPixel(outBuf, di, color[0], color[1], color[2], buf[si + 3]);
+      const target = isPositive ? Math.min(len - 1, place + driftPx) : Math.max(0, place - driftPx);
+      result[first + target] = moved[first + place];
     }
   }
 
-  outputCtx.putImageData(new ImageData(outBuf, W, H), 0, 0);
+  if (isVertical) transpose(result, source, height, width);
+  else source.set(result);
+  outputCtx.putImageData(frame, 0, 0);
   return output;
 };
 
@@ -155,5 +155,5 @@ export default defineFilter({
   options: defaults,
   defaults,
   temporal: true,
-  noGL: "Sequential per-column/row drift accumulator with branchy RNG-driven state advance — no fragment-shader equivalent without compute-shader prefix-scans.",
+  noGL: "How far a pixel drifts builds up from the ones before it, with chances drawn one after another, and later pixels cover earlier ones.",
 });

@@ -1,13 +1,8 @@
 import { ACTION, RANGE, PALETTE } from "../constants/controlTypes";
 import { nearest } from "../palettes/index";
-import {
-  cloneCanvas,
-  fillBufferPixel,
-  getBufferIndex,
-  rgba,
-  paletteGetColor,
-} from "../utils/index";
-import { computeLuminance, sobelEdges } from "../utils/edges";
+import { applyPaletteToBuffer } from "../palettes/backend";
+import { cloneCanvas } from "../utils/index";
+import { computeLuminance } from "../utils/edges";
 import { defineFilter } from "./types";
 
 export const optionTypes = {
@@ -64,10 +59,12 @@ export const defaults = {
   palette: { ...optionTypes.palette.default, options: { levels: 256 } },
 };
 
+// The state is in an array, as a plain number that a function keeps takes up memory each time it
+// changes.
 const mulberry32 = (seed: number) => {
-  let s = seed | 0;
+  const state = Int32Array.of(seed);
   return () => {
-    s = (s + 0x6d2b79f5) | 0;
+    const s = (state[0] += 0x6d2b79f5);
     let t = Math.imul(s ^ (s >>> 15), 1 | s);
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
@@ -84,47 +81,51 @@ const pixelScatter = (input: any, options = defaults) => {
 
   const W = input.width,
     H = input.height;
-  const buf = inputCtx.getImageData(0, 0, W, H).data;
-  const outBuf = new Uint8ClampedArray(buf.length);
+  const frame = inputCtx.getImageData(0, 0, W, H);
+  const buf = frame.data;
+  const result = new Uint32Array(buf.buffer, buf.byteOffset, W * H);
   const rng = mulberry32(frameIndex * 7919 + 31337);
-
-  // Edge detection for scatter source
   const lum = computeLuminance(buf, W, H);
-  const { magnitude, direction } = sobelEdges(lum, W, H);
 
-  // Start with original
-  outBuf.set(buf);
+  // The pixels as they land, in the colors of the palette.
+  const landing = new Uint8ClampedArray(buf.length);
+  const usesWasm = (options as { _wasmAcceleration?: boolean })._wasmAcceleration !== false;
+  applyPaletteToBuffer(buf, landing, W, H, palette, usesWasm);
+  const landingPixels = new Uint32Array(landing.buffer);
+
+  const squareThreshold = threshold * threshold;
 
   // Scatter pixels near edges outward
   for (let y = 1; y < H - 1; y++) {
     for (let x = 1; x < W - 1; x++) {
       const pi = y * W + x;
-      const edge = magnitude[pi];
-
-      if (edge < threshold) continue;
+      // The Sobel gradient. Only where it is strong enough does its direction matter.
+      const topLeft = lum[pi - W - 1];
+      const topRight = lum[pi - W + 1];
+      const bottomLeft = lum[pi + W - 1];
+      const bottomRight = lum[pi + W + 1];
+      const gx = topRight - topLeft + 2 * (lum[pi + 1] - lum[pi - 1]) + bottomRight - bottomLeft;
+      const gy = bottomLeft - topLeft + 2 * (lum[pi + W] - lum[pi - W]) + bottomRight - topRight;
+      const square = gx * gx + gy * gy;
+      if (square < squareThreshold) continue;
+      const edge = Math.sqrt(square);
       if (rng() > density) continue;
 
       // Scatter direction: away from edge (along gradient)
-      const angle = direction[pi];
       const dist = spread * (edge / 255) * (0.5 + rng() * 0.5);
-      const dx = Math.round(Math.cos(angle) * dist);
-      const dy = Math.round(Math.sin(angle) * dist);
+      if (edge === 0) {
+        result[pi] = landingPixels[pi];
+        continue;
+      }
+      const dx = Math.round((gx / edge) * dist);
+      const dy = Math.round((gy / edge) * dist);
       const destX = Math.max(0, Math.min(W - 1, x + dx));
       const destY = Math.max(0, Math.min(H - 1, y + dy));
-
-      const si = getBufferIndex(x, y, W);
-      const di = getBufferIndex(destX, destY, W);
-      const color = paletteGetColor(
-        palette,
-        rgba(buf[si], buf[si + 1], buf[si + 2], buf[si + 3]),
-        palette.options,
-        false,
-      );
-      fillBufferPixel(outBuf, di, color[0], color[1], color[2], buf[si + 3]);
+      result[destY * W + destX] = landingPixels[pi];
     }
   }
 
-  outputCtx.putImageData(new ImageData(outBuf, W, H), 0, 0);
+  outputCtx.putImageData(frame, 0, 0);
   return output;
 };
 
@@ -135,5 +136,5 @@ export default defineFilter({
   options: defaults,
   defaults,
   temporal: true,
-  noGL: "Scatter-push model: each edge source writes to a random nearby pixel with last-write-wins ordering. Pull-model equivalent would require scanning a window around every output pixel to find any sources that might have landed there — ordering semantics and cost make this unwieldy in a fragment shader.",
+  noGL: "Pixels land on others in turn, and the last one stays. A shader would have to look for the last of all the pixels around that could land on each one.",
 });
