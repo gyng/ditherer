@@ -19,11 +19,12 @@ vec3 shade(vec2 p) {
     vec2 base = floor(q / grid);
     for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
       vec2 cell = base + vec2(x, y), chance = hash2(cell + k * 19.0);
+      if (chance.x > u_amount) continue;
       vec2 at = (cell + 0.15 + 0.7 * hash2(cell + 7.0 + k)) * grid;
-      vec2 spot = at - q + p;
+      vec2 away = abs(q - at);
+      if (max(away.x, away.y) > size) continue;
       // They sit where it is bright, or anywhere when the picture is not asked.
-      float bright = smoothstep(u_threshold - 0.08, u_threshold + 0.12, lum(area(spot, 8.0)));
-      if (chance.x > u_amount || bright <= 0.0) continue;
+      float bright = smoothstep(u_threshold - 0.08, u_threshold + 0.12, lum(area(at - q + p, 8.0)));
       float life = 0.5 + 0.5 * sin(u_time * (1.5 + 2.5 * chance.y) + chance.x * 90.0);
       life = smoothstep(0.1, 1.0, life);
       float s = size * (0.35 + 0.65 * chance.y) * (0.45 + 0.55 * life);
