@@ -11,11 +11,9 @@ import {
   type Program,
 } from "../gl/index";
 
-// Cross-stitch tile pattern: sample a single source colour at each tile
-// centre, draw two diagonal threads across the tile (d1 and d2 distance
-// below a thickness-based threshold), with a darker outer shade for
-// anti-aliased edges. Pixels in the gap between tiles or outside the
-// stitch region get the fabric colour.
+// Cross-stitch tile pattern: average the picture over each tile and draw two
+// diagonal threads across it, the second over the first, with a round shade.
+// Between the threads lies the fabric.
 const FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
@@ -42,28 +40,35 @@ void main() {
   float endY   = min(u_res.y, cy + u_stitchSize - u_gapBetween);
 
   if (jsX < startX || jsX >= endX || jsY < startY || jsY >= endY) {
-    fragColor = vec4(u_fabricColor / 255.0, 1.0);
+    fragColor = vec4(u_fabricColor / 255.0, texture(u_source, v_uv).a);
     return;
   }
 
-  float centreX = min(u_res.x - 1.0, cx + floor(u_stitchSize * 0.5));
-  float centreY = min(u_res.y - 1.0, cy + floor(u_stitchSize * 0.5));
-  vec3 thread = texture(u_source, vec2((centreX + 0.5) / u_res.x, 1.0 - (centreY + 0.5) / u_res.y)).rgb * 255.0;
+  vec4 sum = vec4(0.0);
+  for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) {
+    vec2 at = min(floor(vec2(cx, cy) + (vec2(i, j) + 0.5) * u_stitchSize / 4.0), u_res - 1.0);
+    vec4 c = texture(u_source, vec2((at.x + 0.5) / u_res.x, 1.0 - (at.y + 0.5) / u_res.y));
+    sum += vec4(c.rgb * c.a, c.a);
+  }
+  // No stitch where there is no picture.
+  float stitched = clamp(sum.a / 16.0, 0.0, 1.0);
+  vec3 thread = sum.a > 0.0 ? sum.rgb / sum.a : u_fabricColor / 255.0;
 
   float localX = jsX - cx;
   float localY = jsY - cy;
-  float maxCoord = u_stitchSize - 1.0;
-  float d1 = abs(localX - localY);
-  float d2 = abs(localX + localY - maxCoord);
-  float thickness = max(0.6, u_stitchSize * 0.08);
+  float d1 = abs(localX - localY) * 0.70710678;
+  float d2 = abs(localX + localY - (u_stitchSize - 1.0)) * 0.70710678;
+  float halfWidth = max(0.6, u_stitchSize * 0.15);
+  float under = clamp(halfWidth - d1 + 0.5, 0.0, 1.0) * stitched;
+  float over = clamp(halfWidth - d2 + 0.5, 0.0, 1.0) * stitched;
+  float shade1 = 0.9 - 0.25 * (d1 / halfWidth) * (d1 / halfWidth);
+  float shade2 = 1.0 - 0.25 * (d2 / halfWidth) * (d2 / halfWidth);
+  // The upper thread shades the lower one beside it.
+  shade1 *= 1.0 - 0.3 * clamp(halfWidth + 1.5 - d2, 0.0, 1.0);
 
-  if (d1 <= thickness || d2 <= thickness) {
-    float shade = (d1 <= thickness * 0.5 || d2 <= thickness * 0.5) ? 0.92 : 0.75;
-    vec3 outRgb = floor(thread * shade + 0.5);
-    fragColor = vec4(outRgb / 255.0, 1.0);
-  } else {
-    fragColor = vec4(u_fabricColor / 255.0, 1.0);
-  }
+  vec3 rgb = mix(u_fabricColor / 255.0, thread * max(shade1, 0.0), under);
+  rgb = mix(rgb, thread * max(shade2, 0.0), over);
+  fragColor = vec4(rgb, texture(u_source, v_uv).a);
 }
 `;
 

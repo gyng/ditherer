@@ -33,15 +33,17 @@ float lumaAt(float jsX, float jsY) {
   return (c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722) * 255.0;
 }
 
+// Taken between neighboring cells, as a cell has only one direction.
 vec2 sobelAt(float jsX, float jsY) {
-  float l00 = lumaAt(jsX - 1.0, jsY - 1.0) / 255.0;
-  float l10 = lumaAt(jsX,       jsY - 1.0) / 255.0;
-  float l20 = lumaAt(jsX + 1.0, jsY - 1.0) / 255.0;
-  float l01 = lumaAt(jsX - 1.0, jsY) / 255.0;
-  float l21 = lumaAt(jsX + 1.0, jsY) / 255.0;
-  float l02 = lumaAt(jsX - 1.0, jsY + 1.0) / 255.0;
-  float l12 = lumaAt(jsX,       jsY + 1.0) / 255.0;
-  float l22 = lumaAt(jsX + 1.0, jsY + 1.0) / 255.0;
+  float d = max(1.0, u_cellSize * 0.25);
+  float l00 = lumaAt(jsX - d, jsY - d) / 255.0;
+  float l10 = lumaAt(jsX,       jsY - d) / 255.0;
+  float l20 = lumaAt(jsX + d, jsY - d) / 255.0;
+  float l01 = lumaAt(jsX - d, jsY) / 255.0;
+  float l21 = lumaAt(jsX + d, jsY) / 255.0;
+  float l02 = lumaAt(jsX - d, jsY + d) / 255.0;
+  float l12 = lumaAt(jsX,       jsY + d) / 255.0;
+  float l22 = lumaAt(jsX + d, jsY + d) / 255.0;
   float gx = (l20 + 2.0 * l21 + l22) - (l00 + 2.0 * l01 + l02);
   float gy = (l02 + 2.0 * l12 + l22) - (l00 + 2.0 * l10 + l20);
   return vec2(atan(gy, gx), length(vec2(gx, gy)));
@@ -83,8 +85,12 @@ void main() {
 
   float darkness = clamp(1.0 - avgLum / 255.0, 0.0, 1.0);
   vec2 normal = vec2(-sin(angle), cos(angle));
-  float phase = abs(fract(dot(vec2(jsX, jsY), normal) / u_cellSize + 0.5) - 0.5) * 2.0;
-  float aa = max(fwidth(phase), 1e-4);
+  // Lines with one angle run through the picture. Others go through the middle
+  // of their cell, or the corner of the picture would shift them at random.
+  vec2 from = u_angleMode == 0 ? vec2(0.0) : vec2(cellX, cellY) + (u_cellSize - 1.0) * 0.5;
+  float phase = abs(fract(dot(vec2(jsX, jsY) - from, normal) / u_cellSize + 0.5) - 0.5) * 2.0;
+  // The phase rises by this much per pixel; fwidth would jump between cells.
+  float aa = 2.0 / u_cellSize * 0.75;
   float coverage = darkness <= 0.0 ? 0.0 : darkness >= 1.0 ? 1.0
     : 1.0 - smoothstep(darkness - aa, darkness + aa, phase);
   vec3 rgb = mix(u_paperColor, u_inkColor, coverage) / 255.0;

@@ -62,7 +62,10 @@ void main() {
   vec2 suv = vec2((x + 0.5) / u_res.x, 1.0 - (y + 0.5) / u_res.y);
   vec2 onePx = 1.0 / u_res;
 
-  // Forward integration via midpoint method.
+  // Follow the tangent both ways. Its sign turns around on the other side of a
+  // ridge, where the walk must not turn back.
+  vec2 start = tangent(suv, onePx);
+  vec2 before = start;
   vec2 pos = suv;
   float sum = 0.0;
   float w = 0.0;
@@ -70,18 +73,22 @@ void main() {
   for (int i = 0; i < 64; i++) {
     if (i >= u_steps) break;
     vec2 tg = tangent(pos, onePx);
+    if (dot(tg, before) < 0.0) tg = -tg;
+    before = tg;
     pos += tg * dtStep * onePx;
     pos = clamp(pos, vec2(0.0), vec2(1.0));
     float n = hash(floor(pos * u_res) + vec2(u_seed));
     float k = 1.0 - float(i) / float(u_steps);
     sum += n * k; w += k;
   }
-  // Backward integration.
   pos = suv;
+  before = -start;
   for (int i = 0; i < 64; i++) {
     if (i >= u_steps) break;
     vec2 tg = tangent(pos, onePx);
-    pos -= tg * dtStep * onePx;
+    if (dot(tg, before) < 0.0) tg = -tg;
+    before = tg;
+    pos += tg * dtStep * onePx;
     pos = clamp(pos, vec2(0.0), vec2(1.0));
     float n = hash(floor(pos * u_res) + vec2(u_seed));
     float k = 1.0 - float(i) / float(u_steps);
