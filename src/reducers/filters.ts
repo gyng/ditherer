@@ -141,7 +141,7 @@ export type EntryStart = {
   branch?: FilterBranch | null;
   /** Starts a branch beside the filter with this id. */
   beside?: string;
-  /** Goes right behind the filter with this id, on the same line. */
+  /** Goes right behind the filter with this id, on the same line unless `branch` is null. */
   behind?: string;
 };
 
@@ -840,7 +840,7 @@ const filterReducer = (
         // Half of each, so that one sees both at once.
         if (beside && !branch)
           entry.branch = { id: crypto.randomUUID(), beside: 1, mix: { strength: 0.5 } };
-        else if (branch) entry.branch = branch;
+        else if (branch && action.start?.branch !== null) entry.branch = branch;
         const chain = [...state.chain.slice(0, near + 1), entry, ...state.chain.slice(near + 1)];
         return withSelected({
           ...state,

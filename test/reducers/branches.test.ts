@@ -59,6 +59,17 @@ describe("branches of a chain", () => {
     expect(shape(add(state, "D", { behind: "B" }))).toBe("A B D [X 2] [Y 2] C");
   });
 
+  it("puts one on the main line behind a branch", () => {
+    const state = branched();
+    const next = run(state, {
+      type: "CHAIN_ADD",
+      displayName: "D",
+      filter: filterIndex.Invert,
+      start: { behind: idOf(state, "Y"), branch: null },
+    });
+    expect(shape(next)).toBe("A B [X 1] [Y 1] D C");
+  });
+
   it("stays a branch when its only filter is moved", () => {
     const state = add(line(), "X", { beside: "B" });
     expect(shape(state)).toBe("A B [X 1] C");

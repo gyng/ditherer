@@ -759,6 +759,12 @@ export const filterCatalog = [
     "description": "Refract the image through luminance relief, cut edges, or frosted procedural glass"
   },
   {
+    "displayName": "Picture in Picture",
+    "filterName": "Picture in Picture",
+    "category": "Distort",
+    "description": "Lays a small copy over the picture. On a branch it is a window onto other filters"
+  },
+  {
     "displayName": "Rotate",
     "filterName": "Rotate",
     "category": "Distort",
@@ -1333,6 +1339,12 @@ export const filterCatalog = [
     "filterName": "Motion Analysis",
     "category": "Simulate",
     "description": "Analyze motion against the background model or previous frame and render it as a mask, highlight, or persistent heatmap"
+  },
+  {
+    "displayName": "Delay",
+    "filterName": "Delay",
+    "category": "Simulate",
+    "description": "Shows the video as it was some frames ago. On a branch it makes echoes"
   },
   {
     "displayName": "Long Exposure",

@@ -63,6 +63,8 @@ export interface ChainEditor {
   toggle: (id: string) => void;
   setResolution: (id: string, resolution: number | null) => void;
   setMix: (id: string, mix: FilterMix | null) => void;
+  /** Puts one behind another: on the same line, or behind the branch that ends there. */
+  insert: (id: string, choice: FilterChoice, onMain?: boolean) => void;
   /** Starts a branch beside a filter, or adds to the one that it is on. */
   addBranch: (id: string, choice: FilterChoice) => void;
   /** Changes the branch that a filter is on. Null puts its filters on the main line. */
@@ -485,6 +487,8 @@ export const useChainEditor = (): ChainEditor => {
     toggle: (id) => actions.chainToggle(id),
     setResolution: (id, resolution) => actions.chainSetResolution(id, resolution),
     setMix: (id, mix) => actions.chainSetMix(id, mix),
+    insert: (id, { displayName, filter }, onMain = false) =>
+      actions.chainAdd(displayName, filter, { behind: id, ...(onMain && { branch: null }) }),
     addBranch: (id, { displayName, filter }) =>
       actions.chainAdd(displayName, filter, { beside: id }),
     setBranch: (id, change) => actions.chainSetBranch(id, change),

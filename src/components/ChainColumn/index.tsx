@@ -43,6 +43,15 @@ import { lanesOf } from "reducers/branches";
 import { withViewTransition } from "@src/ui/viewTransition";
 import s from "./styles.module.css";
 
+/** Another filter in its place, one behind it on its line or on the main one, or a branch. */
+type Purpose = "replace" | "behind" | "main" | "branch";
+const PICKS: Record<Purpose, (name: string) => string> = {
+  replace: (name) => `Replace ${name}`,
+  behind: (name) => `Insert behind ${name}`,
+  main: (name) => `Insert behind the branch of ${name}`,
+  branch: (name) => `Branch beside ${name}`,
+};
+
 type ChainColumnProps = {
   editor: ChainEditor;
   onOpenAudio: (entryId: string) => void;
@@ -70,6 +79,35 @@ const StepTiming = ({ ms, backend }: StepTime) => (
   </span>
 );
 
+/** On the line below a stop, where a plus follows the pointer. */
+const InsertButton = ({
+  lane,
+  open,
+  onClick,
+}: {
+  lane: number;
+  open: boolean;
+  onClick: () => void;
+}) => (
+  <button
+    type="button"
+    className={s.insert}
+    style={{ "--lane": lane } as CSSProperties}
+    data-open={open}
+    tabIndex={-1}
+    aria-hidden="true"
+    onPointerMove={({ clientY, currentTarget }) =>
+      currentTarget.style.setProperty(
+        "--at",
+        `${clientY - currentTarget.getBoundingClientRect().top}px`,
+      )
+    }
+    onClick={onClick}
+  >
+    <span />
+  </button>
+);
+
 /** The chain: one row per filter, with the active one's settings in place. */
 export const ChainColumn = memo(function ChainColumn({
   editor,
@@ -89,16 +127,16 @@ export const ChainColumn = memo(function ChainColumn({
   const columnRef = useSettle(
     [...chain.map((entry) => `${entry.id} ${entry.displayName}`), openId].join(),
   );
-  const [replacingId, setReplacingId] = useState<string | null>(null);
-  /** The filter whose list picks one for a branch, instead of another for itself. */
-  const [branchingId, setBranchingId] = useState<string | null>(null);
+  /** Whose filter list is open, and what the choice is for. */
+  const [picking, setPicking] = useState<{ id: string; purpose: Purpose } | null>(null);
+  const replacingId = picking?.purpose === "replace" ? picking.id : null;
   const lanes = lanesOf(chain);
   const width = Math.max(0, ...lanes.map(({ lane }) => lane));
   const [announcement, setAnnouncement] = useState("");
   const nameRefs = useRef(new Map<string, HTMLButtonElement>());
   const addRef = useRef<HTMLButtonElement>(null);
   const addedRef = useRef(false);
-  const branchedRef = useRef(false);
+  const insertedRef = useRef(false);
   // Pressing the open picker's name closes it, so the click must not reopen it.
   const pressClosesPickerRef = useRef(false);
   // The picker's close handler outlives the render that created it.
@@ -132,7 +170,7 @@ export const ChainColumn = memo(function ChainColumn({
     chain.map((entry) => entry.id),
     move,
     () => {
-      setReplacingId(null);
+      setPicking(null);
       pressClosesPickerRef.current = false;
     },
   );
@@ -200,6 +238,9 @@ export const ChainColumn = memo(function ChainColumn({
         >
           Duplicate
         </MenuItem>
+        <MenuItem disabled={editor.isFull} onSelect={() => pickLater(entryId, "behind")}>
+          Insert a filter below
+        </MenuItem>
         {entry.branch ? (
           <MenuItem
             onSelect={() => {
@@ -210,11 +251,7 @@ export const ChainColumn = memo(function ChainColumn({
             Put branch into the chain
           </MenuItem>
         ) : (
-          <MenuItem
-            disabled={editor.isFull}
-            // Once the menu has closed, as its focus would close the list.
-            onSelect={() => window.setTimeout(() => setBranchingId(entryId))}
-          >
+          <MenuItem disabled={editor.isFull} onSelect={() => pickLater(entryId, "branch")}>
             Add a branch
           </MenuItem>
         )}
@@ -231,6 +268,10 @@ export const ChainColumn = memo(function ChainColumn({
       </>
     );
   };
+
+  /** Once a menu has closed, as its focus would close the list. */
+  const pickLater = (entryId: string, purpose: Purpose) =>
+    window.setTimeout(() => setPicking({ id: entryId, purpose }));
 
   const handleNameKeyDown = (event: KeyboardEvent, index: number) => {
     const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
@@ -299,6 +340,7 @@ export const ChainColumn = memo(function ChainColumn({
             const last = enabled ? stepTimes?.find((step) => step.id === entryId) : undefined;
             const step = last?.name === name ? last : undefined;
             const isSlow = enabled && entryId === slowStep.id;
+            const purpose = picking?.id === entryId ? picking.purpose : null;
             const beside = lanes.filter(({ start, last }) => index >= start && index <= last);
             const own = beside.find(({ first }) => entry.branch && index >= first);
             const joining = own?.last === index ? own : undefined;
@@ -362,27 +404,48 @@ export const ChainColumn = memo(function ChainColumn({
                     {...sortable.handleProps(index)}
                   />
                 </span>
+                {/* For the pointer. The menu does the same for keyboards and screen readers. */}
+                {editor.isFull ? null : (
+                  <>
+                    <InsertButton
+                      lane={own?.lane ?? 0}
+                      open={purpose === "behind"}
+                      onClick={() => setPicking({ id: entryId, purpose: "behind" })}
+                    />
+                    {joining ? (
+                      <InsertButton
+                        lane={0}
+                        open={purpose === "main"}
+                        onClick={() => setPicking({ id: entryId, purpose: "main" })}
+                      />
+                    ) : null}
+                  </>
+                )}
                 <FilterPicker
-                  label={branchingId === entryId ? `Branch beside ${name}` : `Replace ${name}`}
-                  currentValue={branchingId === entryId ? undefined : name}
-                  open={replacingId === entryId || branchingId === entryId}
-                  onOpenChange={(open) => {
-                    setReplacingId(open ? entryId : null);
-                    if (!open) setBranchingId(null);
-                  }}
+                  label={purpose ? PICKS[purpose](name) : `Replace ${name}`}
+                  currentValue={purpose === null || purpose === "replace" ? name : undefined}
+                  open={purpose !== null}
+                  onOpenChange={(open) =>
+                    setPicking(open ? { id: entryId, purpose: "replace" } : null)
+                  }
                   onSelect={(choice) => {
-                    if (branchingId !== entryId) {
+                    if (purpose === null || purpose === "replace") {
                       editor.replace(entryId, choice);
                       return;
                     }
-                    branchedRef.current = true;
+                    insertedRef.current = true;
                     setCollapsedId(null);
-                    editor.addBranch(entryId, choice);
-                    setAnnouncement(`${choice.displayName} branches off beside ${name}.`);
+                    if (purpose === "branch") editor.addBranch(entryId, choice);
+                    else editor.insert(entryId, choice, purpose === "main");
+                    setAnnouncement(
+                      purpose === "branch"
+                        ? `${choice.displayName} branches off beside ${name}.`
+                        : `${choice.displayName} added behind ${name}.`,
+                    );
                   }}
                   restoreFocus={() => {
-                    const target = branchedRef.current ? activeIdRef.current : entryId;
-                    branchedRef.current = false;
+                    const target = insertedRef.current ? activeIdRef.current : entryId;
+                    insertedRef.current = false;
                     return nameRefs.current.get(target ?? "") ?? null;
                   }}
                   anchor={
@@ -411,7 +474,8 @@ export const ChainColumn = memo(function ChainColumn({
                         }}
                         onClick={() => {
                           if (isOpen) {
-                            if (!pressClosesPickerRef.current) setReplacingId(entryId);
+                            if (!pressClosesPickerRef.current)
+                              setPicking({ id: entryId, purpose: "replace" });
                             pressClosesPickerRef.current = false;
                             return;
                           }

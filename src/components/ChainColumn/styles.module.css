@@ -96,6 +96,46 @@
   display: none;
 }
 
+/* Between two stops, a filter can be put in. */
+.insert {
+  position: absolute;
+  /* Over the ends of the stops next to it. */
+  z-index: 2;
+  top: calc(var(--row) - 8px);
+  bottom: -8px;
+  left: calc(-1px + 16px * var(--lane, 0));
+  width: 16px;
+  cursor: pointer;
+}
+
+.insert > span {
+  position: absolute;
+  top: clamp(8px, var(--at, 8px), calc(100% - 8px));
+  left: 0;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background:
+    linear-gradient(var(--ui-bg), var(--ui-bg)) center / 8px 2px no-repeat,
+    linear-gradient(var(--ui-bg), var(--ui-bg)) center / 2px 8px no-repeat,
+    var(--ui-accent);
+  opacity: 0;
+  scale: 0.4;
+  translate: 0 -50%;
+  transition:
+    scale var(--ui-bounce),
+    opacity var(--ui-quick);
+}
+
+.insert:is(:hover, [data-open="true"]) > span {
+  opacity: 1;
+  scale: 1;
+}
+
+.list[data-sorting] .insert {
+  display: none;
+}
+
 .join {
   padding-bottom: 14px;
 }

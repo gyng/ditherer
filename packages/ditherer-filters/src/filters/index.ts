@@ -205,6 +205,8 @@ import abaRebound from "./abaRebound";
 import flicker from "./flicker";
 import motionDetect from "./motionDetect";
 import longExposure from "./longExposure";
+import delay from "./delay";
+import pictureInPicture from "./pictureInPicture";
 import temporalEdge from "./temporalEdge";
 import phosphorDecay from "./phosphorDecay";
 import videoFeedback from "./videoFeedback";
@@ -1472,6 +1474,13 @@ const catalog = [
       "Refract the image through luminance relief, cut edges, or frosted procedural glass",
   },
   {
+    displayName: "Picture in Picture",
+    filter: pictureInPicture,
+    category: "Distort",
+    description:
+      "Lays a small copy over the picture. On a branch it is a window onto other filters",
+  },
+  {
     displayName: "Rotate",
     filter: rotate,
     category: "Distort",
@@ -2127,6 +2136,12 @@ const catalog = [
     category: "Simulate",
     description:
       "Analyze motion against the background model or previous frame and render it as a mask, highlight, or persistent heatmap",
+  },
+  {
+    displayName: "Delay",
+    filter: delay,
+    category: "Simulate",
+    description: "Shows the video as it was some frames ago. On a branch it makes echoes",
   },
   {
     displayName: "Long Exposure",
