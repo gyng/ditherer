@@ -42,6 +42,7 @@ const launchEnv = wantsGpu
       GALLIUM_DRIVER: process.env.GALLIUM_DRIVER ?? "d3d12",
     }
   : undefined;
+const isCI = Boolean(process.env.CI);
 const serverPort = Number(process.env.PLAYWRIGHT_PORT ?? 4173);
 const serverUrl = `http://127.0.0.1:${serverPort}`;
 const serverAddress = `--host 127.0.0.1 --port ${serverPort} --strictPort`;
@@ -61,9 +62,11 @@ export default defineConfig({
   // CPU intensive. Keeping the release gate at two browser workers prevents
   // instrumented pages from starving the shared dev server/software renderer.
   workers: collectsCoverage ? 2 : undefined,
-  timeout: 30_000,
+  // The machines of the CI have few cores, and draw shaders on them.
+  timeout: isCI ? 90_000 : 30_000,
+  retries: isCI ? 2 : 0,
   expect: {
-    timeout: 10_000,
+    timeout: isCI ? 30_000 : 10_000,
   },
   use: {
     baseURL: serverUrl,

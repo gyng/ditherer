@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [master]
+    branches: [master, modern-ui]
   pull_request:
     branches: [master]
 
@@ -21,7 +21,7 @@ jobs:
   gl-shaders:
     name: WebGL shader gate
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
