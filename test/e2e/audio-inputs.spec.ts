@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import {
+  canvasPixels,
   choose,
   closeMenu,
   DESKTOP,
@@ -12,6 +13,7 @@ import {
   runCommand,
   setSlider,
   settleEdit,
+  settleMotion,
   stepAction,
   test,
   installClock,
@@ -507,6 +509,34 @@ for (const [device, viewport] of [
     expect(outside).toEqual([]);
   });
 }
+
+test("a still picture follows the beat, and is as before once the sound stops", async ({
+  page,
+}) => {
+  await openApp(page);
+  await page.getByRole("button", { name: "Clear chain" }).click();
+  await page.getByRole("button", { name: "Add filter", exact: true }).click();
+  await pickFilter(page, "Spherize");
+  // Behind it, so that a step that could be reused comes last.
+  await page.getByRole("button", { name: "Add filter", exact: true }).click();
+  await pickFilter(page, "Invert");
+  await expect.poll(() => canvasPixels(result(page))).not.toBeNull();
+  await settleMotion(page);
+  const still = await canvasPixels(result(page));
+  await runCommand(page, "Audio mixer");
+  const audio = chainAudio(page);
+  await choose(audio, "Source", "Steady beat");
+  await expect(audio.getByRole("status")).toHaveText("Listening to Steady beat");
+  await addSound(page, "Strength", "Beat");
+  const seen = new Set<string>();
+  await expect
+    .poll(async () => seen.add(JSON.stringify(await canvasPixels(result(page)))).size, {
+      timeout: 15_000,
+    })
+    .toBeGreaterThan(3);
+  await audio.getByRole("switch").first().click();
+  await expect.poll(() => canvasPixels(result(page))).toEqual(still);
+});
 
 test("the mixer can run without a microphone, on a steady beat or an audio file", async ({
   page,

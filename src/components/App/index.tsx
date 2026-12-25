@@ -37,6 +37,7 @@ import {
   type Layer,
 } from "utils/layers";
 import { useFramePlayer } from "./useFramePlayer";
+import { useSoundOnStill } from "./useSoundOnStill";
 import { useGlint } from "./useGlint";
 
 type PreviousCanvasProps = {
@@ -317,6 +318,7 @@ const App = () => {
   const glint = glitters ? (glintAt(state.time ?? 0) + state.glint) % GLINTS : 0;
   useGlint({ state, actions, moves: glitters });
   useFramePlayer(state, actions);
+  useSoundOnStill(state, actions);
   useEffect(() => watchLongPress(), []);
 
   // Before the next frame, which may filter the canvas. A pass over the old

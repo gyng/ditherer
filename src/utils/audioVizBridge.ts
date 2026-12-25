@@ -722,6 +722,20 @@ export const setGlobalAudioVizModulation = (
   );
 };
 
+/** Whether live sound moves any setting of a filter now. */
+export const followsSound = (entry: {
+  id: string;
+  enabled: boolean;
+  audioMod?: EntryAudioModulation | null;
+}) => {
+  const { enabled, status } = getActiveAudioVizSnapshot();
+  if (!entry.enabled || !enabled || status !== "live") return false;
+  return [
+    ...(entry.audioMod?.connections ?? []),
+    ...(globalModulations[activeChannel]?.connections ?? []),
+  ].some(({ target, weight, muted }) => !muted && weight !== 0 && hasTarget([entry], target));
+};
+
 /** Resolves on the next beat a channel hears, or at once when there is none to wait for. */
 export const nextBeat = (channel: AudioVizChannel) =>
   new Promise<void>((resolve) => {

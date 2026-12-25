@@ -40,6 +40,7 @@ import { decodeShareState } from "utils/shareState";
 import { syncRandomCycleSeconds } from "utils/randomCycleBridge";
 import {
   getActiveAudioVizChannel,
+  followsSound,
   getActiveAudioVizSnapshot,
   getGlobalAudioVizModulation,
   setGlobalAudioVizModulation,
@@ -208,6 +209,8 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
   const stateRef = useRef<FilterReducerState>(state);
   stateRef.current = state;
   const filterImageAsyncRef = useRef<FilterRunner | null>(null);
+  /** The filters that sound moved in the last pass. */
+  const followedRef = useRef<ReadonlySet<string>>(new Set());
 
   const {
     cachedOutputsRef,
@@ -969,6 +972,11 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     );
     drawnAreasRef.current = areas;
     if (changedArea >= 0) evictCachedOutputsFromChainIndex(changedArea, chain);
+    // Neither what sound moves now nor what it moved last time is as it was.
+    const followed = followedRef.current;
+    followedRef.current = new Set(chain.filter(followsSound).map(({ id }) => id));
+    const moved = chain.findIndex(({ id }) => followed.has(id) || followedRef.current.has(id));
+    if (moved >= 0) evictCachedOutputsFromChainIndex(moved, chain);
 
     const reduced = enabledEntries.some((entry) => resolutionOf(entry) < (entry.resolution ?? 1));
 
