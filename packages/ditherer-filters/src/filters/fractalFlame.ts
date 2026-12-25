@@ -57,13 +57,13 @@ void main() {
   vec2 px = v_uv * u_res;
   float x = floor(px.x);
   float y = u_res.y - 1.0 - floor(px.y);
-  vec2 uv = vec2(x, y) / u_res;
+  vec2 uv = (vec2(x, y) + 0.5) / u_res;
 
   // Map to centred [-1, 1] with aspect preserved.
   vec2 aspect = vec2(u_res.x / u_res.y, 1.0);
   vec2 p = (uv - 0.5) * 2.0 * aspect / u_zoom;
 
-  vec3 accum = vec3(0.0);
+  vec4 accum = vec4(0.0);
   float wSum = 0.0;
   float rot = u_rotate;
   int taps = int(clamp(float(u_taps), 1.0, 8.0));
@@ -77,12 +77,13 @@ void main() {
     vec2 back = unrot / aspect / 2.0 + 0.5;
     back = clamp(back, vec2(0.0), vec2(1.0));
     // Flip Y for JS-y source sampling.
-    vec3 sampleC = texture(u_source, vec2(back.x, 1.0 - back.y)).rgb;
+    vec4 sampleC = texture(u_source, vec2(back.x, 1.0 - back.y));
     float w = 1.0 / float(taps);
     accum += sampleC * w;
     wSum += w;
   }
-  vec3 rgb = accum / max(wSum, 1e-4);
+  accum /= max(wSum, 1e-4);
+  vec3 rgb = accum.rgb;
   // Tint the mean toward flame palette.
   float L = 0.2126 * rgb.r + 0.7152 * rgb.g + 0.0722 * rgb.b;
   rgb = mix(rgb, u_tint / 255.0 * (0.4 + L), 0.25);
@@ -91,7 +92,7 @@ void main() {
     float q = u_levels - 1.0;
     rgb = floor(rgb * q + 0.5) / q;
   }
-  fragColor = vec4(rgb, 1.0);
+  fragColor = vec4(rgb, accum.a);
 }
 `;
 
@@ -218,6 +219,8 @@ const fractalFlame = (input: any, options = defaults) => {
         () => {
           gl.activeTexture(gl.TEXTURE0);
           gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
           gl.uniform1i(cache.flame.uniforms.u_source, 0);
           gl.uniform2f(cache.flame.uniforms.u_res, W, H);
           gl.uniform1i(cache.flame.uniforms.u_variation, VAR_ID[variation] ?? 2);
