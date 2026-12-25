@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { PHONE, addButton, expectDrawn, openApp, pickFilter, test } from "./app";
+import { PHONE, addButton, expectDrawn, openApp, pickFilter, settleMotion, test } from "./app";
 
 const filters = (page: Page) => page.getByRole("list", { name: "Filters" }).getByRole("listitem");
 
@@ -43,6 +43,8 @@ test("a branch is added, blended, survives a reload and goes back into the chain
 test("a press on the line puts a filter in between, on the line it is on", async ({ page }) => {
   await startBranch(page);
   const press = async (row: number, x: number) => {
+    await expect(filters(page).nth(row).getByRole("group").first()).toBeVisible();
+    await settleMotion(page);
     const box = (await filters(page).nth(row).boundingBox())!;
     await page.mouse.click(box.x + x, box.y + box.height - 12);
   };
