@@ -1,3 +1,4 @@
+import { THEMES, nearest, user } from "@gyng/ditherer-filters";
 import type { FilterMix } from "@gyng/ditherer-filters";
 
 export interface PresetFilterEntry {
@@ -15,6 +16,14 @@ export interface ChainPreset {
 
 const f = (name: string, options?: Record<string, unknown>): PresetFilterEntry =>
   options ? { name, options } : { name };
+
+/** A palette of these colors, matched the way the eye does. */
+const inColors = (colors: number[][]) => ({
+  ...user,
+  options: { ...user.options, colors, colorDistanceAlgorithm: "OKLAB" },
+});
+
+const BLACK_AND_WHITE = { ...nearest, options: { levels: 2 } };
 
 const stableValue = (value: unknown): unknown => {
   if (Array.isArray(value)) {
@@ -117,13 +126,21 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   {
     name: "Amber Terminal",
     desc: "Monochrome amber phosphor dithering with CRT glow",
-    filters: [f("Ordered (Amber CRT)"), f("Scanline"), f("Bloom")],
+    filters: [
+      f("Ordered", { thresholdMap: "BAYER_8X8", palette: inColors(THEMES.PHOSPHOR_AMBER) }),
+      f("Scanline"),
+      f("Bloom"),
+    ],
     category: "Dithering",
   },
   {
     name: "Ditherpunk Blue Noise",
-    desc: "Organic 1-bit blue-noise monochrome with tightened levels",
-    filters: [f("Levels", { blackPoint: 8, whitePoint: 246 }), f("Ordered (Blue Noise 1-bit)")],
+    desc: "Organic black-and-white dots with tightened levels",
+    filters: [
+      f("Grayscale"),
+      f("Levels", { blackPoint: 8, whitePoint: 246 }),
+      f("Ordered", { thresholdMap: "BLUE_NOISE_64X64", palette: BLACK_AND_WHITE }),
+    ],
     category: "Dithering",
   },
   {
@@ -131,7 +148,13 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     desc: "Warm cream-and-black mystery-game look with blue-noise texture and vignette",
     filters: [
       f("Levels", { blackPoint: 12, whitePoint: 238 }),
-      f("Ordered (Cream Detective)"),
+      f("Ordered", {
+        thresholdMap: "BLUE_NOISE_64X64",
+        palette: inColors([
+          [22, 18, 16, 255],
+          [236, 218, 176, 255],
+        ]),
+      }),
       f("Vignette"),
     ],
     category: "Dithering",
@@ -139,7 +162,11 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   {
     name: "Gameboy Screen",
     desc: "4-shade green LCD with visible scan lines and edge darkening",
-    filters: [f("Ordered (Gameboy)"), f("Scanline"), f("Vignette")],
+    filters: [
+      f("Ordered", { thresholdMap: "BAYER_8X8", palette: inColors(THEMES.GAMEBOY) }),
+      f("Scanline"),
+      f("Vignette"),
+    ],
     category: "Dithering",
   },
   {
@@ -156,30 +183,95 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   },
   {
     name: "Obra Hybrid",
-    desc: "Structured Bayer subject marks over a harsh 1-bit adventure-game silhouette",
+    desc: "A Bayer pattern with traced outlines, as in a one-bit adventure game",
     filters: [
+      f("Grayscale"),
       f("Levels", { blackPoint: 10, whitePoint: 245 }),
-      f("Ordered (Bayer Subject)"),
+      f("Ordered", { thresholdMap: "BAYER_8X8", palette: BLACK_AND_WHITE }),
       f("Edge trace", { renderMode: "OVERLAY", overlayMix: 0.5, lineWidth: 1 }),
     ],
     category: "Dithering",
   },
   {
     name: "PICO-8 Demake",
-    desc: "Chunky pixels quantized to the PICO-8 16-color palette",
-    filters: [f("Pixelate"), f("Ordered (PICO-8)"), f("Sharpen")],
+    desc: "Chunky pixels in the 16 colors of the PICO-8",
+    filters: [f("Pixelate"), f("Ordered", { palette: inColors(THEMES.PICO8) })],
     category: "Dithering",
   },
   {
     name: "Riemersma Mono",
-    desc: "Hilbert-curve error diffusion with organic non-rowlike texture",
-    filters: [f("Riemersma"), f("Sharpen")],
+    desc: "Black-and-white dots along a Hilbert curve, without rows",
+    filters: [f("Grayscale"), f("Riemersma", { palette: BLACK_AND_WHITE })],
     category: "Dithering",
   },
   {
     name: "Vaporwave Dither",
     desc: "Pastel error-diffused dithering with dreamy bloom and color fringe",
-    filters: [f("Floyd-Steinberg (Vaporwave test)"), f("Bloom"), f("Chromatic aberration")],
+    filters: [
+      f("Floyd-Steinberg", { palette: inColors(THEMES.VAPORWAVE) }),
+      f("Bloom"),
+      f("Chromatic aberration"),
+    ],
+    category: "Dithering",
+  },
+  {
+    name: "Macintosh II",
+    desc: "The 16 colors of the first color Macintosh, dithered with Atkinson",
+    filters: [f("Atkinson", { palette: inColors(THEMES.MAC2) })],
+    category: "Dithering",
+  },
+  {
+    name: "Classic Macintosh",
+    desc: "Crisp black-and-white Atkinson dithering, as on the first Macintosh",
+    filters: [f("Grayscale"), f("Atkinson", { palette: BLACK_AND_WHITE })],
+    category: "Dithering",
+  },
+  {
+    name: "De Stijl Dither",
+    desc: "Red, blue and yellow with black and white, after Mondrian",
+    filters: [f("Atkinson", { palette: inColors(THEMES.MONDRIAN) })],
+    category: "Dithering",
+  },
+  {
+    name: "CGA Adventure",
+    desc: "The 16 colors of early PC games in visible dots",
+    filters: [
+      f("Pixelate", { scale: 0.5 }),
+      f("Floyd-Steinberg", { palette: inColors(THEMES.CGA) }),
+    ],
+    category: "Dithering",
+  },
+  {
+    name: "Windows 16-color",
+    desc: "A 4×4 pattern in the 16 colors of early Windows",
+    filters: [f("Ordered", { thresholdMap: "BAYER_4X4", palette: inColors(THEMES.CGA) })],
+    category: "Dithering",
+  },
+  {
+    name: "Synthwave Dither",
+    desc: "Neon pink and blue dots with a glow",
+    filters: [f("Floyd-Steinberg", { palette: inColors(THEMES.SYNTHWAVE) }), f("Bloom")],
+    category: "Dithering",
+  },
+  {
+    name: "Greenboy",
+    desc: "Muted greens of an aged handheld screen",
+    filters: [
+      f("Ordered", { thresholdMap: "BAYER_8X8", palette: inColors(THEMES.FALLWELL_GREENBOY) }),
+    ],
+    category: "Dithering",
+  },
+  {
+    name: "White Noise Print",
+    desc: "Black-and-white grain, rough like a bad photocopy",
+    filters: [
+      f("Grayscale"),
+      f("Ordered", {
+        thresholdMap: "WHITE_NOISE_64X64",
+        thresholdPolarity: "CLASSIC",
+        palette: BLACK_AND_WHITE,
+      }),
+    ],
     category: "Dithering",
   },
 
@@ -197,8 +289,8 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   },
   {
     name: "Duotone Poster",
-    desc: "Two-tone flat poster with bold tonal contrast",
-    filters: [f("Grayscale"), f("Duotone"), f("Posterize", { levels: 2 }), f("Sharpen")],
+    desc: "Flat steps from dark plum to coral and paper",
+    filters: [f("Grayscale"), f("Posterize", { levels: 4 }), f("Duotone")],
     category: "Color",
   },
   {
@@ -232,12 +324,6 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     category: "Color",
   },
   {
-    name: "Photo Pro",
-    desc: "Gentle tonal shaping and sharpening for a polished photographic finish",
-    filters: [f("Levels"), f("Curves"), f("Sharpen")],
-    category: "Color",
-  },
-  {
     name: "Psychedelic",
     desc: "Motion-reactive rainbow cycling with bloom and color split",
     filters: [f("Color Cycle"), f("Bloom"), f("Chromatic aberration")],
@@ -245,8 +331,11 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   },
   {
     name: "Red Coat",
-    desc: "Keep one accent hue vivid while the rest falls back toward monochrome",
-    filters: [f("Color Pop"), f("Vignette")],
+    desc: "Keep one accent hue vivid while the rest turns gray",
+    filters: [
+      f("Color threshold", { hueCenter: 0, hueRange: 20, saturationMin: 0.35, softness: 0.25 }),
+      f("Vignette"),
+    ],
     category: "Color",
   },
   {
@@ -259,12 +348,6 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     name: "Shop Photo",
     desc: "Commercial-style tone cleanup with local contrast and vignette",
     filters: [f("Curves"), f("CLAHE"), f("Vignette")],
-    category: "Color",
-  },
-  {
-    name: "Solarized",
-    desc: "Sabattier effect — partial tone reversal with boosted contrast",
-    filters: [f("Solarize"), f("Levels"), f("Bloom")],
     category: "Color",
   },
   {
@@ -282,117 +365,82 @@ export const CHAIN_PRESETS: ChainPreset[] = [
 
   {
     name: "Anime Background",
-    desc: "Daylight environment paint-over with simplified structure, authored value colors, and atmospheric depth",
+    desc: "A painted summer day: deep sky, heaped clouds and dabs of leaves",
     filters: [
-      f("Bilateral blur"),
-      f("Anime Tone Bands", { structureScale: 6, colorSeparation: 0.25, mix: 0.72 }),
-      f("Anime Color Grade", { look: "CLEAR_DAY", mix: 0.82 }),
-      f("Atmospheric Haze", { strength: 0.35 }),
+      f("Anime Sky"),
+      f("Foliage Simplifier"),
+      f("Kuwahara", { radius: 4 }),
+      f("Anime Color Grade", { look: "CLEAR_DAY" }),
     ],
     category: "Anime & Paint-over",
   },
   {
-    name: "Anime Clean",
-    desc: "Edge-preserved smoothing, restrained cel values, balanced grading, and clean structural ink",
-    filters: [
-      f("Bilateral blur"),
-      f("Anime Tone Bands", { structureScale: 4, colorSeparation: 0.2, mix: 0.65 }),
-      f("Anime Color Grade", { look: "BALANCED", mix: 0.72 }),
-      f("Anime Ink Lines", {
-        source: "XDOG",
-        threshold: 86,
-        textureSuppression: 0.72,
-        overlayMix: 0.48,
-      }),
-    ],
+    name: "Anime Cel",
+    desc: "Flat cel paint with crisp shadows and clean ink",
+    filters: [f("Anime Tone Bands"), f("Anime Color Grade", { mix: 0.7 }), f("Anime Ink Lines")],
     category: "Anime & Paint-over",
   },
   {
-    name: "Anime Ink Grade",
-    desc: "Clean color-script pass with bilateral smoothing and restrained XDoG line compositing",
+    name: "Nineties Cel",
+    desc: "Sixteen paints of a hand-made cel, with ink on top",
     filters: [
-      f("Bilateral blur"),
-      f("Anime Color Grade", { look: "BALANCED", mix: 0.8 }),
-      f("Anime Ink Lines", {
-        source: "XDOG",
-        threshold: 82,
-        sigma: 1.25,
-        textureSuppression: 0.72,
-        lineWidth: 0.9,
-        overlayMix: 0.58,
-      }),
-    ],
-    category: "Anime & Paint-over",
-  },
-  {
-    name: "Graphic Anime Palette",
-    desc: "Graphic ink-and-palette treatment with deliberately separated value colors and clean scale-space contours",
-    filters: [
-      f("Bilateral blur"),
-      f("Anime Tone Bands", { structureScale: 5, colorSeparation: 0.42, mix: 0.85 }),
-      f("Palette Mapper by Hue Bands"),
-      f("Anime Ink Lines", { source: "XDOG", threshold: 70, lineWidth: 1.2, overlayMix: 0.74 }),
-    ],
-    category: "Anime & Paint-over",
-  },
-  {
-    name: "Luminous Sky Base",
-    desc: "Sky-first environment base with coherent painted clouds, broad light groups, horizon atmosphere, and restrained glow",
-    filters: [
-      f("Anime Sky", { cloudAmount: 0.58, cloudScale: 5.5, horizonGlow: 0.38, blend: 0.92 }),
-      f("Anime Tone Bands", {
-        structureScale: 7,
-        highlightSteps: 5,
-        colorSeparation: 0.22,
-        mix: 0.55,
-      }),
-      f("Anime Color Grade", {
-        look: "CLEAR_DAY",
-        shadowCool: 0.45,
-        highlightWarm: 0.36,
-        mix: 0.8,
-      }),
-      f("Atmospheric Haze", { strength: 0.5, highlightBloom: 0.32 }),
-      f("Bloom", { strength: 0.18 }),
+      f("Anime Tone Bands", { palette: inColors(THEMES.ANIME_NINETIES_CEL) }),
+      f("Anime Ink Lines"),
+      f("Film grain", { amount: 0.05 }),
     ],
     category: "Anime & Paint-over",
   },
   {
     name: "Soft Anime Paint",
-    desc: "Foliage and texture simplification for a soft environment-paint base with a light finishing ink pass",
+    desc: "Brushed leaves and soft paint in the light of cherry blossom",
     filters: [
       f("Foliage Simplifier"),
-      f("Kuwahara"),
-      f("Anime Color Grade", { look: "BALANCED", mix: 0.7 }),
-      f("Anime Ink Lines", {
-        source: "XDOG",
-        threshold: 104,
-        sigma: 1.4,
-        textureSuppression: 0.78,
-        lineWidth: 0.8,
-        overlayMix: 0.38,
-      }),
+      f("Kuwahara", { radius: 5 }),
+      f("Anime Color Grade", { look: "CHERRY_BLOSSOM" }),
+      f("Bloom", { strength: 0.2 }),
     ],
     category: "Anime & Paint-over",
   },
   {
     name: "Blue Hour Anime",
-    desc: "Cool evening color script with violet shadows, cyan edge light, and a restrained luminous finish",
+    desc: "Evening light with violet shadows and a cyan rim around shapes",
     filters: [
-      f("Anime Tone Bands", {
-        shadowTint: [72, 76, 143],
-        highlightTint: [225, 188, 222],
-        colorSeparation: 0.38,
-        mix: 0.7,
-      }),
-      f("Anime Color Grade", {
-        look: "BLUE_HOUR",
-        shadowCool: 0.58,
-        highlightWarm: 0.24,
-        mix: 0.9,
-      }),
-      f("Anime Rim Light", { angle: -42, color: [104, 222, 255], intensity: 0.68, halo: 0.36 }),
-      f("Bloom", { strength: 0.12 }),
+      f("Anime Tone Bands"),
+      f("Anime Color Grade", { look: "BLUE_HOUR" }),
+      f("Anime Rim Light"),
+      f("Bloom", { strength: 0.15 }),
+    ],
+    category: "Anime & Paint-over",
+  },
+  {
+    name: "Neon City Anime",
+    desc: "Night in ink violet, hot pink and cyan, with glowing lights",
+    filters: [
+      f("Anime Tone Bands", { palette: inColors(THEMES.ANIME_NEON_CITY) }),
+      f("Anime Ink Lines", { colorTrace: 0 }),
+      f("Bloom", { strength: 0.35 }),
+    ],
+    category: "Anime & Paint-over",
+  },
+  {
+    name: "Golden Hour Anime",
+    desc: "The walk home: orange light and plum shadows",
+    filters: [
+      f("Anime Tone Bands", { palette: inColors(THEMES.ANIME_GOLDEN_HOUR) }),
+      f("Anime Ink Lines"),
+      f("Bloom", { strength: 0.2 }),
+    ],
+    category: "Anime & Paint-over",
+  },
+  {
+    name: "Manga Page",
+    desc: "Ink lines and screen tone in black and white",
+    filters: [
+      f("Grayscale"),
+      f("Levels", { whitePoint: 170 }),
+      f("Anime Tone Bands", { colorSeparation: 0, shadowSteps: 2, highlightSteps: 2 }),
+      f("Ordered", { thresholdMap: "BAYER_8X8", palette: BLACK_AND_WHITE }),
+      f("Anime Ink Lines", { colorTrace: 0, overlayMix: 1 }),
     ],
     category: "Anime & Paint-over",
   },
@@ -432,18 +480,6 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     name: "Band Pass",
     desc: "Middle image frequencies isolated into a technical texture-study view",
     filters: [f("Frequency Filter"), f("Bloom")],
-    category: "Advanced",
-  },
-  {
-    name: "Spectral Ghost",
-    desc: "Full-strength FFT phase scramble — same frequency signature, scrambled geometry becomes textural noise clouds",
-    filters: [f("FFT Phase Scramble", { amount: 1 }), f("Bloom")],
-    category: "Advanced",
-  },
-  {
-    name: "Autocorrelation Halo",
-    desc: "Full FFT dephase — image collapses into its own autocorrelation, a symmetric feature halo around the origin",
-    filters: [f("FFT Dephase", { amount: 1 }), f("Bloom")],
     category: "Advanced",
   },
   {
@@ -550,22 +586,6 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     category: "Advanced",
   },
   {
-    name: "Motion Compass",
-    desc: "Animated motion arrows reveal direction changes like a technical field overlay",
-    filters: [
-      f("Motion Vectors", {
-        display: "OVERLAY",
-        colorMode: "DIRECTION",
-        glyphMode: "NEEDLE",
-        sourceMode: "LUMA",
-        temporalSmoothing: 0.45,
-        spatialSmoothing: 0.35,
-        backgroundDim: 0.55,
-      }),
-    ],
-    category: "Advanced",
-  },
-  {
     name: "Stargate",
     desc: "Temporal slit scan with chromatic aberration and glow",
     filters: [f("Slit scan"), f("Chromatic aberration"), f("Bloom")],
@@ -607,12 +627,6 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     name: "Funhouse Mirror",
     desc: "Carnival mirror — bulging center with barrel edges and asymmetric stretch",
     filters: [f("Spherize"), f("Lens distortion"), f("Stretch")],
-    category: "Distort",
-  },
-  {
-    name: "Heat Shimmer",
-    desc: "Motion-reactive heat distortion with glow",
-    filters: [f("Wake turbulence"), f("Bloom")],
     category: "Distort",
   },
   {
@@ -741,18 +755,6 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     category: "Glitch",
   },
   {
-    name: "Legacy LUT Collapse",
-    desc: "Indexed palette table drifts while bitplane bursts erode color significance",
-    filters: [f("Palette Index Drift"), f("Bitplane Dropout"), f("Ordered")],
-    category: "Glitch",
-  },
-  {
-    name: "Panorama Glitch",
-    desc: "Temporal slit scan with JPEG corruption",
-    filters: [f("Slit scan"), f("JPEG artifact")],
-    category: "Glitch",
-  },
-  {
     name: "VHS Pause",
     desc: "Frozen VHS frame — tracking errors, torn fields, and static snow",
     filters: [f("VHS / NTSC"), f("Interlace tear"), f("Analog static")],
@@ -844,12 +846,6 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     category: "Stylize",
   },
   {
-    name: "Neon Afterglow",
-    desc: "Neon edges with complementary-colored ghosts",
-    filters: [f("Edge glow"), f("After-image"), f("Bloom")],
-    category: "Stylize",
-  },
-  {
     name: "Night City",
     desc: "Posterized neon signage and glowing street-edge contours without the CRT simulation layer",
     filters: [f("Posterize edges"), f("Chromatic aberration"), f("Bloom")],
@@ -859,12 +855,6 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     name: "Pixel Art",
     desc: "Chunky pixels quantized to limited colors then upscaled crisp",
     filters: [f("Pixelate"), f("Quantize (No dithering)"), f("Pixel art upscale")],
-    category: "Stylize",
-  },
-  {
-    name: "POV Display",
-    desc: "Horizontal bands each show a slightly different recent moment",
-    filters: [f("POV Bands")],
     category: "Stylize",
   },
   {
@@ -920,11 +910,8 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   },
   {
     name: "Watercolor",
-    desc: "Wet-on-wet pigment diffusion with edge blooms and soft posterization",
-    filters: [
-      f("Watercolor bleed", { iterations: 18, flow: 0.3, wetness: 0.8, edgeBloom: 0.6 }),
-      f("Posterize edges"),
-    ],
+    desc: "Loose washes of color on rough paper",
+    filters: [f("Kuwahara", { radius: 6 }), f("Paper Texture", { strength: 0.8 })],
     category: "Stylize",
   },
   {
@@ -1010,16 +997,6 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     category: "Simulate",
   },
   {
-    name: "CMOS Phone Video",
-    desc: "Modern phone-sensor artifacts: demosaic texture, rolling readout skew, and clipped highlight charge",
-    filters: [
-      f("Bayer Sensor", { method: "EDGE_AWARE", sensorNoise: 0.02 }),
-      f("Rolling Shutter", { readout: 0.75, skew: 12, wobble: 1.5 }),
-      f("CCD Charge Smear", { threshold: 0.92, strength: 0.35, length: 7 }),
-    ],
-    category: "Simulate",
-  },
-  {
     name: "Degauss Ritual",
     desc: "Consumer-tube wobble and phosphor mislanding followed by an intentionally long afterglow",
     filters: [
@@ -1072,12 +1049,6 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     name: "Film Projector",
     desc: "Flickering 8mm home movie with gate weave and sprocket burns",
     filters: [f("Projection film"), f("Film grain"), f("Vignette"), f("Light leak")],
-    category: "Simulate",
-  },
-  {
-    name: "Frame Diff",
-    desc: "Technical frame-to-frame motion highlight on a dark background",
-    filters: [f("Motion Analysis", { renderMode: "DIFFERENCE", source: "PREVIOUS_FRAME" })],
     category: "Simulate",
   },
   {
@@ -1136,17 +1107,6 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     category: "Simulate",
   },
   {
-    name: "Metadata Mistake",
-    desc: "Wrong decode assumptions layered over wavelet and block-codec damage with hard edge recovery",
-    filters: [
-      f("Metadata Mismatch Decode"),
-      f("Wavelet Codec", { scale: 4, quality: 28, detailLoss: 0.8 }),
-      f("JPEG artifact"),
-      f("Sharpen"),
-    ],
-    category: "Simulate",
-  },
-  {
     name: "Mavica Photo",
     desc: "Sony Mavica floppy-disk camera with CCD highlight smear, heavy JPEG, and sensor grain",
     filters: [
@@ -1161,21 +1121,6 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     name: "Matrix",
     desc: "Digital rain — source image visible through falling katakana characters",
     filters: [f("Levels"), f("Matrix rain")],
-    category: "Simulate",
-  },
-  {
-    name: "Motion Rain",
-    desc: "Motion-mask reveal driving Matrix rain — rain only falls where the camera actually sees movement",
-    filters: [
-      f("Motion Analysis", { renderMode: "MASK", source: "EMA", threshold: 8, sensitivity: 5 }),
-      f("Matrix rain", {
-        sourceInfluence: 1,
-        classicGreen: true,
-        motionSensitivity: 0,
-        density: 1.5,
-        trailLength: 20,
-      }),
-    ],
     category: "Simulate",
   },
   {
@@ -1197,21 +1142,9 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     category: "Simulate",
   },
   {
-    name: "Privacy Mode",
-    desc: "Moving areas heavily pixelated and blurred",
-    filters: [f("Motion pixelate"), f("Gaussian blur")],
-    category: "Simulate",
-  },
-  {
     name: "Receipt Printer",
     desc: "Narrow thermal receipt — low-res dots with ink fade",
     filters: [f("Thermal printer"), f("Film grain")],
-    category: "Simulate",
-  },
-  {
-    name: "Retinal Burn",
-    desc: "Bright objects leave complementary-colored after-images",
-    filters: [f("After-image"), f("Bloom")],
     category: "Simulate",
   },
   {
@@ -1260,12 +1193,6 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     category: "Simulate",
   },
   {
-    name: "Shutter Smear",
-    desc: "Slow-shutter averaging with soft tonal drag across motion",
-    filters: [f("Long Exposure", { mode: "SHUTTER", windowSize: 8 }), f("Levels")],
-    category: "Simulate",
-  },
-  {
     name: "Surveillance DVR Failure",
     desc: "Near-failure CCTV feed with CRC stripe loss, bitplane bursts, and codec breakup",
     filters: [f("Grayscale"), f("CRC Stripe Reject"), f("Bitplane Dropout"), f("JPEG artifact")],
@@ -1275,12 +1202,6 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     name: "Surveillance",
     desc: "Night-vision CCTV look with scanlines, compression, and no analysis overlay",
     filters: [f("Grayscale"), f("Night vision"), f("Scanline"), f("JPEG artifact")],
-    category: "Simulate",
-  },
-  {
-    name: "Surveillance Wall",
-    desc: "Tiles updating at staggered rates with scanlines and grain",
-    filters: [f("Time mosaic"), f("Scanline"), f("Film grain")],
     category: "Simulate",
   },
   {
@@ -1456,7 +1377,11 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   {
     name: "Frosted Dock Print",
     desc: "A pane of frosted glass over a one-bit dither",
-    filters: [f("Atkinson (Mac)"), f("Liquid Glass", { shape: "DOCK", frost: 0.5, size: 1 })],
+    filters: [
+      f("Grayscale"),
+      f("Atkinson", { palette: BLACK_AND_WHITE }),
+      f("Liquid Glass", { shape: "DOCK", frost: 0.5, size: 1 }),
+    ],
     category: "Distort",
   },
   {
@@ -1515,7 +1440,8 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     name: "Blue Hour Dither",
     desc: "Fine blue-noise dots in deep blue and warm cream",
     filters: [
-      f("Ordered (Blue Noise 1-bit)"),
+      f("Grayscale"),
+      f("Ordered", { thresholdMap: "BLUE_NOISE_64X64", palette: BLACK_AND_WHITE }),
       f("Duotone", {
         shadowColor: [14, 24, 74],
         highlightColor: [255, 214, 170],

@@ -8,14 +8,8 @@ import {
   logFilterBackend,
   reducePaletteToCap,
 } from "../utils/index";
-import { renderOrderedGL, srgbToLinearJs, ORDERED_PAL_MODE, MAX_PALETTE } from "./orderedGL";
-import {
-  RGB_NEAREST,
-  RGB_APPROX,
-  HSV_NEAREST,
-  LAB_NEAREST,
-  OKLAB_NEAREST,
-} from "../constants/color";
+import { renderOrderedGL } from "./orderedGL";
+import { MAX_COLORS } from "../palettes/paletteGL";
 
 export const BAYER_2X2 = "BAYER_2X2";
 export const BAYER_3X3 = "BAYER_3X3";
@@ -547,42 +541,6 @@ const defaults: OrderedOptions = {
   palette: { ...optionTypes.palette.default, options: { levels: 2 } },
 };
 
-/**
- * How far apart the neighboring colors of a palette are per channel, 0 to 1: the mean step of the
- * shortest path that joins them all. A pattern as strong as this mixes neighbors, and no others.
- */
-export const paletteSpread = (colors: number[][], linearize = false) => {
-  const points = colors.map((color) =>
-    color.slice(0, 3).map((value) => (linearize ? srgbToLinearJs(value / 255) : value / 255)),
-  );
-  const nearest = points.map(() => Infinity);
-  const joined = points.map(() => false);
-  let total = 0;
-  let steps = 0;
-  let last = 0;
-  for (let count = 1; count < points.length; count += 1) {
-    joined[last] = true;
-    let next = -1;
-    for (let i = 0; i < points.length; i += 1) {
-      if (joined[i]) continue;
-      const [r, g, b] = points[last];
-      nearest[i] = Math.min(
-        nearest[i],
-        Math.hypot(points[i][0] - r, points[i][1] - g, points[i][2] - b),
-      );
-      if (next < 0 || nearest[i] < nearest[next]) next = i;
-    }
-    // The same color twice is no step.
-    if (nearest[next] > 0) steps += 1;
-    total += nearest[next];
-    last = next;
-  }
-  return steps ? total / steps / Math.sqrt(3) : 0;
-};
-
-// Ordered (matrix) dither. The GL path (orderedGL.ts) bundles dither + palette
-// match into one fragment-shader pass with all four palette algorithms
-// (RGB / redmean / HSV / LAB) implemented in-shader, plus sRGB / linear modes.
 const ordered = (input: any, options: OrderedOptions = defaults) => {
   const palette = options.palette ?? defaults.palette;
   const thresholdMapKey = resolveThresholdMapKey(options.thresholdMap ?? defaultThresholdMap);
@@ -606,8 +564,6 @@ const ordered = (input: any, options: OrderedOptions = defaults) => {
     thresholdMap: number[][];
     levels?: number;
   };
-  const explicitLevels = "levels" in threshold ? threshold.levels : undefined;
-  const levels = explicitLevels || threshold.width * threshold.width;
   const thresholdMapWidth = threshold.width * thresholdMapScaleX;
   const thresholdMapHeight = threshold.width * thresholdMapScaleY;
 
@@ -622,27 +578,12 @@ const ordered = (input: any, options: OrderedOptions = defaults) => {
     | undefined;
   const algo = resolvePaletteColorAlgorithm(palette);
 
-  // The shader holds at most MAX_PALETTE colors. Palette extraction and JSON
+  // The shader holds at most MAX_COLORS colors. Palette extraction and JSON
   // import both let a user build a longer one, and this filter is GL-only — a
   // truncated render is the final output, with no CPU path to fall back to. So
   // reduce by spread rather than letting the extra colors fall off the end.
   const requestedColors = pOpts?.colors?.length ?? 0;
-  const paletteColors = pOpts?.colors ? reducePaletteToCap(pOpts.colors, MAX_PALETTE) : null;
-  let palMode: number | null = null;
-  if (pOpts?.colors) {
-    if (algo === RGB_NEAREST) palMode = ORDERED_PAL_MODE.RGB;
-    else if (algo === RGB_APPROX) palMode = ORDERED_PAL_MODE.RGB_APPROX;
-    else if (algo === HSV_NEAREST) palMode = ORDERED_PAL_MODE.HSV;
-    else if (algo === LAB_NEAREST) palMode = ORDERED_PAL_MODE.LAB;
-    else if (algo === OKLAB_NEAREST) palMode = ORDERED_PAL_MODE.OKLAB;
-  }
-  // Falling back to LEVELS here drops `colors` on the floor — LEVELS passes
-  // paletteRgb: null — so an algorithm the shader doesn't know silently renders
-  // level-quantized output with the palette ignored, rather than failing. Only
-  // safe because every algorithm in COLOR_DISTANCE_ALGORITHM is mapped above;
-  // adding one without a shader mode must come here too.
-  if (palMode === null) palMode = ORDERED_PAL_MODE.LEVELS;
-
+  const paletteColors = pOpts?.colors ? reducePaletteToCap(pOpts.colors, MAX_COLORS) : null;
   const rendered = renderOrderedGL(input, input.width, input.height, {
     thresholdMap: threshold.thresholdMap,
     thresholdMapKey: String(thresholdMapKey),
@@ -650,14 +591,11 @@ const ordered = (input: any, options: OrderedOptions = defaults) => {
     mapScaleY: thresholdMapScaleY,
     tempOffsetX: temporalOffsetX,
     tempOffsetY: temporalOffsetY,
-    levels,
-    spread: paletteColors ? paletteSpread(paletteColors, !!options._linearize) : 0,
     paletteLevels: pOpts?.levels ?? 256,
     invertThreshold: thresholdPolarity === THRESHOLD_POLARITY.CLASSIC,
     linearize: !!options._linearize,
-    palMode,
-    paletteRgb: palMode === ORDERED_PAL_MODE.LEVELS ? null : paletteColors,
-    labRef: [95.047, 100, 108.883],
+    colors: paletteColors,
+    algorithm: algo,
   });
   if (!rendered) return input;
   const space = options._linearize ? "linear" : "sRGB";
@@ -665,10 +603,7 @@ const ordered = (input: any, options: OrderedOptions = defaults) => {
     paletteColors && requestedColors > paletteColors.length
       ? ` K=${paletteColors.length}<-${requestedColors} (median-cut to shader cap)`
       : "";
-  const palLabel =
-    palMode === ORDERED_PAL_MODE.LEVELS
-      ? `levels=${pOpts?.levels ?? levels}`
-      : `algo=${algo}${reducedNote}`;
+  const palLabel = paletteColors ? `algo=${algo}${reducedNote}` : `levels=${pOpts?.levels ?? 256}`;
   logFilterBackend(
     "Ordered",
     "WebGL2",

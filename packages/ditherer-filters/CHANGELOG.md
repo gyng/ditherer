@@ -17,15 +17,37 @@ package follows semantic versioning.
   **Truchet Tiles**, **Iron Filings**, **Chalkboard**. Instruments: **Seven-Segment**,
   **Autostereogram**, **Chladni Plate**.
 - **Median filter** has a threshold, which removes specks and keeps detail.
+- **Color threshold** can fade out at the edge of the band, and mute the rest only in part.
+- **Anime Color Grade** has the looks cherry blossom, nineties cel and rainy day; **Anime Ink Lines**
+  can take the color of what they surround; **Anime Rim Light** can light one side of a border.
+- Eight anime palettes of 16 colors.
 
 ### Removed
 
 - **Despeckle**: use Median filter with a threshold.
 - **FFT Log-Polar**, nearly the same as FFT Magnitude Plot.
 - **Woodcut (Ukiyo-e)**: use Woodcut with other ink and paper colors.
+- **Color Pop**: use Color threshold with some softness.
+- **Watercolor bleed**: use Kuwahara and Paper Texture.
+- The named versions of Atkinson, Floyd-Steinberg, N-Candidate and Ordered, which only differed in
+  their options. **Atkinson (Mac)** is now **Atkinson**. Chains saved with them still load.
+- `renderFoliageSimplifierGL` and the version of Foliage Simplifier without WebGL.
+
+### Changed
+
+- The anime filters are rebuilt. **Anime Tone Bands** paints flat areas with crisp steps of light,
+  **Anime Ink Lines** joins lines along the edges, **Anime Sky** finds the sky better and paints
+  heaped clouds, **Foliage Simplifier** paints leaves as dabs, and **Anime Rim Light** can be seen.
+  Saved chains with them look different.
+- The palettes of animated films are one for each film, from shadow to light, instead of three parts.
+- A palette of chosen colors is matched on the GPU, which takes about 6 ms at 720p instead of up to
+  400 ms. All filters with a palette option gain from it, apart from those that diffuse errors.
 
 ### Fixed
 
+- **Ordered** with a palette of chosen colors hardly showed its pattern, and turned everything darker
+  than middle gray into one color. It now mixes the two colors that each pixel lies between. It also
+  keeps transparency.
 - Named versions of a filter, such as **Ordered (Gameboy)** or **CRT emulation**, have their own
   options as `defaults`. Code that started from those got the plain filter with its plain palette.
 - **Brightness/Contrast** and **Posterize** no longer reduce the picture to two levels per channel

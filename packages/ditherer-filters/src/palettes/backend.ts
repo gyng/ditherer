@@ -48,6 +48,8 @@ import {
   RGB_NEAREST,
 } from "../constants/color";
 
+import { renderColorsGL } from "./paletteGL";
+
 // Bivariant hack on getColor so we accept specialized palette definitions
 // (e.g., `nearest` with `{ levels: number }`) without callers needing to
 // cast. Palettes in this codebase set various narrower options shapes.
@@ -180,11 +182,9 @@ export const applyPaletteToBuffer = (
   }
 };
 
-// Readback a freshly-rendered GL canvas, apply the palette in-place via the
-// standard LUT/JS pass, and put the result back. No-op (returns the canvas
-// unchanged) when the palette is identity. Used by GL filter ports that
-// support arbitrary palettes by doing the heavy work in the shader and the
-// final palette match on CPU.
+// Applies a palette to a rendered canvas. A list of colors is matched on the GPU, as
+// reading the picture back takes longer than most filters. Without a GPU, and for
+// plain levels, the buffer is read back and goes through `applyPaletteToBuffer`.
 export const applyPalettePassToCanvas = (
   canvas: HTMLCanvasElement | OffscreenCanvas,
   width: number,
@@ -193,6 +193,14 @@ export const applyPalettePassToCanvas = (
   wasmAcceleration = true,
 ): HTMLCanvasElement | OffscreenCanvas | null => {
   if (!palette || paletteIsIdentity(palette)) return canvas;
+  const colors = palette.options?.colors;
+  if (wasmAcceleration && Array.isArray(colors) && colors.length > 0) {
+    const algorithm = resolvePaletteColorAlgorithm(palette);
+    const matched = algorithm
+      ? renderColorsGL(canvas, width, height, colors as number[][], algorithm)
+      : null;
+    if (matched) return matched;
+  }
   const ctx = canvas.getContext("2d", { willReadFrequently: true }) as
     | CanvasRenderingContext2D
     | OffscreenCanvasRenderingContext2D

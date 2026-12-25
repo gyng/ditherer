@@ -4,10 +4,15 @@ import {
   mixWithInput,
   runFilterChain,
   serializePalette,
+  THEMES,
+  colorDistance,
+  user,
   type FilterArea,
   type FilterMask,
 } from "@gyng/ditherer-filters";
 import { workerRPC } from "@gyng/ditherer-filters/client";
+import { applyPaletteToBuffer } from "../../../packages/ditherer-filters/src/palettes/backend";
+import { renderColorsGL } from "../../../packages/ditherer-filters/src/palettes/paletteGL";
 import { makeGradientCanvas, makeSmoothRamp } from "../fixtures";
 import { shaderValidationOverrides } from "../profiles";
 
@@ -779,127 +784,6 @@ export const runLinearizeIsLive = (): { ok: true } | { ok: false; reason: string
   return { ok: true };
 };
 
-// Does orderedGL's OKLab mode actually do OKLab?
-//
-// Two failure modes, both silent:
-//   1. ordered.ts falls back to ORDERED_PAL_MODE.LEVELS for an algorithm it
-//      doesn't recognise, and LEVELS passes `paletteRgb: null` — so a missing
-//      mapping renders level-quantized output with the palette DISCARDED. That
-//      looks like a plausible image, not a failure. OKLab hit exactly this.
-//   2. The shader's OKLab maths could be wrong. That is how the HSV `/255` bug
-//      survived: GL and CPU disagreed on every HSV palette and nothing compared
-//      them.
-//
-// Ordered is requiresGL:true — GL-only, no CPU backend — so the usual
-// "both backends agree" shape is impossible here: `_webglAcceleration: false`
-// changes nothing and both renders are the same shader. (An earlier version of
-// this check did exactly that and passed against a deliberately broken shader.)
-//
-// So instead: pick colours where OKLab and RGB disagree about which palette
-// entry is nearest, and require the shader to give the OKLab answer. That can
-// only pass if the shader is really computing OKLab. Each triple's margin is
-// wide (>35%) so the dither bias can't flip the winner, and BAYER_16X16 gives
-// levels=256 — step 1, bias +-0.5 — so `quant` stays within an LSB of source.
-export const runOrderedOklabPalette = (): { ok: true } | { ok: false; reason: string } => {
-  const filter = filterIndex.Ordered;
-  if (!filter) return { ok: false, reason: "Ordered not in registry" };
-
-  // [source, nearest-in-OKLab, nearest-in-RGB] — found by search, margins >35%.
-  const TRIPLES: [number[], number[], number[]][] = [
-    [
-      [125, 209, 54],
-      [7, 195, 232],
-      [232, 79, 43],
-    ],
-    [
-      [22, 90, 162],
-      [138, 27, 42],
-      [12, 214, 123],
-    ],
-    [
-      [32, 151, 116],
-      [136, 140, 5],
-      [81, 209, 131],
-    ],
-    [
-      [30, 167, 42],
-      [228, 219, 68],
-      [15, 54, 74],
-    ],
-    [
-      [239, 177, 46],
-      [96, 238, 224],
-      [217, 69, 187],
-    ],
-  ];
-
-  const flat = (rgb: number[], w: number, h: number): HTMLCanvasElement => {
-    const canvas = document.createElement("canvas");
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error("2d context unavailable");
-    ctx.fillStyle = `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`;
-    ctx.fillRect(0, 0, w, h);
-    return canvas;
-  };
-
-  for (const [src, okAnswer, rgbAnswer] of TRIPLES) {
-    const defaults = { ...(filter.defaults ?? {}) } as Record<string, unknown>;
-    const basePalette = defaults.palette as Record<string, unknown>;
-    const output = filter.func(flat(src, 16, 16), {
-      ...defaults,
-      thresholdMap: "BAYER_16X16", // levels=256 -> bias +-0.5, quant ~= source
-      palette: {
-        ...basePalette,
-        options: {
-          ...((basePalette.options as Record<string, unknown>) ?? {}),
-          colors: [
-            [...okAnswer, 255],
-            [...rgbAnswer, 255],
-          ],
-          colorDistanceAlgorithm: "OKLAB",
-        },
-      },
-      _linearize: false,
-      _webglAcceleration: true,
-    }) as HTMLCanvasElement;
-    const data = output
-      .getContext("2d", { willReadFrequently: true })
-      ?.getImageData(0, 0, output.width, output.height).data;
-    if (!data) return { ok: false, reason: "Ordered OKLab readback failed" };
-
-    let okCount = 0,
-      rgbCount = 0,
-      other = 0;
-    let otherExample = "";
-    for (let i = 0; i < data.length; i += 4) {
-      const px = [data[i], data[i + 1], data[i + 2]];
-      if (px[0] === okAnswer[0] && px[1] === okAnswer[1] && px[2] === okAnswer[2]) okCount++;
-      else if (px[0] === rgbAnswer[0] && px[1] === rgbAnswer[1] && px[2] === rgbAnswer[2])
-        rgbCount++;
-      else {
-        other++;
-        if (!otherExample) otherExample = `${px}`;
-      }
-    }
-    const total = data.length / 4;
-    if (other > 0) {
-      return {
-        ok: false,
-        reason: `Ordered OKLab src=[${src}] emitted ${other}/${total} px outside the palette (e.g. ${otherExample}) — palMode likely fell back to LEVELS, dropping the palette`,
-      };
-    }
-    if (okCount !== total) {
-      return {
-        ok: false,
-        reason: `Ordered OKLab src=[${src}] picked the RGB-nearest [${rgbAnswer}] for ${rgbCount}/${total} px instead of the OKLab-nearest [${okAnswer}] — shader OKLab disagrees with the CPU reference`,
-      };
-    }
-  }
-  return { ok: true };
-};
-
 export const runOrderedPaletteLevels = (): { ok: true } | { ok: false; reason: string } => {
   const filter = filterIndex.Ordered;
   const render = (levels: number): Uint8ClampedArray | null => {
@@ -945,6 +829,90 @@ export const runOrderedPaletteLevels = (): { ok: true } | { ok: false; reason: s
   return { ok: true };
 };
 
-// A few filters have a meaningful GL path that their UI default deliberately
-// leaves idle. These fixtures activate the real shader contract; they are not
-// output snapshots or implementation-specific source assertions.
+/** A pattern of a few colors must keep the light of a gray ramp, not turn half of it into one color. */
+export const runOrderedPaletteTones = (): { ok: true } | { ok: false; reason: string } => {
+  const filter = filterIndex.Ordered;
+  if (!filter) return { ok: false, reason: "Ordered not in registry" };
+  const light = (value: number) => ((value / 255 + 0.055) / 1.055) ** 2.4;
+  // An algorithm that the shader does not know would show plain levels instead of the colors.
+  const cases = ["RGB", "RGB_APPROX", "HSV", "LAB", "OKLAB"].flatMap((algorithm) =>
+    [true, false].map((linearize) => ({ algorithm, linearize })),
+  );
+  for (const { algorithm, linearize } of cases) {
+    const seen: number[] = [];
+    for (const gray of [40, 90, 140, 190]) {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 64;
+      const context = canvas.getContext("2d");
+      if (!context) return { ok: false, reason: "2d context unavailable" };
+      context.fillStyle = `rgb(${gray}, ${gray}, ${gray})`;
+      context.fillRect(0, 0, 64, 64);
+      const colors = [0, 85, 170, 255].map((value) => [value, value, value, 255]);
+      const output = filter.func(canvas, {
+        ...filter.defaults,
+        thresholdMap: "BAYER_8X8",
+        palette: { ...user, options: { colors, colorDistanceAlgorithm: algorithm } },
+        _linearize: linearize,
+        _webglAcceleration: true,
+      }) as HTMLCanvasElement;
+      const data = output.getContext("2d")?.getImageData(0, 0, 64, 64).data;
+      if (!data) return { ok: false, reason: "Ordered readback failed" };
+      let total = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i] % 85 !== 0) {
+          return { ok: false, reason: `${algorithm} gave ${data[i]}, which is not in the palette` };
+        }
+        total += linearize ? light(data[i]) : data[i] / 255;
+      }
+      const mean = total / (data.length / 4);
+      const wanted = linearize ? light(gray) : gray / 255;
+      if (Math.abs(mean - wanted) > 0.03) {
+        return {
+          ok: false,
+          reason: `gray ${gray} came out as ${mean.toFixed(3)} instead of ${wanted.toFixed(3)} (${algorithm}, linearize ${linearize})`,
+        };
+      }
+      seen.push(mean);
+    }
+    if (seen.some((value, index) => index > 0 && value <= seen[index - 1]!)) {
+      return { ok: false, reason: `the ramp does not rise: ${seen.join(", ")}` };
+    }
+  }
+  return { ok: true };
+};
+
+/** The GPU must choose the same colors as the CPU, for every way to measure them. */
+export const runPaletteBackendAgreement = (): { ok: true } | { ok: false; reason: string } => {
+  const source = document.createElement("canvas");
+  source.width = 96;
+  source.height = 64;
+  const context = source.getContext("2d");
+  if (!context) return { ok: false, reason: "2d context unavailable" };
+  const noise = context.createImageData(96, 64);
+  for (let i = 0; i < noise.data.length; i += 1) {
+    noise.data[i] = i % 4 === 3 ? 255 : (Math.imul(i + 1, 2654435761) >>> 11) & 255;
+  }
+  context.putImageData(noise, 0, 0);
+  const colors = THEMES.CGA;
+  for (const algorithm of ["RGB", "RGB_APPROX", "HSV", "LAB", "OKLAB"]) {
+    const palette = { ...user, options: { colors, colorDistanceAlgorithm: algorithm } };
+    const matched = renderColorsGL(source, 96, 64, colors, algorithm);
+    const pixels = matched?.getContext("2d")?.getImageData(0, 0, 96, 64).data;
+    const input = source.getContext("2d")?.getImageData(0, 0, 96, 64).data;
+    if (!pixels || !input) return { ok: false, reason: `${algorithm}: no picture` };
+    const expected = new Uint8ClampedArray(input.length);
+    applyPaletteToBuffer(input, expected, 96, 64, palette, true);
+    for (let i = 0; i < pixels.length; i += 4) {
+      const at = (data: ArrayLike<number>) => [data[i]!, data[i + 1]!, data[i + 2]!, 255];
+      // Colors equally far from two of the palette can go either way.
+      const more =
+        colorDistance(at(input), at(pixels), algorithm) -
+        colorDistance(at(input), at(expected), algorithm);
+      const scale = colorDistance([0, 0, 0, 255], [255, 255, 255, 255], algorithm);
+      if (Math.abs(more) > scale * 1e-5) {
+        return { ok: false, reason: `${algorithm}: ${at(input)} became ${at(pixels)}` };
+      }
+    }
+  }
+  return { ok: true };
+};

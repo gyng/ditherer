@@ -5,10 +5,10 @@ import { THEMES, findMatchingThemeKey, getThemeDescription } from "palettes/user
 
 describe("theme matching", () => {
   it("matches built-in themes by color content instead of array identity", () => {
-    const cloned = THEMES.BATHHOUSE_TRAINRIDE.map((color) => [...color]);
+    const cloned = THEMES.BATHHOUSE.map((color) => [...color]);
 
-    expect(cloned).not.toBe(THEMES.BATHHOUSE_TRAINRIDE);
-    expect(findMatchingThemeKey(cloned)).toBe("BATHHOUSE_TRAINRIDE");
+    expect(cloned).not.toBe(THEMES.BATHHOUSE);
+    expect(findMatchingThemeKey(cloned)).toBe("BATHHOUSE");
   });
 
   it("returns null for custom palettes with no exact theme match", () => {
@@ -21,6 +21,6 @@ describe("theme matching", () => {
   });
 
   it("can look up the matching theme description", () => {
-    expect(getThemeDescription("BATHHOUSE_TRAINRIDE")).toContain("Dream commute at dusk");
+    expect(getThemeDescription("BATHHOUSE")).toContain("Spirit bathhouse");
   });
 });

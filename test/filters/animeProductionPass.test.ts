@@ -12,8 +12,17 @@ import { filterIndex, filterList } from "filters/index";
 describe("anime color-script looks", () => {
   it("resolves every supported scene mood and safely falls back", () => {
     expect(
-      ["BALANCED", "CLEAR_DAY", "GOLDEN_HOUR", "BLUE_HOUR", "NEON_NIGHT"].map(animeLookId),
-    ).toEqual([0, 1, 2, 3, 4]);
+      [
+        "BALANCED",
+        "CLEAR_DAY",
+        "GOLDEN_HOUR",
+        "BLUE_HOUR",
+        "NEON_NIGHT",
+        "CHERRY_BLOSSOM",
+        "NINETIES_CEL",
+        "RAINY_DAY",
+      ].map(animeLookId),
+    ).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
     expect(animeLookId("unknown")).toBe(0);
   });
 });

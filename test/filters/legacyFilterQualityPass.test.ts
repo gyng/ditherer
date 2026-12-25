@@ -812,7 +812,7 @@ describe("legacy quality filter surface", () => {
     });
   });
 
-  it.each(["Newspaper", "Polaroid", "Thermal printer", "Watercolor bleed"])(
+  it.each(["Newspaper", "Polaroid", "Thermal printer"])(
     "%s exposes described controls and honest simulation copy",
     (displayName) => {
       const filter = catalogFilter(displayName);
@@ -830,13 +830,6 @@ describe("legacy quality filter surface", () => {
     }
     expect(catalogFilter("Polaroid")?.optionTypes).not.toHaveProperty("animate");
     expect(catalogFilter("Polaroid")?.optionTypes).not.toHaveProperty("animSpeed");
-  });
-
-  it("labels Watercolor Bleed as a stylized single-field approximation", () => {
-    expect(catalogFilter("Watercolor bleed")?.description).toMatch(/stylized|approximation/i);
-    expect(catalogFilter("Watercolor bleed")?.description).not.toMatch(
-      /dark colours migrate faster/i,
-    );
   });
 
   it("keeps Nokia output binary while spatially distributing middle gray", () => {

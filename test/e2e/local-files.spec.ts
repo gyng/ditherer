@@ -17,7 +17,7 @@ import {
 
 test.setTimeout(60_000);
 
-const AMBER = ["Ordered (Amber CRT)", "Scanline", "Bloom"];
+const AMBER = ["Ordered", "Scanline", "Bloom"];
 
 /** Answers the file windows of the system with files in the private storage of the page. */
 const answerPickers = (page: Page) =>

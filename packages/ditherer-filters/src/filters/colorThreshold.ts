@@ -46,6 +46,20 @@ export const optionTypes = {
     default: 0.2,
     desc: "Minimum saturation to keep as color",
   },
+  softness: {
+    type: RANGE,
+    range: [0, 1],
+    step: 0.05,
+    default: 0,
+    desc: "Let the color fade out beyond the band instead of ending at once",
+  },
+  mute: {
+    type: RANGE,
+    range: [0, 1],
+    step: 0.05,
+    default: 1,
+    desc: "How gray everything else becomes",
+  },
   palette: { type: PALETTE, default: nearest },
 };
 
@@ -53,6 +67,8 @@ export const defaults = {
   hueCenter: optionTypes.hueCenter.default,
   hueRange: optionTypes.hueRange.default,
   saturationMin: optionTypes.saturationMin.default,
+  softness: optionTypes.softness.default,
+  mute: optionTypes.mute.default,
   palette: { ...optionTypes.palette.default, options: { levels: 256 } },
 };
 
@@ -66,6 +82,8 @@ uniform sampler2D u_source;
 uniform float u_hueCenter;
 uniform float u_hueRange;
 uniform float u_saturationMin;
+uniform float u_softness;
+uniform float u_mute;
 uniform float u_levels;
 
 void main() {
@@ -87,15 +105,11 @@ void main() {
 
   float hueDist = abs(hueDeg - u_hueCenter);
   if (hueDist > 180.0) hueDist = 360.0 - hueDist;
-  bool inRange = hueDist <= u_hueRange && s >= u_saturationMin;
-
-  vec3 rgb;
-  if (inRange) {
-    rgb = c.rgb;
-  } else {
-    float gray = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
-    rgb = vec3(gray);
-  }
+  float outside = max(hueDist - u_hueRange, 0.0) / max(u_softness * 90.0, 0.001);
+  float pale = max(u_saturationMin - s, 0.0) / max(u_softness * 0.3, 0.001);
+  float kept = (1.0 - smoothstep(0.0, 1.0, outside)) * (1.0 - smoothstep(0.0, 1.0, pale));
+  float gray = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+  vec3 rgb = mix(c.rgb, vec3(gray), (1.0 - kept) * u_mute);
   if (u_levels > 1.5) {
     float q = u_levels - 1.0;
     rgb = floor(rgb * q + 0.5) / q;
@@ -114,14 +128,25 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
       "u_hueCenter",
       "u_hueRange",
       "u_saturationMin",
+      "u_softness",
+      "u_mute",
       "u_levels",
     ] as const),
   };
   return _cache;
 };
 
+/** Smoothstep from 0 to 1, as in the shader. */
+const fade = (value: number) => {
+  const x = Math.min(1, value);
+  return x * x * (3 - 2 * x);
+};
+
 const colorThreshold = (input: any, options = defaults) => {
-  const { hueCenter, hueRange, saturationMin, palette } = options;
+  const { hueCenter, hueRange, saturationMin, softness, mute, palette } = {
+    ...defaults,
+    ...options,
+  };
   const W = input.width,
     H = input.height;
 
@@ -148,6 +173,8 @@ const colorThreshold = (input: any, options = defaults) => {
           gl.uniform1f(cache.ct.uniforms.u_hueCenter, hueCenter);
           gl.uniform1f(cache.ct.uniforms.u_hueRange, hueRange);
           gl.uniform1f(cache.ct.uniforms.u_saturationMin, saturationMin);
+          gl.uniform1f(cache.ct.uniforms.u_softness, softness);
+          gl.uniform1f(cache.ct.uniforms.u_mute, mute);
           const identity = paletteIsIdentity(palette);
           const pOpts = (palette as { options?: { levels?: number } }).options;
           gl.uniform1f(cache.ct.uniforms.u_levels, identity ? (pOpts?.levels ?? 256) : 256);
@@ -203,19 +230,14 @@ const colorThreshold = (input: any, options = defaults) => {
 
       let hueDist = Math.abs(hueDeg - hueCenter);
       if (hueDist > 180) hueDist = 360 - hueDist;
-      const inRange = hueDist <= hueRange && s >= saturationMin;
-
-      let or: number, og: number, ob: number;
-      if (inRange) {
-        or = buf[i];
-        og = buf[i + 1];
-        ob = buf[i + 2];
-      } else {
-        const gray = Math.round(0.2126 * buf[i] + 0.7152 * buf[i + 1] + 0.0722 * buf[i + 2]);
-        or = gray;
-        og = gray;
-        ob = gray;
-      }
+      const kept =
+        (1 - fade(Math.max(hueDist - hueRange, 0) / Math.max(softness * 90, 0.001))) *
+        (1 - fade(Math.max(saturationMin - s, 0) / Math.max(softness * 0.3, 0.001)));
+      const muted = (1 - kept) * mute;
+      const gray = 0.2126 * buf[i] + 0.7152 * buf[i + 1] + 0.0722 * buf[i + 2];
+      const or = Math.round(buf[i] + (gray - buf[i]) * muted);
+      const og = Math.round(buf[i + 1] + (gray - buf[i + 1]) * muted);
+      const ob = Math.round(buf[i + 2] + (gray - buf[i + 2]) * muted);
 
       const color = paletteGetColor(palette, rgba(or, og, ob, buf[i + 3]), palette.options, false);
       fillBufferPixel(outBuf, i, color[0], color[1], color[2], buf[i + 3]);

@@ -21,7 +21,7 @@ import {
 
 test.setTimeout(60_000);
 
-const AMBER = ["Ordered (Amber CRT)", "Scanline", "Bloom"];
+const AMBER = ["Ordered", "Scanline", "Bloom"];
 const projects = (page: Page) => page.getByRole("dialog", { name: "Projects" });
 const pictures = (page: Page) => page.getByRole("group", { name: "Pictures" }).getByRole("button");
 const save = async (page: Page, name: string) => {

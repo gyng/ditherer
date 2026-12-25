@@ -9,22 +9,10 @@ export const filterCatalog = [
     "description": "Pass-through — leaves the image unchanged. The default chain entry after Clear."
   },
   {
-    "displayName": "Atkinson (Mac)",
+    "displayName": "Atkinson",
     "filterName": "Atkinson",
     "category": "Dithering",
     "description": "Classic Mac dithering with 75% error diffusion for a crisp, high-contrast look"
-  },
-  {
-    "displayName": "Atkinson (Macintosh II color test)",
-    "filterName": "Atkinson",
-    "category": "Dithering",
-    "description": "Atkinson dithering with the original Macintosh II 16-color palette"
-  },
-  {
-    "displayName": "Atkinson (Mondrian)",
-    "filterName": "Atkinson",
-    "category": "Dithering",
-    "description": "Atkinson dithering with Mondrian's 5-color De Stijl palette"
   },
   {
     "displayName": "Binarize",
@@ -57,24 +45,6 @@ export const filterCatalog = [
     "description": "The classic error-diffusion algorithm — balanced quality and speed"
   },
   {
-    "displayName": "Floyd-Steinberg (CGA test)",
-    "filterName": "Floyd-Steinberg",
-    "category": "Dithering",
-    "description": "Floyd-Steinberg with the 16-color CGA palette"
-  },
-  {
-    "displayName": "Floyd-Steinberg (Synthwave)",
-    "filterName": "Floyd-Steinberg",
-    "category": "Dithering",
-    "description": "Floyd-Steinberg with a neon synthwave/outrun palette"
-  },
-  {
-    "displayName": "Floyd-Steinberg (Vaporwave test)",
-    "filterName": "Floyd-Steinberg",
-    "category": "Dithering",
-    "description": "Floyd-Steinberg with a pastel vaporwave palette"
-  },
-  {
     "displayName": "Jarvis",
     "filterName": "Jarvis",
     "category": "Dithering",
@@ -87,88 +57,10 @@ export const filterCatalog = [
     "description": "Ordered dithering that picks N weighted palette candidates per pixel — reproduces arbitrary palettes far better than a plain Bayer match"
   },
   {
-    "displayName": "N-Candidate (Knoll)",
-    "filterName": "N-Candidate",
-    "category": "Dithering",
-    "description": "Thomas Knoll's pattern dither, as used in Photoshop — each candidate compensates for the previous one's error"
-  },
-  {
-    "displayName": "N-Candidate (Yliluoma 2)",
-    "filterName": "N-Candidate",
-    "category": "Dithering",
-    "description": "Joel Yliluoma's 2011 algorithm #2 as originally published — fraction sweep with a luma-weighted color difference"
-  },
-  {
-    "displayName": "N-Candidate (EMA-Constant)",
-    "filterName": "N-Candidate",
-    "category": "Dithering",
-    "description": "Simplified Yliluoma with a fixed 0.3 mixing factor — lighter dithering, the cheapest of the family"
-  },
-  {
-    "displayName": "N-Candidate (CGA, luma-weighted)",
-    "filterName": "N-Candidate",
-    "category": "Dithering",
-    "description": "N-candidate dithering to the CGA 16-color palette, desaturated first so the match favors green and bright tones"
-  },
-  {
     "displayName": "Ordered",
     "filterName": "Ordered",
     "category": "Dithering",
     "description": "Bayer matrix threshold dithering — fast, tiled, no error diffusion"
-  },
-  {
-    "displayName": "Ordered (Blue Noise 1-bit)",
-    "filterName": "Ordered",
-    "category": "Dithering",
-    "description": "Organic 1-bit ordered dithering with a void-and-cluster blue-noise threshold map"
-  },
-  {
-    "displayName": "Ordered (Bayer Subject)",
-    "filterName": "Ordered",
-    "category": "Dithering",
-    "description": "High-structure 1-bit Bayer dither intended for edges, figures, and foreground emphasis"
-  },
-  {
-    "displayName": "Ordered (Amber CRT)",
-    "filterName": "Ordered",
-    "category": "Dithering",
-    "description": "Ordered dithering with 4-shade amber phosphor CRT tones"
-  },
-  {
-    "displayName": "Ordered (Cream Detective)",
-    "filterName": "Ordered",
-    "category": "Dithering",
-    "description": "Cream-and-black 1-bit ordered dithering for monochrome mystery-game art"
-  },
-  {
-    "displayName": "Ordered (Fallwell Greenboy)",
-    "filterName": "Ordered",
-    "category": "Dithering",
-    "description": "Ordered dithering with a muted green Gameboy-style palette"
-  },
-  {
-    "displayName": "Ordered (Gameboy)",
-    "filterName": "Ordered",
-    "category": "Dithering",
-    "description": "Ordered dithering with the 4-shade Gameboy green palette"
-  },
-  {
-    "displayName": "Ordered (PICO-8)",
-    "filterName": "Ordered",
-    "category": "Dithering",
-    "description": "Ordered dithering with the PICO-8 fantasy console 16-color palette"
-  },
-  {
-    "displayName": "Ordered (Windows 16-color)",
-    "filterName": "Ordered",
-    "category": "Dithering",
-    "description": "4x4 Bayer ordered dithering with the classic Windows 16-color palette"
-  },
-  {
-    "displayName": "Ordered (White Noise 1-bit)",
-    "filterName": "Ordered",
-    "category": "Dithering",
-    "description": "Deterministic white-noise threshold dithering — noisy but shader-friendly and repeatable"
   },
   {
     "displayName": "Posterize dither",
@@ -313,12 +205,6 @@ export const filterCatalog = [
     "filterName": "Color balance",
     "category": "Color",
     "description": "Shift the balance between complementary color channels"
-  },
-  {
-    "displayName": "Color Pop",
-    "filterName": "Color Pop",
-    "category": "Color",
-    "description": "Preserve one hue family while muting the rest toward monochrome"
   },
   {
     "displayName": "Color halftone (RGB)",
@@ -691,12 +577,6 @@ export const filterCatalog = [
     "filterName": "Voronoi",
     "category": "Stylize",
     "description": "Seeded exact Voronoi regions filled with alpha-aware average source colors"
-  },
-  {
-    "displayName": "Watercolor bleed",
-    "filterName": "Watercolor Bleed",
-    "category": "Stylize",
-    "description": "Stylized eight-neighbor pigment diffusion with edge deposition and multiscale paper fibers"
   },
   {
     "displayName": "Woodcut",

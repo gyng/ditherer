@@ -178,4 +178,5 @@ export default defineFilter({
   optionTypes,
   options: defaults,
   defaults,
+  requiresGL: true,
 });

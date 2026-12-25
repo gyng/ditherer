@@ -44,14 +44,14 @@ test("a look can be found by category or search, previewed and used", async ({ p
   await search.fill("Gameboy Screen");
   await item("Gameboy Screen").click();
   await expect(details.getByRole("list", { name: "Filters" }).getByRole("listitem")).toHaveText([
-    "Ordered (Gameboy)",
+    "Ordered",
     "Scanline",
     "Vignette",
   ]);
   await expectDrawn(details.getByRole("img", { name: "Preview of Gameboy Screen" }));
   await details.getByRole("button", { name: "Use look" }).click();
   await expect(looks).toHaveCount(0);
-  await expectSteps(page, ["Ordered (Gameboy)", "Scanline", "Vignette"]);
+  await expectSteps(page, ["Ordered", "Scanline", "Vignette"]);
 });
 
 test("looks can be searched, moved through and used with the keyboard", async ({ page }) => {
@@ -63,7 +63,7 @@ test("looks can be searched, moved through and used with the keyboard", async ({
   await expect(item("Gameboy Screen")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(looks).toHaveCount(0);
-  await expectSteps(page, ["Ordered (Gameboy)", "Scanline", "Vignette"]);
+  await expectSteps(page, ["Ordered", "Scanline", "Vignette"]);
 });
 
 test("a filter can be tried with other settings, favorited and added", async ({ page }) => {

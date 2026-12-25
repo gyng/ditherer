@@ -32,17 +32,8 @@ import pixelsort from "./pixelsort";
 import glitchblob from "./glitchblob";
 import halftone from "./halftone";
 import invert from "./invert";
-import nCandidateDither, {
-  ALGO as NC_ALGO_OPT,
-  COLORSPACE as NC_COLORSPACE,
-} from "./nCandidateDither";
-import ordered, {
-  BAYER_4X4,
-  BAYER_8X8,
-  BLUE_NOISE_64X64,
-  THRESHOLD_POLARITY,
-  WHITE_NOISE_64X64,
-} from "./ordered";
+import nCandidateDither from "./nCandidateDither";
+import ordered from "./ordered";
 import quantize from "./quantize";
 import random from "./random";
 import riemersma from "./riemersma";
@@ -157,7 +148,6 @@ import pixelScatter from "./pixelScatter";
 import stipple from "./stipple";
 import mosaicTile from "./mosaicTile";
 import pencilSketch from "./pencilSketch";
-import watercolorBleed from "./watercolorBleed";
 import popArt from "./popArt";
 import channelMixer from "./channelMixer";
 import ripple from "./ripple";
@@ -231,7 +221,6 @@ import motionPixelate from "./motionPixelate";
 import polarTransform from "./polarTransform";
 import anaglyph from "./anaglyph";
 import hexPixelate from "./hexPixelate";
-import colorPop from "./colorPop";
 import pixelOutline from "./pixelOutline";
 import lumaMatte from "./lumaMatte";
 import stamp from "./stamp";
@@ -419,7 +408,6 @@ export { default as flicker } from "./flicker";
 export { default as polarTransform } from "./polarTransform";
 export { default as anaglyph } from "./anaglyph";
 export { default as hexPixelate } from "./hexPixelate";
-export { default as colorPop } from "./colorPop";
 export { default as pixelOutline } from "./pixelOutline";
 export { default as lumaMatte } from "./lumaMatte";
 export { default as stamp } from "./stamp";
@@ -588,38 +576,10 @@ const catalog = [
   },
   // ── Dithering ──
   {
-    displayName: "Atkinson (Mac)",
+    displayName: "Atkinson",
     filter: atkinson,
     category: "Dithering",
     description: "Classic Mac dithering with 75% error diffusion for a crisp, high-contrast look",
-  },
-  {
-    displayName: "Atkinson (Macintosh II color test)",
-    category: "Dithering",
-    description: "Atkinson dithering with the original Macintosh II 16-color palette",
-    filter: {
-      ...atkinson,
-      options: {
-        palette: {
-          ...palettes.user,
-          options: { colors: THEMES.MAC2 },
-        },
-      },
-    },
-  },
-  {
-    displayName: "Atkinson (Mondrian)",
-    category: "Dithering",
-    description: "Atkinson dithering with Mondrian's 5-color De Stijl palette",
-    filter: {
-      ...atkinson,
-      options: {
-        palette: {
-          ...palettes.user,
-          options: { colors: THEMES.MONDRIAN },
-        },
-      },
-    },
   },
   {
     displayName: "Binarize",
@@ -653,48 +613,6 @@ const catalog = [
     description: "The classic error-diffusion algorithm — balanced quality and speed",
   },
   {
-    displayName: "Floyd-Steinberg (CGA test)",
-    category: "Dithering",
-    description: "Floyd-Steinberg with the 16-color CGA palette",
-    filter: {
-      ...floydSteinberg,
-      options: {
-        palette: {
-          ...palettes.user,
-          options: { colors: THEMES.CGA },
-        },
-      },
-    },
-  },
-  {
-    displayName: "Floyd-Steinberg (Synthwave)",
-    category: "Dithering",
-    description: "Floyd-Steinberg with a neon synthwave/outrun palette",
-    filter: {
-      ...floydSteinberg,
-      options: {
-        palette: {
-          ...palettes.user,
-          options: { colors: THEMES.SYNTHWAVE },
-        },
-      },
-    },
-  },
-  {
-    displayName: "Floyd-Steinberg (Vaporwave test)",
-    category: "Dithering",
-    description: "Floyd-Steinberg with a pastel vaporwave palette",
-    filter: {
-      ...floydSteinberg,
-      options: {
-        palette: {
-          ...palettes.user,
-          options: { colors: THEMES.VAPORWAVE },
-        },
-      },
-    },
-  },
-  {
     displayName: "Jarvis",
     filter: jarvis,
     category: "Dithering",
@@ -708,200 +626,10 @@ const catalog = [
       "Ordered dithering that picks N weighted palette candidates per pixel — reproduces arbitrary palettes far better than a plain Bayer match",
   },
   {
-    displayName: "N-Candidate (Knoll)",
-    category: "Dithering",
-    description:
-      "Thomas Knoll's pattern dither, as used in Photoshop — each candidate compensates for the previous one's error",
-    filter: {
-      ...nCandidateDither,
-      options: { ...nCandidateDither.options, algo: NC_ALGO_OPT.KNOLL },
-    },
-  },
-  {
-    displayName: "N-Candidate (Yliluoma 2)",
-    category: "Dithering",
-    description:
-      "Joel Yliluoma's 2011 algorithm #2 as originally published — fraction sweep with a luma-weighted color difference",
-    filter: {
-      ...nCandidateDither,
-      options: {
-        ...nCandidateDither.options,
-        algo: NC_ALGO_OPT.EMA_SWEEP,
-        lumaWeighted: true,
-      },
-    },
-  },
-  {
-    displayName: "N-Candidate (EMA-Constant)",
-    category: "Dithering",
-    description:
-      "Simplified Yliluoma with a fixed 0.3 mixing factor — lighter dithering, the cheapest of the family",
-    filter: {
-      ...nCandidateDither,
-      options: { ...nCandidateDither.options, algo: NC_ALGO_OPT.EMA_CONSTANT },
-    },
-  },
-  {
-    displayName: "N-Candidate (CGA, luma-weighted)",
-    category: "Dithering",
-    description:
-      "N-candidate dithering to the CGA 16-color palette, desaturated first so the match favors green and bright tones",
-    filter: {
-      ...nCandidateDither,
-      options: {
-        ...nCandidateDither.options,
-        colorspace: NC_COLORSPACE.LIQ,
-        palette: { ...palettes.user, options: { colors: THEMES.CGA } },
-      },
-    },
-  },
-  {
     displayName: "Ordered",
     filter: ordered,
     category: "Dithering",
     description: "Bayer matrix threshold dithering — fast, tiled, no error diffusion",
-  },
-  {
-    displayName: "Ordered (Blue Noise 1-bit)",
-    category: "Dithering",
-    description: "Organic 1-bit ordered dithering with a void-and-cluster blue-noise threshold map",
-    filter: {
-      ...ordered,
-      options: {
-        ...ordered.options,
-        thresholdMap: BLUE_NOISE_64X64,
-        thresholdPolarity: THRESHOLD_POLARITY.SHADOW,
-        palette: { ...palettes.nearest, options: { levels: 2 } },
-      },
-    },
-  },
-  {
-    displayName: "Ordered (Bayer Subject)",
-    category: "Dithering",
-    description:
-      "High-structure 1-bit Bayer dither intended for edges, figures, and foreground emphasis",
-    filter: {
-      ...ordered,
-      options: {
-        ...ordered.options,
-        thresholdMap: BAYER_8X8,
-        thresholdPolarity: THRESHOLD_POLARITY.CLASSIC,
-        palette: { ...palettes.nearest, options: { levels: 2 } },
-      },
-    },
-  },
-  {
-    displayName: "Ordered (Amber CRT)",
-    category: "Dithering",
-    description: "Ordered dithering with 4-shade amber phosphor CRT tones",
-    filter: {
-      ...ordered,
-      options: {
-        ...ordered.options,
-        palette: {
-          ...palettes.user,
-          options: { colors: THEMES.PHOSPHOR_AMBER },
-        },
-      },
-    },
-  },
-  {
-    displayName: "Ordered (Cream Detective)",
-    category: "Dithering",
-    description: "Cream-and-black 1-bit ordered dithering for monochrome mystery-game art",
-    filter: {
-      ...ordered,
-      options: {
-        ...ordered.options,
-        thresholdMap: BLUE_NOISE_64X64,
-        thresholdPolarity: THRESHOLD_POLARITY.SHADOW,
-        palette: {
-          ...palettes.user,
-          options: {
-            colors: [
-              [22, 18, 16, 255],
-              [236, 218, 176, 255],
-            ],
-          },
-        },
-      },
-    },
-  },
-  {
-    displayName: "Ordered (Fallwell Greenboy)",
-    category: "Dithering",
-    description: "Ordered dithering with a muted green Gameboy-style palette",
-    filter: {
-      ...ordered,
-      options: {
-        ...ordered.options,
-        palette: {
-          ...palettes.user,
-          options: { colors: THEMES.FALLWELL_GREENBOY },
-        },
-      },
-    },
-  },
-  {
-    displayName: "Ordered (Gameboy)",
-    category: "Dithering",
-    description: "Ordered dithering with the 4-shade Gameboy green palette",
-    filter: {
-      ...ordered,
-      options: {
-        ...ordered.options,
-        palette: {
-          ...palettes.user,
-          options: { colors: THEMES.GAMEBOY },
-        },
-      },
-    },
-  },
-  {
-    displayName: "Ordered (PICO-8)",
-    category: "Dithering",
-    description: "Ordered dithering with the PICO-8 fantasy console 16-color palette",
-    filter: {
-      ...ordered,
-      options: {
-        ...ordered.options,
-        palette: {
-          ...palettes.user,
-          options: { colors: THEMES.PICO8 },
-        },
-      },
-    },
-  },
-  {
-    displayName: "Ordered (Windows 16-color)",
-    category: "Dithering",
-    description: "4x4 Bayer ordered dithering with the classic Windows 16-color palette",
-    filter: {
-      ...ordered,
-      options: {
-        ...ordered.options,
-        thresholdMap: BAYER_4X4,
-        palette: {
-          ...palettes.user,
-          options: { colors: THEMES.CGA },
-        },
-      },
-    },
-  },
-  {
-    displayName: "Ordered (White Noise 1-bit)",
-    category: "Dithering",
-    description:
-      "Deterministic white-noise threshold dithering — noisy but shader-friendly and repeatable",
-    filter: {
-      ...ordered,
-      options: {
-        ...ordered.options,
-        thresholdMap: WHITE_NOISE_64X64,
-        thresholdPolarity: THRESHOLD_POLARITY.CLASSIC,
-        palette: { ...palettes.nearest, options: { levels: 2 } },
-      },
-    },
   },
   {
     displayName: "Posterize dither",
@@ -1056,12 +784,6 @@ const catalog = [
     filter: colorBalance,
     category: "Color",
     description: "Shift the balance between complementary color channels",
-  },
-  {
-    displayName: "Color Pop",
-    filter: colorPop,
-    category: "Color",
-    description: "Preserve one hue family while muting the rest toward monochrome",
   },
   {
     displayName: "Color halftone (RGB)",
@@ -1461,13 +1183,6 @@ const catalog = [
     filter: voronoi,
     category: "Stylize",
     description: "Seeded exact Voronoi regions filled with alpha-aware average source colors",
-  },
-  {
-    displayName: "Watercolor bleed",
-    filter: watercolorBleed,
-    category: "Stylize",
-    description:
-      "Stylized eight-neighbor pigment diffusion with edge deposition and multiscale paper fibers",
   },
   {
     displayName: "Woodcut",

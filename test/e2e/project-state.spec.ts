@@ -16,33 +16,33 @@ import {
 
 test.setTimeout(60_000);
 
-const AMBER = ["Ordered (Amber CRT)", "Scanline", "Bloom"];
-const GAMEBOY = ["Ordered (Gameboy)", "Scanline", "Vignette"];
+const AMBER = ["Ordered", "Scanline", "Bloom"];
+const GAMEBOY = ["Ordered", "Scanline", "Vignette"];
 
 test("the chain can be edited with the keyboard alone, and edits undone", async ({ page }) => {
   await openApp(page);
   await loadLook(page, "Amber Terminal");
   await expectSteps(page, AMBER);
 
-  await step(page, "Ordered (Amber CRT)").focus();
+  await step(page, "Ordered").focus();
   await page.keyboard.press("ArrowDown");
   await expect(step(page, "Scanline")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(stepSettings(page, "Scanline")).toBeVisible();
 
   await page.keyboard.press("Alt+ArrowDown");
-  await expectSteps(page, ["Ordered (Amber CRT)", "Bloom", "Scanline"]);
+  await expectSteps(page, ["Ordered", "Bloom", "Scanline"]);
   await expect(step(page, "Scanline")).toBeFocused();
   await expect(page.getByText("Scanline moved to 3 of 3.")).toBeAttached();
 
   await page.keyboard.press("Space");
   await expect(stepOff(page, "Scanline")).toBeFocused();
   await page.keyboard.press("Delete");
-  await expectSteps(page, ["Ordered (Amber CRT)", "Bloom"]);
+  await expectSteps(page, ["Ordered", "Bloom"]);
   await expect(step(page, "Bloom")).toBeFocused();
 
   await page.keyboard.press("Control+z");
-  await expectSteps(page, ["Ordered (Amber CRT)", "Bloom", "Scanline"]);
+  await expectSteps(page, ["Ordered", "Bloom", "Scanline"]);
   await expect(stepOff(page, "Scanline")).toBeVisible();
 });
 
@@ -64,7 +64,7 @@ test("chains are saved, survive a reload, load, get replaced and can be deleted"
   await runCommand(page, "Save as a look");
   const save = page.getByRole("dialog", { name: "Save as a look" });
   const name = save.getByRole("textbox", { name: "Name" });
-  await expect(name).toHaveValue("Ordered (Amber CRT) + Scanline + more");
+  await expect(name).toHaveValue("Ordered + Scanline + more");
   await name.fill(" ");
   await expect(save.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
   await name.fill("Mine");

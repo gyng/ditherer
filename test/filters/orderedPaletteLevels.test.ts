@@ -27,9 +27,6 @@ describe("Ordered nearest-palette levels", () => {
     });
 
     expect(renderOrderedGL).toHaveBeenCalledOnce();
-    expect(renderOrderedGL.mock.calls[0][3]).toMatchObject({
-      levels: 16,
-      paletteLevels: 32,
-    });
+    expect(renderOrderedGL.mock.calls[0][3]).toMatchObject({ paletteLevels: 32, colors: null });
   });
 });

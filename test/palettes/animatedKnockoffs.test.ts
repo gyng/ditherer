@@ -17,11 +17,11 @@ describe("Animated Knockoffs theme category", () => {
     });
   });
 
-  it("keeps the imported animated palette families at seven swatches each", () => {
-    const entries = THEME_CATEGORIES["Animated Knockoffs"];
-
-    entries.forEach(({ key }) => {
-      expect(THEMES[key]).toHaveLength(7);
-    });
+  it.each(["Anime", "Animated Knockoffs"])("reaches from shadow to light in %s", (category) => {
+    for (const { key } of THEME_CATEGORIES[category]) {
+      const light = THEMES[key].map(([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b);
+      expect(Math.min(...light), `${key} has no dark color`).toBeLessThan(60);
+      expect(Math.max(...light), `${key} has no light color`).toBeGreaterThan(200);
+    }
   });
 });

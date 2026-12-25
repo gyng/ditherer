@@ -16,7 +16,7 @@ describe("ChainList presets", () => {
   };
 
   it("matches a resolved preset chain by canonical signature", () => {
-    const preset = CHAIN_PRESETS.find((entry) => entry.name === "Motion Compass");
+    const preset = CHAIN_PRESETS.find((entry) => entry.name === "Velocity Field");
     expect(preset).toBeTruthy();
 
     const chain = preset!.filters.map((entry) => {
