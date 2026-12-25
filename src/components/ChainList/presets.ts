@@ -171,7 +171,16 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   {
     name: "PICO-8 Demake",
     desc: "Chunky pixels in the 16 colors of the PICO-8",
-    filters: [f("Pixelate"), f("Ordered", { palette: inColors(THEMES.PICO8) })],
+    filters: [
+      f("Levels", { gamma: 1.15, blackPoint: 10, whitePoint: 235 }),
+      f("Pixelate", { scale: 0.34 }),
+      f("Ordered", {
+        thresholdMap: "BAYER_2X2",
+        thresholdMapScaleX: 3,
+        thresholdMapScaleY: 3,
+        palette: inColors(THEMES.PICO8),
+      }),
+    ],
     category: "Pixels & Dither",
   },
   {
@@ -231,8 +240,17 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   },
   {
     name: "Synthwave Dither",
-    desc: "Neon pink and blue dots with a glow",
-    filters: [f("Floyd-Steinberg", { palette: inColors(THEMES.SYNTHWAVE) }), f("Bloom")],
+    desc: "Dots in hot pink, cyan and midnight blue",
+    filters: [
+      f("Levels", { blackPoint: 15, whitePoint: 235 }),
+      f("Gradient map", {
+        color1: [28, 8, 72],
+        color2: [255, 46, 150],
+        color3: [110, 245, 255],
+        mix: 0.6,
+      }),
+      f("Floyd-Steinberg", { palette: inColors(THEMES.SYNTHWAVE) }),
+    ],
     category: "Pixels & Dither",
   },
   {
@@ -240,6 +258,7 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     desc: "Fine blue-noise dots in deep blue and warm cream",
     filters: [
       f("Grayscale"),
+      f("Levels", { blackPoint: 10, whitePoint: 215, gamma: 1.4 }),
       f("Ordered", { thresholdMap: "BLUE_NOISE_64X64", palette: BLACK_AND_WHITE }),
       f("Duotone", {
         shadowColor: [14, 24, 74],
@@ -259,8 +278,14 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     name: "CGA Adventure",
     desc: "The 16 colors of early PC games in visible dots",
     filters: [
+      f("Levels", { gamma: 1.2 }),
       f("Pixelate", { scale: 0.5 }),
-      f("Floyd-Steinberg", { palette: inColors(THEMES.CGA) }),
+      f("Ordered", {
+        thresholdMap: "BAYER_2X2",
+        thresholdMapScaleX: 2,
+        thresholdMapScaleY: 2,
+        palette: inColors(THEMES.CGA),
+      }),
     ],
     category: "Pixels & Dither",
   },
@@ -284,8 +309,12 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   },
   {
     name: "Steady One-Bit",
-    desc: "Black and white dots that hold still on video",
-    filters: [f("Grayscale"), f("Stable Dither")],
+    desc: "Coarse black and white dots that hold still on video",
+    filters: [
+      f("Grayscale"),
+      f("Levels", { blackPoint: 15, whitePoint: 225, gamma: 1.35 }),
+      f("Stable Dither", { pattern: "BAYER_4X4", scale: 2 }),
+    ],
     category: "Pixels & Dither",
   },
   {
@@ -293,7 +322,7 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     desc: "Organic black-and-white dots with tightened levels",
     filters: [
       f("Grayscale"),
-      f("Levels", { blackPoint: 8, whitePoint: 246 }),
+      f("Levels", { blackPoint: 15, whitePoint: 220, gamma: 1.4 }),
       f("Ordered", { thresholdMap: "BLUE_NOISE_64X64", palette: BLACK_AND_WHITE }),
     ],
     category: "Pixels & Dither",
@@ -316,47 +345,51 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   },
   {
     name: "Obra Hybrid",
-    desc: "A Bayer pattern with traced outlines, as in a one-bit adventure game",
+    desc: "Two tones and a coarse pattern, as in a one-bit adventure game",
     filters: [
+      f("Pixelate", { scale: 0.5 }),
       f("Grayscale"),
-      f("Levels", { blackPoint: 10, whitePoint: 245 }),
-      f("Ordered", { thresholdMap: "BAYER_8X8", palette: BLACK_AND_WHITE }),
-      f("Edge trace", { renderMode: "OVERLAY", overlayMix: 0.5, lineWidth: 1 }),
+      f("Levels", { blackPoint: 20, whitePoint: 200, gamma: 1.5 }),
+      f("Ordered", {
+        thresholdMap: "BAYER_8X8",
+        thresholdMapScaleX: 2,
+        thresholdMapScaleY: 2,
+        palette: BLACK_AND_WHITE,
+      }),
+      f("Duotone", {
+        shadowColor: [51, 51, 25],
+        highlightColor: [229, 255, 255],
+        paperColor: [229, 255, 255],
+      }),
     ],
     category: "Pixels & Dither",
   },
   {
     name: "Median Palette",
     desc: "Reduced to a few colors chosen from the picture",
-    filters: [f("Median Cut"), f("Sharpen")],
+    filters: [f("Median Cut", { levels: 6, colorMode: "LAB", adaptMode: "AVERAGE" })],
     category: "Pixels & Dither",
   },
   {
     name: "Pixel Art",
-    desc: "Chunky pixels quantized to limited colors then upscaled crisp",
-    filters: [f("Pixelate"), f("Quantize (No dithering)"), f("Pixel art upscale")],
-    category: "Pixels & Dither",
-  },
-  {
-    name: "ASCII Art",
-    desc: "The picture typed out in colored letters",
+    desc: "Chunky pixels in sixteen colors taken from the picture",
     filters: [
-      f("Brightness/Contrast", { brightness: 30, contrast: 20 }),
-      f("ASCII", { cellSize: 6, textDensity: 1.6 }),
-      f("Bloom", { threshold: 40, strength: 1.2, radius: 3 }),
+      f("Levels", { blackPoint: 12, whitePoint: 235 }),
+      f("Pixelate", { scale: 0.25 }),
+      f("K-means", { k: 16 }),
     ],
     category: "Pixels & Dither",
   },
   {
     name: "Hex World",
-    desc: "Six-sided pixels with a soft glow",
-    filters: [f("Hex pixelate"), f("Bloom")],
+    desc: "Six-sided pixels, small enough to keep the picture",
+    filters: [f("Hex pixelate", { cellSize: 8 }), f("Bloom", { threshold: 200, strength: 0.4 })],
     category: "Pixels & Dither",
   },
   {
     name: "Triangle World",
-    desc: "Faceted triangular cells with crisp low-poly structure",
-    filters: [f("Triangle pixelate"), f("Sharpen")],
+    desc: "The picture cut into small triangles",
+    filters: [f("Triangle pixelate", { cellSize: 9 }), f("Sharpen", { strength: 0.7 })],
     category: "Pixels & Dither",
   },
   {
@@ -368,7 +401,11 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   {
     name: "Zine Page",
     desc: "Two ink colors, slipped plates and paper grain",
-    filters: [f("Risograph", { misregX: 6, misregY: 3, grain: 0.4 }), f("Paper Texture")],
+    filters: [
+      f("Levels", { gamma: 1.15 }),
+      f("Risograph", { misregX: 3, misregY: 2, grain: 0.4, threshold: 120 }),
+      f("Paper Texture", { strength: 0.4 }),
+    ],
     category: "Print & Ink",
   },
   {
@@ -394,14 +431,22 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   },
   {
     name: "Pop Art",
-    desc: "Warhol-style Ben-Day dots with flat posterized colors and glow",
-    filters: [f("Pop art"), f("Posterize", { levels: 2 }), f("Bloom")],
+    desc: "Ben-Day dots, loud colors and thick ink lines",
+    filters: [
+      f("Pop art", { dotSize: 4, levels: 3, saturationBoost: 2.4 }),
+      f("Anime Ink Lines", { colorTrace: 0, overlayMix: 1 }),
+    ],
     category: "Print & Ink",
   },
   {
     name: "Duotone Poster",
-    desc: "Flat steps from dark plum to coral and paper",
-    filters: [f("Grayscale"), f("Posterize", { levels: 4 }), f("Duotone")],
+    desc: "Flat steps from violet through coral to cream",
+    filters: [
+      f("Grayscale"),
+      f("CLAHE", { clipLimit: 2 }),
+      f("Posterize", { levels: 5 }),
+      f("Gradient map", { color1: [38, 14, 66], color2: [255, 84, 84], color3: [255, 236, 200] }),
+    ],
     category: "Print & Ink",
   },
   {
@@ -414,8 +459,15 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     name: "Street Corner",
     desc: "Stencils on a brick wall, years ago",
     filters: [
-      f("Stencil Spray", { wall: "BRICK", light: 0.68, second: [40, 110, 170], drips: 0.6 }),
-      f("Film grain"),
+      f("Stencil Spray", {
+        wall: "BRICK",
+        light: 0.55,
+        dark: 0.36,
+        second: [40, 110, 170],
+        drips: 0.3,
+        cut: 2,
+      }),
+      f("Film grain", { amount: 0.15 }),
     ],
     category: "Print & Ink",
   },
@@ -424,36 +476,55 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     desc: "Black-and-white newspaper with coarse halftone dots",
     filters: [
       f("Grayscale"),
-      f("Levels", { blackPoint: 20, whitePoint: 215 }),
-      f("Newspaper", { dotSize: 3 }),
+      f("CLAHE", { clipLimit: 2 }),
+      f("Levels", { gamma: 1.35, whitePoint: 235 }),
+      f("Ordered", { thresholdMap: "PATTERN_5X5", palette: BLACK_AND_WHITE }),
+      f("Duotone", {
+        shadowColor: [42, 38, 36],
+        highlightColor: [236, 228, 206],
+        paperColor: [236, 228, 206],
+      }),
     ],
     category: "Print & Ink",
   },
   {
     name: "Midnight Halftone",
     desc: "Neon dots on black with a soft glow",
-    filters: [f("Halftone", { size: 5 }), f("Bloom", { threshold: 110, strength: 0.8, radius: 8 })],
+    filters: [
+      f("Levels", { blackPoint: 20, whitePoint: 220 }),
+      f("Halftone", { size: 5, offset: 0.15 }),
+      f("Bloom", { threshold: 160, strength: 0.5, radius: 3 }),
+    ],
     category: "Print & Ink",
   },
   {
     name: "Misprint",
-    desc: "Silkscreen poster layers drift slightly out of register over warm paper",
+    desc: "Flat colors whose plates have slipped, on rough paper",
     filters: [
-      f("Screen Print / Misregistration", { screenFrequency: 90, offset: 5 }),
-      f("Film grain", { amount: 0.08 }),
+      f("K-means", { k: 7 }),
+      f("Chromatic aberration", { radial: false, strength: 4, angle: 25 }),
+      f("Paper Texture", { strength: 0.6 }),
     ],
     category: "Print & Ink",
   },
   {
     name: "Copper Plate",
     desc: "Rich blacks and soft light, printed from a scraped plate",
-    filters: [f("Mezzotint"), f("Paper Texture", { strength: 0.6 })],
+    filters: [
+      f("CLAHE", { clipLimit: 2 }),
+      f("Mezzotint", { dotSize: 1, burnish: 1.3 }),
+      f("Paper Texture", { strength: 0.25 }),
+    ],
     category: "Print & Ink",
   },
   {
     name: "Currency Engraving",
-    desc: "Fine parallel lines on aged paper — banknote illustration style",
-    filters: [f("Engraving"), f("Sharpen"), f("Sepia")],
+    desc: "Fine green lines, as on a banknote",
+    filters: [
+      f("CLAHE", { clipLimit: 2 }),
+      f("Levels", { blackPoint: 15, whitePoint: 215, gamma: 1.25 }),
+      f("Engraving", { lineSpacing: 3, inkColor: [24, 62, 50], paperColor: [238, 236, 214] }),
+    ],
     category: "Print & Ink",
   },
   {
@@ -468,18 +539,22 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   },
   {
     name: "Classical Hatching",
-    desc: "Ink hatching that follows the shapes, on old paper",
+    desc: "Hatched by hand on old parchment",
     filters: [
-      f("Bilateral blur"),
-      f("Flow Crosshatch", { spacing: 4, thickness: 1.1, t1: 0.62, t2: 0.32 }),
-      f("Sepia", { intensity: 0.4 }),
+      f("Pencil sketch"),
+      f("Sepia", { intensity: 0.7 }),
+      f("Paper Texture", { type: "PARCHMENT", strength: 0.5 }),
     ],
     category: "Print & Ink",
   },
   {
     name: "Ink Flow Study",
-    desc: "Flow-aligned crosshatch ink strokes over the source colour",
-    filters: [f("Flow Crosshatch", { preserveColor: true, spacing: 5 })],
+    desc: "Colors with ink hatching in the shadows",
+    filters: [
+      f("Bilateral blur"),
+      f("Flow Crosshatch", { preserveColor: true, spacing: 4, thickness: 0.8, t1: 0.4, t2: 0.22 }),
+      f("Paper Texture", { strength: 0.3 }),
+    ],
     category: "Print & Ink",
   },
   {
@@ -491,13 +566,16 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   {
     name: "Cyanotype",
     desc: "A sun print in Prussian blue on grainy paper",
-    filters: [f("Cyanotype"), f("Film grain")],
+    filters: [
+      f("Levels", { gamma: 1.35, whitePoint: 225 }),
+      f("Cyanotype", { contrast: 1.6, wash: 0.5 }),
+    ],
     category: "Print & Ink",
   },
   {
     name: "Blueprint",
     desc: "White lines on deep blue paper",
-    filters: [f("Line art"), f("Cyanotype", { invert: true, contrast: 1.8 })],
+    filters: [f("Line art", { sigma: 0.5, k: 3 }), f("Cyanotype", { invert: true, contrast: 1.8 })],
     category: "Print & Ink",
   },
   {
@@ -512,8 +590,11 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   },
   {
     name: "Photocopier",
-    desc: "High-contrast office copier with speckle and generation loss",
-    filters: [f("Photocopier"), f("Film grain")],
+    desc: "A copy of a copy: harsh, speckled and worn",
+    filters: [
+      f("CLAHE", { clipLimit: 2 }),
+      f("Photocopier", { contrast: 2.4, edgeDarken: 0.7, speckle: 0.25, generationLoss: 0.6 }),
+    ],
     category: "Print & Ink",
   },
   {
@@ -525,17 +606,32 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   {
     name: "Receipt Printer",
     desc: "Narrow thermal receipt — low-res dots with ink fade",
-    filters: [f("Thermal printer"), f("Film grain")],
+    filters: [
+      f("CLAHE", { clipLimit: 2 }),
+      f("Thermal printer", { resolution: 300, fadeGradient: 0.15, dotDensity: 0.9 }),
+      f("Paper Texture", { strength: 0.2 }),
+    ],
     category: "Print & Ink",
   },
   {
     name: "Dot Matrix Printer",
-    desc: "Dots of an office printer on warm paper",
+    desc: "Violet dots of an office printer, line by line",
     filters: [
       f("Grayscale"),
-      f("CLAHE"),
-      f("Levels", { blackPoint: 40, whitePoint: 200 }),
-      f("Dot matrix", { dotSize: 2, spacing: 1, inkDensity: 1 }),
+      f("CLAHE", { clipLimit: 2 }),
+      f("Levels", { gamma: 1.2 }),
+      f("Ordered", {
+        thresholdMap: "BAYER_4X4",
+        thresholdMapScaleX: 2,
+        thresholdMapScaleY: 2,
+        palette: BLACK_AND_WHITE,
+      }),
+      f("Duotone", {
+        shadowColor: [52, 48, 92],
+        highlightColor: [240, 235, 220],
+        paperColor: [240, 235, 220],
+      }),
+      f("Scanline"),
     ],
     category: "Print & Ink",
   },
@@ -584,13 +680,19 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   {
     name: "Villa Wall",
     desc: "Buried for two thousand years",
-    filters: [f("Fresco", { flaking: 0.5, cracks: 0.7 })],
+    filters: [
+      f("Levels", { blackPoint: 15, whitePoint: 230 }),
+      f("Fresco", { flaking: 0.28, cracks: 0.5, fading: 0.45 }),
+    ],
     category: "Paint & Craft",
   },
   {
     name: "Paris, 1911",
     desc: "The cafe table from every side",
-    filters: [f("Cubist", { planes: 14, earth: 0.85, shading: 0.75 })],
+    filters: [
+      f("CLAHE", { clipLimit: 2 }),
+      f("Cubist", { planes: 10, shift: 0.3, earth: 0.75, shading: 0.6 }),
+    ],
     category: "Paint & Craft",
   },
   {
@@ -610,20 +712,31 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   },
   {
     name: "Mosaic",
-    desc: "Irregular tile grid with grout lines — ancient mosaic look",
-    filters: [f("Mosaic tile"), f("Sharpen"), f("Vignette")],
+    desc: "Small stone tiles with grout between them",
+    filters: [
+      f("Mosaic tile", { tileSize: 7, groutWidth: 1, jitter: 0.6, groutColor: [92, 84, 74] }),
+      f("Sharpen", { strength: 0.5 }),
+    ],
     category: "Paint & Craft",
   },
   {
     name: "Crystal Poster",
-    desc: "Broad crystalized planes with dark seams and a polished poster finish",
-    filters: [f("Facet / Crystalize Grid"), f("Bloom")],
+    desc: "Broken into small, polished crystals",
+    filters: [
+      f("Facet / Crystalize Grid", { facetSize: 8, jitter: 0.9, seamWidth: 0 }),
+      f("Color balance", { shadowB: 15 }),
+      f("Bloom", { threshold: 200, strength: 0.3 }),
+    ],
     category: "Paint & Craft",
   },
   {
     name: "Embroidery Hoop",
-    desc: "Threaded X-stitches on warm fabric with a handmade feel",
-    filters: [f("Cross-stitch", { stitchSize: 6, gapBetween: 0 }), f("Vignette")],
+    desc: "Cross-stitches on dark cloth",
+    filters: [
+      f("Levels", { gamma: 1.4 }),
+      f("Cross-stitch", { stitchSize: 6, gapBetween: 0, fabricColor: [60, 46, 50] }),
+      f("Levels", { whitePoint: 215 }),
+    ],
     category: "Paint & Craft",
   },
   {
@@ -672,11 +785,12 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   },
   {
     name: "Golden Hour Anime",
-    desc: "The walk home: orange light and plum shadows",
+    desc: "The walk home in warm, low light",
     filters: [
-      f("Anime Tone Bands", { palette: inColors(THEMES.ANIME_GOLDEN_HOUR) }),
+      f("Anime Tone Bands"),
+      f("Anime Color Grade", { look: "GOLDEN_HOUR" }),
       f("Anime Ink Lines"),
-      f("Bloom", { strength: 0.2 }),
+      f("Bloom", { strength: 0.3 }),
     ],
     category: "Anime & Manga",
   },
@@ -693,11 +807,20 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   },
   {
     name: "Neon City Anime",
-    desc: "Night in ink violet, hot pink and cyan, with glowing lights",
+    desc: "Night in violet and hot pink, with glowing lights",
     filters: [
-      f("Anime Tone Bands", { palette: inColors(THEMES.ANIME_NEON_CITY) }),
+      f("Anime Tone Bands"),
+      f("Anime Color Grade", { look: "NEON_NIGHT", vibrance: 1.4, mix: 1 }),
+      f("Color balance", {
+        shadowB: 40,
+        shadowR: 10,
+        midtoneR: 20,
+        midtoneG: -25,
+        midtoneB: 30,
+        highlightB: 20,
+      }),
       f("Anime Ink Lines", { colorTrace: 0 }),
-      f("Bloom", { strength: 0.35 }),
+      f("Bloom", { strength: 0.5, threshold: 160 }),
     ],
     category: "Anime & Manga",
   },
@@ -706,10 +829,9 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     desc: "Glowing signs and flat blocks of color on a dark street",
     filters: [
       f("Anime Tone Bands", { edgeSoftness: 0.02 }),
-      f("Levels", { gamma: 0.5 }),
+      f("Levels", { gamma: 0.8 }),
       f("Anime Color Grade", { look: "NEON_NIGHT" }),
-      f("Bloom", { threshold: 110, strength: 1.4, radius: 14 }),
-      f("Chromatic aberration", { strength: 3 }),
+      f("Bloom", { threshold: 120, strength: 1, radius: 12 }),
     ],
     category: "Anime & Manga",
   },
@@ -728,9 +850,9 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     desc: "Ink lines and screen tone in black and white",
     filters: [
       f("Grayscale"),
-      f("Levels", { whitePoint: 170 }),
-      f("Anime Tone Bands", { colorSeparation: 0, shadowSteps: 2, highlightSteps: 2 }),
-      f("Ordered", { thresholdMap: "BAYER_8X8", palette: BLACK_AND_WHITE }),
+      f("CLAHE", { clipLimit: 2 }),
+      f("Levels", { whitePoint: 175, gamma: 1.6 }),
+      f("Ordered", { thresholdMap: "BAYER_4X4", palette: BLACK_AND_WHITE }),
       f("Anime Ink Lines", { colorTrace: 0, overlayMix: 1 }),
     ],
     category: "Anime & Manga",
@@ -752,14 +874,23 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   // available as a single-filter option inside the LUT filter itself.
   {
     name: "CineStill 800T",
-    desc: "Tungsten-balanced CineStill with signature pink halation around highlights",
-    filters: [f("LUT", { preset: "CINESTILL_800T" }), f("Halation"), f("Film grain")],
+    desc: "Cool night film with a red glow around lights",
+    filters: [
+      f("LUT", { preset: "CINESTILL_800T" }),
+      f("Color balance", { shadowB: 18, shadowG: 6, midtoneR: -8, midtoneB: 8 }),
+      f("Halation", { threshold: 190, strength: 1.1, radius: 14 }),
+      f("Film grain", { amount: 0.18 }),
+    ],
     category: "Film & Photo",
   },
   {
     name: "Kodak Portra",
-    desc: "Portra 400 skin-tone friendly — muted saturation, warm lift, subtle grain",
-    filters: [f("LUT", { preset: "PORTRA" }), f("Film grain")],
+    desc: "Soft, warm portrait film with fine grain",
+    filters: [
+      f("LUT", { preset: "PORTRA" }),
+      f("Levels", { gamma: 1.12, blackPoint: 6, whitePoint: 240 }),
+      f("Film grain", { amount: 0.15 }),
+    ],
     category: "Film & Photo",
   },
   {
@@ -782,8 +913,13 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   },
   {
     name: "Blade Runner 2049",
-    desc: "Amber noir with bloom and halation — Deakins' Blade Runner 2049 palette",
-    filters: [f("LUT", { preset: "AMBER_NOIR" }), f("Bloom"), f("Halation")],
+    desc: "Deep black and amber haze",
+    filters: [
+      f("Levels", { blackPoint: 18, whitePoint: 225 }),
+      f("LUT", { preset: "AMBER_NOIR" }),
+      f("Color balance", { highlightR: 25, highlightG: 5, shadowB: -15 }),
+      f("Halation", { threshold: 180, strength: 0.7 }),
+    ],
     category: "Film & Photo",
   },
   {
@@ -801,19 +937,32 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   {
     name: "Polaroid",
     desc: "Instant film look with faded edges and subtle grain",
-    filters: [f("Polaroid"), f("Vignette"), f("Film grain")],
+    filters: [
+      f("Levels", { gamma: 1.25 }),
+      f("Polaroid", { vignette: 0.2, warmth: 0.35 }),
+      f("Film grain", { amount: 0.12 }),
+    ],
     category: "Film & Photo",
   },
   {
     name: "Daguerreotype",
     desc: "1839 silver-plate photography with soft vignette and grain",
-    filters: [f("Daguerreotype"), f("Vignette"), f("Film grain")],
+    filters: [
+      f("CLAHE", { clipLimit: 2 }),
+      f("Daguerreotype", { plateAge: 0.3, gilding: 0.8 }),
+      f("Vignette", { strength: 0.45 }),
+    ],
     category: "Film & Photo",
   },
   {
     name: "Infrared Film",
-    desc: "False-color IR — white foliage, dark skies, pink cast",
-    filters: [f("Infrared photography"), f("Color balance"), f("Film grain")],
+    desc: "The world in pinks and deep blue, as on infrared film",
+    filters: [
+      f("Grayscale"),
+      f("CLAHE", { clipLimit: 3 }),
+      f("Gradient map", { color1: [20, 40, 70], color2: [226, 64, 120], color3: [255, 240, 236] }),
+      f("Film grain", { amount: 0.15 }),
+    ],
     category: "Film & Photo",
   },
   {
@@ -824,8 +973,12 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   },
   {
     name: "Film Projector",
-    desc: "Flickering 8mm home movie with gate weave and sprocket burns",
-    filters: [f("Projection film"), f("Film grain"), f("Vignette"), f("Light leak")],
+    desc: "An old reel with scratches, dust and a dark edge",
+    filters: [
+      f("Projection film", { dustAmount: 0.5, scratchAmount: 0.5, warmth: 0.5 }),
+      f("Film grain", { amount: 0.15 }),
+      f("Vignette", { strength: 0.6, radius: 0.75 }),
+    ],
     category: "Film & Photo",
   },
   {
@@ -835,21 +988,23 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     category: "Film & Photo",
   },
   {
-    name: "Double Exposure",
-    desc: "Classic film double exposure with bloom and tonal control",
-    filters: [f("Blend"), f("Bloom"), f("Levels")],
-    category: "Film & Photo",
-  },
-  {
     name: "Dream Sequence",
-    desc: "Soft vaseline-lens glow with warm light bleed — flashback cinema",
-    filters: [f("Gaussian blur"), f("Bloom"), f("Light leak"), f("Sepia")],
+    desc: "A soft, warm glow, as in a flashback",
+    filters: [
+      f("Bloom", { threshold: 90, strength: 0.9, radius: 16 }),
+      f("Gaussian blur", { sigma: 0.9 }),
+      f("Light leak", { intensity: 0.35 }),
+      f("Sepia", { intensity: 0.35 }),
+    ],
     category: "Film & Photo",
   },
   {
     name: "Miniature World",
     desc: "Fake tilt-shift diorama — selective focus makes scenes look tiny",
-    filters: [f("Tilt shift"), f("Bloom"), f("Vignette"), f("Levels")],
+    filters: [
+      f("Levels", { blackPoint: 10, whitePoint: 235 }),
+      f("Tilt shift", { focusWidth: 0.2, blurAmount: 6, saturationBoost: 0.45 }),
+    ],
     category: "Film & Photo",
   },
   {
@@ -863,8 +1018,12 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   },
   {
     name: "HDR Tone Map",
-    desc: "Aggressive local contrast with dodged highlights and burned shadows",
-    filters: [f("CLAHE"), f("Levels"), f("Dodge / Burn"), f("Sharpen")],
+    desc: "Strong local contrast that brings out every detail",
+    filters: [
+      f("CLAHE", { clipLimit: 2.5 }),
+      f("Dodge / Burn", { strength: 0.25 }),
+      f("Sharpen", { strength: 0.7 }),
+    ],
     category: "Film & Photo",
   },
   {
@@ -955,8 +1114,13 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   },
   {
     name: "Neon",
-    desc: "Glowing edge outlines on dark background with color fringe",
-    filters: [f("Invert"), f("Edge glow"), f("Bloom"), f("Chromatic aberration")],
+    desc: "Pink neon tubes along every edge",
+    filters: [
+      f("Bilateral blur"),
+      f("Edge glow", { threshold: 40, edgeColor: [255, 40, 160], backgroundColor: [10, 4, 28] }),
+      f("Bloom", { threshold: 80, strength: 1.2, radius: 8 }),
+      f("Chromatic aberration", { strength: 5 }),
+    ],
     category: "Light & Depth",
   },
   {
@@ -1022,19 +1186,26 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   {
     name: "Block World",
     desc: "The picture as hills of blocks, as high as things are near",
-    filters: [f("Voxel Landscape", { surface: "SHAPE" })],
+    filters: [
+      f("Voxel Landscape", { surface: "SHAPE", cellSize: 6, pitch: 58, yaw: 18, fog: 0.1 }),
+    ],
     category: "Light & Depth",
   },
   {
     name: "Embossed Metal",
-    desc: "Raised relief surface — metallic highlight and shadow from edges",
-    filters: [f("Emboss"), f("Levels"), f("Sharpen")],
+    desc: "Pressed into a sheet of copper",
+    filters: [
+      f("Gaussian blur", { sigma: 0.8 }),
+      f("Emboss", { strength: 1.1 }),
+      f("Grayscale"),
+      f("Gradient map", { color1: [26, 22, 20], color2: [166, 112, 66], color3: [255, 232, 196] }),
+    ],
     category: "Light & Depth",
   },
   {
     name: "Depth Scan",
     desc: "Near glows yellow and far sinks into blue, on a worn monitor",
-    filters: [f("Depth Map", { show: "HEAT" }), f("Scanline")],
+    filters: [f("Depth Map", { show: "HEAT", detail: 0.35 }), f("Scanline")],
     category: "Light & Depth",
   },
   {
@@ -1069,36 +1240,13 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     name: "Arcade 240p",
     desc: "The fat, glowing lines of an arcade monitor",
     filters: [
+      f("Levels", { gamma: 1.2 }),
       f("CRT emulation", {
         tubeProfile: "ARCADE_240P",
-        strength: 0.52,
-        beamMinWidth: 0.16,
-        beamMaxWidth: 0.4,
+        strength: 0.6,
+        visibleScanlines: 140,
+        brightness: 8,
       }),
-    ],
-    category: "Screens & Cameras",
-  },
-  {
-    name: "Broadcast CRT",
-    desc: "A studio monitor, sharp and slightly curved",
-    filters: [
-      f("CRT emulation", {
-        tubeProfile: "BROADCAST",
-        strength: 0.3,
-        misconvergence: 0.1,
-        bloomStrength: 0.14,
-      }),
-      f("Phosphor decay", { profile: "P22_COLOR", refreshRate: 60 }),
-    ],
-    category: "Screens & Cameras",
-  },
-  {
-    name: "Degauss Ritual",
-    desc: "The tube wobbles, clears and glows on",
-    filters: [
-      f("CRT Degauss"),
-      f("CRT emulation", { tubeProfile: "CONSUMER_525" }),
-      f("Phosphor decay", { profile: "LONG_PERSISTENCE" }),
     ],
     category: "Screens & Cameras",
   },
@@ -1115,17 +1263,12 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   },
   {
     name: "Screen Photograph",
-    desc: "A phone picture of a screen, with its rainbow bands",
+    desc: "A phone picture of a monitor, bluish and slightly bent",
     filters: [
-      f("Moiré / Aliasing", {
-        pattern: "SCREEN",
-        cellSize: 4,
-        angle: 8,
-        strength: 0.4,
-        chroma: 0.5,
-      }),
-      f("Bayer Sensor", { method: "BILINEAR", colorBleed: 0.5 }),
+      f("CRT emulation", { tubeProfile: "APERTURE_GRILLE", strength: 0.4 }),
       f("Lens distortion", { k1: 0.12 }),
+      f("Color balance", { midtoneB: 16, midtoneR: -6 }),
+      f("Bloom", { threshold: 170, strength: 0.5 }),
       f("Vignette"),
     ],
     category: "Screens & Cameras",
@@ -1133,13 +1276,21 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   {
     name: "Stadium Screen",
     desc: "A video wall seen from the stands",
-    filters: [f("LED Wall", { pitch: 6.1, moire: 0.35, angle: 5 }), f("Bloom")],
+    filters: [
+      f("Levels", { gamma: 1.25 }),
+      f("LED Wall", { pitch: 4, moire: 0.15, angle: 2 }),
+      f("Bloom", { strength: 1 }),
+    ],
     category: "Screens & Cameras",
   },
   {
     name: "Departures Hall",
-    desc: "A split-flap board behind glass",
-    filters: [f("Split-Flap Board", { flaps: "LETTERS", size: 10 }), f("Bloom")],
+    desc: "A split-flap board that turns up the picture's colors",
+    filters: [
+      f("CLAHE", { clipLimit: 3 }),
+      f("Levels", { blackPoint: 40, whitePoint: 220 }),
+      f("Split-Flap Board", { flaps: "COLORS", size: 7 }),
+    ],
     category: "Screens & Cameras",
   },
   {
@@ -1198,18 +1349,19 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     name: "Security Camera",
     desc: "A gray, grainy feed that wobbles as things move",
     filters: [
-      f("Rolling Shutter", { readout: 0.7, skew: 6, wobble: 1 }),
       f("Grayscale"),
-      f("Scanline"),
+      f("CLAHE", { clipLimit: 2 }),
+      f("Rolling Shutter", { readout: 0.7, skew: 6, wobble: 1 }),
+      f("Scanline", { visibleScanlines: 140 }),
       f("Film grain", { amount: 0.3 }),
-      f("Vignette"),
+      f("Color balance", { midtoneG: 10, midtoneB: 6 }),
     ],
     category: "Screens & Cameras",
   },
   {
     name: "Surveillance",
     desc: "Night vision through a round lens",
-    filters: [f("Grayscale"), f("Night vision"), f("Scanline"), f("JPEG artifact")],
+    filters: [f("Night vision", { gain: 1.6, vignette: 0.45 }), f("Scanline", { mode: "DARKEN" })],
     category: "Screens & Cameras",
   },
   {
@@ -1240,12 +1392,7 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   {
     name: "Lenticular Card",
     desc: "A shimmering card that shifts as you tilt it",
-    filters: [
-      f("Lenticular"),
-      f("Moiré / Aliasing", { pattern: "SCREEN", cellSize: 3, strength: 0.22, chroma: 0.45 }),
-      f("Scanline"),
-      f("Bloom"),
-    ],
+    filters: [f("Lenticular", { stripWidth: 12 }), f("Bloom", { threshold: 190, strength: 0.4 })],
     category: "Screens & Cameras",
   },
   {
@@ -1296,13 +1443,11 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   },
   {
     name: "Bit Rot",
-    desc: "Severe digital decay — crushed bits, channel corruption, scattered pixels, heavy compression",
+    desc: "Few colors, broken blocks and stray pixels",
     filters: [
-      f("Bit crush"),
-      f("Channel separation"),
-      f("Pixel scatter"),
-      f("JPEG artifact"),
-      f("JPEG artifact"),
+      f("Bit crush", { bits: 3 }),
+      f("Pixel scatter", { spread: 8, density: 0.4 }),
+      f("JPEG artifact", { qualityLuma: 10, corruptBurstChance: 0.4 }),
     ],
     category: "Glitch",
   },
@@ -1332,7 +1477,11 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   {
     name: "VHS Pause",
     desc: "Frozen VHS frame — tracking errors, torn fields, and static snow",
-    filters: [f("VHS / NTSC"), f("Interlace tear"), f("Analog static")],
+    filters: [
+      f("VHS / NTSC"),
+      f("Interlace tear", { tearOffset: 30 }),
+      f("Analog static", { noiseAmount: 0.14 }),
+    ],
     category: "Glitch",
   },
   {
@@ -1353,8 +1502,17 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   },
   {
     name: "Ghost Self-Portrait",
-    desc: "A faint double drifts away from the picture",
-    filters: [f("FFT Dephase", { amount: 0.6 }), f("After-image"), f("Bloom")],
+    desc: "A pale, haunted print with light leaking in",
+    filters: [
+      f("FFT Dephase", { amount: 0.35 }),
+      f("Levels", { gamma: 1.1 }),
+      f("Gradient map", {
+        color1: [8, 14, 30],
+        color2: [90, 130, 160],
+        color3: [240, 250, 255],
+        mix: 0.7,
+      }),
+    ],
     category: "Glitch",
   },
   {
@@ -1377,28 +1535,21 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     filters: [
       f("Refractive Glass", {
         surface: "LUMINANCE",
-        refraction: 18,
+        refraction: 14,
+        relief: 0.8,
+        roughness: 0,
         dispersion: 0.5,
-        highlight: 0.35,
+        highlight: 0.3,
       }),
-      f("Chromatic aberration", { strength: 2 }),
-      f("Bloom"),
     ],
     category: "Glass & Warp",
   },
   {
     name: "Bathroom Window",
     desc: "Ribbed glass with drops on it",
-    filters: [f("Fluted Glass", { width: 28, frost: 0.4 }), f("Rain on Glass")],
-    category: "Glass & Warp",
-  },
-  {
-    name: "Frosted Dock Print",
-    desc: "A pane of frosted glass over a one-bit dither",
     filters: [
-      f("Grayscale"),
-      f("Atkinson", { palette: BLACK_AND_WHITE }),
-      f("Liquid Glass", { shape: "DOCK", frost: 0.5, size: 1 }),
+      f("Fluted Glass", { width: 22, frost: 0.15 }),
+      f("Rain on Glass", { amount: 0.4, blur: 2 }),
     ],
     category: "Glass & Warp",
   },
@@ -1415,15 +1566,17 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     name: "Underwater",
     desc: "Seen through moving water",
     filters: [
-      f("Wake turbulence"),
-      f("Refractive Glass", {
-        surface: "FROSTED",
-        refraction: 7,
-        roughness: 0.28,
-        dispersion: 0.18,
+      f("Ripple", { amplitude: 4, wavelength: 60 }),
+      f("Color balance", {
+        midtoneR: -40,
+        midtoneG: 10,
+        midtoneB: 22,
+        shadowR: -20,
+        shadowB: 12,
+        highlightR: -30,
       }),
-      f("Chromatic aberration"),
-      f("Bloom"),
+      f("Caustics", { intensity: 0.15, scale: 22, tint: [170, 240, 255] }),
+      f("Bloom", { strength: 0.3 }),
     ],
     category: "Glass & Warp",
   },
@@ -1436,45 +1589,7 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   {
     name: "Droste Spiral",
     desc: "The picture winds into itself without end",
-    filters: [f("Droste spiral", { twist: 0.35 }), f("Bloom")],
-    category: "Glass & Warp",
-  },
-  {
-    name: "Tunnel Wrap",
-    desc: "Wrap the image into a circular tunnel and add a subtle glow",
-    filters: [f("Polar transform"), f("Bloom")],
-    category: "Glass & Warp",
-  },
-  {
-    name: "Vinyl Record",
-    desc: "The picture pressed into the grooves of a record",
-    filters: [
-      f("Grayscale"),
-      f("Engraving", {
-        lineSpacing: 2,
-        angle: 0,
-        inkColor: [235, 235, 240],
-        paperColor: [8, 8, 10],
-      }),
-      f("Polar transform", {
-        mode: "RECT_TO_POLAR",
-        centerX: 0.5,
-        centerY: 0.5,
-        angle: 0,
-        interpolation: "BILINEAR",
-      }),
-      f("Rotate", {
-        angle: 0,
-        spinPerFrame: 2,
-        animSpeed: 15,
-      }),
-      f("Vignette", {
-        strength: 0.95,
-        radius: 0.78,
-        softness: 0.16,
-        shape: "CIRCLE",
-      }),
-    ],
+    filters: [f("Droste spiral", { twist: 1, rInner: 30, rOuter: 240 })],
     category: "Glass & Warp",
   },
   {
@@ -1485,8 +1600,11 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   },
   {
     name: "Funhouse Mirror",
-    desc: "Carnival mirror — bulging center with barrel edges and asymmetric stretch",
-    filters: [f("Spherize"), f("Lens distortion"), f("Stretch")],
+    desc: "The bulge and wobble of a carnival mirror",
+    filters: [
+      f("Spherize", { strength: 0.8, centerY: 0.35, radius: 0.7 }),
+      f("Ripple", { amplitude: 14, wavelength: 100, centerY: 0 }),
+    ],
     category: "Glass & Warp",
   },
   {
@@ -1503,8 +1621,8 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   },
   {
     name: "Melt",
-    desc: "Organic pixel melting — warped, smeared, and dripping by luminance",
-    filters: [f("Liquify"), f("Smudge"), f("Pixel drift")],
+    desc: "The picture runs down in long drips",
+    filters: [f("Liquify", { strength: 90 }), f("Pixelsort", {})],
     category: "Glass & Warp",
   },
   {
@@ -1527,30 +1645,49 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   },
   {
     name: "Motion Neon",
-    desc: "Neon-traced motion outlines with chromatic splitting",
-    filters: [f("Temporal Edge"), f("Bloom"), f("Chromatic aberration")],
+    desc: "Movement leaves glowing pink trails on black",
+    filters: [
+      f("Temporal Edge", { threshold: 25, sensitivity: 3, decayRate: 0.15 }),
+      f("Gradient map", { color1: [6, 2, 24], color2: [255, 30, 150], color3: [150, 250, 255] }),
+      f("Bloom", { threshold: 80, strength: 1 }),
+    ],
     category: "Motion",
   },
   {
     name: "Resonator",
-    desc: "Colored echoes that light up with movement",
+    desc: "Moving things glow and leave colored echoes in the dark",
     filters: [
-      f("Echo Combiner"),
-      f("Bloom", { threshold: 215, strength: 0.4 }),
-      f("Chromatic aberration", { strength: 4 }),
+      f("Echo Combiner", { gain: 4, baseline: "BLACK" }),
+      f("Bloom", { threshold: 90, strength: 1, radius: 8 }),
     ],
     category: "Motion",
   },
   {
     name: "Psychedelic",
-    desc: "Motion-reactive rainbow cycling with bloom and color split",
-    filters: [f("Color Cycle"), f("Bloom"), f("Chromatic aberration")],
+    desc: "Every color goes around, faster where things move",
+    filters: [
+      f("Gradient map", {
+        color1: [40, 0, 90],
+        color2: [255, 40, 130],
+        color3: [255, 230, 60],
+        mix: 0.6,
+      }),
+      f("Color Cycle", { baseSpeed: 3, motionMultiplier: 14, saturationBoost: 0.8 }),
+      f("Bloom", { strength: 0.4 }),
+    ],
     category: "Motion",
   },
   {
     name: "Color Freeze",
-    desc: "Colors hang behind as the picture moves",
-    filters: [f("Freeze frame glitch"), f("Chromatic aberration")],
+    desc: "Squares of color stay behind where something moved",
+    filters: [
+      f("Freeze frame glitch", {
+        freezeChance: 0.3,
+        thawRate: 0.04,
+        channelIndependent: true,
+        blockSize: 16,
+      }),
+    ],
     category: "Motion",
   },
   {
@@ -1594,21 +1731,16 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     name: "Infinite Tunnel",
     desc: "The picture falls into itself, turning as it goes",
     filters: [
-      f("Video feedback", { zoom: 1.1, rotation: 4, mix: 0.65, colorShift: 6 }),
-      f("Bloom", { strength: 0.3 }),
+      f("Levels", { blackPoint: 15, whitePoint: 225 }),
+      f("Video feedback", { zoom: 1.06, rotation: 3, mix: 0.8, colorShift: 14 }),
+      f("Levels", { blackPoint: 25, whitePoint: 210 }),
     ],
     category: "Motion",
   },
   {
-    name: "Smoke Trails",
-    desc: "Smoke streams off the edges of things",
-    filters: [f("Stable Fluids", { mode: "OVERLAY" }), f("Bloom")],
-    category: "Motion",
-  },
-  {
     name: "Turing Coral",
-    desc: "Coral grows out of the picture over time",
-    filters: [f("Reaction-Diffusion", { preset: "CORAL" }), f("Bloom")],
+    desc: "Outlines grow into a maze",
+    filters: [f("Reaction-Diffusion", { preset: "LABYRINTH", mode: "DIVERGE", steps: 20 })],
     category: "Motion",
   },
   {
