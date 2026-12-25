@@ -19,11 +19,12 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(APP).then((cache) =>
       cache.addAll(
-        // Those with a hash in their name never change.
+        // Those with a hash in their name never change. The others are fetched anew, and not
+        // compared: the browser may have only a part of the video, which cannot be kept.
         FILES.map(
           (file) =>
             new Request(new URL(file, root), {
-              cache: file.startsWith("assets/") ? "default" : "no-cache",
+              cache: file.startsWith("assets/") ? "default" : "reload",
             }),
         ),
       ),
@@ -94,7 +95,10 @@ const openFile = async (event, isMedia) => {
   const response = await fetch(request);
   if (response.ok) {
     // Before the page reads it. A part of a video is no use, so that is fetched whole.
-    const copy = response.status === 200 ? Promise.resolve(response.clone()) : fetch(request.url);
+    const copy =
+      response.status === 200
+        ? Promise.resolve(response.clone())
+        : fetch(request.url, { cache: "reload" });
     event.waitUntil(
       Promise.all([caches.open(MEDIA), copy])
         .then(([cache, whole]) => whole.status === 200 && cache.put(request.url, whole))
