@@ -20,8 +20,9 @@ float calmHeading(vec2 p, float r) {
     vec4 f = flowAt(p + vec2(x, y) * r);
     t += (f.rg * 2.0 - 1.0) * (f.b * f.b + 0.02);
   }
-  t += vec2(0.0, -0.05);
-  return 0.5 * atan(t.x, -t.y + 1e-5) - 0.25 * PI;
+  t += vec2(0.0, -0.1);
+  // In steps, or every stroke would turn a little with each frame of a video, and its bristles too.
+  return (floor(0.5 * atan(t.x, -t.y + 1e-5) / PI * 12.0 + 0.5) / 12.0 - 0.25) * PI;
 }
 vec3 dab(vec2 p, float r) {
   return (src(p) * 2.0 + src(p + vec2(r, 0.0)) + src(p - vec2(r, 0.0)) + src(p + vec2(0.0, r)) + src(p - vec2(0.0, r))) / 6.0;

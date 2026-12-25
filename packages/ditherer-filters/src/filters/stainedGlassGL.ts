@@ -287,54 +287,86 @@ export const renderStainedGlassGL = (
 
   const voronoiTex = ensureTexture(gl, "stainedGlass:voronoi", width, height);
 
-  drawPass(
-    gl,
-    voronoiTex,
-    width,
-    height,
-    cache.voronoi,
-    () => {
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, seedTex);
-      gl.uniform1i(cache.voronoi.uniforms.u_seeds, 0);
-      gl.uniform2f(cache.voronoi.uniforms.u_res, width, height);
-      gl.uniform1i(cache.voronoi.uniforms.u_gridCols, gridCols);
-      gl.uniform1i(cache.voronoi.uniforms.u_gridRows, gridRows);
-      gl.uniform1i(cache.voronoi.uniforms.u_cellSize, cellSize);
-      gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
-      gl.uniform1i(cache.voronoi.uniforms.u_source, 1);
-      gl.uniform1f(cache.voronoi.uniforms.u_follow, follow);
-    },
-    vao,
-  );
+  const drawPanes = (target: typeof voronoiTex) =>
+    drawPass(
+      gl,
+      target,
+      target.w,
+      target.h,
+      cache.voronoi,
+      () => {
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, seedTex);
+        gl.uniform1i(cache.voronoi.uniforms.u_seeds, 0);
+        gl.uniform2f(cache.voronoi.uniforms.u_res, width, height);
+        gl.uniform1i(cache.voronoi.uniforms.u_gridCols, gridCols);
+        gl.uniform1i(cache.voronoi.uniforms.u_gridRows, gridRows);
+        gl.uniform1i(cache.voronoi.uniforms.u_cellSize, cellSize);
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
+        gl.uniform1i(cache.voronoi.uniforms.u_source, 1);
+        gl.uniform1f(cache.voronoi.uniforms.u_follow, follow);
+      },
+      vao,
+    );
+  drawPanes(voronoiTex);
 
   const cellCount = gridCols * gridRows;
-  // Panes that keep to the shapes are new ones with each picture.
+  // Panes that keep to the shapes are new ones with each picture, so a part of the pixels has
+  // to do for their colors. Reading all of them back would take most of the time.
+  const step = follow > 0 ? Math.max(1, Math.min(4, Math.floor(cellSize / 6))) : 1;
+  const across = Math.max(1, Math.floor(width / step));
+  const down = Math.max(1, Math.floor(height / step));
+  let pixels = sourcePixels;
   if (follow > 0 || lastCells?.key !== seedsKey) {
     // Readback Pass A → resolve the requested per-cell statistic on CPU.
     // The readback is aligned to Pass A's FBO, which writes in GL-y orientation.
-    const voronoiPixels = new Uint8Array(width * height * 4);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, voronoiTex.fbo);
-    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, voronoiPixels);
+    let few = voronoiTex;
+    if (step > 1) {
+      few = ensureTexture(gl, "stainedGlass:few", across, down);
+      drawPanes(few);
+      pixels = new Uint8ClampedArray(across * down * 4);
+    }
+    const voronoiPixels = new Uint8Array(across * down * 4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, few.fbo);
+    gl.readPixels(0, 0, across, down, gl.RGBA, gl.UNSIGNED_BYTE, voronoiPixels);
 
-    const cellIds = new Int32Array(width * height);
-    for (let py = 0; py < height; py++) {
+    const cellIds = new Int32Array(across * down);
+    for (let py = 0; py < down; py++) {
       // Source is uploaded with FLIP_Y, so source row `py` in JS corresponds to
       // pixel row `py`. Pass A rendered in GL-y, so Pass A pixel row `glY` holds
       // the voronoi for JS row `height - 1 - glY`.
-      const voronoiY = height - 1 - py;
-      const voronoiRow = voronoiY * width * 4;
-      for (let px = 0; px < width; px++) {
+      const voronoiY = down - 1 - py;
+      const voronoiRow = voronoiY * across * 4;
+      for (let px = 0; px < across; px++) {
         const vi = voronoiRow + px * 4;
         const cellId = (voronoiPixels[vi] ?? 0) + (voronoiPixels[vi + 1] ?? 0) * 256;
-        cellIds[py * width + px] = cellId < cellCount ? cellId : 0;
+        cellIds[py * across + px] = cellId < cellCount ? cellId : 0;
+      }
+    }
+    if (step > 1) {
+      for (let y = 0; y < down; y++) {
+        const sourceY = height - 1 - Math.floor(((down - 1 - y + 0.5) * height) / down);
+        for (let x = 0; x < across; x++) {
+          const from = (sourceY * width + Math.floor(((x + 0.5) * width) / across)) * 4;
+          for (let i = 0; i < 4; i++) pixels[(y * across + x) * 4 + i] = sourcePixels[from + i];
+        }
       }
     }
     lastCells = { key: follow > 0 ? "" : seedsKey, ids: cellIds };
   }
   const cellIds = lastCells.ids;
-  const cellColors = resolveStainedGlassCellColors(cellIds, sourcePixels, cellCount, colorMode);
+  const cellColors = resolveStainedGlassCellColors(cellIds, pixels, cellCount, colorMode);
+  if (step > 1) {
+    // Slivers may have no pixel of their own.
+    seeds.slice(0, cellCount).forEach(({ x, y }, cell) => {
+      if (cellColors[cell * 4 + 3] !== 0) return;
+      const nearX = Math.max(0, Math.min(width - 1, Math.round(x)));
+      const from = (Math.max(0, Math.min(height - 1, Math.round(y))) * width + nearX) * 4;
+      if (sourcePixels[from + 3] > 0)
+        cellColors.set(sourcePixels.subarray(from, from + 4), cell * 4);
+    });
+  }
   for (let offset = 0; offset < cellColors.length; offset += 4) {
     if (cellColors[offset + 3] === 0) continue;
     const mapped = mapCellColor(cellColors[offset], cellColors[offset + 1], cellColors[offset + 2]);

@@ -52,12 +52,13 @@ describe("runWorkerFilterRequest", () => {
 
   it("tells a filter its place in the whole chain, also when earlier entries are not sent", async () => {
     const places: unknown[] = [];
-    const invert = filterIndex.Invert;
-    const spy = vi.spyOn(invert, "func").mockImplementation(((input, options) => {
+    // One that needs no WebGL, as there is none here.
+    const [filterName, plain] = Object.entries(filterIndex).find(([, f]) => !f.requiresGL)!;
+    const spy = vi.spyOn(plain, "func").mockImplementation(((input, options) => {
       places.push((options as { _chainIndex?: number })._chainIndex);
       return input;
-    }) as typeof invert.func);
-    const entry = { filterName: "Invert", displayName: "Invert", options: {} };
+    }) as typeof plain.func);
+    const entry = { filterName, displayName: filterName, options: {} };
     const request = { ...baseRequest(), imageData: seedImageData(4, 4), width: 4, height: 4 };
     try {
       await runWorkerFilterRequest(
