@@ -1,6 +1,6 @@
 # 131: Branching chains
 
-Status: proposed, not started.
+Status: complete.
 
 Today a chain is one line: each filter works on the result of the one before. Some pictures need
 two results side by side that are then combined, such as glowing outlines over a dithered picture.

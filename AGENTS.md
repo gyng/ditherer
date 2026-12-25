@@ -446,5 +446,7 @@ Implementation plans live in [docs/plan/](docs/plan/). Numbered chronologically:
 - 126 — iteration speed: prebuilt browser suite, cheaper checks, App split into hooks
 - 127 to 129 — paint and text, filter areas, drawing
 - 130 — camera, history, projects, batch export, print separations
+- 131 — branching chains (complete)
+- 132 — live shows: output window, pads, decks, mapping (queued)
 
 When making non-trivial changes, write a plan first under `docs/plan/NNN-name.md` and reference it from the commit.
