@@ -41,6 +41,7 @@
     "gallery": "npx vite-node scripts/generate-gallery.ts",
     "bench:filters": "GALLERY_BENCH_ONLY=1 npx vite-node scripts/generate-gallery.ts",
     "looks": "node scripts/generate-look-atlas.mjs",
+    "images": "node scripts/generate-images.mjs",
     "report:presets": "npx vite-node scripts/report-preset-similarities.ts",
     "test:rust": "cargo test --manifest-path packages/ditherer-filters/src/wasm/rgba2laba/Cargo.toml -- --test-threads=1"
   },

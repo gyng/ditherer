@@ -1,135 +1,80 @@
-# ditherer
+# Ditherer
 
-Browser-based image and video creation for dithering, palette reduction, glitch art, print simulation, temporal effects, and filter-chain experimentation.
+Filter, paint and animate photos and videos, right in your browser. Free, with nothing to install and no account.
 
-Audio-reactive too: drive visuals with live microphone or tab audio through a mixer for one filter, the whole chain, or the slideshow.
+It began as a dithering tool, and that is still in the name. Now it has more than 300 filters, brushes and layers, frame-by-frame animation, projects, and visuals that move with music.
 
-Also useful for lightweight VJing and live visuals too: swap sources, keep output framing stable, and drive filters from live audio.
+**[Open Ditherer](https://gyng.github.io/ditherer/)**
 
-[Live Site](https://gyng.github.io/ditherer/) · [Gallery](docs/gallery/GALLERY.md)
+![Ditherer with a dithered photo of a butterfly, and its filters beside it](docs/screenshots/editor.jpg)
 
-|                                                                            |                                                                                   |
-| -------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| ![Video Feedback](docs/gallery/filters/animated/filter-video-feedback.gif) | ![Floyd-Steinberg](docs/gallery/filters/animated/filter-floyd-steinberg.gif)      |
-| ![Cyberpunk Preset](docs/gallery/presets/animated/preset-cyberpunk.gif)    | ![Traffic Trails Preset](docs/gallery/presets/animated/preset-traffic-trails.gif) |
+Your pictures stay on your device: everything runs in the browser, and nothing is uploaded.
 
-## What it does
+## Getting started
 
-- Build filter chains in the browser and reorder them with drag and drop
-- Process still images, video clips, a webcam or phone camera, or a live capture of a screen, window or tab
-- Move filter settings with live audio or a MIDI controller
-- Share looks through URL state or exported JSON, and keep projects in the browser or in one file
-- Pick a minimal modern look, a palette such as Solarized or Dracula, or a retro skin: Windows 98, XP, Aero or Mac OS X Aqua
-- Export processed output as images, GIFs, or video, many pictures at once, or as plates for printing
-- Install it as an app that also opens without a network, and draw with a mouse, a pen or fingers
-- Explore a large built-in library of filters, palettes, and curated presets
+1. Open the site and drop in a picture or video. You can also paste one, use your camera, share your screen or start with an empty canvas.
+2. Press **Looks** to pick from 178 ready-made styles, or **Add** to choose from more than 300 filters. The dice pick for you.
+3. Change the settings beside the picture. Filters run from top to bottom, and you can drag them into another order.
+4. Press **Export** to save the result, or **Share** to copy a link to your look.
 
-## Highlights
+![The looks browser, with previews of the open picture](docs/screenshots/looks.jpg)
 
-- **300+ registered filter entries** spanning dithering, color, stylize, distort, glitch, blur, temporal, simulation, and analysis workflows
-- **Image-driven raymarching and tracing** with heightfield relief, silhouette extrusion, voxel terrain, refractive glass, relief reflections, volumetric light, SDF melting, 3D fractal portals, and a progressively accumulated path-traced diorama
-- **Raymarched worlds and optical materials** including luminance caverns, gravitational lensing, thin-film color, subsurface scattering, cone-traced occlusion, spectral prisms, recursive portal halls, fossils, cloud sculpture, and a connected procedural maze
-- **129 curated chain presets** for looks like VHS pause, cyberpunk, lo-fi webcam, CRT, print, anime, and glitch-art variants
-- **Temporal pipeline** with previous-frame input/output buffers, EMA history, and frame index injection for motion- and persistence-based effects
-- **Worker offload** for non-temporal chains so the UI stays responsive
-- **Gamma-correct pipeline** with optional linear-light processing
-- **Palette tooling** including built-in retro/art palettes plus adaptive and extracted palettes
-- **Audio-reactive modulation** from a microphone, a tab, the open video, an audio file or a steady beat, with suggested mixes and a mixer that shows which sounds move each setting
-- **MIDI control** in browsers with Web MIDI: link a knob or fader to any numeric setting
-- **WASM + WebGL2 acceleration** for the heavier filters, with a shared `packages/ditherer-filters/src/gl/` pipeline (single context, pooled textures, JS-y sampling helpers) so new ports only need a shader + orchestration. Current consumers: rgbStripe (GL + WASM), Gaussian Blur (GL + WASM), Facet (WASM, 140× over JS via spatial-grid Voronoi), Bit Crush (WASM LUT), plus older WASM filters (Floyd-Steinberg, Ordered, Quantize, Levels, etc.). Each backend can be toggled from Menu → Settings; filters fall through cleanly on unsupported devices or when the palette isn't shader-portable
-- **Rich export flows** for PNG, JPEG, WebP, GIF, animated PNG, frame sequences, WebM, and browser-dependent MP4 recording paths
-- **Static gallery generation** from the live filter/preset registries
+|                                                                            |                                                                                        |
+| -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| ![Video feedback](docs/gallery/filters/animated/filter-video-feedback.gif) | ![Floyd-Steinberg dithering](docs/gallery/filters/animated/filter-floyd-steinberg.gif) |
+| ![The Cyberpunk look](docs/gallery/presets/animated/preset-cyberpunk.gif)  | ![The Traffic Trails look](docs/gallery/presets/animated/preset-traffic-trails.gif)    |
 
-## Audio and MIDI
+The [gallery](docs/gallery/GALLERY.md) has many more examples.
 
-Sounds such as the level, bass, beat, or tempo phase can move any numeric filter setting, for one filter, the whole chain, or the slideshow. Open the mixer with the Mixer button in the bottom line. The Slideshow button beside it opens a window with a live preview of the looks to come.
+## What you can do
 
-<p>
-  <img src="docs/screenshots/patch.png" alt="Audio mixer beside the image" width="564" style="max-width: 100%; height: auto;" />
-</p>
-<p>
-  <img src="docs/screenshots/screensaver.png" alt="Slideshow settings beside a live preview" width="564" style="max-width: 100%; height: auto;" />
-</p>
+**Filters**
 
-- Listen to the microphone, a shared tab or system audio, the open video, or an audio file. Steady beat needs no sound at all. Browsers ask before sharing tab or system audio, and not all of them can
-- Press the link icon beside a setting and pick a sound, then set how strongly it moves the setting
-- Press Filters to add, drag or remove filters without closing the mixer
-- Switch to Graph to see the mix as lines, and drag from a sound to a setting to connect them
-- Use the eye to switch a connection off without losing its strength
-- Let Suggest a mix connect sounds for you, and repeat that whenever the chain changes
-- Pick MIDI knob or fader from the same list, then move the knob to link it. Links are kept in the browser and need Web MIDI, which Safari does not have
+- Dithering, halftones, limited palettes, CRT and VHS, glitches, print and paint styles, distortion, 3D scenes and effects that react to motion
+- Use the palettes of old computers and consoles, take one from a picture, or make your own
+- Set how strongly each filter applies, limit it to part of the picture, or change its settings over the length of a video
 
-## Examples
+**Drawing**
 
-Representative animated previews from the generated gallery:
+- Paint with pencil, ink, watercolor, gouache, oil, chalk and more. Add text, pictures, stickers and glitter on layers
+- Use the filter brush to give one part of the picture filters of its own
+- Draw pixel art, repeat strokes with symmetry, or animate frame by frame
 
-- [Video Feedback](docs/gallery/filters/animated/filter-video-feedback.gif)
-- [Floyd-Steinberg](docs/gallery/filters/animated/filter-floyd-steinberg.gif)
-- [Cyberpunk preset](docs/gallery/presets/animated/preset-cyberpunk.gif)
-- [Traffic Trails preset](docs/gallery/presets/animated/preset-traffic-trails.gif)
+![Drawing on a picture, with its layers beside it](docs/screenshots/draw.jpg)
 
-## Gallery
+**Projects and export**
 
-- Browse the generated gallery in [docs/gallery/GALLERY.md](docs/gallery/GALLERY.md)
-- Regenerate gallery previews with `npm run gallery`
+- Keep several pictures in one project, each with its own filters and drawing. Projects save as you go, in your browser or in a file
+- Save PNG, JPEG, WebP, GIF, animated PNG, WebM and, where the browser can, MP4. Every frame of a video is kept, even if the filters are too slow to play live
+- Run the same filters on many pictures at once, or split a picture into plates for screen or riso printing
 
-## Filter library
+**Music and live visuals**
 
-The React-independent browser engine is prepared for distribution through
-GitHub Packages as `@gyng/ditherer-filters`; source and authenticated install
-instructions live in
-[`packages/ditherer-filters`](packages/ditherer-filters/README.md).
-It exports the catalog, option metadata, palettes, Canvas2D/WebGL/WASM runtime,
-stateful temporal sessions, capability checks, and a worker entry point.
+- Let sound move the settings: from a microphone, a tab, the video itself, a music file or a steady beat
+- Turn the knobs of a MIDI controller
+- Run a slideshow of random looks in time with the music, full screen
 
-```ts
-import { createFilterSession } from "@gyng/ditherer-filters";
+![The mixer, where sounds are connected to settings](docs/screenshots/mixer.jpg)
 
-const session = createFilterSession([
-  { id: "mono", filter: "Grayscale" },
-  { id: "dither", filter: "Floyd-Steinberg" },
-]);
+**Make it yours**
 
-const { canvas } = await session.process(inputCanvas);
-outputContext.drawImage(canvas, 0, 0);
-session.dispose();
-```
+- Light, dark and grey themes, palettes such as Solarized and Dracula, or a trip back to Windows 98, XP, Aero and Mac OS X Aqua
+- Shortcuts for nearly everything, which you can change in Settings
+- Install it as an app from your browser. After the first visit it also opens without a network
 
-Build and validate the distributable package with `npm run build:lib` and
-`npm run test:lib`. The initial package target is modern browser bundlers and
-accepts `HTMLCanvasElement` or `OffscreenCanvas` input.
+![Ditherer in its Windows 98 theme](docs/screenshots/windows-98.jpg)
 
-## Development
+## Good to know
 
-```bash
-npm install
-npm run dev
-npm run build
-npm run preview
-npm run lint
-npm run typecheck
-npm run test
-```
+- **Browsers:** it is made for current browsers, and Chrome and Edge support the most. MIDI does not work in Safari, and opening and saving files in place needs Chrome or Edge on a computer.
+- **Where work is kept:** projects are stored in your browser, and clearing its data deletes them. Videos over 400 MB are too large for that, so only one frame is kept. Save a project to a file to keep it safe or move it to another device.
+- **Slow filters:** some need a strong graphics card. On Auto, **Quality** lowers the resolution while a video plays. Exports always use full quality.
+- **Undo:** press Ctrl+Z, or ⌘Z on a Mac. History lists each step, so you can go back to any of them.
 
-If tooling fails to parse a source or configuration file, run
-`node scripts/check-source-integrity.mjs` to detect NUL-byte corruption without
-relying on npm.
+Something broken, or missing? [Open an issue](https://github.com/gyng/ditherer/issues).
 
-Extra repo utilities:
+## For developers
 
-- `npm run bench` to run performance benches
-- `npm run bench:compare` to compare benchmark runs
-- `npm run report:presets` to find duplicate or highly similar presets
-- `npm run gallery` to regenerate `docs/gallery/GALLERY.md` and preview assets
-
-## Build output and deployment
-
-`npm run build` writes a static build to `build/`. The app uses `base: "./"` in Vite, so the output can be hosted from a subdirectory or copied to a static host without extra routing setup.
-
-## Architecture and contributing
-
-- [AGENTS.md](AGENTS.md) covers architecture, filter registration, the temporal pipeline, and contribution expectations
-- [`packages/ditherer-filters/src/filters/index.ts`](packages/ditherer-filters/src/filters/index.ts) is the registry for filter metadata and worker-visible entries
-- [`packages/ditherer-filters/src/runtime.ts`](packages/ditherer-filters/src/runtime.ts) owns reusable chain execution and temporal state
-- [`src/context/FilterContext.tsx`](src/context/FilterContext.tsx) connects the library runtime to React, sharing, audio modulation, previews, and worker orchestration
-- [docs/plan/](docs/plan/) contains numbered implementation plans
+- [Development](docs/development.md): how to run, test and build the app
+- [Filter library](packages/ditherer-filters/README.md): use the filters in your own app
+- [AGENTS.md](AGENTS.md): how the code is organized, and how to add a filter

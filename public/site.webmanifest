@@ -1,7 +1,7 @@
 {
   "name": "Ditherer",
   "short_name": "Ditherer",
-  "description": "Dither, glitch, pixelsort and CRT/VHS filters for photos, videos and your webcam or screen. Over 300 filters to stack, sync to music and export as an image, GIF or video. Free, in your browser.",
+  "description": "Filter, paint and animate photos and videos, free in your browser. Over 300 filters, from dithering and glitch to CRT and VHS, with brushes, layers, frame-by-frame animation and visuals that follow music.",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#0c0c0c",
