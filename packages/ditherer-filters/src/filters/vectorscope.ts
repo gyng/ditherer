@@ -64,7 +64,9 @@ export const defaults = {
   skinLine: optionTypes.skinLine.default,
 };
 
-const vectorscope = (input: FilterCanvas, options: Partial<typeof defaults> = defaults) => {
+type ScopeOptions = Partial<typeof defaults> & { _webglAcceleration?: boolean };
+
+const vectorscope = (input: FilterCanvas, options: ScopeOptions = defaults) => {
   const { layout, size, trace, zoom, intensity, skinLine } = { ...defaults, ...options };
   const corner = layout === LAYOUT.CORNER;
   const output = cloneCanvas(input, corner);
@@ -93,6 +95,7 @@ const vectorscope = (input: FilterCanvas, options: Partial<typeof defaults> = de
       zoom,
       intensity,
       tint: trace === TRACE.GREEN ? GREEN : null,
+      useGL: options._webglAcceleration !== false,
     },
   );
 

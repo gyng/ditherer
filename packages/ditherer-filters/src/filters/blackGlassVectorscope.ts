@@ -1,5 +1,5 @@
 import { BOOL, ENUM, RANGE } from "../constants/controlTypes";
-import { cloneCanvas, logFilterBackend } from "../utils/index";
+import { cloneCanvas, logFilterBackend, releasePooledCanvas } from "../utils/index";
 import {
   bearing,
   drawTrace,
@@ -86,10 +86,35 @@ export const defaults = {
   reflection: optionTypes.reflection.default,
 };
 
-const blackGlassVectorscope = (
-  input: FilterCanvas,
-  options: Partial<typeof defaults> = defaults,
+type ScopeOptions = Partial<typeof defaults> & { _webglAcceleration?: boolean };
+
+type Layer = { key: string; canvas: FilterCanvas };
+const layers = new Map<string, Layer>();
+
+/**
+ * Draws something that stays the same from frame to frame from a kept copy. Gradients over
+ * the whole picture take longer to paint than the scope itself.
+ */
+const drawLayer = (
+  context: CanvasRenderingContext2D,
+  name: string,
+  look: string,
+  paint: (layer: CanvasRenderingContext2D) => void,
 ) => {
+  const { width, height } = context.canvas;
+  const key = `${width}x${height}:${look}`;
+  let layer = layers.get(name);
+  if (layer?.key !== key) {
+    if (layer) releasePooledCanvas(layer.canvas);
+    const canvas = cloneCanvas(context.canvas, false);
+    paint(canvas.getContext("2d")!);
+    layer = { key, canvas };
+    layers.set(name, layer);
+  }
+  context.drawImage(layer.canvas, 0, 0);
+};
+
+const blackGlassVectorscope = (input: FilterCanvas, options: ScopeOptions = defaults) => {
   const { layout, size, trace, zoom, intensity, readouts, reflection } = {
     ...defaults,
     ...options,
@@ -120,12 +145,15 @@ const blackGlassVectorscope = (
   context.save();
   glass();
   context.clip();
-  const depth = context.createRadialGradient(cx, cy, 0, cx, cy, Math.max(w, h) * 0.75);
-  depth.addColorStop(0, "#0b0e12");
-  depth.addColorStop(0.6, "#050608");
-  depth.addColorStop(1, "#000000");
-  context.fillStyle = depth;
-  context.fillRect(left, top, w, h);
+  const place = [left, top, w, h].join();
+  drawLayer(context, "glass", place, (layer) => {
+    const depth = layer.createRadialGradient(cx, cy, 0, cx, cy, Math.max(w, h) * 0.75);
+    depth.addColorStop(0, "#0b0e12");
+    depth.addColorStop(0.6, "#050608");
+    depth.addColorStop(1, "#000000");
+    layer.fillStyle = depth;
+    layer.fillRect(left, top, w, h);
+  });
 
   drawTrace(
     context,
@@ -135,6 +163,7 @@ const blackGlassVectorscope = (
       zoom,
       intensity,
       tint: trace === TRACE.CYAN ? [53, 224, 255] : null,
+      useGL: options._webglAcceleration !== false,
     },
   );
 
@@ -289,12 +318,14 @@ const blackGlassVectorscope = (
     context.drawImage(input, 0, 0, w, h);
     context.restore();
     // One soft sheet of light across the top corner.
-    const sheen = context.createLinearGradient(left, top, left + w * 0.62, top + h);
-    sheen.addColorStop(0, `rgba(210, 226, 255, ${0.2 * reflection})`);
-    sheen.addColorStop(0.42, `rgba(210, 226, 255, ${0.05 * reflection})`);
-    sheen.addColorStop(0.425, "rgba(210, 226, 255, 0)");
-    context.fillStyle = sheen;
-    context.fillRect(left, top, w, h);
+    drawLayer(context, "sheen", `${place}:${reflection}`, (layer) => {
+      const sheen = layer.createLinearGradient(left, top, left + w * 0.62, top + h);
+      sheen.addColorStop(0, `rgba(210, 226, 255, ${0.2 * reflection})`);
+      sheen.addColorStop(0.42, `rgba(210, 226, 255, ${0.05 * reflection})`);
+      sheen.addColorStop(0.425, "rgba(210, 226, 255, 0)");
+      layer.fillStyle = sheen;
+      layer.fillRect(left, top, w, h);
+    });
   }
   context.restore();
   if (corner) {

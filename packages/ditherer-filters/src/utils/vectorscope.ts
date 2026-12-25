@@ -1,5 +1,13 @@
 import { releasePooledCanvas, takePooledCanvas } from "./index";
 import type { FilterCanvas } from "../filters/types";
+import {
+  drawPass,
+  ensureTexture,
+  getGLCtx,
+  getQuadVAO,
+  linkProgram,
+  type Program,
+} from "../gl/index";
 
 type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -88,6 +96,93 @@ export const readScope = (pixels: Uint8ClampedArray): ScopeReading => {
   };
 };
 
+/** Smaller traces are drawn sooner than they are sent to the GPU and back. */
+const MIN_GPU_RADIUS = 200;
+
+/** How strong the halo is next to the beam. */
+const HALO = 0.18;
+
+const BEAM_FS = `#version 300 es
+precision highp float;
+uniform sampler2D u_trace;
+uniform vec2 u_corner;
+uniform float u_side;
+uniform float u_halo;
+out vec4 fragColor;
+
+vec4 beam(vec2 p) {
+  vec2 at = (p - u_corner) / u_side;
+  if (any(lessThan(at, vec2(0.0))) || any(greaterThan(at, vec2(1.0)))) return vec4(0.0);
+  return texture(u_trace, at);
+}
+
+void main() {
+  // Rows from the top down, as they are read back.
+  vec2 p = gl_FragCoord.xy;
+  vec4 light = beam(p) + ${HALO} * (
+    beam(p + vec2(u_halo, 0.0)) + beam(p - vec2(u_halo, 0.0)) +
+    beam(p + vec2(0.0, u_halo)) + beam(p - vec2(0.0, u_halo)));
+  light = min(light, 1.0);
+  fragColor = light.a > 0.0 ? vec4(light.rgb / light.a, light.a) : vec4(0.0);
+}
+`;
+
+let _beam: Program | null = null;
+
+/**
+ * The beam with its halo, added up on the GPU, and where to draw it. It comes back as
+ * pixels: a canvas onto which one of the GPU is drawn moves there itself, where it gives
+ * the lines and letters that follow other edges.
+ */
+const renderBeam = (
+  trace: ImageData,
+  { cx, cy, radius }: { cx: number; cy: number; radius: number },
+  halo: number,
+) => {
+  const context = getGLCtx();
+  if (!context) return null;
+  const { gl } = context;
+  _beam ??= linkProgram(gl, BEAM_FS, ["u_trace", "u_corner", "u_side", "u_halo"]);
+  const { uniforms } = _beam;
+  const left = Math.floor(cx - radius - halo);
+  const top = Math.floor(cy - radius - halo);
+  const width = Math.ceil(cx + radius + halo) - left;
+  const height = Math.ceil(cy + radius + halo) - top;
+
+  const texture = ensureTexture(gl, "vectorscope:trace", trace.width, trace.height);
+  gl.bindTexture(gl.TEXTURE_2D, texture.tex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  // Premultiplied, or empty points would darken those next to them.
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, trace);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+
+  const target = ensureTexture(gl, "vectorscope:beam", width, height);
+  drawPass(
+    gl,
+    target,
+    width,
+    height,
+    _beam,
+    () => {
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, texture.tex);
+      gl.uniform1i(uniforms.u_trace, 0);
+      gl.uniform2f(uniforms.u_corner, cx - radius - left, cy - radius - top);
+      gl.uniform1f(uniforms.u_side, radius * 2);
+      gl.uniform1f(uniforms.u_halo, halo);
+    },
+    getQuadVAO(gl),
+  );
+  const image = new ImageData(width, height);
+  gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(image.data.buffer));
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  return gl.isContextLost() ? null : { image, left, top };
+};
+
 /**
  * Adds the trace to `context`, centred on (cx, cy). `tint` is the beam colour;
  * without one, each point glows in the colour it stands for.
@@ -96,7 +191,12 @@ export const drawTrace = (
   context: Context,
   pixels: Uint8ClampedArray,
   { cx, cy, radius }: { cx: number; cy: number; radius: number },
-  { zoom, intensity, tint }: { zoom: number; intensity: number; tint: readonly number[] | null },
+  {
+    zoom,
+    intensity,
+    tint,
+    useGL = true,
+  }: { zoom: number; intensity: number; tint: readonly number[] | null; useGL?: boolean },
 ) => {
   // The beam is at least a pixel wide, so the trace needs no more detail than this.
   const side = Math.max(8, Math.min(512, Math.round(radius * 2)));
@@ -118,9 +218,7 @@ export const drawTrace = (
   }
   if (count === 0) return;
 
-  const trace = takePooledCanvas(side, side);
-  const traceContext = trace.getContext("2d", { willReadFrequently: true }) as Context;
-  const image = traceContext.createImageData(side, side);
+  const image = new ImageData(side, side);
   // One pixel in this many lights a point halfway, whatever the image or scope size.
   const gain = (intensity * side * side * 0.02) / count;
   for (let at = 0; at < hits.length; at += 4) {
@@ -132,15 +230,26 @@ export const drawTrace = (
     }
     image.data[at + 3] = 255 * (1 - Math.exp(-weight * gain - 0.12));
   }
-  traceContext.putImageData(image, 0, 0);
 
+  // A faint halo, as from a bright beam.
+  const halo = Math.max(1, radius / 160);
   context.save();
   context.globalCompositeOperation = "lighter";
+  const beam =
+    useGL && radius >= MIN_GPU_RADIUS ? renderBeam(image, { cx, cy, radius }, halo) : null;
+  const drawn = beam?.image ?? image;
+  const trace = takePooledCanvas(drawn.width, drawn.height);
+  const traceContext = trace.getContext("2d", { willReadFrequently: true }) as Context;
+  traceContext.putImageData(drawn, 0, 0);
+  if (beam) {
+    context.drawImage(trace, beam.left, beam.top);
+    context.restore();
+    releasePooledCanvas(trace);
+    return;
+  }
   context.imageSmoothingEnabled = true;
   context.drawImage(trace, cx - radius, cy - radius, radius * 2, radius * 2);
-  // A faint halo, as from a bright beam.
-  context.globalAlpha = 0.18;
-  const halo = Math.max(1, radius / 160);
+  context.globalAlpha = HALO;
   for (const [dx, dy] of [
     [-halo, 0],
     [halo, 0],
