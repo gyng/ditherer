@@ -16,6 +16,9 @@ type UniformSetter = (
   uniforms: Record<string, WebGLUniformLocation | null>,
 ) => void;
 
+/** Numbers from 0 to 255, four in each pixel. */
+export type ShaderTable = { width: number; height: number; data: Uint8Array };
+
 type SinglePassOptions = {
   source: FilterCanvas;
   width: number;
@@ -28,11 +31,32 @@ type SinglePassOptions = {
   smooth?: boolean;
   /** Drawn first, a third of the size, and handed to the others as `u_flow`. */
   flowShader?: string | undefined;
-  /** Draws that one in full size, for a shader that keeps a table in it. */
-  flowInFull?: boolean;
+  /** Handed to the shaders as `u_flow` instead, for `texelFetch` from the first row on. */
+  table?: ShaderTable | undefined;
+  /** Gives what is cut out the colors next to it first, or strokes that reach there would be black. */
+  fill?: boolean;
   /** Drawn over the result of `fragmentShader`, which it gets as `u_painted`. */
   finishShader?: string | undefined;
 };
+
+const FILL = `#version 300 es
+precision highp float;
+uniform sampler2D u_source;
+out vec4 fragColor;
+void main() {
+  ivec2 at = ivec2(gl_FragCoord.xy), last = textureSize(u_source, 0) - 1;
+  fragColor = texelFetch(u_source, at, 0);
+  if (fragColor.a > 0.1) return;
+  for (float r = 1.5; r < 100.0; r *= 1.8) {
+    vec4 sum = vec4(0.0);
+    for (int i = 0; i < 12; i++) {
+      float a = float(i) * 0.5235988 + r;
+      vec4 n = texelFetch(u_source, clamp(at + ivec2(round(vec2(cos(a), sin(a)) * r)), ivec2(0), last), 0);
+      sum += vec4(n.rgb, 1.0) * step(0.1, n.a);
+    }
+    if (sum.a > 0.0) { fragColor.rgb = sum.rgb / sum.a; return; }
+  }
+}`;
 
 const programs = new Map<string, Program>();
 
@@ -43,7 +67,7 @@ const programs = new Map<string, Program>();
  */
 export const renderGLSinglePass = ({
   flowShader,
-  flowInFull = false,
+  table,
   finishShader,
   source,
   width,
@@ -53,6 +77,7 @@ export const renderGLSinglePass = ({
   uniformNames,
   setUniforms,
   smooth = false,
+  fill = false,
 }: SinglePassOptions): FilterCanvas | null => {
   const context = getGLCtx();
   if (!context) return null;
@@ -71,12 +96,11 @@ export const renderGLSinglePass = ({
     return linked;
   };
 
-  const sourceTexture = ensureTexture(gl, `${key}:source`, width, height);
-  uploadSourceTexture(gl, sourceTexture, source);
-  if (smooth) {
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-  }
+  const uploaded = ensureTexture(gl, `${key}:source`, width, height);
+  uploadSourceTexture(gl, uploaded, source);
+  const filtering = smooth ? gl.LINEAR : gl.NEAREST;
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filtering);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filtering);
   resizeGLCanvas(canvas, width, height);
   const vao = getQuadVAO(gl);
   const target = (name: string, w: number, h: number) => {
@@ -87,10 +111,25 @@ export const renderGLSinglePass = ({
     return texture;
   };
   const flow = flowShader
-    ? flowInFull
-      ? target("flow", Math.max(16, width), Math.max(8, height))
-      : target("flow", Math.max(1, Math.ceil(width / 3)), Math.max(1, Math.ceil(height / 3)))
-    : null;
+    ? target("flow", Math.max(1, Math.ceil(width / 3)), Math.max(1, Math.ceil(height / 3)))
+    : table
+      ? target("table", table.width, table.height)
+      : null;
+  if (table) {
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texSubImage2D(
+      gl.TEXTURE_2D,
+      0,
+      0,
+      0,
+      table.width,
+      table.height,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      table.data,
+    );
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+  }
   const painted = finishShader ? target("painted", width, height) : null;
   const draw = (program: Program, into: typeof flow, inputs: Record<string, typeof flow>) =>
     drawPass(
@@ -111,6 +150,13 @@ export const renderGLSinglePass = ({
       },
       vao,
     );
+  let sourceTexture = uploaded;
+  if (fill) {
+    sourceTexture = target("filled", width, height);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filtering);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filtering);
+    draw(programOf("glSinglePass:fill", FILL), sourceTexture, { u_source: uploaded });
+  }
   if (flowShader) draw(programOf(`${key}:flow`, flowShader), flow, { u_source: sourceTexture });
   draw(programOf(key, fragmentShader), painted, { u_source: sourceTexture, u_flow: flow });
   if (finishShader)

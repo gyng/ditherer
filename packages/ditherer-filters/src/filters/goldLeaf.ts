@@ -70,7 +70,7 @@ vec3 shade(vec2 p) {
   float worn = max(smoothstep(1.2, 0.4, crack) * 0.7, smoothstep(0.68, 0.75, fbm(p * 0.09 + 60.0) + 0.1 * noise(p * 0.7)));
   gold = mix(gold, vec3(0.42, 0.15, 0.09) * (0.8 + 0.4 * noise(p * 0.5)), worn * u_wear);
   float rim = smoothstep(0.03, 0.0, abs(at));
-  return mix(c, gold, gilt) * (1.0 - 0.3 * rim);
+  return mix(c, gold, gilt) * (1.0 - 0.3 * rim * step(0.001, u_amount));
 }`;
 
 const filter = shaderFilter({

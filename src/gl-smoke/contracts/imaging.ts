@@ -43,7 +43,7 @@ export const runStainedGlassWindow = (): { ok: true } | { ok: false; reason: str
         ...options,
       }) as HTMLCanvasElement,
     );
-  const window = render({ cellSize: 16 });
+  const window = render({ cellSize: 24 });
   if (!window) return { ok: false, reason: "Stained glass readback failed" };
   let lead = 0;
   let red = 0;
@@ -60,7 +60,7 @@ export const runStainedGlassWindow = (): { ok: true } | { ok: false; reason: str
   }
   if (lead < width || red < 500 || blue < 500)
     return { ok: false, reason: `Stained glass: lead=${lead}, red=${red}, blue=${blue}` };
-  // The smallest panes, whose list must still fit, may not leave holes or black.
+  // Old links hold smaller panes than there are now, which may not leave holes or black.
   const small = render({ cellSize: 5, leadingWidth: 1 });
   const total = window.length / 4;
   let dark = 0;

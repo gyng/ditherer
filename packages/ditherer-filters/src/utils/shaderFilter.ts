@@ -2,7 +2,7 @@ import { BOOL, COLOR, ENUM, PALETTE, RANGE } from "../constants/controlTypes";
 import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
 import { nearest } from "../palettes/index";
 import type { EnumOption, FilterCanvas, FilterOptionDefinition } from "../filters/types";
-import { renderGLSinglePass } from "./glSinglePass";
+import { renderGLSinglePass, type ShaderTable } from "./glSinglePass";
 import { logFilterBackend } from "./index";
 
 type ShaderOptions = Record<string, FilterOptionDefinition>;
@@ -13,11 +13,10 @@ type ShaderFilter = {
   optionTypes: ShaderOptions;
   /** GLSL with `vec3 shade(vec2 p)`, where p is in pixels from the top left. */
   shader: string;
-  /**
-   * Finds the direction of the shapes first, for `flowAt` and `heading`. Or GLSL with a `main` of
-   * its own, drawn into a picture that `shade` reads from `u_flow`.
-   */
-  flow?: boolean | string;
+  /** Finds the direction of the shapes first, for `flowAt` and `heading`. */
+  flow?: boolean;
+  /** Works out numbers for the shader, which it reads from `uniform sampler2D u_flow`. */
+  table?: (input: FilterCanvas, options: Record<string, unknown>) => ShaderTable;
   /**
    * GLSL with `vec3 finish(vec2 p)`, drawn after `shade`. It reads what that painted with
    * `painted(p)`, whose alpha is what `shade` put in `high`, such as the thickness of paint.
@@ -36,20 +35,8 @@ const float PI = 3.14159265;
 float seen = -1.0;
 float lum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 vec4 raw(vec2 p) { vec2 uv = clamp(p / u_res, 0.0, 1.0); return texture(u_source, vec2(uv.x, 1.0 - uv.y)); }
-/** The color of the picture. Where that is cut out, the nearest there is, or its edge would look black. */
-vec3 src(vec2 p) {
-  vec4 c = raw(p);
-  if (c.a > 0.5) return c.rgb;
-  for (float r = 4.0; r < 40.0; r *= 2.5) {
-    vec4 sum = vec4(0.0);
-    for (int i = 0; i < 8; i++) {
-      vec4 n = raw(p + vec2(cos(float(i) * 0.7854), sin(float(i) * 0.7854)) * r);
-      sum += vec4(n.rgb, 1.0) * step(0.5, n.a);
-    }
-    if (sum.a > 0.0) return sum.rgb / sum.a;
-  }
-  return c.rgb;
-}
+/** The color of the picture. What is cut out has the colors next to it. */
+vec3 src(vec2 p) { return raw(p).rgb; }
 /** The average of a square around a point. */
 vec3 area(vec2 p, float size) {
   vec3 sum = vec3(0.0);
@@ -105,6 +92,13 @@ void main() {
   fragColor = vec4(normalize(tensor + vec2(1e-7, 0.0)) * 0.5 + 0.5, clamp(sqrt(all_) * 2.0, 0.0, 1.0), 1.0);
 }`;
 
+/** Saved links may hold anything. */
+const numberOr = (value: unknown, usual: unknown) => {
+  const number =
+    ["number", "string", "boolean"].includes(typeof value) && value !== "" ? Number(value) : NaN;
+  return Number.isFinite(number) ? number : Number(usual) || 0;
+};
+
 const uniformType = (type: string) => (type === COLOR ? "vec3" : "float");
 
 /**
@@ -118,6 +112,7 @@ export const shaderFilter = ({
   shader,
   animated = false,
   flow = false,
+  table,
   finish,
 }: ShaderFilter) => {
   const types: ShaderOptions = { ...optionTypes, palette: PALETTE_OPTION };
@@ -134,7 +129,7 @@ in vec2 v_uv; out vec4 fragColor;
 uniform sampler2D u_source; uniform vec2 u_res; uniform float u_time;
 ${uniforms.map(([key, { type }]) => `uniform ${uniformType(type)} u_${key};`).join("\n")}
 ${COMMON}
-${flow ? FLOW_HELPERS : ""}`;
+${flow ? FLOW_HELPERS : table ? "uniform sampler2D u_flow;" : ""}`;
   const fragmentShader = `${head}
 float high = 0.0;
 ${shader}
@@ -143,9 +138,7 @@ void main() {
   vec3 c = shade(p);
   fragColor = vec4(clamp(c, 0.0, 1.0), ${finish ? "clamp(high, 0.0, 1.0)" : "seen < 0.0 ? raw(p).a : seen"});
 }`;
-  const flowShader = flow
-    ? `${head.replace(FLOW_HELPERS, "")}${flow === true ? FLOW_MAIN : flow}`
-    : undefined;
+  const flowShader = flow ? `${head.replace(FLOW_HELPERS, "")}${FLOW_MAIN}` : undefined;
   const finishShader =
     finish &&
     `${head}
@@ -171,12 +164,14 @@ void main() {
       key: name,
       fragmentShader,
       flowShader,
-      flowInFull: typeof flow === "string",
+      table: table?.(input, options),
+      fill: true,
       finishShader,
-      smooth: !!flow || !!finish,
+      smooth: flow || !!finish,
       uniformNames: ["u_time", ...uniforms.map(([key]) => `u_${key}`)],
       setUniforms: (gl, at) => {
-        gl.uniform1f(at.u_time ?? null, (options._frameIndex ?? 0) * 0.04 * (options.speed ?? 0));
+        const speed = numberOr(options.speed, types.speed?.default);
+        gl.uniform1f(at.u_time ?? null, (options._frameIndex ?? 0) * 0.04 * speed);
         for (const [key, definition] of uniforms) {
           const value: unknown = options[key];
           const place = at[`u_${key}`] ?? null;
@@ -189,17 +184,11 @@ void main() {
             gl.uniform3f(place, r / 255, g / 255, b / 255);
           } else if (definition.type === ENUM) {
             const choices = (definition as { options: EnumOption[] }).options;
-            gl.uniform1f(
-              place,
-              Math.max(
-                0,
-                choices.findIndex((choice) => choice.value === value),
-              ),
-            );
+            const placeOf = (wanted: unknown) => choices.findIndex((c) => c.value === wanted);
+            const chosen = placeOf(value);
+            gl.uniform1f(place, chosen < 0 ? Math.max(0, placeOf(definition.default)) : chosen);
           } else {
-            // Saved links may hold anything.
-            const number = value === null || value === "" ? NaN : Number(value);
-            gl.uniform1f(place, Number.isFinite(number) ? number : Number(definition.default));
+            gl.uniform1f(place, numberOr(value, definition.default));
           }
         }
       },

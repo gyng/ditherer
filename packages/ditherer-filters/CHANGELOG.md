@@ -73,7 +73,7 @@ package follows semantic versioning.
 - The motion search of **Datamosh**, **Motion Vectors** and **CRT Degauss** runs on the GPU: about 30 ms at 720p
   instead of 240 to 760 ms. **Infinite Call Windows**, **Bitplane Dropout** and the vectorscopes are faster too.
 - **Pencil sketch**, **Stained glass**, **Sumi-e**, **Ukiyo-e** and **Pointillism** are drawn anew. Pencil sketch has
-  loose outlines and lines that cross in the shade. Stained glass has panes of many sizes cut along the shapes, uneven
+  loose outlines and lines that cross in the shade. Stained glass leads the outlines of the shapes and cuts large ones straight across, with uneven
   lead, streaked glass and painted details; its **Color mode** is gone. Old looks with these filters look different.
 - **Stipple** gets dark enough to show the picture, and **Mezzotint** reaches black.
 - Shaders take the color next to a cut-out edge instead of black, so that strokes have no dark fringe.

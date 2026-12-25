@@ -1,88 +1,165 @@
 import { COLOR, RANGE } from "../constants/controlTypes";
+import { releasePooledCanvas, takePooledCanvas } from "../utils/index";
+import { createEntryState } from "../utils/entryState";
+import { colorPanes, planGlass, type GlassPlan } from "../utils/glassPanes";
 import { shaderFilter } from "../utils/shaderFilter";
-import { defineFilter } from "./types";
+import { defineFilter, type FilterCanvas } from "./types";
 
-/**
- * The plan of the window: which panes there are, where, and in which color. Two pixels hold one
- * pane, first its place, size and whether it exists, then its color. Calm places get one large
- * pane in place of four.
- */
-const plan = `
-vec3 around(vec2 p, float r) {
-  vec3 c = src(p);
-  for (int i = 0; i < 6; i++) c += src(p + vec2(cos(float(i) * 1.0472), sin(float(i) * 1.0472)) * r);
-  return c / 7.0;
-}
-void main() {
-  ivec2 texel = ivec2(gl_FragCoord.xy);
-  vec2 id = vec2(texel.x / 2, texel.y) - 1.0;
-  if (any(greaterThan(id, u_res / u_cellSize + 2.0))) { fragColor = vec4(0.0); return; }
-  vec2 group = floor(id / 2.0), corner = id - group * 2.0;
-  vec3 m = vec3(0.0), s = vec3(0.0);
-  for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) {
-    vec3 c = src((group + (vec2(x, y) + 0.5) / 4.0) * 2.0 * u_cellSize);
-    m += c; s += c * c;
+const optionTypes = {
+  cellSize: {
+    type: RANGE,
+    range: [12, 120],
+    step: 1,
+    default: 42,
+    label: "Pane size",
+    desc: "About how wide a pane is. Larger shapes are cut into several",
+  },
+  follow: {
+    type: RANGE,
+    range: [0, 1],
+    step: 0.05,
+    default: 0.7,
+    label: "Follow shapes",
+    desc: "How closely the glass is cut along the shapes",
+  },
+  irregularity: {
+    type: RANGE,
+    range: [0, 1],
+    step: 0.05,
+    default: 0.7,
+    desc: "How different the panes are from each other",
+  },
+  paint: {
+    type: RANGE,
+    range: [0, 1],
+    step: 0.05,
+    default: 0.5,
+    label: "Painted details",
+    desc: "How strongly lines and shade are painted onto the glass",
+  },
+  shine: {
+    type: RANGE,
+    range: [0, 1],
+    step: 0.05,
+    default: 0.6,
+    label: "Light",
+    desc: "How strongly the light shines through the glass",
+  },
+  leadingWidth: {
+    type: RANGE,
+    range: [1, 6],
+    step: 0.5,
+    default: 2.5,
+    label: "Lead width",
+    desc: "Width of the lead between the panes",
+  },
+  leadingColor: { type: COLOR, default: [22, 22, 24], label: "Lead", desc: "Color of the lead" },
+  seed: { type: RANGE, range: [0, 999], step: 1, default: 42, desc: "Another set of panes" },
+} as const;
+
+// The shapes are looked for in a small copy, in which a pane is about this wide.
+const PANE = 9;
+const LONGEST = 320;
+// Planning a window takes several frames of a video, so a moving one keeps each for a while.
+const LEAST_FRAMES = 12;
+
+type Window = { key: string; plan: GlassPlan | null; seen: Uint8ClampedArray; age: number };
+const windowOf = createEntryState<Window>(() => ({
+  key: "",
+  plan: null,
+  seen: new Uint8ClampedArray(),
+  age: 0,
+}));
+
+/** How much of the picture has changed, from 0 to 1. */
+const changeOf = (before: Uint8ClampedArray, now: Uint8ClampedArray) => {
+  let changed = 0;
+  let looked = 0;
+  for (let i = 0; i < now.length; i += 28) {
+    const far =
+      Math.abs(before[i] - now[i]) +
+      Math.abs(before[i + 1] - now[i + 1]) +
+      Math.abs(before[i + 2] - now[i + 2]) +
+      Math.abs(before[i + 3] - now[i + 3]);
+    if (far > 60) changed++;
+    looked++;
   }
-  m /= 16.0;
-  float busy = sqrt(max(dot(s / 16.0 - m * m, vec3(1.0)), 0.0));
-  bool large = busy < 0.07 + 0.16 * hash(group + u_seed * 1.37 + 7.0);
-  float size = large ? 2.0 : 1.0;
-  vec2 from = large ? group * 2.0 : id;
-  // Of a few places, the one with the least going on, so that lead falls on the outlines.
-  vec2 best = vec2(0.5);
-  float least = 1e9;
-  for (int i = 0; i < 6; i++) {
-    vec2 j = 0.5 + (hash2(from + float(i) * 13.7 + u_seed * 3.1) - 0.5) * mix(0.15, 1.0, u_irregularity);
-    vec2 p = (from + j * size) * u_cellSize;
-    vec3 c = src(p);
-    float r = u_cellSize * size * 0.25;
-    float change = distance(c, src(p + vec2(r, 0.0))) + distance(c, src(p - vec2(r, 0.0)))
-      + distance(c, src(p + vec2(0.0, r))) + distance(c, src(p - vec2(0.0, r))) + 0.1 * hash(j);
-    if (change < least) { least = change; best = j; }
+  return changed / looked;
+};
+
+/** The pane of each pixel in the first rows, then the colors, and last how many rows are the first. */
+const table = (input: FilterCanvas, options: Record<string, unknown>) => {
+  const numberOf = (key: "cellSize" | "follow" | "irregularity" | "seed") => {
+    const value = Number(options[key]);
+    const { range, default: usual } = optionTypes[key];
+    return Number.isFinite(value) ? Math.min(range[1], Math.max(range[0], value)) : usual;
+  };
+  const size = numberOf("cellSize");
+  const scale = Math.min(1, PANE / size, LONGEST / Math.max(input.width, input.height));
+  const width = Math.max(1, Math.round(input.width * scale));
+  const height = Math.max(1, Math.round(input.height * scale));
+  const small = takePooledCanvas(width, height);
+  const context = small.getContext("2d", { willReadFrequently: true }) as CanvasRenderingContext2D;
+  context.imageSmoothingQuality = "medium";
+  context.clearRect(0, 0, width, height);
+  context.drawImage(input as CanvasImageSource, 0, 0, width, height);
+  const rgba = context.getImageData(0, 0, width, height).data;
+  releasePooledCanvas(small);
+
+  const plan = {
+    size: Math.max(3, size * scale),
+    follow: numberOf("follow"),
+    irregularity: numberOf("irregularity"),
+    seed: numberOf("seed"),
+  };
+  const key = [width, height, ...Object.values(plan)].join();
+  const own = windowOf(options);
+  const isVideo = !!options._hasVideoInput;
+  own.age += 1;
+  const change = own.plan && own.key === key && isVideo ? changeOf(own.seen, rgba) : 1;
+  // A new scene gets its window at once.
+  if (!own.plan || change > 0.4 || (change > 0.04 && own.age >= LEAST_FRAMES)) {
+    own.age = 0;
+    own.key = key;
+    own.plan = planGlass(rgba, width, height, plan);
+    own.seen = rgba;
   }
-  if (texel.x % 2 == 0) {
-    fragColor = vec4(best, size * 0.5, large && corner != vec2(0.0) ? 0.0 : 1.0);
-    return;
+  const { panes, count } = own.plan;
+  const colorRows = Math.ceil(count / width);
+  const data = new Uint8Array(width * (height + colorRows + 1) * 4);
+  for (let i = 0; i < panes.length; i++) {
+    data[i * 4] = panes[i] & 255;
+    data[i * 4 + 1] = panes[i] >> 8;
   }
-  vec2 p = (from + best * size) * u_cellSize;
-  vec3 own = around(p, u_cellSize * 0.12), sum = own;
-  float total = 1.0;
-  for (int i = 0; i < 12; i++) {
-    vec3 c = src(p + vec2(cos(float(i) * 2.4), sin(float(i) * 2.4)) * sqrt((float(i) + 0.5) / 12.0) * u_cellSize * size * 0.5);
-    float w = exp(-dot(c - own, c - own) * 30.0);
-    sum += c * w; total += w;
-  }
-  fragColor = vec4(sum / total, 1.0);
-}`;
+  data.set(colorPanes(own.plan, rgba), width * height * 4);
+  data.set([height & 255, height >> 8], width * (height + colorRows) * 4);
+  return { width, height: height + colorRows + 1, data };
+};
 
 const shader = `
-/** Which pane a place belongs to: its color, and in \`high\` a number to tell it from others. */
+/** The color of the pane at a place, and in \`high\` a number to tell it from others. */
 vec3 shade(vec2 p) {
-  // Glass is cut in smooth curves.
-  vec2 q = p + (vec2(noise(p / (u_cellSize * 1.4) + u_seed), noise(p / (u_cellSize * 1.4) + u_seed + 40.0)) - 0.5) * u_cellSize * 0.5 * u_irregularity;
-  vec3 own = src(p) * 2.0;
-  for (int i = 0; i < 8; i++) own += src(p + vec2(cos(float(i) * 0.7854), sin(float(i) * 0.7854)) * u_cellSize * ((i & 1) == 0 ? 0.12 : 0.24));
-  own /= 10.0;
-  vec2 base = floor(p / u_cellSize);
-  float least = 1e9;
-  vec3 color = own;
-  for (int y = -3; y <= 2; y++) for (int x = -3; x <= 2; x++) {
-    vec2 id = base + vec2(x, y);
-    ivec2 at = ivec2(id + 1.0) * ivec2(2, 1);
-    if (at.x < 0 || at.y < 0) continue;
-    vec4 pane = texelFetch(u_flow, at, 0);
-    if (pane.a < 0.5) continue;
-    float size = pane.b > 0.75 ? 2.0 : 1.0;
-    float d = distance(q, (id + pane.rg * size) * u_cellSize) / (u_cellSize * mix(1.0, size, 0.75));
-    if (d > least) continue;
-    vec3 tint = texelFetch(u_flow, at + ivec2(1, 0), 0).rgb;
-    d += distance(own, tint) * u_follow * 5.0;
-    if (d < least) {
-      least = d; color = tint;
-      high = hash(id + 3.0);
-    }
+  ivec2 all_ = textureSize(u_flow, 0);
+  vec2 rows = floor(texelFetch(u_flow, ivec2(0, all_.y - 1), 0).rg * 255.0 + 0.5);
+  ivec2 size = ivec2(all_.x, int(rows.x + rows.y * 256.0));
+  vec2 q = p / u_res * vec2(size) - 0.5, base = floor(q + 0.5);
+  // The outlines come from a small picture. Taking the pane that weighs most makes them smooth.
+  int names[8];
+  float weights[8];
+  int known = 0, best = 0;
+  float most = 0.0;
+  for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) {
+    vec2 at = base + vec2(x, y), d = at - q;
+    vec2 pane = floor(texelFetch(u_flow, clamp(ivec2(at), ivec2(0), size - 1), 0).rg * 255.0 + 0.5);
+    int id = int(pane.x + pane.y * 256.0), k = 0;
+    for (; k < known; k++) if (names[k] == id) break;
+    if (k == 8) continue;
+    if (k == known) { names[k] = id; weights[k] = 0.0; known++; }
+    weights[k] += exp(-dot(d, d) * 0.55);
+    if (weights[k] > most) { most = weights[k]; best = id; }
   }
-  return color;
+  high = hash(vec2(best % 97, best / 97) + 3.0);
+  return texelFetch(u_flow, ivec2(best % size.x, size.y + best / size.x), 0).rgb;
 }`;
 
 const finish = `
@@ -143,59 +220,9 @@ const filter = shaderFilter({
   name: "Stained Glass",
   description: "A window of colored glass, cut along the shapes and held together by lead",
   shader,
-  flow: plan,
+  table,
   finish,
-  optionTypes: {
-    cellSize: {
-      type: RANGE,
-      range: [5, 60],
-      step: 1,
-      default: 26,
-      label: "Pane size",
-      desc: "Size of the small panes. Calm places get larger ones",
-    },
-    follow: {
-      type: RANGE,
-      range: [0, 1],
-      step: 0.05,
-      default: 0.6,
-      label: "Follow shapes",
-      desc: "How closely the glass is cut along the shapes",
-    },
-    irregularity: {
-      type: RANGE,
-      range: [0, 1],
-      step: 0.05,
-      default: 0.7,
-      desc: "How different the panes are from each other",
-    },
-    paint: {
-      type: RANGE,
-      range: [0, 1],
-      step: 0.05,
-      default: 0.5,
-      label: "Painted details",
-      desc: "How strongly lines and shade are painted onto the glass",
-    },
-    shine: {
-      type: RANGE,
-      range: [0, 1],
-      step: 0.05,
-      default: 0.6,
-      label: "Light",
-      desc: "How strongly the light shines through the glass",
-    },
-    leadingWidth: {
-      type: RANGE,
-      range: [1, 6],
-      step: 0.5,
-      default: 2.5,
-      label: "Lead width",
-      desc: "Width of the lead between the panes",
-    },
-    leadingColor: { type: COLOR, default: [22, 22, 24], label: "Lead", desc: "Color of the lead" },
-    seed: { type: RANGE, range: [0, 999], step: 1, default: 42, desc: "Another set of panes" },
-  },
+  optionTypes,
 });
 
 export default defineFilter(filter);

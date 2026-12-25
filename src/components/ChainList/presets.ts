@@ -865,9 +865,9 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   },
   {
     name: "Stained Glass",
-    desc: "Voronoi cells with dark leading and glowing colored glass",
+    desc: "Colored glass cut along the shapes, with lead and a glow",
     filters: [
-      f("Stained glass", { cellSize: 14, leadingWidth: 1 }),
+      f("Stained glass", { cellSize: 34, leadingWidth: 2 }),
       f("Bloom", { threshold: 130 }),
     ],
     category: "Stylize",
