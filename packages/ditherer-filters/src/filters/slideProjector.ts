@@ -51,8 +51,9 @@ vec3 shade(vec2 p) {
   c *= mix(vec3(1.0), vec3(1.05, 0.98, 0.86), u_lamp);
   c *= 1.0 + 0.03 * u_lamp * (noise(vec2(u_time * 9.0, 3.0)) - 0.5);
   // The mount has rounded corners.
-  vec2 half_ = u_res * 0.5 - u_mount, q = abs(p - u_res * 0.5) - half_ + 18.0;
-  float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 18.0;
+  float small = min(u_res.x, u_res.y), round_ = min(18.0, small * 0.1);
+  vec2 q = abs(p - u_res * 0.5) - u_res * 0.5 + min(u_mount, small * 0.15) + round_;
+  float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - round_;
   if (u_mount > 0.0) c *= smoothstep(2.0, -2.0, d);
   return pow(c, vec3(1.0 / 2.2));
 }`;
