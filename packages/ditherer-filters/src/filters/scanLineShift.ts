@@ -34,7 +34,7 @@ export const optionTypes = {
     default: 0.3,
     desc: "Probability of shifting each block",
   },
-  colorShift: { type: BOOL, default: true, desc: "Shift RGB channels independently" },
+  colorShift: { type: BOOL, default: true, desc: "Shift the red channel by its own amount" },
   wrap: { type: BOOL, default: true, desc: "Wrap shifted pixels around edges" },
   animSpeed: {
     type: RANGE,

@@ -18,7 +18,7 @@ export const optionTypes = {
     range: [0, 1],
     step: 0.01,
     default: 0.8,
-    desc: "Swirl area size as fraction of image diagonal",
+    desc: "Swirl area size as fraction of the longer side",
   },
   centerX: {
     type: RANGE,
