@@ -1,5 +1,11 @@
 use wasm_bindgen::prelude::*;
 
+mod lanes;
+mod quantizer;
+
+use lanes::F4;
+use quantizer::{with_quantizer, ColorChoice, Quantizer, WithQuantizer};
+
 #[rustfmt::skip]
 #[wasm_bindgen]
 pub fn rgba2laba(
@@ -489,7 +495,7 @@ pub fn quantize_buffer_rgb(buffer: &[u8], palette: &[f64]) -> Vec<u8> {
 
 /// Quantize buffer using red-mean perceptual RGB approximation.
 const PAL_MODE_LEVELS: u32 = 0;
-const PAL_MODE_RGB: u32 = 1;
+#[cfg(test)] const PAL_MODE_RGB: u32 = 1;
 const PAL_MODE_RGB_APPROX: u32 = 2;
 const PAL_MODE_HSV: u32 = 3;
 const PAL_MODE_LAB: u32 = 4;
@@ -618,29 +624,9 @@ fn row_reverse(y: i32, alt: u32) -> bool {
 
 #[inline] fn js_round_f32(x: f32) -> f32 { (x + 0.5).floor() }
 
-#[inline] fn clamp_u8_f32(x: f32) -> u8 {
-    if x < 0.0 { 0 } else if x > 255.0 { 255 } else { x as u8 }
-}
-
 #[inline] fn quant_levels_channel(p: f32, step: f32) -> f32 {
     js_round_f32(js_round_f32(p / step) * step)
 }
-
-// Precomputed kernel entry. offset_fwd/offset_rev are signed pixel-index deltas
-// from the current pixel in the error buffer (3 channels per pixel), so the
-// hot loop can skip multiplying by x_step and just branch on direction.
-struct KEntry {
-    weight: f32,
-    // Relative (dx, dy) already accounting for kernel offset, for the forward scan.
-    dx_fwd: i32,
-    // Relative dx for the reverse scan (kx = kernel_width-1-w, then inverted x_step).
-    dx_rev: i32,
-    dy: i32,
-}
-
-// Persistent error buffer so repeated calls at the same size don't re-alloc.
-// WASM is single-threaded, so a `static mut` is sound; `#[allow]` silences the lint.
-static mut ERR_BUF: Vec<f32> = Vec::new();
 
 // sRGB→linear LUT, matches SRGB_TO_LINEAR_F in src/utils/index.ts.
 // OnceLock would need std::sync; for single-threaded WASM a plain static mut is fine.
@@ -682,228 +668,115 @@ fn srgb_to_lin_lut() -> &'static [f32; 256] {
     }
 }
 
-// Linear→sRGB u8 via a direct LUT + up to two threshold corrections.
-//
-// We index a 4096-entry LUT by floor(l * 4096). Bucket size is 1/4096 ≈ 2.4e-4.
-// Most buckets fall entirely within one u8 region, so the LUT center gives the
-// exact u8. A bucket can only straddle a u8 transition when its width exceeds
-// the u8 region's width — which happens for the first few u8 values near black
-// where u8 regions are as narrow as ≈1.5e-4. In those cases the LUT is off by
-// at most ±1, which we fix with one cheap threshold compare per direction.
-//
-// `LIN_THRESHOLDS[i]` is the linear value where the JS curve rounds up from
-// u8=i to u8=i+1, i.e. `inverseCurve((i + 0.5) / 255)`. Built in f64 to match
-// JS Math.pow precision, stored in f32 to match the hot-path data type.
-
-const LIN_LUT_SIZE: usize = 4096;
-static mut LIN_TO_SRGB_LUT: [u8; LIN_LUT_SIZE] = [0; LIN_LUT_SIZE];
+/// `LIN_THRESHOLDS[i]` is the linear value where the JS curve rounds up from
+/// u8=i to u8=i+1, i.e. `inverseCurve((i + 0.5) / 255)`. Built in f64 to match
+/// JS Math.pow precision, stored in f32 to match the hot-path data type.
 static mut LIN_THRESHOLDS: [f32; 255] = [0.0; 255];
-static mut LIN_LUT_INIT: bool = false;
+static mut LIN_THRESHOLDS_INIT: bool = false;
 
-fn init_lin_luts() -> (&'static [u8; LIN_LUT_SIZE], &'static [f32; 255]) {
+fn linear_thresholds() -> &'static [f32; 255] {
     unsafe {
         #[allow(static_mut_refs)]
         {
-            if !LIN_LUT_INIT {
+            if !LIN_THRESHOLDS_INIT {
                 for i in 0..255 {
                     let s = (i as f64 + 0.5) / 255.0;
                     let l = if s <= 0.04045 { s / 12.92 } else { ((s + 0.055) / 1.055).powf(2.4) };
                     LIN_THRESHOLDS[i] = l as f32;
                 }
-                for i in 0..LIN_LUT_SIZE {
-                    let l = (i as f64 + 0.5) / LIN_LUT_SIZE as f64;
-                    let s = if l <= 0.0031308 { l * 12.92 } else { 1.055 * l.powf(1.0 / 2.4) - 0.055 };
-                    LIN_TO_SRGB_LUT[i] = (s.clamp(0.0, 1.0) * 255.0).round().clamp(0.0, 255.0) as u8;
-                }
-                LIN_LUT_INIT = true;
+                LIN_THRESHOLDS_INIT = true;
             }
-            (&LIN_TO_SRGB_LUT, &LIN_THRESHOLDS)
+            &LIN_THRESHOLDS
         }
     }
 }
 
-#[inline]
-fn lin_to_srgb_u8(l: f32, lut: &[u8; LIN_LUT_SIZE], thresholds: &[f32; 255]) -> u8 {
-    if l <= 0.0 { return 0; }
-    if l >= 1.0 { return 255; }
-    let idx = (l * LIN_LUT_SIZE as f32) as usize;
-    // SAFETY: l in (0, 1) → idx in [0, LIN_LUT_SIZE-1].
-    let mut u = unsafe { *lut.get_unchecked(idx.min(LIN_LUT_SIZE - 1)) };
-    // Correct off-by-one from a straddling bucket. Only possible for small u
-    // where the u8 region is narrower than one bucket; for larger u this never
-    // triggers but the branches are cheap and well-predicted.
-    if u < 255 && unsafe { *thresholds.get_unchecked(u as usize) } <= l { u += 1; }
-    if u > 0 && unsafe { *thresholds.get_unchecked((u - 1) as usize) } > l { u -= 1; }
-    u
+/// Visits the pixels of a `width` x `height` image along the Hilbert curve of the
+/// next power of two. Skips whole squares outside the image, which for 1280x720
+/// are most of the curve.
+struct HilbertWalk<F: FnMut(usize)> {
+    width: i32,
+    height: i32,
+    visit: F,
 }
 
-#[inline]
-fn next_power_of_two_usize(value: usize) -> usize {
-    let mut n = 1usize;
-    while n < value { n <<= 1; }
-    n
-}
-
-#[inline]
-fn rotate_hilbert(n: usize, mut x: usize, mut y: usize, rx: usize, ry: usize) -> (usize, usize) {
-    if ry != 0 { return (x, y); }
-    if rx == 1 {
-        x = n - 1 - x;
-        y = n - 1 - y;
+impl<F: FnMut(usize)> HilbertWalk<F> {
+    fn run(&mut self) {
+        let size = (self.width.max(self.height).max(1) as u32).next_power_of_two() as i32;
+        self.square(size, (0, 0), (0, 1), (1, 0));
     }
-    (y, x)
-}
 
-#[inline]
-fn hilbert_index_to_xy(n: usize, mut d: usize) -> (usize, usize) {
-    let mut x = 0usize;
-    let mut y = 0usize;
-    let mut s = 1usize;
-    while s < n {
-        let rx = 1 & (d >> 1);
-        let ry = 1 & (d ^ rx);
-        (x, y) = rotate_hilbert(s, x, y, rx, ry);
-        x += s * rx;
-        y += s * ry;
-        d >>= 2;
-        s <<= 1;
+    /// The curve enters the square at `corner`. It goes up along `out`, over along
+    /// `side`, and leaves at that corner. Both are steps of one pixel.
+    fn square(&mut self, size: i32, corner: (i32, i32), out: (i32, i32), side: (i32, i32)) {
+        let end = (corner.0 + (out.0 + side.0) * (size - 1), corner.1 + (out.1 + side.1) * (size - 1));
+        if corner.0.min(end.0) >= self.width || corner.1.min(end.1) >= self.height { return; }
+        if size == 1 {
+            return (self.visit)((corner.1 * self.width + corner.0) as usize);
+        }
+        let half = size / 2;
+        let at = |o: i32, s: i32| (corner.0 + out.0 * o + side.0 * s, corner.1 + out.1 * o + side.1 * s);
+        self.square(half, at(0, 0), side, out);
+        self.square(half, at(half, 0), out, side);
+        self.square(half, at(half, half), out, side);
+        self.square(half, at(half - 1, size - 1), (-side.0, -side.1), (-out.0, -out.1));
     }
-    (x, y)
 }
 
-#[inline]
-fn build_palette_tables(
-    palette_mode: u32,
-    palette: &[f64],
-    ref_x: f64,
-    ref_y: f64,
-    ref_z: f64,
-) -> (Vec<[u8; 4]>, Vec<[f64; 3]>, Vec<[f64; 3]>, Vec<[f64; 3]>) {
-    let n_colors = palette.len() / 4;
-    let mut pal_rgba: Vec<[u8; 4]> = Vec::with_capacity(n_colors);
-    let mut pal_lab: Vec<[f64; 3]> = Vec::new();
-    let mut pal_hsv: Vec<[f64; 3]> = Vec::new();
-    let mut pal_ok: Vec<[f64; 3]> = Vec::new();
-    for i in 0..n_colors {
-        let r = palette[i*4]; let g = palette[i*4+1]; let b = palette[i*4+2]; let a = palette[i*4+3];
-        pal_rgba.push([r as u8, g as u8, b as u8, a as u8]);
-        match palette_mode {
-            PAL_MODE_LAB => pal_lab.push(rgba2lab_inline(r, g, b, ref_x, ref_y, ref_z)),
-            PAL_MODE_HSV => pal_hsv.push(rgb_to_hsv(r, g, b)),
-            // Palette entries are integral, so this agrees with
-            // quantize_buffer_oklab's rgba_to_oklab_via_lut on the same colours.
-            PAL_MODE_OKLAB => pal_ok.push(oklab_from_f32(r as f32, g as f32, b as f32)),
-            _ => {}
+/// The picture on the scale the error is kept in: linear light from 0 to 1, or
+/// sRGB from 0 to 255. With a temporal bleed, what the last frame left over is
+/// added: `(prev_input - prev_output) * bleed`, as in the BLEED mode of the JS.
+struct Source<'a> {
+    input: &'a [u8],
+    previous: Option<(&'a [u8], &'a [u8], F4)>,
+    linear: Option<&'static [f32; 256]>,
+}
+
+impl<'a> Source<'a> {
+    fn new(
+        input: &'a [u8], prev_input: &'a [u8], prev_output: &'a [u8], bleed: f32, linearize: bool,
+    ) -> Source<'a> {
+        let has_bleed = bleed > 0.0
+            && prev_input.len() == input.len()
+            && prev_output.len() == input.len();
+        Source {
+            input,
+            previous: has_bleed.then(|| (prev_input, prev_output, F4::splat(bleed))),
+            linear: linearize.then(srgb_to_lin_lut),
         }
     }
-    (pal_rgba, pal_lab, pal_hsv, pal_ok)
+
+    /// Fills `row` with the pixels from `start`. The spare lane is set to `spare`.
+    fn load(&self, start: usize, row: &mut [F4], spare: f32) {
+        match self.linear {
+            Some(lut) => self.load_with(start, row, spare, |byte| lut[byte as usize]),
+            None => self.load_with(start, row, spare, |byte| byte as f32),
+        }
+    }
+
+    #[inline(always)]
+    fn load_with(&self, start: usize, row: &mut [F4], spare: f32, value: impl Fn(u8) -> f32) {
+        let range = start * 4..(start + row.len()) * 4;
+        let pixels = |bytes: &'a [u8]| bytes[range.clone()].chunks_exact(4);
+        let lanes = |px: &[u8], spare| F4::new(value(px[0]), value(px[1]), value(px[2]), spare);
+        for (to, px) in row.iter_mut().zip(pixels(self.input)) {
+            *to = lanes(px, spare);
+        }
+        if let Some((prev_input, prev_output, bleed)) = self.previous {
+            for ((to, was), became) in row.iter_mut().zip(pixels(prev_input)).zip(pixels(prev_output)) {
+                *to = to.add(lanes(was, 0.0).sub(lanes(became, 0.0)).mul(bleed));
+            }
+        }
+    }
 }
 
-// `inline(always)`, not `inline`: this replaced three hand-copied inline blocks
-// in the three pixel loops, and plain `#[inline]` left LLVM free to emit it as
-// a real call — a per-pixel call in the hot loop, worst on PAL_MODE_LEVELS,
-// which does no palette scan to amortise it. Forcing the inline makes the
-// codegen match the copies it replaced instead of trading unmeasured speed for
-// tidiness.
+/// Writes a color, and the alpha the pixel had.
 #[inline(always)]
-#[allow(clippy::too_many_arguments)]
-fn palette_match_rgb(
-    sr: f32,
-    sg: f32,
-    sb: f32,
-    palette_mode: u32,
-    // Precomputed 255/(levels-1) rather than `levels`, so callers hoist the
-    // division out of their pixel loop. Only PAL_MODE_LEVELS reads it.
-    step: f32,
-    pal_rgba: &[[u8; 4]],
-    pal_lab: &[[f64; 3]],
-    pal_hsv: &[[f64; 3]],
-    pal_ok: &[[f64; 3]],
-    ref_x: f64,
-    ref_y: f64,
-    ref_z: f64,
-) -> (f32, f32, f32, u8, u8, u8) {
-    match palette_mode {
-        PAL_MODE_LEVELS => {
-            let qr = quant_levels_channel(sr, step);
-            let qg = quant_levels_channel(sg, step);
-            let qb = quant_levels_channel(sb, step);
-            (qr, qg, qb, clamp_u8_f32(qr), clamp_u8_f32(qg), clamp_u8_f32(qb))
-        }
-        // RGB and RGB_APPROX scored in f32 while every other distance in this
-        // crate — HSV and LAB below, and all five whole-buffer quantizers — uses
-        // f64, as does the JS `colorDistance` both are meant to mirror. They were
-        // the only two that diverged from the JS loop once the error arithmetic
-        // was matched: 10% and 9% of pixels at 768x768, against 0% for the f64
-        // three. A last-bit difference flips any pixel near the bisector between
-        // two entries, and error diffusion cascades it (docs/plan/059).
-        //
-        // Widened rather than frounding the JS side, because `colorDistance` is
-        // shared with the whole-buffer JS fallback, whose Rust counterpart is
-        // already f64 and bit-parity-clean. Narrowing JS would fix this path and
-        // break that one.
-        PAL_MODE_RGB => {
-            let mut best = 0usize;
-            let mut best_d = f64::MAX;
-            for (j, c) in pal_rgba.iter().enumerate() {
-                let dr = sr as f64 - c[0] as f64;
-                let dg = sg as f64 - c[1] as f64;
-                let db = sb as f64 - c[2] as f64;
-                let d = dr*dr + dg*dg + db*db;
-                if d < best_d { best_d = d; best = j; }
-            }
-            let c = pal_rgba[best];
-            (c[0] as f32, c[1] as f32, c[2] as f32, c[0], c[1], c[2])
-        }
-        PAL_MODE_RGB_APPROX => {
-            let mut best = 0usize;
-            let mut best_d = f64::MAX;
-            for (j, c) in pal_rgba.iter().enumerate() {
-                let rm = (sr as f64 + c[0] as f64) / 2.0;
-                let dr = sr as f64 - c[0] as f64;
-                let dg = sg as f64 - c[1] as f64;
-                let db = sb as f64 - c[2] as f64;
-                let d = (2.0 + rm / 256.0) * dr * dr
-                    + 4.0 * dg * dg
-                    + (2.0 + (255.0 - rm) / 256.0) * db * db;
-                if d < best_d { best_d = d; best = j; }
-            }
-            let c = pal_rgba[best];
-            (c[0] as f32, c[1] as f32, c[2] as f32, c[0], c[1], c[2])
-        }
-        PAL_MODE_HSV => {
-            let px = rgb_to_hsv(sr as f64, sg as f64, sb as f64);
-            let mut best = 0usize;
-            let mut best_d = f64::MAX;
-            for (j, ph) in pal_hsv.iter().enumerate() {
-                let dh_abs = (px[0] - ph[0]).abs();
-                let dh = dh_abs.min(360.0 - dh_abs) / 180.0;
-                let ds = (px[1] - ph[1]).abs();
-                let dv = (px[2] - ph[2]).abs();
-                let d = dh*dh + ds*ds + dv*dv;
-                if d < best_d { best_d = d; best = j; }
-            }
-            let c = pal_rgba[best];
-            (c[0] as f32, c[1] as f32, c[2] as f32, c[0], c[1], c[2])
-        }
-        PAL_MODE_LAB => {
-            let px = rgba2lab_inline(sr as f64, sg as f64, sb as f64, ref_x, ref_y, ref_z);
-            let mut best = 0usize;
-            let mut best_d = f64::MAX;
-            for (j, pl) in pal_lab.iter().enumerate() {
-                let d = (px[0]-pl[0]).powi(2)+(px[1]-pl[1]).powi(2)+(px[2]-pl[2]).powi(2);
-                if d < best_d { best_d = d; best = j; }
-            }
-            let c = pal_rgba[best];
-            (c[0] as f32, c[1] as f32, c[2] as f32, c[0], c[1], c[2])
-        }
-        PAL_MODE_OKLAB => {
-            let best = oklab_nearest(oklab_from_f32(sr, sg, sb), pal_ok);
-            let c = pal_rgba[best];
-            (c[0] as f32, c[1] as f32, c[2] as f32, c[0], c[1], c[2])
-        }
-        _ => (0.0, 0.0, 0.0, 0, 0, 0),
-    }
+fn put_pixel(output: &mut [u8], input: &[u8], pixel: usize, color: u32) {
+    let at = pixel * 4;
+    let alpha = input[at + 3];
+    let [r, g, b, _] = color.to_le_bytes();
+    output[at..at + 4].copy_from_slice(&[r, g, b, alpha]);
 }
 
 #[wasm_bindgen]
@@ -924,109 +797,70 @@ pub fn riemersma_dither(
     ref_y: f64,
     ref_z: f64,
 ) {
-    let w = width as usize;
-    let h = height as usize;
-    let n_pixels = w * h;
+    let n_pixels = width as usize * height as usize;
     if input.len() < n_pixels * 4 || output.len() < n_pixels * 4 { return; }
 
-    let memory_len = memory_length.max(1) as usize;
+    let memory = memory_length.max(1) as usize;
     let ratio = falloff_ratio.clamp(0.0001, 1.0);
-    let mut weights = vec![0.0f32; memory_len];
-    let mut weight_total = 0.0f32;
-    for age in 0..memory_len {
-        let t = if memory_len == 1 { 0.0 } else { age as f32 / (memory_len as f32 - 1.0) };
-        let weight = ratio.powf(t);
-        weights[age] = weight;
-        weight_total += weight;
-    }
+    let weights: Vec<f32> = (0..memory)
+        .map(|age| {
+            let t = if memory == 1 { 0.0 } else { age as f32 / (memory as f32 - 1.0) };
+            ratio.powf(t)
+        })
+        .collect();
+    let mut total = 0.0f32;
+    for weight in &weights { total += weight; }
+    let weights = weights.iter().map(|weight| F4::splat(weight / total)).collect();
 
-    let mut err_r = vec![0.0f32; memory_len];
-    let mut err_g = vec![0.0f32; memory_len];
-    let mut err_b = vec![0.0f32; memory_len];
-    let mut err_head = 0usize;
-    let mut err_count = 0usize;
+    let choice = ColorChoice {
+        mode: palette_mode, levels, palette, white: [ref_x, ref_y, ref_z], linearize,
+    };
+    with_quantizer(&choice, Riemersma {
+        input, output, width, height, weights, linearize, strength: F4::splat(error_strength),
+    });
+}
 
-    let lut = srgb_to_lin_lut();
-    let (lin_lut, lin_thresholds) = init_lin_luts();
-    let (pal_rgba, pal_lab, pal_hsv, pal_ok) = build_palette_tables(palette_mode, palette, ref_x, ref_y, ref_z);
-    let step_levels = if levels > 1 { 255.0 / (levels as f32 - 1.0) } else { 255.0 };
-    if palette_mode != PAL_MODE_LEVELS && pal_rgba.is_empty() { return; }
+struct Riemersma<'a> {
+    input: &'a [u8],
+    output: &'a mut [u8],
+    width: u32,
+    height: u32,
+    /// How much of an error counts, by its age.
+    weights: Vec<F4>,
+    linearize: bool,
+    strength: F4,
+}
 
-    let curve_size = next_power_of_two_usize(w.max(h));
-    let curve_pixels = curve_size * curve_size;
-    let scale = if linearize { 1.0 } else { 255.0 };
-
-    for d in 0..curve_pixels {
-        let (x, y) = hilbert_index_to_xy(curve_size, d);
-        if x >= w || y >= h { continue; }
-        let i = (y * w + x) * 4;
-
-        let active = err_count.min(memory_len);
-        let mut carry_r = 0.0f32;
-        let mut carry_g = 0.0f32;
-        let mut carry_b = 0.0f32;
-        for age in 0..active {
-            let slot = (err_head + memory_len - 1 - age) % memory_len;
-            let weight = weights[age] / weight_total;
-            carry_r += err_r[slot] * weight;
-            carry_g += err_g[slot] * weight;
-            carry_b += err_b[slot] * weight;
-        }
-
-        let (base_r, base_g, base_b) = unsafe {
-            if linearize {
-                (
-                    *lut.get_unchecked(*input.get_unchecked(i) as usize),
-                    *lut.get_unchecked(*input.get_unchecked(i + 1) as usize),
-                    *lut.get_unchecked(*input.get_unchecked(i + 2) as usize),
-                )
-            } else {
-                (
-                    *input.get_unchecked(i) as f32,
-                    *input.get_unchecked(i + 1) as f32,
-                    *input.get_unchecked(i + 2) as f32,
-                )
+impl WithQuantizer for Riemersma<'_> {
+    fn run(self, quantizer: &mut impl Quantizer) {
+        /// How many errors to add before the ones still in memory move back.
+        const ROOM: usize = 1024;
+        let Riemersma { input, output, width, height, weights, linearize, strength } = self;
+        let source = Source::new(input, &[], &[], 0.0, linearize);
+        let zero = F4::splat(0.0);
+        let scale = F4::splat(if linearize { 1.0 } else { 255.0 });
+        let memory = weights.len();
+        // Newest first. Before the first pixel, the errors are zero.
+        let mut errors = vec![zero; ROOM + memory];
+        let mut newest = ROOM;
+        HilbertWalk { width: width as i32, height: height as i32, visit: |pixel| {
+            // From the newest on, one after the other: another order rounds differently.
+            let mut carry = zero;
+            for (error, weight) in errors[newest..newest + memory].iter().zip(&weights) {
+                carry = carry.add(error.mul(*weight));
             }
-        };
-
-        let r = (base_r + carry_r * error_strength).clamp(0.0, scale);
-        let g = (base_g + carry_g * error_strength).clamp(0.0, scale);
-        let b = (base_b + carry_b * error_strength).clamp(0.0, scale);
-
-        let (sr, sg, sb) = if linearize {
-            (
-                lin_to_srgb_u8(r, lin_lut, lin_thresholds) as f32,
-                lin_to_srgb_u8(g, lin_lut, lin_thresholds) as f32,
-                lin_to_srgb_u8(b, lin_lut, lin_thresholds) as f32,
-            )
-        } else {
-            (r, g, b)
-        };
-
-        let (mut qr_f, mut qg_f, mut qb_f, qr_u8, qg_u8, qb_u8) = palette_match_rgb(
-            sr, sg, sb, palette_mode, step_levels,
-            &pal_rgba, &pal_lab, &pal_hsv, &pal_ok,
-            ref_x, ref_y, ref_z,
-        );
-
-        if linearize {
-            qr_f = lut[qr_u8 as usize];
-            qg_f = lut[qg_u8 as usize];
-            qb_f = lut[qb_u8 as usize];
-        }
-
-        unsafe {
-            *output.get_unchecked_mut(i) = qr_u8;
-            *output.get_unchecked_mut(i + 1) = qg_u8;
-            *output.get_unchecked_mut(i + 2) = qb_u8;
-            *output.get_unchecked_mut(i + 3) = *input.get_unchecked(i + 3);
-        }
-
-        err_r[err_head] = r - qr_f;
-        err_g[err_head] = g - qg_f;
-        err_b[err_head] = b - qb_f;
-        err_head = (err_head + 1) % memory_len;
-        err_count += 1;
+            let mut base = [zero];
+            source.load(pixel, &mut base, 0.0);
+            let wanted = base[0].add(carry.mul(strength)).max(zero).min(scale);
+            let (color, bytes) = quantizer.snap(wanted);
+            put_pixel(output, input, pixel, bytes);
+            if newest == 0 {
+                errors.copy_within(0..memory, ROOM);
+                newest = ROOM;
+            }
+            newest -= 1;
+            errors[newest] = wanted.sub(color);
+        } }.run();
     }
 }
 
@@ -1059,172 +893,141 @@ pub fn error_diffuse_buffer(
     ref_y: f64,
     ref_z: f64,
 ) {
-    let w = width as usize;
-    let h = height as usize;
-    let w_i = w as i32;
-    let h_i = h as i32;
+    let n_pixels = width as usize * height as usize;
+    if input.len() < n_pixels * 4 || output.len() < n_pixels * 4 { return; }
 
-    // Precompute kernel entries, both directions.
-    let mut entries: Vec<KEntry> = Vec::with_capacity((kernel_width * kernel_height) as usize);
+    // Only the shares that go to pixels still to come. Others change nothing.
+    let mut same_row = Vec::new();
+    let mut later_rows = Vec::new();
     for eh in 0..kernel_height as i32 {
         for ew in 0..kernel_width as i32 {
-            let v = kernel[(eh * kernel_width as i32 + ew) as usize];
-            if v == 0.0 { continue; }
-            let dx_fwd = ew + offset_x;
-            // Serpentine re-aims the kernel so it still points at pixels the
-            // reversed scan hasn't reached yet: dx_rev = -dx_fwd.
-            //
-            // This used to mirror the index *and* multiply by the reversed step
-            // (`-(kw - 1 - ew + offset_x)`), which cancel: for any centred kernel
-            // — offset_x == (1-kw)/2, true of Floyd-Steinberg's (3, -1) — it came
-            // out equal to dx_fwd. The kernel wasn't re-aimed at all, so on
-            // right-to-left rows the same-row tap pointed at an already-quantised
-            // pixel and its error was dropped. Measured on a 64x64 gradient, mean
-            // |blur(dithered) - blur(source)|: 12.98 before vs 2.79 after (2.87
-            // with serpentine off) — it was worse than not serpentining.
-            let dx_rev = -dx_fwd;
-            entries.push(KEntry { weight: v as f32, dx_fwd, dx_rev, dy: eh + offset_y });
+            let weight = kernel[(eh * kernel_width as i32 + ew) as usize];
+            if weight == 0.0 { continue; }
+            let (dx, dy) = (ew + offset_x, eh + offset_y);
+            let share = Share { weight: F4::splat(weight as f32), dx, dy };
+            if dy > 0 { later_rows.push(share); } else if dy == 0 && dx > 0 { same_row.push(share); }
         }
     }
 
-    // Palette tables.
-    let (pal_rgba, pal_lab, pal_hsv, pal_ok) = build_palette_tables(palette_mode, palette, ref_x, ref_y, ref_z);
-
-    // Reuse the persistent error buffer; only re-init the contents.
-    let n_pixels = w * h;
-    let err_len = n_pixels * 3;
-    // SAFETY: WASM is single-threaded, so no concurrent access to ERR_BUF.
-    let err: &mut [f32] = unsafe {
-        #[allow(static_mut_refs)]
-        {
-            if ERR_BUF.len() < err_len {
-                ERR_BUF.resize(err_len, 0.0);
-            }
-            &mut ERR_BUF[..err_len]
-        }
+    let choice = ColorChoice {
+        mode: palette_mode, levels, palette, white: [ref_x, ref_y, ref_z], linearize,
     };
-    let lut = srgb_to_lin_lut();
-    let (lin_lut, lin_thresholds) = init_lin_luts();
-    let has_bleed = temporal_bleed > 0.0
-        && prev_input.len() == input.len()
-        && prev_output.len() == input.len();
-    for p in 0..n_pixels {
-        // SAFETY: input.len() == n_pixels*4; err slice is n_pixels*3.
-        unsafe {
-            if linearize {
-                let mut r = *lut.get_unchecked(*input.get_unchecked(p*4)     as usize);
-                let mut g = *lut.get_unchecked(*input.get_unchecked(p*4 + 1) as usize);
-                let mut b = *lut.get_unchecked(*input.get_unchecked(p*4 + 2) as usize);
-                if has_bleed {
-                    // Linear-space bleed: convert both prev frames through the LUT
-                    // so deltas are measured in linear-light, matching the JS branch.
-                    let pir = *lut.get_unchecked(*prev_input.get_unchecked(p*4)     as usize);
-                    let pig = *lut.get_unchecked(*prev_input.get_unchecked(p*4 + 1) as usize);
-                    let pib = *lut.get_unchecked(*prev_input.get_unchecked(p*4 + 2) as usize);
-                    let por = *lut.get_unchecked(*prev_output.get_unchecked(p*4)     as usize);
-                    let pog = *lut.get_unchecked(*prev_output.get_unchecked(p*4 + 1) as usize);
-                    let pob = *lut.get_unchecked(*prev_output.get_unchecked(p*4 + 2) as usize);
-                    r += (pir - por) * temporal_bleed;
-                    g += (pig - pog) * temporal_bleed;
-                    b += (pib - pob) * temporal_bleed;
-                }
-                *err.get_unchecked_mut(p*3)     = r;
-                *err.get_unchecked_mut(p*3 + 1) = g;
-                *err.get_unchecked_mut(p*3 + 2) = b;
-            } else {
-                let mut r = *input.get_unchecked(p*4)     as f32;
-                let mut g = *input.get_unchecked(p*4 + 1) as f32;
-                let mut b = *input.get_unchecked(p*4 + 2) as f32;
-                if has_bleed {
-                    let pir = *prev_input.get_unchecked(p*4)     as f32;
-                    let pig = *prev_input.get_unchecked(p*4 + 1) as f32;
-                    let pib = *prev_input.get_unchecked(p*4 + 2) as f32;
-                    let por = *prev_output.get_unchecked(p*4)     as f32;
-                    let pog = *prev_output.get_unchecked(p*4 + 1) as f32;
-                    let pob = *prev_output.get_unchecked(p*4 + 2) as f32;
-                    r += (pir - por) * temporal_bleed;
-                    g += (pig - pog) * temporal_bleed;
-                    b += (pib - pob) * temporal_bleed;
-                }
-                *err.get_unchecked_mut(p*3)     = r;
-                *err.get_unchecked_mut(p*3 + 1) = g;
-                *err.get_unchecked_mut(p*3 + 2) = b;
+    with_quantizer(&choice, RowDiffusion {
+        source: Source::new(input, prev_input, prev_output, temporal_bleed, linearize),
+        output,
+        width: width as usize,
+        height: height as usize,
+        same_row,
+        later_rows,
+        row_alt: serpentine.then_some(row_alt),
+    });
+}
+
+/// The part of an error that goes to one of the pixels around.
+struct Share {
+    weight: F4,
+    /// For a row that is read from left to right. Mirrored for the others, so that
+    /// it still points at pixels the scan has not reached: without that, the error
+    /// passed along the row went to a finished pixel and was lost (docs/plan/056).
+    dx: i32,
+    dy: i32,
+}
+
+struct RowDiffusion<'a> {
+    source: Source<'a>,
+    output: &'a mut [u8],
+    width: usize,
+    height: usize,
+    same_row: Vec<Share>,
+    later_rows: Vec<Share>,
+    /// None to read every row from left to right.
+    row_alt: Option<u32>,
+}
+
+/// The rows that errors can still reach, each with room at both ends for the
+/// shares that fall off the picture.
+struct ErrorRows {
+    cells: Vec<F4>,
+    stride: usize,
+    pad: usize,
+    count: usize,
+}
+
+impl ErrorRows {
+    fn at(&self, y: usize) -> usize { (y % self.count) * self.stride + self.pad }
+
+    fn load(&mut self, source: &Source, y: usize, width: usize) {
+        let at = self.at(y);
+        source.load(y * width, &mut self.cells[at..at + width], 0.0);
+    }
+}
+
+/// How many of the next pixels are kept out of memory: each one waits for the
+/// error of the last, and a round trip through memory would add to that.
+const AHEAD: usize = 3;
+
+impl RowDiffusion<'_> {
+    #[inline(always)]
+    fn row<const REVERSE: bool>(&mut self, quantizer: &mut impl Quantizer, rows: &mut ErrorRows, y: usize) {
+        let place = |x: i32| if REVERSE { self.width as i32 - 1 - x } else { x };
+        let here = rows.at(y) as i32;
+        // Where a share of pixel 0 goes, from which the others follow.
+        let targets = |shares: &[Share], from: usize| -> Vec<(i32, F4)> {
+            shares.iter()
+                .filter(|share| share.dy > 0 || share.dx > from as i32)
+                .map(|share| (rows.at(y + share.dy as usize) as i32 + place(share.dx), share.weight))
+                .collect()
+        };
+        let far: Vec<(i32, F4)> = targets(&self.same_row, AHEAD)
+            .into_iter()
+            .chain(targets(&self.later_rows, 0))
+            .collect();
+        let zero = F4::splat(0.0);
+        let near: [F4; AHEAD] = core::array::from_fn(|i| {
+            self.same_row.iter().find(|share| share.dx == i as i32 + 1).map_or(zero, |s| s.weight)
+        });
+
+        let cells = rows.cells.as_mut_slice();
+        let mut pixel = cells[(here + place(0)) as usize];
+        let mut next: [F4; AHEAD] =
+            core::array::from_fn(|i| cells[(here + place(i as i32 + 1)) as usize]);
+        for x in 0..self.width as i32 {
+            let (color, bytes) = quantizer.snap(pixel);
+            put_pixel(self.output, self.source.input, y * self.width + place(x) as usize, bytes);
+            let error = pixel.sub(color);
+            let step = if REVERSE { -x } else { x };
+            for (target, weight) in &far {
+                let cell = &mut cells[(target + step) as usize];
+                *cell = cell.add(error.mul(*weight));
             }
+            pixel = next[0].add(error.mul(near[0]));
+            next[0] = next[1].add(error.mul(near[1]));
+            next[1] = next[2].add(error.mul(near[2]));
+            next[2] = cells[(here + place(x + AHEAD as i32 + 1)) as usize];
         }
     }
+}
 
-    let step_f32 = if levels > 1 { 255.0 / (levels as f32 - 1.0) } else { 255.0 };
-
-    for y in 0..h_i {
-        let reverse = serpentine && row_reverse(y, row_alt);
-        let (x_start, x_end, x_step): (i32, i32, i32) =
-            if reverse { (w_i - 1, -1, -1) } else { (0, w_i, 1) };
-        let mut x = x_start;
-        while x != x_end {
-            let pi = (y as usize) * w + (x as usize);
-            let ei = pi * 3;
-            // SAFETY: ei + 2 < err.len() by construction.
-            let (pr, pg, pb) = unsafe {
-                (*err.get_unchecked(ei), *err.get_unchecked(ei + 1), *err.get_unchecked(ei + 2))
-            };
-
-            // In linearize mode, feed the palette match an sRGB-u8-rounded pixel
-            // (looked up through a 4K LUT so we avoid `powf` on the hot path),
-            // then recover the linear-space quantized value via the sRGB→linear LUT.
-            // Mirrors delinearizeColorF → getColor → linearizeColorF.
-            let (sr, sg, sb) = if linearize {
-                (
-                    lin_to_srgb_u8(pr, lin_lut, lin_thresholds) as f32,
-                    lin_to_srgb_u8(pg, lin_lut, lin_thresholds) as f32,
-                    lin_to_srgb_u8(pb, lin_lut, lin_thresholds) as f32,
-                )
+impl WithQuantizer for RowDiffusion<'_> {
+    fn run(mut self, quantizer: &mut impl Quantizer) {
+        let shares = || self.same_row.iter().chain(&self.later_rows);
+        let reach = shares().map(|share| share.dx.unsigned_abs() as usize).max().unwrap_or(0);
+        let count = shares().map(|share| share.dy as usize).max().unwrap_or(0) + 1;
+        let pad = reach.max(AHEAD + 1);
+        let stride = self.width + pad * 2;
+        let mut rows = ErrorRows { cells: vec![F4::splat(0.0); stride * count], stride, pad, count };
+        for y in 0..self.height.min(count - 1) {
+            rows.load(&self.source, y, self.width);
+        }
+        for y in 0..self.height {
+            if y + count - 1 < self.height {
+                rows.load(&self.source, y + count - 1, self.width);
+            }
+            if self.row_alt.is_some_and(|alt| row_reverse(y as i32, alt)) {
+                self.row::<true>(quantizer, &mut rows, y);
             } else {
-                (pr, pg, pb)
-            };
-
-            let (mut qr_f, mut qg_f, mut qb_f, qr_u8, qg_u8, qb_u8) = palette_match_rgb(
-                sr, sg, sb, palette_mode, step_f32,
-                &pal_rgba, &pal_lab, &pal_hsv, &pal_ok,
-                ref_x, ref_y, ref_z,
-            );
-
-            // In linear mode, the error-feedback values must be in linear space.
-            // JS linearizeColorF does `SRGB_TO_LINEAR_F[u8] ?? 0`, which treats
-            // out-of-range lookups as 0. The LEVELS palette match stays in [0,255]
-            // for any levels >= 1, so the u8 cast is safe here.
-            if linearize {
-                qr_f = lut[qr_u8 as usize];
-                qg_f = lut[qg_u8 as usize];
-                qb_f = lut[qb_u8 as usize];
+                self.row::<false>(quantizer, &mut rows, y);
             }
-
-            // SAFETY: output.len() == input.len() == n_pixels*4.
-            unsafe {
-                *output.get_unchecked_mut(pi*4)     = qr_u8;
-                *output.get_unchecked_mut(pi*4 + 1) = qg_u8;
-                *output.get_unchecked_mut(pi*4 + 2) = qb_u8;
-                *output.get_unchecked_mut(pi*4 + 3) = *input.get_unchecked(pi*4 + 3);
-            }
-
-            let er = pr - qr_f;
-            let eg = pg - qg_f;
-            let eb = pb - qb_f;
-
-            for k in &entries {
-                let dx = if reverse { k.dx_rev } else { k.dx_fwd };
-                let tx = x + dx;
-                let ty = y + k.dy;
-                if tx < 0 || tx >= w_i || ty < 0 || ty >= h_i { continue; }
-                let ti = ((ty as usize) * w + (tx as usize)) * 3;
-                // SAFETY: tx/ty bounds-checked above, so ti+2 < err.len().
-                unsafe {
-                    *err.get_unchecked_mut(ti)     += er * k.weight;
-                    *err.get_unchecked_mut(ti + 1) += eg * k.weight;
-                    *err.get_unchecked_mut(ti + 2) += eb * k.weight;
-                }
-            }
-
-            x += x_step;
         }
     }
 }
@@ -1289,169 +1092,98 @@ pub fn error_diffuse_custom_order(
     ref_y: f64,
     ref_z: f64,
 ) {
-    let w = width as usize;
-    let h = height as usize;
-    let w_i = w as i32;
-    let h_i = h as i32;
+    let n_pixels = width as usize * height as usize;
+    if input.len() < n_pixels * 4 || output.len() < n_pixels * 4 { return; }
 
-    let lut = srgb_to_lin_lut();
-    let (lin_lut, lin_thresholds) = init_lin_luts();
-
-    let (pal_rgba, pal_lab, pal_hsv, pal_ok) = build_palette_tables(palette_mode, palette, ref_x, ref_y, ref_z);
-
-    // Reuse the persistent error buffer; resize if needed.
-    let n_pixels = w * h;
-    let err_len = n_pixels * 3;
-    let err: &mut [f32] = unsafe {
-        #[allow(static_mut_refs)]
-        {
-            if ERR_BUF.len() < err_len { ERR_BUF.resize(err_len, 0.0); }
-            &mut ERR_BUF[..err_len]
-        }
+    let kernels = kernel_starts.iter().zip(kernel_lens).zip(kernel_totals)
+        .map(|((&start, &len), &total)| {
+            let triples = &tuples[start as usize * 3..(start + len) as usize * 3];
+            (triples.chunks_exact(3).map(|t| (t[0] as i32, t[1] as i32, t[2])).collect(), total)
+        })
+        .collect();
+    let choice = ColorChoice {
+        mode: palette_mode, levels, palette, white: [ref_x, ref_y, ref_z], linearize,
     };
+    with_quantizer(&choice, CustomOrder {
+        source: Source::new(input, prev_input, prev_output, temporal_bleed, linearize),
+        output,
+        width: width as usize,
+        height: height as usize,
+        visit_order,
+        kernels,
+        strategy: err_strategy,
+    });
+}
 
-    let has_bleed = temporal_bleed > 0.0
-        && prev_input.len() == input.len()
-        && prev_output.len() == input.len();
-    for p in 0..n_pixels {
-        unsafe {
-            if linearize {
-                let mut r = *lut.get_unchecked(*input.get_unchecked(p*4)     as usize);
-                let mut g = *lut.get_unchecked(*input.get_unchecked(p*4 + 1) as usize);
-                let mut b = *lut.get_unchecked(*input.get_unchecked(p*4 + 2) as usize);
-                if has_bleed {
-                    let pir = *lut.get_unchecked(*prev_input.get_unchecked(p*4)     as usize);
-                    let pig = *lut.get_unchecked(*prev_input.get_unchecked(p*4 + 1) as usize);
-                    let pib = *lut.get_unchecked(*prev_input.get_unchecked(p*4 + 2) as usize);
-                    let por = *lut.get_unchecked(*prev_output.get_unchecked(p*4)     as usize);
-                    let pog = *lut.get_unchecked(*prev_output.get_unchecked(p*4 + 1) as usize);
-                    let pob = *lut.get_unchecked(*prev_output.get_unchecked(p*4 + 2) as usize);
-                    r += (pir - por) * temporal_bleed;
-                    g += (pig - pog) * temporal_bleed;
-                    b += (pib - pob) * temporal_bleed;
+struct CustomOrder<'a> {
+    source: Source<'a>,
+    output: &'a mut [u8],
+    width: usize,
+    height: usize,
+    visit_order: &'a [u32],
+    /// Shares as dx, dy and weight, and the sum of the weights.
+    kernels: Vec<(Vec<(i32, i32, f32)>, f32)>,
+    strategy: u32,
+}
+
+impl WithQuantizer for CustomOrder<'_> {
+    fn run(self, quantizer: &mut impl Quantizer) {
+        let CustomOrder { source, output, width, height, visit_order, kernels, strategy } = self;
+        // A border takes the shares that fall off the picture. The spare lane of a
+        // cell is 1 as long as the pixel waits, and 0 in the border and once done.
+        let border = kernels.iter().flat_map(|(shares, _)| shares)
+            .map(|(dx, dy, _)| dx.unsigned_abs().max(dy.unsigned_abs()) as usize).max().unwrap_or(0);
+        let stride = width + border * 2;
+        let nothing = F4::splat(0.0);
+        let mut cells = vec![nothing; stride * (height + border * 2)];
+        for y in 0..height {
+            let at = (y + border) * stride + border;
+            source.load(y * width, &mut cells[at..at + width], 1.0);
+        }
+        let kernels: Vec<(Vec<(isize, f32)>, f32)> = kernels.into_iter()
+            .map(|(shares, total)| {
+                let steps = shares.into_iter()
+                    .map(|(dx, dy, weight)| (dy as isize * stride as isize + dx as isize, weight));
+                (steps.collect(), total)
+            })
+            .collect();
+
+        for (step, &pixel) in visit_order.iter().enumerate() {
+            let pixel = pixel as usize;
+            if pixel >= width * height { continue; }
+            let (x, y) = (pixel % width, pixel / width);
+            let at = (y + border) * stride + x + border;
+            let wanted = cells[at];
+            cells[at] = nothing;
+            let (color, bytes) = quantizer.snap(wanted);
+            put_pixel(output, source.input, pixel, bytes);
+
+            let kernel = match visit_order.get(step + 1) {
+                Some(&next) if strategy == ERR_STRATEGY_ROTATE => {
+                    let next = next as usize;
+                    let (nx, ny) = ((next % width) as i32, (next / width) as i32);
+                    snap_direction(nx - x as i32, ny - y as i32) as usize
                 }
-                *err.get_unchecked_mut(p*3)     = r;
-                *err.get_unchecked_mut(p*3 + 1) = g;
-                *err.get_unchecked_mut(p*3 + 2) = b;
-            } else {
-                let mut r = *input.get_unchecked(p*4)     as f32;
-                let mut g = *input.get_unchecked(p*4 + 1) as f32;
-                let mut b = *input.get_unchecked(p*4 + 2) as f32;
-                if has_bleed {
-                    let pir = *prev_input.get_unchecked(p*4)     as f32;
-                    let pig = *prev_input.get_unchecked(p*4 + 1) as f32;
-                    let pib = *prev_input.get_unchecked(p*4 + 2) as f32;
-                    let por = *prev_output.get_unchecked(p*4)     as f32;
-                    let pog = *prev_output.get_unchecked(p*4 + 1) as f32;
-                    let pob = *prev_output.get_unchecked(p*4 + 2) as f32;
-                    r += (pir - por) * temporal_bleed;
-                    g += (pig - pog) * temporal_bleed;
-                    b += (pib - pob) * temporal_bleed;
+                _ => 0,
+            };
+            let (shares, total) = &kernels[kernel];
+            let mut scale = 1.0f32;
+            if strategy != ERR_STRATEGY_DROP {
+                let mut waiting = 0.0f32;
+                for (by, weight) in shares {
+                    waiting += weight * cells[at.wrapping_add_signed(*by)].spare();
                 }
-                *err.get_unchecked_mut(p*3)     = r;
-                *err.get_unchecked_mut(p*3 + 1) = g;
-                *err.get_unchecked_mut(p*3 + 2) = b;
+                if waiting == 0.0 { continue; }
+                scale = total / waiting;
+                if strategy == ERR_STRATEGY_CLAMPED && scale > CLAMP_MAX_SCALE {
+                    scale = CLAMP_MAX_SCALE;
+                }
             }
-        }
-    }
-
-    let mut visited = vec![0u8; n_pixels];
-
-    let step_levels = if levels > 1 { 255.0 / (levels as f32 - 1.0) } else { 255.0 };
-
-    for step in 0..visit_order.len() {
-        let linear_idx = visit_order[step] as usize;
-        if linear_idx >= n_pixels { continue; }
-        visited[linear_idx] = 1;
-        let x = (linear_idx % w) as i32;
-        let y = (linear_idx / w) as i32;
-        let ei = linear_idx * 3;
-        let pr = err[ei];
-        let pg = err[ei + 1];
-        let pb = err[ei + 2];
-
-        // Choose the active kernel for this step.
-        let kernel_index: usize = if err_strategy == ERR_STRATEGY_ROTATE && step + 1 < visit_order.len() {
-            let next_idx = visit_order[step + 1] as usize;
-            let nx = (next_idx % w) as i32;
-            let ny = (next_idx / w) as i32;
-            snap_direction(nx - x, ny - y) as usize
-        } else {
-            0
-        };
-        let k_start = kernel_starts[kernel_index] as usize;
-        let k_len = kernel_lens[kernel_index] as usize;
-        let k_total = kernel_totals[kernel_index];
-
-        // Palette match — same five palette modes as the row-major path.
-        let (sr, sg, sb) = if linearize {
-            (
-                lin_to_srgb_u8(pr, lin_lut, lin_thresholds) as f32,
-                lin_to_srgb_u8(pg, lin_lut, lin_thresholds) as f32,
-                lin_to_srgb_u8(pb, lin_lut, lin_thresholds) as f32,
-            )
-        } else { (pr, pg, pb) };
-
-        let (mut qr_f, mut qg_f, mut qb_f, qr_u8, qg_u8, qb_u8) = palette_match_rgb(
-            sr, sg, sb, palette_mode, step_levels,
-            &pal_rgba, &pal_lab, &pal_hsv, &pal_ok,
-            ref_x, ref_y, ref_z,
-        );
-
-        if linearize {
-            qr_f = lut[qr_u8 as usize];
-            qg_f = lut[qg_u8 as usize];
-            qb_f = lut[qb_u8 as usize];
-        }
-
-        // SAFETY: linear_idx < n_pixels so linear_idx*4 + 3 < input.len().
-        unsafe {
-            *output.get_unchecked_mut(linear_idx*4)     = qr_u8;
-            *output.get_unchecked_mut(linear_idx*4 + 1) = qg_u8;
-            *output.get_unchecked_mut(linear_idx*4 + 2) = qb_u8;
-            *output.get_unchecked_mut(linear_idx*4 + 3) = *input.get_unchecked(linear_idx*4 + 3);
-        }
-
-        let er = pr - qr_f;
-        let eg = pg - qg_f;
-        let eb = pb - qb_f;
-
-        // Compute scale factor (skipped for DROP, since DROP keeps weights as-is).
-        let mut scale: f32 = 1.0;
-        if err_strategy != ERR_STRATEGY_DROP {
-            let mut unvisited_weight: f32 = 0.0;
-            for k in 0..k_len {
-                let base = (k_start + k) * 3;
-                let dx = tuples[base] as i32;
-                let dy = tuples[base + 1] as i32;
-                let weight = tuples[base + 2];
-                let tx = x + dx; let ty = y + dy;
-                if tx < 0 || tx >= w_i || ty < 0 || ty >= h_i { continue; }
-                if visited[ty as usize * w + tx as usize] != 0 { continue; }
-                unvisited_weight += weight;
-            }
-            if unvisited_weight == 0.0 { continue; }
-            scale = k_total / unvisited_weight;
-            if err_strategy == ERR_STRATEGY_CLAMPED && scale > CLAMP_MAX_SCALE {
-                scale = CLAMP_MAX_SCALE;
-            }
-        }
-
-        for k in 0..k_len {
-            let base = (k_start + k) * 3;
-            let dx = tuples[base] as i32;
-            let dy = tuples[base + 1] as i32;
-            let weight = tuples[base + 2];
-            let tx = x + dx; let ty = y + dy;
-            if tx < 0 || tx >= w_i || ty < 0 || ty >= h_i { continue; }
-            let target = ty as usize * w + tx as usize;
-            if visited[target] != 0 { continue; }
-            let ti = target * 3;
-            let w_eff = weight * scale;
-            unsafe {
-                *err.get_unchecked_mut(ti)     += er * w_eff;
-                *err.get_unchecked_mut(ti + 1) += eg * w_eff;
-                *err.get_unchecked_mut(ti + 2) += eb * w_eff;
+            // What is added to a finished pixel is not read again.
+            let error = wanted.sub(color).without_spare();
+            for (by, weight) in shares {
+                let cell = &mut cells[at.wrapping_add_signed(*by)];
+                *cell = cell.add(error.mul(F4::splat(weight * scale)));
             }
         }
     }
@@ -1944,6 +1676,36 @@ mod tests {
         );
         for (i, px) in out.chunks(4).enumerate() {
             assert_eq!(px[3], 255, "pixel {i} was never visited");
+        }
+    }
+
+    #[test]
+    fn the_hilbert_walk_follows_the_standard_curve() {
+        // The usual conversion of a distance along the curve to a place on it.
+        let place = |size: usize, mut distance: usize| {
+            let (mut x, mut y, mut side) = (0, 0, 1);
+            while side < size {
+                let rx = 1 & (distance >> 1);
+                let ry = 1 & (distance ^ rx);
+                if ry == 0 {
+                    if rx == 1 { (x, y) = (side - 1 - x, side - 1 - y); }
+                    (x, y) = (y, x);
+                }
+                (x, y) = (x + side * rx, y + side * ry);
+                distance >>= 2;
+                side <<= 1;
+            }
+            (x, y)
+        };
+        for (width, height) in [(1usize, 1usize), (16, 16), (37, 21), (5, 40)] {
+            let size = width.max(height).next_power_of_two();
+            let expected: Vec<usize> = (0..size * size).map(|distance| place(size, distance))
+                .filter(|&(x, y)| x < width && y < height).map(|(x, y)| y * width + x).collect();
+            let mut walked = Vec::new();
+            HilbertWalk {
+                width: width as i32, height: height as i32, visit: |pixel| walked.push(pixel),
+            }.run();
+            assert_eq!(walked, expected, "{width}x{height}");
         }
     }
 

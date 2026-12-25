@@ -71,43 +71,54 @@ export const buildHam6Palette = (pixels: Uint8ClampedArray, iterations = 6): Uin
   const count = Math.floor(pixels.length / 4);
   if (count < 1) return packedPalette(OCS_PALETTE);
   const stride = Math.max(1, Math.floor(count / 4096));
-  const samples: number[][] = [];
-  for (let pixel = 0; pixel < count; pixel += stride) {
-    const offset = pixel * 4;
-    samples.push([pixels[offset] ?? 0, pixels[offset + 1] ?? 0, pixels[offset + 2] ?? 0]);
+  const sampled = Math.ceil(count / stride);
+  // Sorted by brightness, and by place where that is the same.
+  const order = new Float64Array(sampled);
+  for (let sample = 0; sample < sampled; sample++) {
+    const offset = sample * stride * 4;
+    const brightness = pixels[offset]! * 3 + pixels[offset + 1]! * 6 + pixels[offset + 2]!;
+    order[sample] = brightness * sampled + sample;
   }
-  samples.sort((a, b) => a[0]! * 3 + a[1]! * 6 + a[2]! - (b[0]! * 3 + b[1]! * 6 + b[2]!));
+  order.sort();
+  const samples = new Uint8Array(sampled * 3);
+  for (let sample = 0; sample < sampled; sample++) {
+    const offset = (order[sample]! % sampled) * stride * 4;
+    samples.set(pixels.subarray(offset, offset + 3), sample * 3);
+  }
   const centroids = Array.from({ length: 16 }, (_, index) => {
-    const sample =
-      samples[Math.min(samples.length - 1, Math.floor(((index + 0.5) * samples.length) / 16))]!;
-    return [...sample];
+    const sample = Math.min(sampled - 1, Math.floor(((index + 0.5) * sampled) / 16));
+    return [...samples.subarray(sample * 3, sample * 3 + 3)];
   });
   const passes = Math.max(1, Math.min(12, Math.round(iterations)));
+  const centers = new Float64Array(16 * 3);
+  const sums = new Float64Array(16 * 4);
   for (let pass = 0; pass < passes; pass++) {
-    const sums = Array.from({ length: 16 }, () => [0, 0, 0, 0]);
-    for (const sample of samples) {
+    centers.set(centroids.flat());
+    sums.fill(0);
+    for (let sample = 0; sample < samples.length; sample += 3) {
+      const red = samples[sample]!;
+      const green = samples[sample + 1]!;
+      const blue = samples[sample + 2]!;
       let best = 0;
       let bestDistance = Number.POSITIVE_INFINITY;
-      for (let index = 0; index < centroids.length; index++) {
-        const center = centroids[index]!;
-        const dr = sample[0]! - center[0]!;
-        const dg = sample[1]! - center[1]!;
-        const db = sample[2]! - center[2]!;
+      for (let index = 0; index < 16; index++) {
+        const dr = red - centers[index * 3]!;
+        const dg = green - centers[index * 3 + 1]!;
+        const db = blue - centers[index * 3 + 2]!;
         const distance = dr * dr + dg * dg + db * db;
         if (distance < bestDistance) {
           bestDistance = distance;
           best = index;
         }
       }
-      const sum = sums[best]!;
-      sum[0]! += sample[0]!;
-      sum[1]! += sample[1]!;
-      sum[2]! += sample[2]!;
-      sum[3]! += 1;
+      sums[best * 4]! += red;
+      sums[best * 4 + 1]! += green;
+      sums[best * 4 + 2]! += blue;
+      sums[best * 4 + 3]! += 1;
     }
-    for (let index = 0; index < centroids.length; index++) {
-      const sum = sums[index]!;
-      if (sum[3]! > 0) centroids[index] = [sum[0]! / sum[3]!, sum[1]! / sum[3]!, sum[2]! / sum[3]!];
+    for (let index = 0; index < 16; index++) {
+      const [red, green, blue, members] = sums.subarray(index * 4, index * 4 + 4);
+      if (members! > 0) centroids[index] = [red! / members!, green! / members!, blue! / members!];
     }
   }
   centroids.sort((a, b) => a[0]! * 3 + a[1]! * 6 + a[2]! - (b[0]! * 3 + b[1]! * 6 + b[2]!));
