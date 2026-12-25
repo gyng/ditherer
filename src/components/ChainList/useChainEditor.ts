@@ -236,6 +236,8 @@ export const useChainEditor = (): ChainEditor => {
 
   const getPreviewCanvas = (id: string, once?: boolean): HTMLCanvasElement | null => {
     const canvas = actions.getIntermediatePreview(id, once);
+    // Old ones are used again for other pictures, and a glance keeps what it drew.
+    if (once) return canvas;
     if (canvas) {
       lastPreviewCanvasRef.current.set(id, canvas);
       return canvas;

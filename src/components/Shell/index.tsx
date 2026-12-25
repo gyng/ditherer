@@ -66,6 +66,7 @@ const NO_FILES: File[] = [];
 
 const VIEW_KEY = "ditherer-view";
 const TIMINGS_KEY = "ditherer-timings";
+const PICTURES_KEY = "ditherer-pictures";
 const canShare = typeof navigator.share === "function";
 const canShareImages =
   canShare &&
@@ -85,6 +86,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
     localStorage.getItem(VIEW_KEY) === "side" ? "side" : "output",
   );
   const [timings, setTimings] = useState(() => localStorage.getItem(TIMINGS_KEY) === "on");
+  const [pictures, setPictures] = useState(() => localStorage.getItem(PICTURES_KEY) === "on");
   /** Several pictures that were dropped together. */
   const [batchFiles, setBatchFiles] = useState(NO_FILES);
   const [panel, setPanel] = useState<Exclude<Panel, "mixer"> | null>("filters");
@@ -124,10 +126,11 @@ const Shell = ({ app }: { app: ShellApp }) => {
     try {
       localStorage.setItem(VIEW_KEY, view);
       localStorage.setItem(TIMINGS_KEY, timings ? "on" : "off");
+      localStorage.setItem(PICTURES_KEY, pictures ? "on" : "off");
     } catch {
       // Without storage the choice lasts until the page closes.
     }
-  }, [view, timings]);
+  }, [view, timings, pictures]);
 
   useEffect(() => {
     if (!noticed.notice) return;
@@ -254,6 +257,8 @@ const Shell = ({ app }: { app: ShellApp }) => {
       },
       timings,
       setTimings,
+      pictures,
+      setPictures,
       openDialog: setDialog,
       pickFile: files.pick,
       saveProjectFile: files.saveProject,
@@ -395,6 +400,8 @@ const Shell = ({ app }: { app: ShellApp }) => {
     // Those of another chain would sit beside the wrong names.
     stepTimes: namesOf(slowedTimes) === namesOf(state.stepTimes) ? slowedTimes : state.stepTimes,
     showTimings: timings,
+    showPictures: pictures,
+    onShowPictures: setPictures,
     slowStep: useSteady({ id: slowStep.id, ms: slowStep.ms }),
     autoResolutions: app.adaptive.resolutions,
     onOpenAudio: app.audio.openFilter,

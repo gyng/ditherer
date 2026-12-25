@@ -3,6 +3,8 @@ import { cx } from "@src/ui/cx";
 import s from "./styles.module.css";
 
 const MAX_SIZE = 200;
+// Sharp on dense screens at the size of a stop.
+const STOP_SIZE = 96;
 
 type StepPreviewProps = {
   name: string;
@@ -10,14 +12,23 @@ type StepPreviewProps = {
   getCanvas: () => HTMLCanvasElement | null;
   /** For a glance: drawn ten times a second instead of with every frame. */
   brief?: boolean;
+  /** Takes the place of a stop on the line, and is drawn four times a second. */
+  stop?: boolean;
   /** Keeps a place of this shape until the picture is there. */
   like?: { width: number; height: number } | null;
 };
 
 const BRIEF_MS = 100;
+const STOP_MS = 250;
 
 /** The image as it looks right after one filter. */
-export const StepPreview = ({ name, getCanvas, brief = false, like }: StepPreviewProps) => {
+export const StepPreview = ({
+  name,
+  getCanvas,
+  brief = false,
+  stop = false,
+  like,
+}: StepPreviewProps) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const getCanvasRef = useRef(getCanvas);
   useEffect(() => {
@@ -31,13 +42,16 @@ export const StepPreview = ({ name, getCanvas, brief = false, like }: StepPrevie
     const draw = () => {
       frame = requestAnimationFrame(draw);
       const now = performance.now();
-      if (brief && now - drawnAt < BRIEF_MS) return;
+      if (now - drawnAt < (stop ? STOP_MS : brief ? BRIEF_MS : 0)) return;
       drawnAt = now;
       const target = canvasRef.current;
       const source = getCanvasRef.current();
       const shape = source?.width ? source : like;
       if (!target || !shape?.width || !shape.height) return;
-      const scale = Math.min(1, MAX_SIZE / Math.max(shape.width, shape.height));
+      const scale = Math.min(
+        1,
+        (stop ? STOP_SIZE : MAX_SIZE) / Math.max(shape.width, shape.height),
+      );
       const width = Math.max(1, Math.round(shape.width * scale));
       const height = Math.max(1, Math.round(shape.height * scale));
       if (target.width !== width) target.width = width;
@@ -53,16 +67,17 @@ export const StepPreview = ({ name, getCanvas, brief = false, like }: StepPrevie
     };
     draw();
     return () => cancelAnimationFrame(frame);
-  }, [brief]);
+  }, [brief, stop]);
 
   return (
     <canvas
       ref={canvasRef}
-      className={cx(s.preview, brief && s.brief)}
+      className={stop ? s.picture : cx(s.preview, brief && s.brief)}
       width={MAX_SIZE}
       height={0}
-      role="img"
-      aria-label={`The image after ${name}`}
+      {...(stop
+        ? { "aria-hidden": true }
+        : { role: "img", "aria-label": `The image after ${name}` })}
     />
   );
 };

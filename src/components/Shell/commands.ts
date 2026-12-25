@@ -97,6 +97,8 @@ type Shell = {
   actualSize: () => void;
   timings: boolean;
   setTimings: (on: boolean) => void;
+  pictures: boolean;
+  setPictures: (on: boolean) => void;
   openDialog: (dialog: ShellDialog) => void;
   showHistory: () => void;
   pickFile: () => void;
@@ -583,6 +585,14 @@ export const useCommands = (shell: Shell): Command[] => {
       shell.timings,
       shell.setTimings,
       "Puts each filter's time and GL or WASM beside its name.",
+    ),
+    toggle(
+      "View",
+      "filter-pictures",
+      "Pin all previews",
+      shell.pictures,
+      shell.setPictures,
+      "Shows the image after each filter at its place on the line.",
     ),
     {
       id: "timing",

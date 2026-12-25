@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { PHONE, addButton, openApp, pickFilter, test } from "./app";
+import { PHONE, addButton, expectDrawn, openApp, pickFilter, test } from "./app";
 
 const filters = (page: Page) => page.getByRole("list", { name: "Filters" }).getByRole("listitem");
 
@@ -59,6 +59,43 @@ test("a press on the line puts a filter in between, on the line it is on", async
   await page.getByRole("menuitem", { name: "Insert a filter below" }).click();
   await pickFilter(page, "Solarize");
   await expect(filters(page).nth(1)).toContainText("Solarize");
+});
+
+test("all previews are pinned to the line, and stay after a reload", async ({ page }) => {
+  await startBranch(page);
+  const pictures = page.getByRole("list", { name: "Filters" }).locator("canvas");
+  await page.getByRole("button", { name: /^Posterize/ }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Pin all previews" }).click();
+  await expect(pictures).toHaveCount(2);
+  await expectDrawn(pictures.first());
+  await page.reload();
+  await expect(pictures).toHaveCount(2);
+  await expectDrawn(pictures.last());
+});
+
+test("while a video plays, each pinned preview is of its own filter", async ({ page }) => {
+  await openApp(page, "video:akiyo.mp4");
+  await page.getByRole("button", { name: "Clear chain" }).click();
+  for (const name of ["Grayscale", "Sepia"]) {
+    await addButton(page).click();
+    await pickFilter(page, name);
+  }
+  await page.getByRole("button", { name: /^Grayscale/ }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Pin all previews" }).click();
+  const first = page.getByRole("list", { name: "Filters" }).locator("canvas").first();
+  await expectDrawn(first);
+  // The most color seen in it over a second.
+  const color = await first.evaluate(async (canvas: HTMLCanvasElement) => {
+    let most = 0;
+    for (let i = 0; i < 60; i++) {
+      await new Promise(requestAnimationFrame);
+      const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+      for (let at = 0; at < data.length; at += 4)
+        most = Math.max(most, Math.abs(data[at]! - data[at + 2]!));
+    }
+    return most;
+  });
+  expect(color).toBeLessThan(4);
 });
 
 test.describe("on a phone", () => {

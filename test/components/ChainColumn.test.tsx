@@ -29,6 +29,8 @@ const Harness = () => {
       onSaveLook={() => {}}
       stepTimes={timings}
       showTimings={timings !== null}
+      showPictures={false}
+      onShowPictures={() => {}}
       slowStep={{ id: null, ms: 0 }}
       autoResolutions={{}}
     />
@@ -222,17 +224,22 @@ describe("useChainEditor", () => {
       ...container.querySelectorAll<HTMLButtonElement>('button:has([data-loaded="true"])'),
     ];
     const offered = () => starters().map((button) => button.textContent!);
+    // Some filters share their name with a look. Only looks have an icon before it.
+    const looksOffered = () =>
+      starters().filter((button) => button.querySelector('[data-icon="look"]'));
     // There is no WebGL2 here, so nothing that needs it may be offered.
     const works = (names: string[]) =>
       names.every((name) => !filterList.find((e) => e?.displayName === name)?.filter.requiresGL);
     const stepsOf = (name: string) =>
       CHAIN_PRESETS.find((preset) => preset.name === name)?.filters.map((step) => step.name);
-    const isLook = (name: string) => CHAIN_PRESETS.some((preset) => preset.name === name);
-    expect(new Set(offered()).size).toBe(12);
-    expect(offered().some(isLook)).toBe(true);
-    expect(offered().every(isLook)).toBe(false);
-
-    expect(offered().every((name) => works(stepsOf(name) ?? [name]))).toBe(true);
+    expect(starters()).toHaveLength(12);
+    expect(looksOffered().length).toBeGreaterThan(0);
+    expect(looksOffered().length).toBeLessThan(12);
+    for (const button of starters()) {
+      const name = button.textContent!;
+      const steps = looksOffered().includes(button) ? stepsOf(name)! : [name];
+      expect(works(steps), name).toBe(true);
+    }
 
     const look = CHAIN_PRESETS.find((preset) => works(stepsOf(preset.name)!))!.name;
     const needsGL = CHAIN_PRESETS.find((preset) => !works(stepsOf(preset.name)!))!.name;
@@ -243,7 +250,7 @@ describe("useChainEditor", () => {
       favoriteFilters.toggle("Floyd-Steinberg");
     });
     expect(offered().slice(0, 2)).toEqual([look, "Floyd-Steinberg"]);
-    expect(new Set(offered()).size).toBe(12);
+    expect(starters()).toHaveLength(12);
 
     act(() => starters()[1].click());
     expect(names()).toEqual(["Floyd-Steinberg"]);

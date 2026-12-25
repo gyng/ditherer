@@ -1,5 +1,8 @@
 .column {
   --row: max(38px, var(--ui-row));
+  /* From one line to the next, and where the first one begins. */
+  --apart: 16px;
+  --from: 0px;
 
   display: flex;
   flex-direction: column;
@@ -24,7 +27,7 @@
   /* Beyond the line, where the pointer finds it. */
   --grip: -46px;
 
-  padding-left: calc(28px + 16px * var(--lanes, 0));
+  padding-left: calc(28px + 2 * var(--from) + var(--apart) * var(--lanes, 0));
 }
 
 /* The picture's route through the chain, as on a transit map: a stop for each filter,
@@ -33,7 +36,7 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 0;
+  left: var(--from);
   width: 14px;
   pointer-events: none;
 }
@@ -71,7 +74,7 @@
   top: 0;
   bottom: 0;
   left: 7px;
-  width: calc(16px * var(--lane));
+  width: calc(var(--apart) * var(--lane));
   border: 0 solid var(--ui-accent);
   border-right-width: 2px;
   transition: width var(--ui-quick) var(--ui-ease);
@@ -103,7 +106,7 @@
   z-index: 2;
   top: calc(var(--row) - 8px);
   bottom: -8px;
-  left: calc(-1px + 16px * var(--lane, 0));
+  left: calc(var(--from) - 1px + var(--apart) * var(--lane, 0));
   width: 16px;
   cursor: pointer;
 }
@@ -144,7 +147,7 @@
   content: "";
   position: absolute;
   top: calc(var(--row) / 2 - 5px);
-  left: calc(2px + 16px * var(--lane, 0));
+  left: calc(2px + var(--apart) * var(--lane, 0));
   box-sizing: border-box;
   width: 10px;
   height: 10px;
@@ -167,7 +170,7 @@
   position: absolute;
   z-index: 1;
   top: 0;
-  left: calc(-7px + 16px * var(--lane, 0));
+  left: calc(-7px + var(--apart) * var(--lane, 0));
   width: 28px;
   height: var(--row);
   pointer-events: auto;
@@ -185,6 +188,54 @@
   scale: 1.4;
 }
 
+/* With its picture, a stop is the image after the filter. */
+.column:has(> .list[data-pictures]) {
+  --wide: 40px;
+  --row: max(46px, var(--ui-row));
+  /* No two share a row, so they need only clear the next line. */
+  --apart: calc(var(--wide) / 2 + 6px);
+  --from: calc(var(--wide) / 2 - 7px);
+}
+
+.picture {
+  position: absolute;
+  top: calc(var(--row) / 2 - 16px);
+  left: calc(7px - var(--wide) / 2 + var(--apart) * var(--lane, 0));
+  box-sizing: border-box;
+  width: var(--wide);
+  height: 32px;
+  border: 2px solid var(--ui-accent);
+  border-radius: 6px;
+  background: var(--ui-bg);
+  object-fit: cover;
+  transition:
+    scale var(--ui-bounce),
+    border-color 400ms;
+}
+
+.rail:has(> .picture)::after {
+  display: none;
+}
+
+.rail[data-slow="true"] > .picture {
+  border-color: color-mix(in srgb, var(--ui-danger) 75%, var(--ui-bg));
+}
+
+.rail:is([data-open="true"], :has(.stop:hover)) > .picture {
+  scale: 1.1;
+}
+
+.list[data-pictures] .stop {
+  left: calc(7px - var(--wide) / 2 + var(--apart) * var(--lane, 0));
+  width: var(--wide);
+}
+
+@media (max-width: 480px) {
+  .column:has(> .list[data-pictures]) {
+    --wide: 32px;
+  }
+}
+
 /* The track stays put while the stops are moved along it. */
 .list[data-sorting] {
   position: relative;
@@ -193,6 +244,7 @@
 
 .list[data-sorting]::after {
   z-index: -1;
+  left: calc(var(--from) + 6px);
   top: calc(var(--row) / 2);
   height: calc((var(--stops) - 1) * var(--row));
 }

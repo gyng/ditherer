@@ -62,6 +62,9 @@ type ChainColumnProps = {
   stepTimes: StepTime[] | null;
   /** Puts those times beside the names. */
   showTimings: boolean;
+  /** Shows the image after each filter at its stop on the line. */
+  showPictures: boolean;
+  onShowPictures: (on: boolean) => void;
   /** The one that slows the video. */
   slowStep: { id: string | null; ms: number };
   /** What filters that are on Auto work at. */
@@ -116,6 +119,8 @@ export const ChainColumn = memo(function ChainColumn({
   onSaveLook,
   stepTimes,
   showTimings,
+  showPictures,
+  onShowPictures,
   slowStep,
   autoResolutions,
 }: ChainColumnProps) {
@@ -224,6 +229,9 @@ export const ChainColumn = memo(function ChainColumn({
         <MenuItem onSelect={() => preview.togglePin(entryId)}>
           {preview.pinned.has(entryId) ? "Unpin preview" : "Pin preview"}
         </MenuItem>
+        <MenuItem onSelect={() => onShowPictures(!showPictures)}>
+          {showPictures ? "Unpin all previews" : "Pin all previews"}
+        </MenuItem>
         <MenuItem onSelect={() => onFindLooks(name)}>Find looks using this</MenuItem>
         <MenuItem onSelect={() => favoriteFilters.toggle(name)}>
           {favorites.has(name) ? "Remove from favorites" : "Add to favorites"}
@@ -329,6 +337,7 @@ export const ChainColumn = memo(function ChainColumn({
         <ol
           ref={sortable.listRef}
           className={s.list}
+          data-pictures={showPictures || undefined}
           style={{ "--stops": chain.length, "--lanes": width } as CSSProperties}
           aria-label="Filters"
         >
@@ -375,6 +384,14 @@ export const ChainColumn = memo(function ChainColumn({
                       data-joins={index === last}
                     />
                   ))}
+                  {showPictures && enabled ? (
+                    <StepPreview
+                      stop
+                      name={name}
+                      like={editor.inputCanvas}
+                      getCanvas={() => preview.getCanvas(entryId, true)}
+                    />
+                  ) : null}
                   {isSlow ? <span className={s.srOnly}>{`${name} slows the video`}</span> : null}
                   {/* For the pointer. The name does the same for keyboards and screen readers. */}
                   <button
