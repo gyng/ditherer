@@ -28,8 +28,8 @@ vec3 shade(vec2 p) {
   vec3 c = src(center + (p - center) * (1.0 - u_bend * up * 0.75));
   float edge = pow(r, 5.0);
   c *= 1.0 - 0.45 * edge * (0.55 + 0.45 * dot(q, vec2(0.6, 0.8)));
-  float window_ = smoothstep(0.34, 0.2, length((q - vec2(-0.38, -0.42)) * vec2(1.0, 1.5)));
-  float bounce = smoothstep(0.12, 0.0, abs(r - 0.8)) * smoothstep(0.5, 1.0, dot(q / max(r, 0.01), vec2(0.6, 0.8)));
+  float window_ = 1.0 - smoothstep(0.2, 0.34, length((q - vec2(-0.38, -0.42)) * vec2(1.0, 1.5)));
+  float bounce = (1.0 - smoothstep(0.0, 0.12, abs(r - 0.8))) * smoothstep(0.5, 1.0, dot(q / max(r, 0.01), vec2(0.6, 0.8)));
   return c + u_shine * (window_ * 0.75 + bounce * 0.4) + 0.04 * up;
 }`;
 

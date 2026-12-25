@@ -27,7 +27,7 @@ vec3 shade(vec2 p) {
   float e = 1.5 / u_size;
   vec2 slope = vec2(feather(local + vec2(e, 0)) - f, feather(local + vec2(0, e)) - f) / e;
   float edge = reach + (0.5 - f) * 0.35 + (fbm(q * 1.5) - 0.5) * 0.4;
-  float ice = smoothstep(u_amount * 1.25, u_amount * 1.25 - 0.3, edge) * step(0.005, u_amount);
+  float ice = (1.0 - smoothstep(u_amount * 1.25 - 0.3, u_amount * 1.25, edge)) * step(0.005, u_amount);
   vec3 through = area(p + slope * u_refraction * 0.12 * ice, 1.0 + 9.0 * ice);
   float glint = clamp(dot(slope, vec2(-0.09, -0.11)), -0.25, 0.6);
   vec3 c = mix(through, u_ice, ice * u_white * (0.35 + 0.85 * f));

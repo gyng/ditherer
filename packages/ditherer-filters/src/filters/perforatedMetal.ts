@@ -25,7 +25,7 @@ vec3 shade(vec2 p) {
   vec3 lamp = u_useColor > 0.5 ? seen / max(max(seen.r, max(seen.g, seen.b)), 0.15) : u_light;
   float brushed = 0.85 + 0.3 * noise(vec2(p.x * 0.05, p.y * 1.7));
   vec3 sheet = u_metal * brushed * (1.1 - 0.4 * p.y / u_res.y);
-  float rim = smoothstep(2.0, 0.0, abs(best - 1.0));
+  float rim = 1.0 - smoothstep(0.0, 2.0, abs(best - 1.0));
   sheet *= 1.0 + rim * 0.7 * dot(normalize(away + 0.001), vec2(0.6, 0.8));
   sheet += lamp * u_glow * exp(-max(best, 0.0) / (u_size * 0.14)) * lum(seen);
   return mix(sheet, lamp * (0.55 + 0.55 * lum(seen)), hole);

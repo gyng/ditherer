@@ -104,7 +104,7 @@ void main() {
   float thresholdLin = oc_srgbToLinear(vec3(u_threshold)).r;
   vec3 spilledCharge = vec3(0.0);
   for (int i = 1; i <= 32; i++) {
-    if (i > u_length) continue;
+    if (i > u_length) break;
     float fi = float(i);
     float weight = pow(u_decay, fi);
     if (u_direction == 0 || u_direction == 2) {

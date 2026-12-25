@@ -29,7 +29,7 @@ vec3 shade(vec2 p) {
   vec2 move = (hash2(piece + 70.0) - 0.5) * 2.0 * u_shift;
   vec3 c = src(p + turn((hash(piece + 80.0) - 0.5) * u_shift * 0.006) * move);
   float glaze = dot(side, vec2(-0.6, -0.8));
-  c *= 1.0 - 0.25 * smoothstep(u_width * 3.0 + 3.0, u_width, seam) * (0.6 + 0.4 * glaze);
+  c *= 1.0 - 0.25 * (1.0 - smoothstep(u_width, u_width * 3.0 + 3.0, seam)) * (0.6 + 0.4 * glaze);
   float width = u_width * (0.7 + 0.7 * noise(p * 0.06 + 11.0));
   float bead = clamp(seam / max(width, 0.01), 0.0, 1.0);
   // The seam is raised, so its two sides catch the light differently.

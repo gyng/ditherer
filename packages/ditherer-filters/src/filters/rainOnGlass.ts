@@ -6,14 +6,14 @@ const shader = `
 /** The slope of a drop at a place in it (xy), and how much it covers (z). */
 vec3 drop(vec2 q, float r) {
   float d = length(q) / max(r, 0.001);
-  return vec3(q / max(r, 0.001), 1.0) * smoothstep(1.0, 0.85, d);
+  return vec3(q / max(r, 0.001), 1.0) * (1.0 - smoothstep(0.85, 1.0, d));
 }
 vec3 resting(vec2 p, float size, float seed) {
   vec2 cell = floor(p / size), q = fract(p / size) - 0.5;
   vec2 at = (hash2(cell + seed) - 0.5) * 0.55;
   float life = fract(hash(cell + seed + 3.0) + u_time * 0.05);
   float r = 0.08 + 0.17 * hash(cell + seed + 8.0);
-  r *= step(hash(cell + seed + 1.0), u_amount) * smoothstep(0.0, 0.08, life) * smoothstep(1.0, 0.8, life);
+  r *= step(hash(cell + seed + 1.0), u_amount) * smoothstep(0.0, 0.08, life) * (1.0 - smoothstep(0.8, 1.0, life));
   return drop((q - at) * vec2(1.0, 0.9), r);
 }
 vec3 running(vec2 p, float size) {
@@ -48,7 +48,7 @@ vec3 shade(vec2 p) {
   // A drop shows a small, upside-down picture of what is behind it.
   vec3 through = area(p - d.xy * u_size * u_refraction, 3.0);
   float edge = smoothstep(0.55, 1.0, length(d.xy));
-  float shine = smoothstep(0.3, 0.1, length(d.xy - vec2(-0.4, -0.45)));
+  float shine = 1.0 - smoothstep(0.1, 0.3, length(d.xy - vec2(-0.4, -0.45)));
   through = through * (1.08 - 0.55 * edge * (0.5 - 0.5 * d.y)) + shine * 0.5;
   return mix(fog(p) * 0.94 + 0.03, through, d.z);
 }`;

@@ -55,7 +55,8 @@ void main() {
     float window = u_H <= 2
       ? 1.0
       : 0.5 - 0.5 * cos(2.0 * PI * float(n) / float(u_H - 1));
-    float angle = (2.0 * PI * float(k) * float(n)) / float(u_H);
+    // Whole turns are taken out while exact: a float has no digits left for them.
+    float angle = 2.0 * PI * float((k * n) % u_H) / float(u_H);
     re += lum * window * cos(angle);
     im -= lum * window * sin(angle);
     windowSum += window;
