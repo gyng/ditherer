@@ -5,9 +5,13 @@ import {
   fillBufferPixel,
   getBufferIndex,
   laba2rgba,
+  logFilterBackend,
   rgba2laba,
   srgbPaletteGetColor,
 } from "../utils/index";
+import { LAB_NEAREST, RGB_NEAREST } from "../constants/color";
+import { renderColorsGL } from "../palettes/paletteGL";
+import { pictureColors } from "../utils/pictureColors";
 import { defineFilter } from "./types";
 
 export const COLOR_SPACE = {
@@ -68,7 +72,6 @@ export const defaults = {
 };
 
 type ColorPoint = [number, number, number];
-type WeightedSample = { color: ColorPoint; weight: number };
 
 const distSq = (a: ColorPoint, b: ColorPoint) =>
   (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
@@ -94,20 +97,6 @@ const mulberry32 = (seed: number) => {
     value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
     return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
   };
-};
-
-const weightedIndex = (weights: readonly number[], random: () => number): number => {
-  const total = weights.reduce((sum, weight) => sum + weight, 0);
-  if (!(total > Number.EPSILON)) return -1;
-  let target = random() * total;
-  let lastPositive = -1;
-  for (let index = 0; index < weights.length; index += 1) {
-    if (weights[index] <= 0) continue;
-    lastPositive = index;
-    target -= weights[index];
-    if (target <= 0) return index;
-  }
-  return lastPositive;
 };
 
 const toWorkingColor = (r: number, g: number, b: number, colorSpace: string): ColorPoint => {
@@ -146,91 +135,133 @@ const kmeans = (input: any, options: Partial<typeof defaults> = defaults) => {
   if (W < 1 || H < 1) return output;
   const buf = inputCtx.getImageData(0, 0, W, H).data;
 
-  // Weight samples by coverage so invisible RGB cannot steer the palette.
-  const samples: WeightedSample[] = [];
-  for (let y = 0; y < H; y += sampleRate) {
-    for (let x = 0; x < W; x += sampleRate) {
-      const i = getBufferIndex(x, y, W);
-      const weight = buf[i + 3] / 255;
-      if (weight <= 0) continue;
-      samples.push({
-        color: toWorkingColor(buf[i], buf[i + 1], buf[i + 2], colorSpace),
-        weight,
-      });
-    }
-  }
-
   // A coarse sample grid can land entirely on transparent pixels while visible
-  // pixels exist between its taps. Seed from the first visible pixel in that
-  // degenerate case instead of turning a non-empty image into a no-op.
+  // pixels exist between its taps. Look at every pixel in that degenerate case
+  // instead of turning a non-empty image into a no-op.
+  let found = pictureColors(buf, W, H, sampleRate);
+  if (found.samples.length === 0) found = pictureColors(buf, W, H, 1);
+  // Colors weigh as much as they are visible, so invisible RGB cannot steer the palette.
+  const { colors, weights, samples, sampleAlphas } = found;
   if (samples.length === 0) {
-    for (let offset = 0; offset < buf.length; offset += 4) {
-      const weight = buf[offset + 3] / 255;
-      if (weight <= 0) continue;
-      samples.push({
-        color: toWorkingColor(buf[offset], buf[offset + 1], buf[offset + 2], colorSpace),
-        weight,
-      });
-      break;
-    }
-    if (samples.length === 0) {
-      outputCtx.putImageData(new ImageData(new Uint8ClampedArray(buf), W, H), 0, 0);
-      return output;
-    }
+    outputCtx.putImageData(new ImageData(new Uint8ClampedArray(buf), W, H), 0, 0);
+    return output;
   }
+  const places = new Float64Array(colors.length * 3);
+  for (let i = 0; i < colors.length; i += 1) {
+    const color = colors[i];
+    places.set(toWorkingColor(color >>> 16, (color >>> 8) & 255, color & 255, colorSpace), i * 3);
+  }
+  const placeOf = (index: number): ColorPoint => [
+    places[index * 3],
+    places[index * 3 + 1],
+    places[index * 3 + 2],
+  ];
 
   // Deterministic, alpha-weighted k-means++ initialization. Stop when every
   // visible sample is already represented instead of adding duplicate dead
-  // centroids to uniform or tiny inputs.
+  // centroids to uniform or tiny inputs. `chances` holds how likely each color
+  // is to be chosen next: its distance to the closest centroid so far.
   const random = mulberry32(seed);
+  const chances = new Float64Array(colors.length).fill(1);
+  const chooseColor = (): number => {
+    let total = 0;
+    for (let i = 0; i < samples.length; i += 1) {
+      total += chances[samples[i]] * (sampleAlphas[i] / 255);
+    }
+    if (!(total > Number.EPSILON)) return -1;
+    let target = random() * total;
+    let last = -1;
+    for (let i = 0; i < samples.length; i += 1) {
+      const chance = chances[samples[i]] * (sampleAlphas[i] / 255);
+      if (chance <= 0) continue;
+      last = samples[i];
+      target -= chance;
+      if (target <= 0) return last;
+    }
+    return last;
+  };
   const centroids: ColorPoint[] = [];
-  const first = weightedIndex(
-    samples.map((sample) => sample.weight),
-    random,
-  );
-  centroids.push([...samples[Math.max(0, first)].color]);
   const maximumClusters = Math.max(1, Math.min(32, requestedK, samples.length));
   while (centroids.length < maximumClusters) {
-    const dists = samples.map((s) => {
-      let minD = Infinity;
-      for (const c of centroids) {
-        const distance = distSq(s.color, c);
-        if (distance < minD) minD = distance;
-      }
-      return minD * s.weight;
-    });
-    const chosen = weightedIndex(dists, random);
+    const chosen = chooseColor();
     if (chosen < 0) break;
-    centroids.push([...samples[chosen].color]);
+    const centroid = placeOf(chosen);
+    const isFirst = centroids.length === 0;
+    centroids.push(centroid);
+    for (let i = 0; i < colors.length; i += 1) {
+      const distance =
+        (places[i * 3] - centroid[0]) ** 2 +
+        (places[i * 3 + 1] - centroid[1]) ** 2 +
+        (places[i * 3 + 2] - centroid[2]) ** 2;
+      if (isFirst || distance < chances[i]) chances[i] = distance;
+    }
   }
 
   // Lloyd's algorithm
+  const count = centroids.length;
+  const centers = Float64Array.from(centroids.flat());
+  const sums = new Float64Array(count * 4);
   for (let iter = 0; iter < iterations; iter += 1) {
-    const sums: ColorPoint[] = Array.from({ length: centroids.length }, () => [0, 0, 0]);
-    const weights = new Array<number>(centroids.length).fill(0);
-    for (const s of samples) {
-      const c = nearestCentroid(s.color, centroids);
-      sums[c][0] += s.color[0] * s.weight;
-      sums[c][1] += s.color[1] * s.weight;
-      sums[c][2] += s.color[2] * s.weight;
-      weights[c] += s.weight;
+    sums.fill(0);
+    for (let i = 0; i < colors.length; i += 1) {
+      const x = places[i * 3];
+      const y = places[i * 3 + 1];
+      const z = places[i * 3 + 2];
+      let best = 0;
+      let least = Infinity;
+      for (let c = 0; c < count; c += 1) {
+        const dx = x - centers[c * 3];
+        const dy = y - centers[c * 3 + 1];
+        const dz = z - centers[c * 3 + 2];
+        const distance = dx * dx + dy * dy + dz * dz;
+        if (distance < least) {
+          least = distance;
+          best = c;
+        }
+      }
+      const weight = weights[i];
+      sums[best * 4] += x * weight;
+      sums[best * 4 + 1] += y * weight;
+      sums[best * 4 + 2] += z * weight;
+      sums[best * 4 + 3] += weight;
     }
     let moved = false;
-    for (let c = 0; c < centroids.length; c += 1) {
-      if (weights[c] > 0) {
-        const next: ColorPoint = [
-          sums[c][0] / weights[c],
-          sums[c][1] / weights[c],
-          sums[c][2] / weights[c],
-        ];
-        if (distSq(next, centroids[c]) > 1e-12) moved = true;
-        centroids[c] = next;
-      }
+    for (let c = 0; c < count; c += 1) {
+      const weight = sums[c * 4 + 3];
+      if (weight <= 0) continue;
+      const next: ColorPoint = [
+        sums[c * 4] / weight,
+        sums[c * 4 + 1] / weight,
+        sums[c * 4 + 2] / weight,
+      ];
+      if (distSq(next, centroids[c]) > 1e-12) moved = true;
+      centroids[c] = next;
+      centers.set(next, c * 3);
     }
     if (!moved) break;
   }
 
-  const centroidRgb = centroids.map((centroid) => toSrgbColor(centroid, colorSpace));
+  const shown = centroids.map((centroid) => {
+    const [r, g, b] = toSrgbColor(centroid, colorSpace);
+    return [...srgbPaletteGetColor(palette, [r, g, b, 255], palette.options)];
+  });
+
+  const matched =
+    (options as { _webglAcceleration?: boolean })._webglAcceleration === false
+      ? null
+      : renderColorsGL(
+          input,
+          W,
+          H,
+          shown,
+          colorSpace === COLOR_SPACE.RGB ? RGB_NEAREST : LAB_NEAREST,
+          centroids,
+        );
+  if (matched) {
+    logFilterBackend("K-means", "WebGL2", `k=${count}`);
+    return matched;
+  }
+
   // Pictures repeat most of their colors, so remember where the last ones went.
   const cacheBits = 16;
   const cachedColor = new Int32Array(1 << cacheBits).fill(-1);
@@ -244,9 +275,6 @@ const kmeans = (input: any, options: Partial<typeof defaults> = defaults) => {
     }
     return cachedCluster[slot];
   };
-  const mapped = (rgb: ColorPoint, alpha: number) =>
-    srgbPaletteGetColor(palette, [rgb[0], rgb[1], rgb[2], alpha], palette.options);
-  const opaque = centroidRgb.map((rgb) => mapped(rgb, 255));
   const outBuf = new Uint8ClampedArray(buf.length);
   for (let y = 0; y < H; y += 1) {
     for (let x = 0; x < W; x += 1) {
@@ -255,9 +283,8 @@ const kmeans = (input: any, options: Partial<typeof defaults> = defaults) => {
         fillBufferPixel(outBuf, i, buf[i], buf[i + 1], buf[i + 2], 0);
         continue;
       }
-      const c = clusterOf(buf[i], buf[i + 1], buf[i + 2]);
-      const col = buf[i + 3] === 255 ? opaque[c] : mapped(centroidRgb[c], buf[i + 3]);
-      fillBufferPixel(outBuf, i, col[0], col[1], col[2], col[3]);
+      const col = shown[clusterOf(buf[i], buf[i + 1], buf[i + 2])];
+      fillBufferPixel(outBuf, i, col[0], col[1], col[2], buf[i + 3]);
     }
   }
 
@@ -272,5 +299,4 @@ export default defineFilter({
   optionTypes,
   defaults,
   description: "Seeded alpha-aware k-means color clustering in perceptual Lab or legacy RGB space",
-  noGL: "Iterative centroid refinement with scatter-gather over a global k-centroid array — no straightforward fragment-shader mapping without atomics.",
 });

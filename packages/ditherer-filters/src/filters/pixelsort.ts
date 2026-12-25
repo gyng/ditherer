@@ -1,19 +1,11 @@
 import { BOOL, ENUM, RANGE, PALETTE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import * as palettes from "../palettes/index";
-import {
-  cloneCanvas,
-  fillBufferPixel,
-  getBufferIndex,
-  rgba,
-  rgba2hsvaMemo,
-  rgba2labaMemo,
-  luminance,
-  srgbPaletteGetColor,
-} from "../utils/index";
+import { cloneCanvas, getBufferIndex, luminance, rgba, rgba2hsva, rgba2laba } from "../utils/index";
+import { matchPixels } from "../palettes/backend";
+import { sortSpan } from "../utils/sortSpan";
+import { transpose } from "../utils/transpose";
 
-type Quadlet = number[];
-type SortDirection = string;
 type IteratorInit = { x: number; y: number; i: number; w: number; h: number };
 type IteratorResult = IteratorInit & { wrapX: boolean; wrapY: boolean; endInterval: boolean };
 type IteratorFn = () => IteratorResult | null;
@@ -44,83 +36,77 @@ export const COMPARATOR = {
   BALA: "BALA",
 };
 
-const compareQuadlet = (a: Quadlet, b: Quadlet, dir: SortDirection) => {
-  const dirMul = dir === SORT_DIRECTION.ASCENDING ? 1 : -1;
-  const rd = (a[0] - b[0]) * dirMul;
-  if (rd !== 0) {
-    return rd;
-  }
-
-  const gd = (a[1] - b[1]) * dirMul;
-  if (gd !== 0) {
-    return gd;
-  }
-
-  const bd = (a[2] - b[2]) * dirMul;
-  if (bd !== 0) {
-    return bd;
-  }
-
-  const ad = (a[3] - b[3]) * dirMul;
-  return ad;
+/** Where each comparator finds what it sorts by, the most important first. */
+const KEY_ORDER: Record<string, readonly number[]> = {
+  [COMPARATOR.RGBA]: [0, 1, 2],
+  [COMPARATOR.GBRA]: [1, 2, 0],
+  [COMPARATOR.BGRA]: [2, 1, 0],
+  [COMPARATOR.HSVA]: [0, 1, 2],
+  [COMPARATOR.SVHA]: [1, 2, 0],
+  [COMPARATOR.VSHA]: [2, 1, 0],
+  [COMPARATOR.LABA]: [0, 1, 2],
+  [COMPARATOR.ABLA]: [1, 2, 0],
+  [COMPARATOR.BALA]: [2, 1, 0],
 };
 
-export const SORTS = {
-  [COMPARATOR.RGBA]: compareQuadlet,
-  [COMPARATOR.GBRA]: (a: Quadlet, b: Quadlet, dir: SortDirection) => {
-    const ap = [a[1], a[2], a[0], a[3]];
-    const bp = [b[1], b[2], b[0], b[3]];
-    return compareQuadlet(ap, bp, dir);
-  },
-  [COMPARATOR.BGRA]: (a: Quadlet, b: Quadlet, dir: SortDirection) => {
-    const ap = [a[2], a[1], a[0], a[3]];
-    const bp = [b[2], b[1], b[0], b[3]];
-    return compareQuadlet(ap, bp, dir);
-  },
-  [COMPARATOR.HSVA]: (aRgba: Quadlet, bRgba: Quadlet, dir: SortDirection) => {
-    const a = rgba2hsvaMemo(aRgba);
-    const b = rgba2hsvaMemo(bRgba);
-    return compareQuadlet(a, b, dir);
-  },
-  [COMPARATOR.SVHA]: (aRgba: Quadlet, bRgba: Quadlet, dir: SortDirection) => {
-    const a = rgba2hsvaMemo(aRgba);
-    const b = rgba2hsvaMemo(bRgba);
-    const ap = [a[1], a[2], a[0], a[3]];
-    const bp = [b[1], b[2], b[0], b[3]];
-    return compareQuadlet(ap, bp, dir);
-  },
-  [COMPARATOR.VSHA]: (aRgba: Quadlet, bRgba: Quadlet, dir: SortDirection) => {
-    const a = rgba2hsvaMemo(aRgba);
-    const b = rgba2hsvaMemo(bRgba);
-    const ap = [a[2], a[1], a[0], a[3]];
-    const bp = [b[2], b[1], b[0], b[3]];
-    return compareQuadlet(ap, bp, dir);
-  },
-  [COMPARATOR.LABA]: (aRgba: Quadlet, bRgba: Quadlet, dir: SortDirection) => {
-    const a = rgba2labaMemo(aRgba);
-    const b = rgba2labaMemo(bRgba);
-    return compareQuadlet(a, b, dir);
-  },
-  [COMPARATOR.ABLA]: (aRgba: Quadlet, bRgba: Quadlet, dir: SortDirection) => {
-    const a = rgba2labaMemo(aRgba);
-    const b = rgba2labaMemo(bRgba);
-    const ap = [a[1], a[2], a[0], a[3]];
-    const bp = [b[1], b[2], b[0], b[3]];
-    return compareQuadlet(ap, bp, dir);
-  },
-  [COMPARATOR.BALA]: (aRgba: Quadlet, bRgba: Quadlet, dir: SortDirection) => {
-    const a = rgba2labaMemo(aRgba);
-    const b = rgba2labaMemo(bRgba);
-    const ap = [a[2], a[1], a[0], a[3]];
-    const bp = [b[2], b[1], b[0], b[3]];
-    return compareQuadlet(ap, bp, dir);
-  },
-  [COMPARATOR.LUMINANCE]: (a: Quadlet, b: Quadlet, dir: SortDirection, linear = true) => {
-    const dirMul = dir === SORT_DIRECTION.ASCENDING ? 1 : -1;
-    const lumA = luminance(a, linear);
-    const lumB = luminance(b, linear);
-    return (lumA - lumB) * dirMul;
-  },
+/** The numbers that a comparator sorts pixels by. Descending order turns their sign. */
+const sortKeys = (
+  bytes: Uint8ClampedArray,
+  luminances: Float64Array,
+  count: number,
+  comparator: string,
+  sign: number,
+): Float64Array[] => {
+  const order = KEY_ORDER[comparator];
+  if (!order) {
+    const key = new Float64Array(count);
+    for (let i = 0; i < count; i += 1) key[i] = luminances[i] * sign;
+    return [key];
+  }
+  const convert =
+    comparator === COMPARATOR.HSVA ||
+    comparator === COMPARATOR.SVHA ||
+    comparator === COMPARATOR.VSHA
+      ? rgba2hsva
+      : comparator === COMPARATOR.LABA ||
+          comparator === COMPARATOR.ABLA ||
+          comparator === COMPARATOR.BALA
+        ? rgba2laba
+        : null;
+  if (!convert) {
+    // Whole bytes fit into one number.
+    const [first, second, third] = order;
+    const key = new Float64Array(count);
+    for (let i = 0, at = 0; i < count; i += 1, at += 4) {
+      key[i] =
+        (bytes[at + first] * 0x1000000 +
+          bytes[at + second] * 0x10000 +
+          bytes[at + third] * 0x100 +
+          bytes[at + 3]) *
+        sign;
+    }
+    return [key];
+  }
+  // Pictures repeat most of their colors, so remember what the last ones came to.
+  const cacheBits = 16;
+  const cachedColor = new Int32Array(1 << cacheBits).fill(-1);
+  const cached = new Float64Array(3 << cacheBits);
+  const keys = [0, 1, 2, 3].map(() => new Float64Array(count));
+  const [first, second, third, alphas] = keys;
+  for (let i = 0, at = 0; i < count; i += 1, at += 4) {
+    const color = (bytes[at] << 16) | (bytes[at + 1] << 8) | bytes[at + 2];
+    const slot = Math.imul(color, 0x9e3779b1) >>> (32 - cacheBits);
+    if (cachedColor[slot] !== color) {
+      cachedColor[slot] = color;
+      const place = convert([bytes[at], bytes[at + 1], bytes[at + 2], 255]);
+      for (let k = 0; k < 3; k += 1) cached[slot * 3 + k] = place[order[k]] * sign;
+    }
+    first[i] = cached[slot * 3];
+    second[i] = cached[slot * 3 + 1];
+    third[i] = cached[slot * 3 + 2];
+    alphas[i] = bytes[at + 3] * sign;
+  }
+  return keys;
 };
 
 const spiralIterator =
@@ -352,7 +338,7 @@ export const ITERATORS = {
       }
 
       i = getBufferIndex(x, y, w);
-      end = x === w - 1 && y === h - 1;
+      end = (x === w - 1 && y === h - 1) || x >= w;
 
       return nextResult;
     };
@@ -504,6 +490,23 @@ const mulberry32 = (seed: number) => {
   };
 };
 
+// The way through a picture depends only on its size, and following it is slow, so keep the last
+// one for the next frame of a video. A place where a run has to end is stored as `~place`.
+let lastPath: { key: string; path: Int32Array } | null = null;
+
+const pathThrough = (direction: string, w: number, h: number): Int32Array => {
+  const key = [direction, w, h].join();
+  if (lastPath?.key === key) return lastPath.path;
+  const path = new Int32Array(w * h);
+  let length = 0;
+  const next = ITERATORS[direction]({ i: 0, x: 0, y: 0, w, h });
+  for (let step = next(); step; step = next()) {
+    path[length++] = step.endInterval ? ~(step.i / 4) : step.i / 4;
+  }
+  lastPath = { key, path: path.subarray(0, length) };
+  return lastPath.path;
+};
+
 const pixelsortFilter = (input: any, options: PixelsortOptions = defaults) => {
   const {
     direction = defaults.direction,
@@ -520,7 +523,6 @@ const pixelsortFilter = (input: any, options: PixelsortOptions = defaults) => {
     linearLuminance = defaults.linearLuminance,
   } = options;
 
-  const lum = (pixel: Quadlet) => luminance(pixel, linearLuminance);
   const random = mulberry32(Number.isFinite(seed) ? Math.round(seed) : defaults.seed);
   const extraStartChance = Number.isFinite(extraIntervalStartChance)
     ? Math.max(0, Math.min(1, extraIntervalStartChance))
@@ -539,38 +541,39 @@ const pixelsortFilter = (input: any, options: PixelsortOptions = defaults) => {
 
   const buf = inputCtx.getImageData(0, 0, input.width, input.height).data;
 
-  const newInterval = (): { trail: number[]; pixels: Quadlet[] } => ({ trail: [], pixels: [] });
-  let interval = newInterval();
+  const frame = new Uint32Array(buf.buffer, buf.byteOffset, buf.length / 4);
+  // Going down the columns of a picture is slow, so turn it and follow its rows.
+  const isTurned = direction === DIRECTION.COLUMN;
+  const [w, h] = isTurned ? [input.height, input.width] : [input.width, input.height];
+  const pixels = isTurned ? transpose(frame, new Uint32Array(frame.length), h, w) : frame;
 
-  const fillInterval = () => {
-    interval.pixels.sort((a, b) =>
-      SORTS[comparator as keyof typeof SORTS](a, b, sortDirection, linearLuminance),
-    );
+  // What each value of a channel adds to `luminance`.
+  const [red, green, blue] = [0, 1, 2].map((channel) =>
+    Float64Array.from({ length: 256 }, (_, value) => {
+      const color = rgba(0, 0, 0, 1);
+      color[channel] = value;
+      return luminance(color, linearLuminance);
+    }),
+  );
 
-    for (let i = 0; i < interval.trail.length; i += 1) {
-      const bufIdx = interval.trail[i];
-      const pixel = interval.pixels[i];
-      const col = srgbPaletteGetColor(palette, pixel, palette.options);
-      fillBufferPixel(buf, bufIdx, col[0], col[1], col[2], col[3]);
-    }
+  // The pixels to sort, run after run. `ends` holds where each run ends.
+  const path = pathThrough(isTurned ? DIRECTION.ROW : direction, w, h);
+  const picked = new Uint32Array(path.length);
+  const trail = new Uint32Array(path.length);
+  const luminances = new Float64Array(path.length);
+  const ends = new Uint32Array(path.length);
+  let count = 0;
+  let runs = 0;
+  let runStart = 0;
+  let lastLum = 0;
 
-    interval = newInterval();
-  };
-
-  let lastLum: number | null = null;
-  let cur;
-  const iterator = ITERATORS[direction]({
-    i: 0,
-    x: 0,
-    y: 0,
-    w: input.width,
-    h: input.height,
-  });
-
-  while ((cur = iterator())) {
-    const pixel = rgba(buf[cur.i], buf[cur.i + 1], buf[cur.i + 2], buf[cur.i + 3]);
-    const pixelLum = lum(pixel);
-    const lumDelta = lastLum != null ? lastLum - pixelLum : 0;
+  for (let step = 0; step < path.length; step += 1) {
+    const isEnd = path[step] < 0;
+    const place = isEnd ? ~path[step] : path[step];
+    const pixel = pixels[place];
+    const pixelLum =
+      (red[pixel & 255] + green[(pixel >>> 8) & 255] + blue[(pixel >>> 16) & 255]) * (pixel >>> 24);
+    const lumDelta = step > 0 ? lastLum - pixelLum : 0;
     lastLum = pixelLum;
 
     const inLuminosityWindow =
@@ -579,24 +582,49 @@ const pixelsortFilter = (input: any, options: PixelsortOptions = defaults) => {
     const enoughLuminosityDelta =
       lumDelta >= sortPixelLuminanceChangeAbove && lumDelta <= sortPixelLuminanceChangeBelow;
 
-    if ((inLuminosityWindow && enoughLuminosityDelta) || random() < extraStartChance) {
-      interval.pixels.push(pixel);
-      interval.trail.push(cur.i);
-
-      // Iterator boundaries and the user limit are both inclusive: a maximum
-      // of N means no completed interval can contain N+1 pixels.
-      if (cur.endInterval || (intervalLimit > 0 && interval.trail.length >= intervalLimit)) {
-        fillInterval();
-      }
-    } else if (interval.trail.length > 0) {
-      fillInterval();
+    const isSorted =
+      (inLuminosityWindow && enoughLuminosityDelta) ||
+      (extraStartChance > 0 && random() < extraStartChance);
+    if (isSorted) {
+      trail[count] = place;
+      picked[count] = pixel;
+      luminances[count] = pixelLum;
+      count += 1;
+    }
+    // Iterator boundaries and the user limit are both inclusive: a maximum
+    // of N means no completed interval can contain N+1 pixels.
+    const isFull = isEnd || (intervalLimit > 0 && count - runStart >= intervalLimit);
+    if (count > runStart && (!isSorted || isFull)) {
+      ends[runs++] = count;
+      runStart = count;
     }
   }
+  if (count > runStart) ends[runs++] = count;
 
-  // Clean up any remaining interval
-  if (interval.trail.length > 0) {
-    fillInterval();
+  const pickedBytes = new Uint8ClampedArray(picked.buffer, 0, count * 4);
+  const keys = sortKeys(
+    pickedBytes,
+    luminances,
+    count,
+    comparator,
+    sortDirection === SORT_DIRECTION.ASCENDING ? 1 : -1,
+  );
+  const order = new Uint32Array(count);
+  for (let i = 0; i < count; i += 1) order[i] = i;
+  for (let run = 0, start = 0; run < runs; run += 1) {
+    sortSpan(order, start, ends[run], keys);
+    start = ends[run];
   }
+
+  // Sorting goes by the colors of the picture, and what lands has those of the palette.
+  const matched = matchPixels(input, buf, palette, options);
+  if (matched !== buf) {
+    const colors = new Uint32Array(matched.buffer, matched.byteOffset, frame.length);
+    const landing = isTurned ? transpose(colors, new Uint32Array(frame.length), h, w) : colors;
+    for (let i = 0; i < count; i += 1) picked[i] = landing[trail[i]];
+  }
+  for (let i = 0; i < count; i += 1) pixels[trail[i]] = picked[order[i]];
+  if (isTurned) transpose(pixels, frame, w, h);
 
   outputCtx.putImageData(new ImageData(buf, output.width, output.height), 0, 0);
   return output;
@@ -610,6 +638,6 @@ export default defineFilter({
   defaults,
   description: "Deterministically sort gated pixel spans by luminance or color-space channel order",
   noWASM:
-    "Segmenting scan-spans by luminance thresholds then sorting each run in place is inherently serial; the win from native code doesn't offset the call overhead for realistic span lengths.",
-  noGL: "Sorting a pixel run in place isn't a fragment-shader operation — would need bitonic sort per row in compute shaders, which WebGL2 doesn't provide.",
+    "The spans are found and sorted by counting in typed arrays, which takes little longer than reading the picture back, so native code has not much left to save.",
+  noGL: "Where a pixel lands depends on its whole span, and WebGL2 has no compute shaders to sort one. Counting sort on the CPU is fast enough for video.",
 });

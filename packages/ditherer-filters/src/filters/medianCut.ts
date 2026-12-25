@@ -5,8 +5,9 @@ import {
   getBufferIndex,
   laba2rgba,
   logFilterBackend,
-  rgba2labaMemo,
+  rgba2laba,
 } from "../utils/index";
+import { pictureColors, type PictureColors } from "../utils/pictureColors";
 import { defineFilter } from "./types";
 import { MAX_PALETTE, medianCutGLAvailable, renderMedianCutGL } from "./medianCutGL";
 
@@ -38,99 +39,122 @@ const nearestColor = (pixel: number[], palette: number[][]) => {
   return best;
 };
 
-type AdaptivePixel = {
-  rgb: [number, number, number, number];
-  space: [number, number, number, number];
+/** Some of the colors of a picture. `items` are places in the list of colors, in rising order. */
+type Bucket = {
+  items: Uint32Array;
+  /** The color at the low end of the axis along which this was split off. */
+  first: number;
+  /** The axis along which the colors lie the furthest apart. */
+  axis: Float64Array;
+  least: number;
+  range: number;
   weight: number;
-  order: number;
 };
 
-type AdaptiveBucket = AdaptivePixel[];
-
-const bucketAxis = (bucket: AdaptiveBucket): { axis: number; range: number } => {
-  let bestAxis = 0;
-  let bestRange = -1;
-  for (let axis = 0; axis < 3; axis++) {
-    let min = Infinity;
-    let max = -Infinity;
-    for (const pixel of bucket) {
-      const value = pixel.space[axis];
-      if (value < min) min = value;
-      if (value > max) max = value;
+const measure = (
+  items: Uint32Array,
+  first: number,
+  axes: readonly Float64Array[],
+  weights: Float64Array,
+): Bucket => {
+  const bucket: Bucket = { items, first, axis: axes[0], least: 0, range: -1, weight: 0 };
+  for (const axis of axes) {
+    let least = Infinity;
+    let greatest = -Infinity;
+    for (let i = 0; i < items.length; i += 1) {
+      const value = axis[items[i]];
+      if (value < least) least = value;
+      if (value > greatest) greatest = value;
     }
-    const range = max - min;
-    if (range > bestRange) {
-      bestRange = range;
-      bestAxis = axis;
+    if (greatest - least > bucket.range) {
+      bucket.axis = axis;
+      bucket.least = least;
+      bucket.range = greatest - least;
     }
   }
-  return { axis: bestAxis, range: Math.max(0, bestRange) };
+  for (let i = 0; i < items.length; i += 1) bucket.weight += weights[items[i]];
+  return bucket;
 };
 
-/** Sorts by one axis, then by first appearance. */
-const sortAlong = (bucket: AdaptiveBucket, axis: number): AdaptiveBucket => {
-  // Whole numbers, as in RGB, sort much faster as plain numbers: the value
-  // followed by the order of appearance.
-  if (bucket.every((p) => p.space[axis] >= 0 && Number.isInteger(p.space[axis]))) {
-    const keys = new Float64Array(bucket.length);
-    let limit = 0;
-    for (const pixel of bucket) limit = Math.max(limit, pixel.order + 1);
-    const place = new Uint32Array(limit);
-    bucket.forEach((pixel, index) => {
-      keys[index] = pixel.space[axis] * limit + pixel.order;
-      place[pixel.order] = index;
-    });
-    keys.sort();
-    return Array.from(keys, (key) => bucket[place[key % limit]]);
+const BINS = 256;
+const binWeights = new Float64Array(BINS);
+
+/**
+ * The color with half of the weight up to and including it, going along the axis and, where that is
+ * the same, by first appearance. Only the colors around the middle have to be sorted for it.
+ */
+const middleOf = ({ items, axis, least, range, weight }: Bucket, weights: Float64Array): number => {
+  const scale = range > 0 ? Math.min(1, (BINS - 1) / range) : 0;
+  binWeights.fill(0);
+  for (let i = 0; i < items.length; i += 1) {
+    binWeights[((axis[items[i]] - least) * scale) | 0] += weights[items[i]];
   }
-  return [...bucket].sort((a, b) => a.space[axis] - b.space[axis] || a.order - b.order);
-};
-
-const splitBucket = (bucket: AdaptiveBucket): [AdaptiveBucket, AdaptiveBucket] | null => {
-  if (bucket.length < 2) return null;
-  const { axis } = bucketAxis(bucket);
-  const sorted = sortAlong(bucket, axis);
-  const totalWeight = sorted.reduce((sum, pixel) => sum + pixel.weight, 0);
+  let bin = 0;
   let accumulated = 0;
-  let splitAt = 1;
-  for (let index = 0; index < sorted.length - 1; index++) {
-    accumulated += sorted[index].weight;
-    splitAt = index + 1;
-    if (accumulated >= totalWeight * 0.5) break;
+  while (bin < BINS - 1 && accumulated + binWeights[bin] < weight * 0.5) {
+    accumulated += binWeights[bin];
+    bin += 1;
   }
-  splitAt = Math.max(1, Math.min(sorted.length - 1, splitAt));
-  return [sorted.slice(0, splitAt), sorted.slice(splitAt)];
+  const around: number[] = [];
+  for (let i = 0; i < items.length; i += 1) {
+    if ((((axis[items[i]] - least) * scale) | 0) === bin) around.push(items[i]);
+  }
+  around.sort((a, b) => axis[a] - axis[b] || a - b);
+  for (const item of around) {
+    accumulated += weights[item];
+    if (accumulated >= weight * 0.5) return item;
+  }
+  return around[around.length - 1] ?? items[items.length - 1];
+};
+
+const splitBucket = (
+  bucket: Bucket,
+  axes: readonly Float64Array[],
+  weights: Float64Array,
+): [Bucket, Bucket] => {
+  const { items, axis } = bucket;
+  const middle = middleOf(bucket, weights);
+  const low = new Uint32Array(items.length);
+  const high = new Uint32Array(items.length);
+  let lows = 0;
+  let highs = 0;
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i];
+    const value = axis[item];
+    if (value < axis[middle] || (value === axis[middle] && item <= middle)) low[lows++] = item;
+    else high[highs++] = item;
+  }
+  // Both sides get at least one color.
+  if (highs === 0) {
+    lows = 0;
+    for (const item of items) if (item !== middle) low[lows++] = item;
+    high[highs++] = middle;
+  }
+  const side = (list: Uint32Array) => {
+    let first = list[0];
+    for (let i = 1; i < list.length; i += 1) if (axis[list[i]] < axis[first]) first = list[i];
+    return measure(list, first, axes, weights);
+  };
+  return [side(low.subarray(0, lows)), side(high.subarray(0, highs))];
 };
 
 const bucketRepresentative = (
-  bucket: AdaptiveBucket,
+  bucket: Bucket,
+  { colors, weights }: PictureColors,
+  axes: readonly Float64Array[],
   adaptMode: string,
   colorMode: string,
 ): number[] => {
-  if (adaptMode === "FIRST") return [...(bucket[0]?.rgb ?? [0, 0, 0, 255])];
-  if (adaptMode === "MID") {
-    const { axis } = bucketAxis(bucket);
-    const sorted = sortAlong(bucket, axis);
-    const totalWeight = sorted.reduce((sum, pixel) => sum + pixel.weight, 0);
-    let accumulated = 0;
-    for (const pixel of sorted) {
-      accumulated += pixel.weight;
-      if (accumulated >= totalWeight * 0.5) return [...pixel.rgb];
-    }
-    return [...(sorted[sorted.length - 1]?.rgb ?? [0, 0, 0, 255])];
+  if (adaptMode !== "AVERAGE") {
+    const color = colors[adaptMode === "FIRST" ? bucket.first : middleOf(bucket, weights)];
+    return [color >>> 16, (color >>> 8) & 255, color & 255, 255];
   }
-
-  const totalWeight = bucket.reduce((sum, pixel) => sum + pixel.weight, 0);
-  const average = [0, 0, 0, 255];
-  for (const pixel of bucket) {
-    average[0] += pixel.space[0] * pixel.weight;
-    average[1] += pixel.space[1] * pixel.weight;
-    average[2] += pixel.space[2] * pixel.weight;
-  }
-  average[0] /= totalWeight;
-  average[1] /= totalWeight;
-  average[2] /= totalWeight;
-  const rgb = colorMode === "LAB" ? laba2rgba(average) : average;
+  const average = axes.map((axis) => {
+    let sum = 0;
+    for (const item of bucket.items) sum += axis[item] * weights[item];
+    return sum / bucket.weight;
+  });
+  const rgb = colorMode === "LAB" ? laba2rgba([...average, 255]) : average;
   return [Math.round(rgb[0]), Math.round(rgb[1]), Math.round(rgb[2]), 255];
 };
 
@@ -152,56 +176,34 @@ export const buildMedianCutPalette = (
       ? requestedAdaptMode
       : defaults.adaptMode;
   const colorMode = requestedColorMode === "LAB" ? "LAB" : "RGB";
-  const unique = new Map<number, AdaptivePixel>();
-  let order = 0;
-  for (let offset = 0; offset + 3 < buf.length; offset += 4) {
-    const alpha = buf[offset + 3] ?? 0;
-    if (alpha <= 0) continue;
-    const rgb: [number, number, number, number] = [
-      buf[offset] ?? 0,
-      buf[offset + 1] ?? 0,
-      buf[offset + 2] ?? 0,
-      255,
-    ];
-    const key = (rgb[0] << 16) | (rgb[1] << 8) | rgb[2];
-    const existing = unique.get(key);
-    if (existing) {
-      existing.weight += alpha / 255;
-      continue;
-    }
-    const converted = colorMode === "LAB" ? rgba2labaMemo(rgb) : rgb;
-    unique.set(key, {
-      rgb,
-      space: [converted[0] ?? 0, converted[1] ?? 0, converted[2] ?? 0, 255],
-      weight: alpha / 255,
-      order: order++,
-    });
-  }
-  if (unique.size === 0) return [];
+  const found = pictureColors(buf, Math.floor(buf.length / 4), 1);
+  const { colors, weights } = found;
+  if (colors.length === 0) return [];
 
-  const buckets: AdaptiveBucket[] = [[...unique.values()]];
-  // Only a split changes a score, so each bucket is measured once.
-  const scoreOf = (bucket: AdaptiveBucket) =>
-    bucketAxis(bucket).range * bucket.reduce((sum, pixel) => sum + pixel.weight, 0);
-  const scores = [scoreOf(buckets[0])];
+  const axes = [0, 1, 2].map(() => new Float64Array(colors.length));
+  for (let i = 0; i < colors.length; i += 1) {
+    const rgb = [colors[i] >>> 16, (colors[i] >>> 8) & 255, colors[i] & 255, 255];
+    const place = colorMode === "LAB" ? rgba2laba(rgb) : rgb;
+    for (let axis = 0; axis < 3; axis += 1) axes[axis][i] = place[axis];
+  }
+
+  const everything = new Uint32Array(colors.length);
+  for (let i = 0; i < colors.length; i += 1) everything[i] = i;
+  const buckets = [measure(everything, 0, axes, weights)];
   while (buckets.length < maxColors) {
     let candidate = -1;
     let candidateScore = -1;
     for (let index = 0; index < buckets.length; index++) {
-      if (buckets[index].length < 2) continue;
-      const score = scores[index];
-      if (score > candidateScore) {
+      const { items, range, weight } = buckets[index];
+      if (items.length > 1 && range * weight > candidateScore) {
         candidate = index;
-        candidateScore = score;
+        candidateScore = range * weight;
       }
     }
     if (candidate < 0) break;
-    const split = splitBucket(buckets[candidate]);
-    if (!split) break;
-    buckets.splice(candidate, 1, split[0], split[1]);
-    scores.splice(candidate, 1, scoreOf(split[0]), scoreOf(split[1]));
+    buckets.splice(candidate, 1, ...splitBucket(buckets[candidate], axes, weights));
   }
-  return buckets.map((bucket) => bucketRepresentative(bucket, adaptMode, colorMode));
+  return buckets.map((bucket) => bucketRepresentative(bucket, found, axes, adaptMode, colorMode));
 };
 
 export const optionTypes = {
@@ -267,23 +269,23 @@ const medianCutFilter = (input: any, options = defaults) => {
   const W = input.width;
   const H = input.height;
   const buf = inputCtx.getImageData(0, 0, W, H).data;
-  const outBuf = new Uint8ClampedArray(buf.length);
-  const sampled: number[] = [];
   const step = Math.max(1, Math.round(sampleRate));
 
+  const sampled = new Uint8ClampedArray(Math.ceil(W / step) * Math.ceil(H / step) * 4);
+  let length = 0;
+  let isVisible = false;
   for (let y = 0; y < H; y += step) {
     for (let x = 0; x < W; x += step) {
       const i = getBufferIndex(x, y, W);
-      if ((buf[i + 3] ?? 0) > 0) sampled.push(buf[i], buf[i + 1], buf[i + 2], buf[i + 3]);
+      sampled[length++] = buf[i];
+      sampled[length++] = buf[i + 1];
+      sampled[length++] = buf[i + 2];
+      sampled[length++] = buf[i + 3];
+      if (buf[i + 3] > 0) isVisible = true;
     }
   }
 
-  const palette = buildMedianCutPalette(
-    new Uint8ClampedArray(sampled.length > 0 ? sampled : buf),
-    levels,
-    adaptMode,
-    colorMode,
-  );
+  const palette = buildMedianCutPalette(isVisible ? sampled : buf, levels, adaptMode, colorMode);
 
   if (palette.length === 0) {
     outputCtx.putImageData(new ImageData(new Uint8ClampedArray(buf), W, H), 0, 0);
@@ -306,6 +308,7 @@ const medianCutFilter = (input: any, options = defaults) => {
     }
   }
 
+  const outBuf = new Uint8ClampedArray(buf.length);
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const i = getBufferIndex(x, y, W);

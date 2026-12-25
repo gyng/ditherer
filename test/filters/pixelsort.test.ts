@@ -5,7 +5,7 @@ vi.mock("utils", async (importOriginal) => {
   return { ...actual, cloneCanvas: (input: HTMLCanvasElement) => input };
 });
 
-import pixelsort, { defaults } from "filters/pixelsort";
+import pixelsort, { defaults, ITERATORS } from "filters/pixelsort";
 import nearest from "palettes/nearest";
 
 // Pixel Sort is the largest JS-only filter in the repo (~630 lines) and is
@@ -161,6 +161,13 @@ describe("Pixel Sort is a permutation", () => {
 });
 
 describe("Pixel Sort actually sorts", () => {
+  it("comes to an end on a single pixel", () => {
+    // The diagonal walk used to step past the only pixel and never return.
+    const step = ITERATORS.DIAGONAL_TOP_RIGHT({ x: 0, y: 0, i: 0, w: 1, h: 1 });
+    expect(step()).toMatchObject({ x: 0, y: 0 });
+    expect(step()).toBeNull();
+  });
+
   it("sorts each row by luminance when the whole row is one interval", () => {
     // With every gate open and ROW traversal, each row is a single interval, so
     // the finished row must be non-decreasing in luminance. This is the

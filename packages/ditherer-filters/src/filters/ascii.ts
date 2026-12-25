@@ -1,6 +1,7 @@
 import { RANGE, ENUM, BOOL, STRING } from "../constants/controlTypes";
 import { CHARSET, SHARED_CHARSET_GROUPS, getCharsetString } from "./charsets";
-import { cloneCanvas } from "../utils/index";
+import { cloneCanvas, logFilterBackend } from "../utils/index";
+import { renderAsciiGL } from "./asciiGL";
 import { defineFilter } from "./types";
 
 const CHARSET_ASCII = "ASCII";
@@ -10,10 +11,15 @@ const CHARSET_BLOCK = "BLOCK";
 const ASCII_CHARS = " .:-=+*#%@";
 const BLOCK_CHARS = " ░▒▓█";
 
-// Map luminance 0-255 to a braille density character
-const BRAILLE_PATTERNS = [0x2800, 0x2801, 0x2803, 0x2807, 0x280f, 0x281f, 0x283f, 0x287f, 0x28ff];
-const toBraille = (lum: number) =>
-  String.fromCodePoint(BRAILLE_PATTERNS[Math.round((lum / 255) * 8)]);
+// Braille patterns with ever more dots
+const BRAILLE_CHARS = "⠀⠁⠃⠇⠏⠟⠿⡿⣿";
+
+const glyphsOf = (charset: string): string[] => {
+  if (charset === CHARSET_ASCII) return Array.from(ASCII_CHARS);
+  if (charset === CHARSET_BRAILLE) return Array.from(BRAILLE_CHARS);
+  if (charset === CHARSET_BLOCK) return Array.from(BLOCK_CHARS);
+  return Array.from(getCharsetString(charset, CHARSET.ASCII_ART));
+};
 
 export const optionTypes = {
   cellSize: {
@@ -125,6 +131,29 @@ const ascii = (input: any, options = defaults) => {
     greenPhosphorGlow,
     background,
   } = options;
+  const glyphs = glyphsOf(charset);
+  const size = Math.max(1, Math.round(cellSize));
+  const glows = classicGreen && greenPhosphorGlow;
+  // Without a size, turn or glow of its own, every glyph is one of a few that can be copied.
+  if (
+    (options as { _webglAcceleration?: boolean })._webglAcceleration !== false &&
+    characterSizeVariation <= 0 &&
+    characterFlip <= 0 &&
+    !glows
+  ) {
+    const rendered = renderAsciiGL(input, input.width, input.height, glyphs, {
+      size,
+      sourceInfluence,
+      textDensity,
+      coloring: classicGreen ? "green" : color ? "source" : "gray",
+      background,
+    });
+    if (rendered) {
+      logFilterBackend("ASCII", "WebGL2", `cells=${size}px`);
+      return rendered;
+    }
+  }
+
   const output = cloneCanvas(input, false);
   const inputCtx = input.getContext("2d");
   const outputCtx = output.getContext("2d");
@@ -133,21 +162,13 @@ const ascii = (input: any, options = defaults) => {
   const W = input.width;
   const H = input.height;
   const buf = inputCtx.getImageData(0, 0, W, H).data;
-  const size = Math.max(1, Math.round(cellSize));
 
   outputCtx.fillStyle = background;
   outputCtx.fillRect(0, 0, W, H);
   outputCtx.textBaseline = "top";
-  outputCtx.shadowBlur = classicGreen && greenPhosphorGlow ? Math.max(2, size * 0.45) : 0;
-  outputCtx.shadowColor =
-    classicGreen && greenPhosphorGlow ? "rgba(110, 255, 140, 0.45)" : "transparent";
+  outputCtx.shadowBlur = glows ? Math.max(2, size * 0.45) : 0;
+  outputCtx.shadowColor = glows ? "rgba(110, 255, 140, 0.45)" : "transparent";
 
-  const glyphs =
-    charset === CHARSET_ASCII
-      ? Array.from(ASCII_CHARS)
-      : charset === CHARSET_BRAILLE || charset === CHARSET_BLOCK
-        ? []
-        : Array.from(getCharsetString(charset, CHARSET.ASCII_ART));
   // Setting the font is slow even when it does not change.
   let fontSet = 0;
   const setFontSize = (fontSize: number) => {
@@ -185,14 +206,8 @@ const ascii = (input: any, options = defaults) => {
       const effectiveLum = (lum / 255) * sourceInfluence + (1 - sourceInfluence);
       const glyphLum = Math.min(1, Math.max(0, 1 - Math.pow(1 - effectiveLum, textDensity)));
 
-      let ch;
-      if (charset === CHARSET_BRAILLE) {
-        ch = toBraille(glyphLum * 255);
-      } else if (charset === CHARSET_BLOCK) {
-        ch = BLOCK_CHARS[Math.round(glyphLum * (BLOCK_CHARS.length - 1))];
-      } else {
-        ch = glyphs[Math.round(glyphLum * (glyphs.length - 1))] || glyphs[glyphs.length - 1] || " ";
-      }
+      const ch =
+        glyphs[Math.round(glyphLum * (glyphs.length - 1))] || glyphs[glyphs.length - 1] || " ";
 
       if (classicGreen) {
         const green = Math.round(effectiveLum * 220);
@@ -249,5 +264,4 @@ export default defineFilter({
   defaults,
   noWASM:
     "Uses 2D canvas fillText for glyph rasterization — no WASM equivalent, browser text rendering is already native-accelerated.",
-  noGL: "Arbitrary-charset text rasterization per cell needs a glyph atlas per charset and CPU-driven layout; not a fragment-shader problem.",
 });
