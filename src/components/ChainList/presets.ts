@@ -1460,6 +1460,54 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     filters: [f("Fluted Glass", { width: 28, frost: 0.4 }), f("Rain on Glass")],
     category: "Distort",
   },
+  {
+    name: "Street Corner",
+    desc: "Stencils on a brick wall, years ago",
+    filters: [
+      f("Stencil Spray", { wall: "BRICK", light: 0.68, second: [40, 110, 170], drips: 0.6 }),
+      f("Film grain"),
+    ],
+    category: "Stylize",
+  },
+  {
+    name: "Help Me",
+    desc: "A message from a small robot",
+    filters: [f("Hologram", { glitch: 0.7 }), f("Bloom")],
+    category: "Simulate",
+  },
+  {
+    name: "Cracked Phone",
+    desc: "Dropped once too often",
+    filters: [f("Broken Screen", { cracks: 22, lines: 0.6 })],
+    category: "Glitch",
+  },
+  {
+    name: "Teenage Bedroom",
+    desc: "A poster that moved house a few times",
+    filters: [f("Technicolor"), f("Folded Poster", { wear: 0.7, age: 0.7 })],
+    category: "Photo",
+  },
+  {
+    name: "Saturday Night",
+    desc: "A mirror ball over the crowd",
+    filters: [f("Mirror Ball", { size: 0.6, spots: 1, dim: 0.85 }), f("Bloom")],
+    category: "Distort",
+  },
+  {
+    name: "Matchbox",
+    desc: "A small print in two blocks",
+    filters: [
+      f("Linocut", {
+        first: [240, 214, 160],
+        second: [214, 62, 40],
+        third: [28, 28, 30],
+        shift: 2,
+        dry: 0.65,
+      }),
+      f("Paper Texture"),
+    ],
+    category: "Stylize",
+  },
 ];
 
 /** Shown first, where there is room for only a few. Varied, and good on most pictures. */

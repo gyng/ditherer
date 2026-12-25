@@ -333,6 +333,17 @@ import heatHaze from "./heatHaze";
 import printGallery from "./printGallery";
 import pageCurl from "./pageCurl";
 import macroblockSmear from "./macroblockSmear";
+import stencilSpray from "./stencilSpray";
+import ferrofluid from "./ferrofluid";
+import handheldLcd from "./handheldLcd";
+import pinholeCamera from "./pinholeCamera";
+import linocut from "./linocut";
+import foldedPoster from "./foldedPoster";
+import brokenScreen from "./brokenScreen";
+import hologram from "./hologram";
+import circuitBoard from "./circuitBoard";
+import mirrorBall from "./mirrorBall";
+import crayon from "./crayon";
 import bubbleWrap from "./bubbleWrap";
 import chalkboard from "./chalkboard";
 import {
@@ -534,6 +545,17 @@ export { default as heatHaze } from "./heatHaze";
 export { default as printGallery } from "./printGallery";
 export { default as pageCurl } from "./pageCurl";
 export { default as macroblockSmear } from "./macroblockSmear";
+export { default as stencilSpray } from "./stencilSpray";
+export { default as ferrofluid } from "./ferrofluid";
+export { default as handheldLcd } from "./handheldLcd";
+export { default as pinholeCamera } from "./pinholeCamera";
+export { default as linocut } from "./linocut";
+export { default as foldedPoster } from "./foldedPoster";
+export { default as brokenScreen } from "./brokenScreen";
+export { default as hologram } from "./hologram";
+export { default as circuitBoard } from "./circuitBoard";
+export { default as mirrorBall } from "./mirrorBall";
+export { default as crayon } from "./crayon";
 export { default as bubbleWrap } from "./bubbleWrap";
 export { default as chalkboard } from "./chalkboard";
 export { default as temporalPosterHold } from "./temporalPosterHold";
@@ -2856,6 +2878,77 @@ const catalog = [
     category: "Glitch",
     description:
       "A damaged video stream: blocks slide along old motion and drag the picture with them",
+  },
+  {
+    displayName: "Stencil Spray",
+    filter: stencilSpray,
+    category: "Stylize",
+    description: "Spray the picture on a wall through cut stencils, with mist and drips",
+  },
+  {
+    displayName: "Ferrofluid",
+    filter: ferrofluid,
+    category: "Simulate",
+    description: "Magnetic liquid that rises in glossy spikes where the picture is dark",
+  },
+  {
+    displayName: "Handheld LCD",
+    filter: handheldLcd,
+    category: "Simulate",
+    description:
+      "A pocket game of the eighties: printed shapes of liquid crystal that are only on or off",
+  },
+  {
+    displayName: "Pinhole Camera",
+    filter: pinholeCamera,
+    category: "Simulate",
+    description:
+      "A photo from a box with a hole: evenly soft, dark at the edges, with leaked light",
+  },
+  {
+    displayName: "Linocut",
+    filter: linocut,
+    category: "Stylize",
+    description: "Print the picture from carved lino blocks, one for each ink",
+  },
+  {
+    displayName: "Folded Poster",
+    filter: foldedPoster,
+    category: "Simulate",
+    description:
+      "A poster that was folded and kept in a pocket: creases, worn corners and uneven light",
+  },
+  {
+    displayName: "Broken Screen",
+    filter: brokenScreen,
+    category: "Glitch",
+    description:
+      "A dropped phone: cracks from the point of impact, shifted splinters and dead lines",
+  },
+  {
+    displayName: "Hologram",
+    filter: hologram,
+    category: "Simulate",
+    description: "A flickering blue projection of light, with scan lines and dropouts",
+  },
+  {
+    displayName: "Circuit Board",
+    filter: circuitBoard,
+    category: "Stylize",
+    description: "Etch the picture in copper traces, pads and chips on a circuit board",
+  },
+  {
+    displayName: "Mirror Ball",
+    filter: mirrorBall,
+    category: "Distort",
+    description:
+      "A ball of little mirrors that shows the picture in pieces and throws spots of light",
+  },
+  {
+    displayName: "Crayon",
+    filter: crayon,
+    category: "Stylize",
+    description: "Color the picture in with wax crayons on rough paper",
   },
 ] satisfies FilterListEntry[];
 

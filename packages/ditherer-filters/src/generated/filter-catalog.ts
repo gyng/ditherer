@@ -2077,5 +2077,71 @@ export const filterCatalog = [
     "filterName": "Macroblock Smear",
     "category": "Glitch",
     "description": "A damaged video stream: blocks slide along old motion and drag the picture with them"
+  },
+  {
+    "displayName": "Stencil Spray",
+    "filterName": "Stencil Spray",
+    "category": "Stylize",
+    "description": "Spray the picture on a wall through cut stencils, with mist and drips"
+  },
+  {
+    "displayName": "Ferrofluid",
+    "filterName": "Ferrofluid",
+    "category": "Simulate",
+    "description": "Magnetic liquid that rises in glossy spikes where the picture is dark"
+  },
+  {
+    "displayName": "Handheld LCD",
+    "filterName": "Handheld LCD",
+    "category": "Simulate",
+    "description": "A pocket game of the eighties: printed shapes of liquid crystal that are only on or off"
+  },
+  {
+    "displayName": "Pinhole Camera",
+    "filterName": "Pinhole Camera",
+    "category": "Simulate",
+    "description": "A photo from a box with a hole: evenly soft, dark at the edges, with leaked light"
+  },
+  {
+    "displayName": "Linocut",
+    "filterName": "Linocut",
+    "category": "Stylize",
+    "description": "Print the picture from carved lino blocks, one for each ink"
+  },
+  {
+    "displayName": "Folded Poster",
+    "filterName": "Folded Poster",
+    "category": "Simulate",
+    "description": "A poster that was folded and kept in a pocket: creases, worn corners and uneven light"
+  },
+  {
+    "displayName": "Broken Screen",
+    "filterName": "Broken Screen",
+    "category": "Glitch",
+    "description": "A dropped phone: cracks from the point of impact, shifted splinters and dead lines"
+  },
+  {
+    "displayName": "Hologram",
+    "filterName": "Hologram",
+    "category": "Simulate",
+    "description": "A flickering blue projection of light, with scan lines and dropouts"
+  },
+  {
+    "displayName": "Circuit Board",
+    "filterName": "Circuit Board",
+    "category": "Stylize",
+    "description": "Etch the picture in copper traces, pads and chips on a circuit board"
+  },
+  {
+    "displayName": "Mirror Ball",
+    "filterName": "Mirror Ball",
+    "category": "Distort",
+    "description": "A ball of little mirrors that shows the picture in pieces and throws spots of light"
+  },
+  {
+    "displayName": "Crayon",
+    "filterName": "Crayon",
+    "category": "Stylize",
+    "description": "Color the picture in with wax crayons on rough paper"
   }
 ] as const satisfies readonly FilterCatalogEntry[];
