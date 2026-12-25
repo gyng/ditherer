@@ -141,6 +141,7 @@ type ErrorDiffusingRuntimeOptions = FilterOptionValues & {
   rowAlternation?: string;
   errorStrategy?: string;
   _frameIndex?: number;
+  _chainIndex?: number;
   _prevInput?: Uint8ClampedArray | null;
   _prevOutput?: Uint8ClampedArray | null;
   _linearize?: boolean;
@@ -585,20 +586,18 @@ export const errorDiffusingFilter = (
     row.every((share, x) => !share || x + errorMatrix.offset[0] === 0),
   );
   const hidden = { visibleWhen: () => false };
-  let voteFrames: Uint8ClampedArray[] = [];
-  let voteHead = 0;
-  let voteWidth = 0;
-  let voteHeight = 0;
-  let voteDepth = 0;
-  let voteLastFrameIndex = -1;
-
-  const resetVoteState = (width: number, height: number, depth: number) => {
-    voteFrames = [];
-    voteHead = 0;
-    voteWidth = width;
-    voteHeight = height;
-    voteDepth = depth;
-  };
+  // The frames that vote, for each entry of a chain that uses this filter.
+  const votes = new Map<
+    number,
+    {
+      frames: Uint8ClampedArray[];
+      head: number;
+      width: number;
+      height: number;
+      depth: number;
+      lastFrameIndex: number;
+    }
+  >();
 
   const filter = (input: any, options: ErrorDiffusingRuntimeOptions = defaultOptions) => {
     const palette = (options.palette ?? defaultOptions.palette) as NonNullable<
@@ -1150,24 +1149,33 @@ export const errorDiffusingFilter = (
     const finalBuf = isVertical ? transposeRGBA8(buf, W, H) : buf;
 
     if (temporalMode === TEMPORAL_MODE.VOTE) {
-      const restartedAnimation = frameIndex === 0 && voteLastFrameIndex > 0;
+      const chainIndex = Number(options._chainIndex || 0);
+      let vote = votes.get(chainIndex);
       if (
-        voteWidth !== realW ||
-        voteHeight !== realH ||
-        voteDepth !== voteWindow ||
-        restartedAnimation
+        !vote ||
+        vote.width !== realW ||
+        vote.height !== realH ||
+        vote.depth !== voteWindow ||
+        (frameIndex === 0 && vote.lastFrameIndex > 0)
       ) {
-        resetVoteState(realW, realH, voteWindow);
+        vote = {
+          frames: [],
+          head: 0,
+          width: realW,
+          height: realH,
+          depth: voteWindow,
+          lastFrameIndex: -1,
+        };
+        votes.set(chainIndex, vote);
       }
-      voteLastFrameIndex = frameIndex;
+      vote.lastFrameIndex = frameIndex;
 
-      voteFrames[voteHead % voteWindow] = new Uint8ClampedArray(finalBuf);
-      voteHead += 1;
-      const filled = Math.min(voteHead, voteWindow);
+      vote.frames[vote.head % voteWindow] = new Uint8ClampedArray(finalBuf);
+      vote.head += 1;
+      const filled = Math.min(vote.head, voteWindow);
       const orderedFrames: Uint8ClampedArray[] = [];
       for (let f = 0; f < filled; f += 1) {
-        const frame =
-          voteFrames[(((voteHead - filled + f) % voteWindow) + voteWindow) % voteWindow];
+        const frame = vote.frames[(vote.head - filled + f) % voteWindow];
         if (frame) orderedFrames.push(frame);
       }
 

@@ -144,8 +144,9 @@ void main() {
     // LUMA mode: build scale = mappedLum/lum and apply uniformly.
     float lum = 0.2126 * rgb.r + 0.7152 * rgb.g + 0.0722 * rgb.b;
     float mapped = lutSample(lum);
-    float scale = lum < 1.0 / 255.0 ? mapped : mapped / lum;
-    rgb = clamp(rgb * scale, 0.0, 1.0);
+    vec3 scaled = clamp(rgb * (mapped / max(lum, 1e-6)), 0.0, 1.0);
+    // Black has no color to scale, so near it the lifted value is a gray.
+    rgb = mix(vec3(mapped), scaled, clamp(lum * 50.0, 0.0, 1.0));
   }
 
   if (u_levels > 1.5) {

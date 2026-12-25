@@ -101,7 +101,8 @@ void main() {
   float x = floor(px.x);
   float y = u_res.y - 1.0 - floor(px.y);
   vec2 suv = vec2((x + 0.5) / u_res.x, 1.0 - (y + 0.5) / u_res.y);
-  vec3 c = texture(u_source, suv).rgb;
+  vec4 src = texture(u_source, suv);
+  vec3 c = src.rgb;
 
   vec3 rgb;
   if (u_linearize == 1) {
@@ -115,7 +116,7 @@ void main() {
     float q = u_levels - 1.0;
     rgb = floor(rgb * q + 0.5) / q;
   }
-  fragColor = vec4(clamp(rgb, 0.0, 1.0), 1.0);
+  fragColor = vec4(clamp(rgb, 0.0, 1.0), src.a);
 }
 `;
 

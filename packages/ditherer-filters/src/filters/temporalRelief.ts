@@ -13,6 +13,7 @@ import {
   uploadSourceTexture,
   type Program,
 } from "../gl/index";
+import { statePair, uploadEma } from "../utils/temporalTextures";
 
 const SOURCE = {
   EMA: "EMA",
@@ -68,6 +69,7 @@ type TemporalReliefOptions = FilterOptionValues & {
   lightAngle?: number;
   invert?: boolean;
   _frameIndex?: number;
+  _chainIndex?: number;
   _prevInput?: Uint8ClampedArray | null;
   _ema?: Float32Array | null;
 };
@@ -86,17 +88,19 @@ uniform sampler2D u_reference;
 uniform sampler2D u_prevEnergy;
 uniform float u_decayRetain;
 uniform float u_haveRef;
+uniform float u_refScale;
 uniform float u_havePrev;
 
 void main() {
   vec3 cur = texture(u_source, v_uv).rgb;
   float diff = 0.0;
   if (u_haveRef > 0.5) {
-    vec3 ref = texture(u_reference, v_uv).rgb;
+    vec3 ref = texture(u_reference, v_uv).rgb * u_refScale;
     diff = (abs(cur.r - ref.r) + abs(cur.g - ref.g) + abs(cur.b - ref.b)) / 3.0;
   }
   float prev = u_havePrev > 0.5 ? texture(u_prevEnergy, v_uv).r : 0.0;
-  float energy = max(diff, prev * u_decayRetain);
+  // Rounded down, or a small decay would leave the last few of 255 steps forever.
+  float energy = max(diff, floor(prev * 255.0 * u_decayRetain) / 255.0);
   fragColor = vec4(energy, energy, energy, 1.0);
 }
 `;
@@ -114,7 +118,8 @@ uniform vec2  u_lightDir;
 uniform float u_depthSign;
 
 void main() {
-  vec3 cur = texture(u_source, v_uv).rgb;
+  vec4 c4 = texture(u_source, v_uv);
+  vec3 cur = c4.rgb;
   float l = texture(u_energy, v_uv - vec2(u_texel.x, 0.0)).r;
   float r = texture(u_energy, v_uv + vec2(u_texel.x, 0.0)).r;
   float u = texture(u_energy, v_uv - vec2(0.0, u_texel.y)).r;
@@ -126,13 +131,12 @@ void main() {
   float shade = clamp(0.5 + (gx * u_lightDir.x + gy * u_lightDir.y) * u_depthSign + c * 0.35, 0.0, 1.0);
   float baseLuma = dot(cur, vec3(0.2126, 0.7152, 0.0722));
   float relief = clamp(baseLuma * 0.35 + shade * 0.65, 0.0, 1.0);
-  fragColor = vec4(relief, relief, relief, 1.0);
+  fragColor = vec4(relief, relief, relief, c4.a);
 }
 `;
 
 let _energyProg: Program | null = null;
 let _reliefProg: Program | null = null;
-let _emaScratch: Uint8ClampedArray | null = null;
 
 const getEnergyProg = (gl: WebGL2RenderingContext): Program => {
   if (_energyProg) return _energyProg;
@@ -142,6 +146,7 @@ const getEnergyProg = (gl: WebGL2RenderingContext): Program => {
     "u_prevEnergy",
     "u_decayRetain",
     "u_haveRef",
+    "u_refScale",
     "u_havePrev",
   ] as const);
   return _energyProg;
@@ -165,7 +170,6 @@ const temporalRelief = (input: any, options: TemporalReliefOptions = defaults) =
   const decay = Math.max(0, Math.min(1, Number(options.decay ?? defaults.decay)));
   const lightAngle = (Number(options.lightAngle ?? defaults.lightAngle) * Math.PI) / 180;
   const invert = Boolean(options.invert ?? defaults.invert);
-  const frameIndex = Number(options._frameIndex ?? 0);
   const prevInput = options._prevInput ?? null;
   const ema = options._ema ?? null;
   const W = input.width,
@@ -183,29 +187,23 @@ const temporalRelief = (input: any, options: TemporalReliefOptions = defaults) =
   const sourceTex = ensureTexture(gl, "temporalRelief:source", W, H);
   uploadSourceTexture(gl, sourceTex, input);
 
-  const refTex = ensureTexture(gl, "temporalRelief:reference", W, H);
-  let haveRef = false;
-  if (sourceMode === SOURCE.PREVIOUS_FRAME && prevInput && prevInput.length === W * H * 4) {
-    gl.bindTexture(gl.TEXTURE_2D, refTex.tex);
+  const ofSize = (values: { length: number } | null) => values?.length === W * H * 4;
+  let reference: { tex: WebGLTexture; scale: number } | null = null;
+  if (sourceMode === SOURCE.PREVIOUS_FRAME && prevInput && ofSize(prevInput)) {
+    const { tex } = ensureTexture(gl, "temporalRelief:reference", W, H);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, prevInput);
-    haveRef = true;
-  } else if (sourceMode === SOURCE.EMA && ema && ema.length === W * H * 4) {
-    if (!_emaScratch || _emaScratch.length !== ema.length) {
-      _emaScratch = new Uint8ClampedArray(ema.length);
-    }
-    for (let i = 0; i < ema.length; i++) _emaScratch[i] = ema[i];
-    gl.bindTexture(gl.TEXTURE_2D, refTex.tex);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, _emaScratch);
-    haveRef = true;
+    reference = { tex, scale: 1 };
+  } else if (sourceMode === SOURCE.EMA && ema && ofSize(ema)) {
+    reference = uploadEma(gl, "temporalRelief:ema", ema, W, H);
   }
 
-  const energyA = ensureTexture(gl, "temporalRelief:energyA", W, H);
-  const energyB = ensureTexture(gl, "temporalRelief:energyB", W, H);
-  const writeEnergy = frameIndex % 2 === 0 ? energyA : energyB;
-  const readEnergy = frameIndex % 2 === 0 ? energyB : energyA;
-  const havePrev = frameIndex > 0;
+  const {
+    read: readEnergy,
+    write: writeEnergy,
+    fresh,
+  } = statePair(gl, "temporalRelief:energy", W, H, options);
 
   // Pass 1 — write new energy.
   drawPass(
@@ -219,14 +217,15 @@ const temporalRelief = (input: any, options: TemporalReliefOptions = defaults) =
       gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
       gl.uniform1i(energyProg.uniforms.u_source, 0);
       gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D, refTex.tex);
+      gl.bindTexture(gl.TEXTURE_2D, reference?.tex ?? sourceTex.tex);
       gl.uniform1i(energyProg.uniforms.u_reference, 1);
       gl.activeTexture(gl.TEXTURE2);
       gl.bindTexture(gl.TEXTURE_2D, readEnergy.tex);
       gl.uniform1i(energyProg.uniforms.u_prevEnergy, 2);
       gl.uniform1f(energyProg.uniforms.u_decayRetain, 1 - decay);
-      gl.uniform1f(energyProg.uniforms.u_haveRef, haveRef ? 1 : 0);
-      gl.uniform1f(energyProg.uniforms.u_havePrev, havePrev ? 1 : 0);
+      gl.uniform1f(energyProg.uniforms.u_haveRef, reference ? 1 : 0);
+      gl.uniform1f(energyProg.uniforms.u_refScale, reference?.scale ?? 1);
+      gl.uniform1f(energyProg.uniforms.u_havePrev, fresh ? 0 : 1);
     },
     vao,
   );

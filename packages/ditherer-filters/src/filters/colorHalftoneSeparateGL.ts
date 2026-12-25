@@ -30,6 +30,13 @@ vec3 sourceAt(vec2 p) {
   return texture(u_source, vec2((p.x + 0.5) / u_res.x, 1.0 - (p.y + 0.5) / u_res.y)).rgb;
 }
 
+// How fast the length of v changes from pixel to pixel. Worked out, as derivatives
+// are undefined after a branch that only some pixels take.
+float lengthSlope(vec2 v) {
+  float len = length(v);
+  return len > 0.0 ? (abs(v.x) + abs(v.y)) / len : 1.0;
+}
+
 float channelContribution(vec2 outputPosition, vec2 displacement, int channel) {
   vec2 platePosition = outputPosition - displacement;
   vec2 cell = floor(platePosition / u_dotSize);
@@ -46,13 +53,15 @@ float channelContribution(vec2 outputPosition, vec2 displacement, int channel) {
   const float CONTACT = 0.78539816339;
   if (value <= CONTACT) {
     float radius = u_dotSize * sqrt(value / 3.14159265359);
-    float distanceToCentre = length(local - vec2(u_dotSize * 0.5));
-    float aa = max(fwidth(distanceToCentre), 0.35);
+    vec2 fromCentre = local - vec2(u_dotSize * 0.5);
+    float distanceToCentre = length(fromCentre);
+    float aa = lengthSlope(fromCentre);
     return 1.0 - smoothstep(radius - aa, radius + aa, distanceToCentre);
   }
   float holeRadius = u_dotSize * sqrt((1.0 - value) / 3.14159265359);
-  float distanceToCorner = length(min(local, vec2(u_dotSize) - local));
-  float aa = max(fwidth(distanceToCorner), 0.35);
+  vec2 fromCorner = min(local, vec2(u_dotSize) - local);
+  float distanceToCorner = length(fromCorner);
+  float aa = lengthSlope(fromCorner);
   return smoothstep(holeRadius - aa, holeRadius + aa, distanceToCorner);
 }
 

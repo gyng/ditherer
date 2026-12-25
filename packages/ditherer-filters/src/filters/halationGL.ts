@@ -13,8 +13,7 @@ import {
   type Program,
   type TexEntry,
 } from "../gl/index";
-
-const MAX_RADIUS = 60;
+import { drawGaussianBlur } from "../utils/gaussianBlurPass";
 
 // Extract highlights, tint them toward the halation colour. Halation is light
 // physically scattering through the film base and re-exposing the emulsion, so
@@ -43,33 +42,6 @@ void main() {
 }
 `;
 
-const BLUR_FS = `#version 300 es
-precision highp float;
-in vec2 v_uv;
-out vec4 fragColor;
-uniform sampler2D u_input;
-uniform vec2  u_res;
-uniform vec2  u_dir;
-uniform float u_sigma;
-uniform int   u_radius;
-void main() {
-  float twoSigmaSq = 2.0 * u_sigma * u_sigma + 1e-6;
-  vec4 acc = vec4(0.0);
-  float wsum = 0.0;
-  for (int k = -${MAX_RADIUS}; k <= ${MAX_RADIUS}; k++) {
-    if (k < -u_radius || k > u_radius) continue;
-    float fk = float(k);
-    float w = exp(-(fk * fk) / twoSigmaSq);
-    vec2 uv = clamp(v_uv + u_dir * fk,
-                    vec2(0.5) / u_res,
-                    vec2(1.0) - vec2(0.5) / u_res);
-    acc += texture(u_input, uv) * w;
-    wsum += w;
-  }
-  fragColor = acc / wsum;
-}
-`;
-
 // Screen blend the halation glow over the source, in LINEAR light — the screen
 // operator 1-(1-a)*(1-b) models light addition, which is only physical on
 // linear radiances. Using screen rather than additive prevents highlights
@@ -92,13 +64,12 @@ void main() {
 }
 `;
 
-type Cache = { extract: Program; blur: Program; composite: Program };
+type Cache = { extract: Program; composite: Program };
 let _cache: Cache | null = null;
 const initCache = (gl: WebGL2RenderingContext): Cache => {
   if (_cache) return _cache;
   _cache = {
     extract: linkProgram(gl, EXTRACT_FS, ["u_source", "u_threshold", "u_tint"] as const),
-    blur: linkProgram(gl, BLUR_FS, ["u_input", "u_res", "u_dir", "u_sigma", "u_radius"] as const),
     composite: linkProgram(gl, COMPOSITE_FS, ["u_source", "u_halation", "u_strength"] as const),
   };
   return _cache;
@@ -122,7 +93,6 @@ export const renderHalationGL = (
   const vao = getQuadVAO(gl);
 
   const sigma = Math.max(1, radius);
-  const kr = Math.min(MAX_RADIUS, Math.ceil(sigma * 3));
 
   resizeGLCanvas(canvas, width, height);
   const sourceTex = ensureTexture(gl, "halation:source", width, height);
@@ -151,43 +121,8 @@ export const renderHalationGL = (
     vao,
   );
 
-  const tempH = linTex("halation:blurH");
-  drawPass(
-    gl,
-    tempH,
-    width,
-    height,
-    cache.blur,
-    () => {
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, extractTex.tex);
-      gl.uniform1i(cache.blur.uniforms.u_input, 0);
-      gl.uniform2f(cache.blur.uniforms.u_res, width, height);
-      gl.uniform2f(cache.blur.uniforms.u_dir, 1 / width, 0);
-      gl.uniform1f(cache.blur.uniforms.u_sigma, sigma);
-      gl.uniform1i(cache.blur.uniforms.u_radius, kr);
-    },
-    vao,
-  );
-
   const blurTex = linTex("halation:blurV");
-  drawPass(
-    gl,
-    blurTex,
-    width,
-    height,
-    cache.blur,
-    () => {
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, tempH.tex);
-      gl.uniform1i(cache.blur.uniforms.u_input, 0);
-      gl.uniform2f(cache.blur.uniforms.u_res, width, height);
-      gl.uniform2f(cache.blur.uniforms.u_dir, 0, 1 / height);
-      gl.uniform1f(cache.blur.uniforms.u_sigma, sigma);
-      gl.uniform1i(cache.blur.uniforms.u_radius, kr);
-    },
-    vao,
-  );
+  drawGaussianBlur(gl, vao, extractTex, linTex("halation:blurH"), blurTex, width, height, sigma);
 
   drawPass(
     gl,

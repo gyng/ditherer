@@ -13,6 +13,7 @@ import {
   uploadSourceTexture,
   type Program,
 } from "../gl/index";
+import { uploadEma } from "../utils/temporalTextures";
 
 export const optionTypes = {
   baseSpeed: {
@@ -123,6 +124,7 @@ out vec4 fragColor;
 uniform sampler2D u_source;
 uniform sampler2D u_ema;
 uniform int   u_hasEma;
+uniform float u_emaScale;
 uniform float u_globalShift;       // degrees
 uniform float u_motionMultiplier;
 uniform float u_saturationBoost;
@@ -167,7 +169,7 @@ void main() {
   float motion = 0.0;
   if (u_hasEma == 1) {
     vec4 e = texture(u_ema, v_uv);
-    vec3 d = abs(src.rgb - e.rgb);
+    vec3 d = abs(src.rgb - e.rgb * u_emaScale);
     motion = (d.r + d.g + d.b) / 3.0;
   }
   vec3 hsl = rgb2hsl(src.rgb);
@@ -178,13 +180,7 @@ void main() {
 }
 `;
 
-type Cache = {
-  cc: Program;
-  emaTex: WebGLTexture | null;
-  emaBuf: Uint8ClampedArray | null;
-  w: number;
-  h: number;
-};
+type Cache = { cc: Program };
 let _cache: Cache | null = null;
 const initCache = (gl: WebGL2RenderingContext): Cache => {
   if (_cache) return _cache;
@@ -192,30 +188,13 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
     "u_source",
     "u_ema",
     "u_hasEma",
+    "u_emaScale",
     "u_globalShift",
     "u_motionMultiplier",
     "u_saturationBoost",
   ] as const);
-  _cache = { cc: prog, emaTex: null, emaBuf: null, w: 0, h: 0 };
+  _cache = { cc: prog };
   return _cache;
-};
-
-const ensureEmaTex = (gl: WebGL2RenderingContext, cache: Cache, w: number, h: number) => {
-  if (cache.emaTex && cache.w === w && cache.h === h) return cache.emaTex;
-  if (cache.emaTex) gl.deleteTexture(cache.emaTex);
-  const tex = gl.createTexture();
-  if (!tex) return null;
-  gl.bindTexture(gl.TEXTURE_2D, tex);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-  cache.emaTex = tex;
-  cache.emaBuf = null;
-  cache.w = w;
-  cache.h = h;
-  return tex;
 };
 
 const temporalColorCycle = (input: any, options: TemporalColorCycleOptions = defaults) => {
@@ -226,7 +205,7 @@ const temporalColorCycle = (input: any, options: TemporalColorCycleOptions = def
   const frameIndex = Number(options._frameIndex ?? 0);
   const W = input.width,
     H = input.height;
-  const globalShift = frameIndex * baseSpeed;
+  const globalShift = (frameIndex * baseSpeed) % 360;
 
   if (glAvailable() && options._webglAcceleration !== false) {
     const ctx = getGLCtx();
@@ -238,18 +217,8 @@ const temporalColorCycle = (input: any, options: TemporalColorCycleOptions = def
       const sourceTex = ensureTexture(gl, "temporalColorCycle:source", W, H);
       uploadSourceTexture(gl, sourceTex, input);
 
-      const emaTex = ensureEmaTex(gl, cache, W, H);
-      const hasEma = !!(ema && emaTex && ema.length === W * H * 4);
-      if (hasEma && emaTex && ema) {
-        if (!cache.emaBuf || cache.emaBuf.length !== ema.length) {
-          cache.emaBuf = new Uint8ClampedArray(ema.length);
-        }
-        const u8 = cache.emaBuf;
-        for (let i = 0; i < ema.length; i++) u8[i] = ema[i];
-        gl.bindTexture(gl.TEXTURE_2D, emaTex);
-        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, u8);
-      }
+      const hasEma = !!ema && ema.length === W * H * 4;
+      const emaTex = hasEma ? uploadEma(gl, "temporalColorCycle:ema", ema, W, H) : null;
 
       drawPass(
         gl,
@@ -262,9 +231,10 @@ const temporalColorCycle = (input: any, options: TemporalColorCycleOptions = def
           gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
           gl.uniform1i(cache.cc.uniforms.u_source, 0);
           gl.activeTexture(gl.TEXTURE1);
-          gl.bindTexture(gl.TEXTURE_2D, emaTex);
+          gl.bindTexture(gl.TEXTURE_2D, emaTex?.tex ?? sourceTex.tex);
           gl.uniform1i(cache.cc.uniforms.u_ema, 1);
           gl.uniform1i(cache.cc.uniforms.u_hasEma, hasEma ? 1 : 0);
+          gl.uniform1f(cache.cc.uniforms.u_emaScale, emaTex?.scale ?? 1);
           gl.uniform1f(cache.cc.uniforms.u_globalShift, globalShift);
           gl.uniform1f(cache.cc.uniforms.u_motionMultiplier, motionMultiplier);
           gl.uniform1f(cache.cc.uniforms.u_saturationBoost, saturationBoost);

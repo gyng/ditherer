@@ -85,7 +85,10 @@ export const defaults = {
   palette: { ...optionTypes.palette.default, options: { levels: 256 } },
 };
 
-const posterizeDither = (input: any, options: Partial<typeof defaults> = defaults) => {
+const posterizeDither = (
+  input: any,
+  options: Partial<typeof defaults> & { _linearize?: boolean } = defaults,
+) => {
   const level = (value: unknown, fallback: number) => {
     const parsed = typeof value === "number" ? value : Number.NaN;
     return Math.round(Math.max(2, Math.min(16, Number.isFinite(parsed) ? parsed : fallback)));
@@ -102,7 +105,17 @@ const posterizeDither = (input: any, options: Partial<typeof defaults> = default
   const H = input.height;
   const { matrix, n } = getBayerMatrix(matrixSize);
 
-  const rendered = renderPosterizeDitherGL(input, W, H, matrix, n, levelsR, levelsG, levelsB);
+  const rendered = renderPosterizeDitherGL(
+    input,
+    W,
+    H,
+    matrix,
+    n,
+    levelsR,
+    levelsG,
+    levelsB,
+    options._linearize === true,
+  );
   if (!rendered) return input;
   const identity = paletteIsIdentity(palette);
   const out = identity ? rendered : applyPalettePassToCanvas(rendered, W, H, palette);

@@ -184,6 +184,8 @@ void main() {
   float aa = fwidth(scaled);
   float line = 1.0 - smoothstep(0.0, max(u_lineWidth * aa, 1e-6), dist);
   line *= step(1e-5, aa);
+  // Lines lie between bands, so there is none at the lowest and the highest level.
+  line *= step(0.5, scaled) * step(scaled, float(u_bands) - 0.5);
   // Fade lines out across cliffs where many bands cross a single pixel, so a
   // hard edge reads as a cluster of contours rather than a solid colour block.
   line *= 1.0 - smoothstep(0.5, 1.0, aa);

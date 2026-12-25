@@ -26,7 +26,7 @@ uniform float u_curve;
 void main() {
   vec4 c = texture(u_source, v_uv);
   float lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
-  float density = 1.0 - lum;
+  float density = max(0.0, 1.0 - lum);
   float darkPlate = clamp(pow(density, max(0.25, u_curve)) * 0.9, 0.0, 1.0);
   float accentPlate = clamp(pow(density, 1.0 / max(0.25, u_curve)) * 0.65, 0.0, 1.0);
   vec3 outRgb = mix(u_paper, u_inkB, accentPlate);

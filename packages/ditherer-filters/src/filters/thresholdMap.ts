@@ -23,6 +23,7 @@ import {
   ensureTexture,
   type Program,
 } from "../gl/index";
+import { SRGB_GLSL, srgbToLinear } from "./opticalConvolutionContracts";
 
 const PATTERN = {
   BAYER_8X8: "BAYER_8X8",
@@ -48,6 +49,22 @@ const bayer8 = (() => {
 
 const PATTERN_SIZE = 64;
 
+/**
+ * Spreads the thresholds of a shape evenly over 0 to 1, keeping their order, so
+ * that the share of the tile that is lit equals the brightness.
+ */
+const spreadEvenly = (data: Float32Array): Float32Array => {
+  const counts = new Map<number, number>();
+  for (const value of data) counts.set(value, (counts.get(value) ?? 0) + 1);
+  const ranks = new Map<number, number>();
+  let below = 0;
+  for (const [value, count] of [...counts].sort((a, b) => a[0] - b[0])) {
+    ranks.set(value, (below + count / 2) / data.length);
+    below += count;
+  }
+  return data.map((value) => ranks.get(value) ?? value);
+};
+
 const generatePattern = (
   type: string,
   size: number,
@@ -68,7 +85,7 @@ const generatePattern = (
             by = y % 16;
           const b4 = bayer8[(by % 8) * 8 + (bx % 8)];
           const quadrant = (bx >= 8 ? 1 : 0) + (by >= 8 ? 2 : 0);
-          data[y * s + x] = (b4 + [0, 2, 3, 1][quadrant]) / 4;
+          data[y * s + x] = b4 + [0, 2, 3, 1][quadrant] / 256;
         }
       return { data, w: s, h: s };
     }
@@ -77,9 +94,9 @@ const generatePattern = (
         for (let x = 0; x < s; x++) {
           const cx = (x % 8) - 3.5,
             cy = (y % 8) - 3.5;
-          data[y * s + x] = Math.sqrt(cx * cx + cy * cy) / 5;
+          data[y * s + x] = cx * cx + cy * cy;
         }
-      return { data, w: s, h: s };
+      return { data: spreadEvenly(data), w: s, h: s };
     }
     case PATTERN.DIAGONAL: {
       for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) data[y * s + x] = ((x + y) % 8) / 8;
@@ -90,18 +107,19 @@ const generatePattern = (
         for (let x = 0; x < s; x++) {
           const mx = Math.abs((x % 8) - 3.5);
           const my = Math.abs((y % 8) - 3.5);
-          data[y * s + x] = Math.min(mx, my) / 3.5;
+          // Lights the middle of the arms first, then lengthens and widens them.
+          data[y * s + x] = Math.min(mx, my) + 0.1 * Math.max(mx, my);
         }
-      return { data, w: s, h: s };
+      return { data: spreadEvenly(data), w: s, h: s };
     }
     case PATTERN.DIAMOND: {
       for (let y = 0; y < s; y++)
         for (let x = 0; x < s; x++) {
           const mx = Math.abs((x % 8) - 3.5);
           const my = Math.abs((y % 8) - 3.5);
-          data[y * s + x] = (mx + my) / 7;
+          data[y * s + x] = mx + my;
         }
-      return { data, w: s, h: s };
+      return { data: spreadEvenly(data), w: s, h: s };
     }
     default:
       data.fill(0.5);
@@ -140,6 +158,7 @@ type ThresholdMapOptions = FilterOptionValues & {
     options?: FilterOptionValues;
   } & Record<string, unknown>;
   _webglAcceleration?: boolean;
+  _linearize?: boolean;
 };
 
 // Shader samples a 64×64 R8 threshold texture and compares against per-pixel
@@ -155,6 +174,8 @@ uniform sampler2D u_pattern;
 uniform vec2  u_res;
 uniform float u_patternSize;
 uniform float u_scale;
+uniform bool  u_linear;
+${SRGB_GLSL}
 
 void main() {
   vec2 px = v_uv * u_res;
@@ -162,7 +183,9 @@ void main() {
   float y = u_res.y - 1.0 - floor(px.y);
   vec2 suv = vec2((x + 0.5) / u_res.x, 1.0 - (y + 0.5) / u_res.y);
   vec4 c = texture(u_source, suv);
-  float lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+  // Measured in light when gamma-correct, so the dots give the source's brightness.
+  vec3 light = u_linear ? oc_srgbToLinear(c.rgb) : c.rgb;
+  float lum = 0.2126 * light.r + 0.7152 * light.g + 0.0722 * light.b;
 
   float px_ = floor(x / max(u_scale, 1.0));
   float py_ = floor(y / max(u_scale, 1.0));
@@ -186,6 +209,7 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
       "u_res",
       "u_patternSize",
       "u_scale",
+      "u_linear",
     ] as const),
     patternTex: null,
     patternKey: "",
@@ -270,6 +294,7 @@ const thresholdMap = (input: any, options: ThresholdMapOptions = defaults) => {
             gl.uniform2f(cache.prog.uniforms.u_res, W, H);
             gl.uniform1f(cache.prog.uniforms.u_patternSize, PATTERN_SIZE);
             gl.uniform1f(cache.prog.uniforms.u_scale, scale);
+            gl.uniform1i(cache.prog.uniforms.u_linear, options._linearize ? 1 : 0);
           },
           vao,
         );
@@ -304,7 +329,9 @@ const thresholdMap = (input: any, options: ThresholdMapOptions = defaults) => {
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const i = getBufferIndex(x, y, W);
-      const lum = (0.2126 * buf[i] + 0.7152 * buf[i + 1] + 0.0722 * buf[i + 2]) / 255;
+      const light = (value: number) =>
+        options._linearize ? srgbToLinear(value / 255) : value / 255;
+      const lum = 0.2126 * light(buf[i]) + 0.7152 * light(buf[i + 1]) + 0.0722 * light(buf[i + 2]);
 
       const pxm = Math.floor(x / scale) % pw;
       const pym = Math.floor(y / scale) % pw;

@@ -707,14 +707,8 @@ const LINEARIZE_AWARE: {
   { name: "Levels", opts: { gamma: 1.6 } },
   { name: "N-Candidate" },
   { name: "Ordered" },
-  // Pixelate only linearises around its palette pass, and its default palette is
-  // levels 256 — identity — so the pass is skipped entirely and the flag is a
-  // no-op by design. Give it a real palette so the path under test actually runs.
-  {
-    name: "Pixelate",
-    opts: { palette: { name: "nearest", options: { levels: 4 } } },
-    why: "default palette is identity; linearize only wraps the palette pass",
-  },
+  // Pixelate mixes the pixels of a block in linear light.
+  { name: "Pixelate" },
   { name: "Quantize" },
   { name: "Random" },
   { name: "Riemersma" },

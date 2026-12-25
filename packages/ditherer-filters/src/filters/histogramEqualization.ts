@@ -25,7 +25,7 @@ export const defaults = {
   palette: { ...optionTypes.palette.default, options: { levels: 256 } },
 };
 
-const buildCdf = (hist: Uint32Array, total: number): Uint8Array => {
+const buildCdf = (hist: Uint32Array): Uint8Array => {
   const cdf = new Uint8Array(256);
   let cumulative = 0;
   let cdfMin = -1;
@@ -35,9 +35,9 @@ const buildCdf = (hist: Uint32Array, total: number): Uint8Array => {
     raw[i] = cumulative;
     if (cdfMin < 0 && cumulative > 0) cdfMin = cumulative;
   }
-  const range = total - cdfMin;
+  const range = cumulative - cdfMin;
   for (let i = 0; i < 256; i += 1) {
-    cdf[i] = range > 0 ? Math.round(((raw[i] - cdfMin) / range) * 255) : 0;
+    cdf[i] = range > 0 ? Math.round(((raw[i] - cdfMin) / range) * 255) : i;
   }
   return cdf;
 };
@@ -76,8 +76,9 @@ void main() {
   } else {
     float lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
     float mapped = lumaLut(lum);
-    float scale = lum > 1.0 / 255.0 ? mapped / lum : 1.0;
-    rgb = clamp(c.rgb * scale, 0.0, 1.0);
+    vec3 scaled = clamp(c.rgb * (mapped / max(lum, 1e-6)), 0.0, 1.0);
+    // Black has no color to scale, so near it the lifted value is a gray.
+    rgb = mix(vec3(mapped), scaled, clamp(lum * 50.0, 0.0, 1.0));
   }
   if (u_levels > 1.5) {
     float q = u_levels - 1.0;
@@ -116,7 +117,6 @@ const histogramEqualization = (input: any, options: typeof defaults = defaults) 
   const { perChannel, palette } = options;
   const W = input.width;
   const H = input.height;
-  const total = W * H;
 
   const inputCtx = input.getContext("2d");
   if (!inputCtx) return input;
@@ -128,20 +128,22 @@ const histogramEqualization = (input: any, options: typeof defaults = defaults) 
     const histG = new Uint32Array(256);
     const histB = new Uint32Array(256);
     for (let i = 0; i < buf.length; i += 4) {
+      if (buf[i + 3] === 0) continue;
       histR[buf[i]] += 1;
       histG[buf[i + 1]] += 1;
       histB[buf[i + 2]] += 1;
     }
-    mapR = buildCdf(histR, total);
-    mapG = buildCdf(histG, total);
-    mapB = buildCdf(histB, total);
+    mapR = buildCdf(histR);
+    mapG = buildCdf(histG);
+    mapB = buildCdf(histB);
   } else {
     const histL = new Uint32Array(256);
     for (let i = 0; i < buf.length; i += 4) {
+      if (buf[i + 3] === 0) continue;
       const lum = Math.round(buf[i] * 0.2126 + buf[i + 1] * 0.7152 + buf[i + 2] * 0.0722);
       histL[lum] += 1;
     }
-    const cdfL = buildCdf(histL, total);
+    const cdfL = buildCdf(histL);
     mapR = mapG = mapB = cdfL;
   }
 

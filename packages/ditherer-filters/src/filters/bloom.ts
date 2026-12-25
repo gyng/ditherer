@@ -16,6 +16,7 @@ import {
   type Program,
   type TexEntry,
 } from "../gl/index";
+import { drawGaussianBlur } from "../utils/gaussianBlurPass";
 
 const THRESHOLD_ABSOLUTE = "ABSOLUTE";
 const THRESHOLD_RELATIVE = "RELATIVE";
@@ -87,35 +88,6 @@ void main() {
 }
 `;
 
-// Gaussian blur pass over the (linear) bright field; run repeatedly to build
-// widening scales.
-const BLOOM_BLUR_FS = `#version 300 es
-precision highp float;
-in vec2 v_uv;
-out vec4 fragColor;
-uniform sampler2D u_input;
-uniform vec2  u_res;
-uniform vec2  u_axis;
-uniform int   u_radius;
-uniform float u_sigma;
-void main() {
-  vec2 px = v_uv * u_res;
-  float x = floor(px.x), y = floor(px.y);
-  vec3 acc = vec3(0.0);
-  float wsum = 0.0;
-  float inv2s2 = 1.0 / (2.0 * u_sigma * u_sigma);
-  for (int k = -${MAX_BLOOM_RADIUS}; k <= ${MAX_BLOOM_RADIUS}; k++) {
-    if (k < -u_radius || k > u_radius) continue;
-    float w = exp(-float(k * k) * inv2s2);
-    float nx = clamp(x + float(k) * u_axis.x, 0.0, u_res.x - 1.0);
-    float ny = clamp(y + float(k) * u_axis.y, 0.0, u_res.y - 1.0);
-    acc += w * texture(u_input, vec2((nx+0.5)/u_res.x, (ny+0.5)/u_res.y)).rgb;
-    wsum += w;
-  }
-  fragColor = vec4(acc / wsum, 1.0);
-}
-`;
-
 // Additive composite in linear light of three widening bloom scales.
 const BLOOM_COMPOSITE_FS = `#version 300 es
 precision highp float;
@@ -138,19 +110,12 @@ void main() {
 }
 `;
 
-type GLCache = { extract: Program; blur: Program; composite: Program };
+type GLCache = { extract: Program; composite: Program };
 let _glCache: GLCache | null = null;
 const initGLCache = (gl: WebGL2RenderingContext): GLCache => {
   if (_glCache) return _glCache;
   _glCache = {
     extract: linkProgram(gl, BLOOM_EXTRACT_FS, ["u_source", "u_threshold"] as const),
-    blur: linkProgram(gl, BLOOM_BLUR_FS, [
-      "u_input",
-      "u_res",
-      "u_axis",
-      "u_radius",
-      "u_sigma",
-    ] as const),
     composite: linkProgram(gl, BLOOM_COMPOSITE_FS, [
       "u_source",
       "u_b1",
@@ -206,26 +171,6 @@ const bloom = (input: any, options: Partial<typeof defaults> = defaults) => {
   const scaleTex: TexEntry[] = [linTex("bloom:b1"), linTex("bloom:b2"), linTex("bloom:b3")];
 
   const sigma = sigmaForRadius(radius * 2);
-  const loopRadius = Math.min(MAX_BLOOM_RADIUS, Math.max(1, Math.ceil(sigma * 3)));
-  const gaussianPass = (src: TexEntry, dst: TexEntry, axisX: number, axisY: number): void => {
-    drawPass(
-      gl,
-      dst,
-      W,
-      H,
-      cache.blur,
-      () => {
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, src.tex);
-        gl.uniform1i(cache.blur.uniforms.u_input, 0);
-        gl.uniform2f(cache.blur.uniforms.u_res, W, H);
-        gl.uniform2f(cache.blur.uniforms.u_axis, axisX, axisY);
-        gl.uniform1i(cache.blur.uniforms.u_radius, loopRadius);
-        gl.uniform1f(cache.blur.uniforms.u_sigma, sigma);
-      },
-      vao,
-    );
-  };
 
   drawPass(
     gl,
@@ -245,8 +190,7 @@ const bloom = (input: any, options: Partial<typeof defaults> = defaults) => {
   // Progressive blur: each scale re-blurs the previous, widening the glow.
   let previous = extractTex;
   for (const scale of scaleTex) {
-    gaussianPass(previous, tmpTex, 1, 0);
-    gaussianPass(tmpTex, scale, 0, 1);
+    drawGaussianBlur(gl, vao, previous, tmpTex, scale, W, H, sigma);
     previous = scale;
   }
 

@@ -42,7 +42,7 @@ export const optionTypes = {
     range: [-1.5, 7.5],
     step: 0.1,
     default: 1,
-    desc: "Gamma correction curve (>1 darkens midtones, <1 brightens)",
+    desc: "Gamma correction curve (>1 brightens midtones, <1 darkens)",
   },
   palette: { type: PALETTE, default: palettes.nearest },
 };

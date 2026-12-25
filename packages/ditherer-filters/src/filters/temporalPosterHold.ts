@@ -13,6 +13,7 @@ import {
   uploadSourceTexture,
   type Program,
 } from "../gl/index";
+import { statePair } from "../utils/temporalTextures";
 
 export const optionTypes = {
   levels: {
@@ -49,6 +50,7 @@ type TemporalPosterHoldOptions = FilterOptionValues & {
   holdThreshold?: number;
   releaseSpeed?: number;
   _frameIndex?: number;
+  _chainIndex?: number;
 };
 
 // State texture layout: R = held band index normalized (band/(levels-1)),
@@ -119,7 +121,6 @@ void main() {
 
 let _stateProg: Program | null = null;
 let _renderProg: Program | null = null;
-let _lastLevels = -1;
 
 const getStateProg = (gl: WebGL2RenderingContext): Program => {
   if (_stateProg) return _stateProg;
@@ -144,7 +145,6 @@ const temporalPosterHold = (input: any, options: TemporalPosterHoldOptions = def
   const levels = Math.max(2, Math.round(Number(options.levels ?? defaults.levels)));
   const holdThreshold = Math.max(0, Number(options.holdThreshold ?? defaults.holdThreshold));
   const releaseSpeed = Math.max(0.01, Number(options.releaseSpeed ?? defaults.releaseSpeed));
-  const frameIndex = Number(options._frameIndex ?? 0);
   const W = input.width,
     H = input.height;
 
@@ -160,12 +160,11 @@ const temporalPosterHold = (input: any, options: TemporalPosterHoldOptions = def
   const sourceTex = ensureTexture(gl, "temporalPosterHold:source", W, H);
   uploadSourceTexture(gl, sourceTex, input);
 
-  const stateA = ensureTexture(gl, "temporalPosterHold:stateA", W, H);
-  const stateB = ensureTexture(gl, "temporalPosterHold:stateB", W, H);
-  const writeState = frameIndex % 2 === 0 ? stateA : stateB;
-  const readState = frameIndex % 2 === 0 ? stateB : stateA;
-  const isFirst = frameIndex === 0 || _lastLevels !== levels;
-  _lastLevels = levels;
+  const {
+    read: readState,
+    write: writeState,
+    fresh: isFirst,
+  } = statePair(gl, "temporalPosterHold:state", W, H, options, String(levels));
 
   drawPass(
     gl,

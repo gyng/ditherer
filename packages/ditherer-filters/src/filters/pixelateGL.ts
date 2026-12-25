@@ -11,12 +11,7 @@ import {
   type Program,
 } from "../gl/index";
 
-// Nearest-neighbour downsample → nearest upsample in a single pass.
-// The JS reference draws the source into a smaller temp canvas with
-// imageSmoothingEnabled=false (so a smoothed scale, not pure
-// nearest-from-a-corner), then redraws that temp up. The equivalent
-// pull-model step here: for each output pixel find which downscaled
-// cell it belongs to, then sample the source at that cell's centre.
+// One pass: finds the block of each pixel and mixes 8 by 8 samples from all over it.
 const FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
@@ -24,6 +19,14 @@ out vec4 fragColor;
 uniform sampler2D u_source;
 uniform vec2  u_res;
 uniform vec2  u_downRes;
+
+uniform bool u_linearize;
+vec3 toLight(vec3 c) {
+  return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
+}
+vec3 toScreen(vec3 c) {
+  return mix(c * 12.92, 1.055 * pow(max(c, 0.0), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+}
 
 void main() {
   vec2 px = v_uv * u_res;
@@ -35,12 +38,19 @@ void main() {
   float dx = floor(min(u_downRes.x - 1.0, jsX * u_downRes.x / u_res.x));
   float dy = floor(min(u_downRes.y - 1.0, jsY * u_downRes.y / u_res.y));
 
-  // Sample the source at the cell centre (approximates a downscaled
-  // average under the JS drawImage scale; for hard nearest-neighbour
-  // this is equivalent up to a half-pixel rounding).
-  float sx = min(u_res.x - 1.0, floor((dx + 0.5) * u_res.x / u_downRes.x));
-  float sy = min(u_res.y - 1.0, floor((dy + 0.5) * u_res.y / u_downRes.y));
-  fragColor = texture(u_source, vec2((sx + 0.5) / u_res.x, 1.0 - (sy + 0.5) / u_res.y));
+  // The mean of the whole cell: one pixel of it would be noise. Transparent pixels have no color.
+  vec2 cell = u_res / u_downRes;
+  vec4 total = vec4(0.0);
+  for (int j = 0; j < 8; j++) {
+    for (int i = 0; i < 8; i++) {
+      vec2 at = floor((vec2(dx, dy) + (vec2(float(i), float(j)) + 0.5) / 8.0) * cell);
+      at = min(at, u_res - 1.0);
+      vec4 taken = texelFetch(u_source, ivec2(at.x, u_res.y - 1.0 - at.y), 0);
+      total += vec4((u_linearize ? toLight(taken.rgb) : taken.rgb) * taken.a, taken.a);
+    }
+  }
+  vec3 color = total.a > 0.0 ? total.rgb / total.a : vec3(0.0);
+  fragColor = vec4(u_linearize ? toScreen(color) : color, total.a / 64.0);
 }
 `;
 
@@ -48,7 +58,9 @@ type Cache = { prog: Program };
 let _cache: Cache | null = null;
 const initCache = (gl: WebGL2RenderingContext): Cache => {
   if (_cache) return _cache;
-  _cache = { prog: linkProgram(gl, FS, ["u_source", "u_res", "u_downRes"] as const) };
+  _cache = {
+    prog: linkProgram(gl, FS, ["u_source", "u_res", "u_downRes", "u_linearize"] as const),
+  };
   return _cache;
 };
 
@@ -60,6 +72,7 @@ export const renderPixelateGL = (
   height: number,
   downW: number,
   downH: number,
+  linearize = false,
 ): HTMLCanvasElement | OffscreenCanvas | null => {
   const ctx = getGLCtx();
   if (!ctx) return null;
@@ -81,6 +94,7 @@ export const renderPixelateGL = (
       gl.uniform1i(cache.prog.uniforms.u_source, 0);
       gl.uniform2f(cache.prog.uniforms.u_res, width, height);
       gl.uniform2f(cache.prog.uniforms.u_downRes, Math.max(1, downW), Math.max(1, downH));
+      gl.uniform1i(cache.prog.uniforms.u_linearize, linearize ? 1 : 0);
     },
     vao,
   );

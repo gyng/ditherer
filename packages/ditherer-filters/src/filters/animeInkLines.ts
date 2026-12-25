@@ -3,6 +3,7 @@ import { nearest } from "../palettes/index";
 import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
 import {
   drawPass,
+  ensureFloatTexture,
   ensureTexture,
   getGLCtx,
   getQuadVAO,
@@ -411,11 +412,14 @@ const renderGL = (input: HTMLCanvasElement | OffscreenCanvas, options: typeof de
     H = input.height;
   resizeGLCanvas(canvas, W, H);
   const source = ensureTexture(gl, "animeInk:source", W, H);
-  const luma = ensureTexture(gl, "animeInk:luma", W, H);
-  const fineH = ensureTexture(gl, "animeInk:fineH", W, H);
-  const fine = ensureTexture(gl, "animeInk:fine", W, H);
-  const coarseH = ensureTexture(gl, "animeInk:coarseH", W, H);
-  const coarse = ensureTexture(gl, "animeInk:coarse", W, H);
+  // The two blurs differ by about 1/255 at a line, which 8 bits cannot hold.
+  const lumaTexture = (name: string) =>
+    ensureFloatTexture(gl, name, W, H) ?? ensureTexture(gl, name, W, H);
+  const luma = lumaTexture("animeInk:luma");
+  const fineH = lumaTexture("animeInk:fineH");
+  const fine = lumaTexture("animeInk:fine");
+  const coarseH = lumaTexture("animeInk:coarseH");
+  const coarse = lumaTexture("animeInk:coarse");
   uploadSourceTexture(gl, source, input);
   drawPass(
     gl,

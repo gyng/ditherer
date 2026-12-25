@@ -2,11 +2,7 @@ import { RANGE, PALETTE } from "../constants/controlTypes";
 import { nearest } from "../palettes/index";
 import { logFilterBackend } from "../utils/index";
 import { defineFilter } from "./types";
-import {
-  applyPalettePassToCanvas,
-  applyLinearPalettePassToCanvas,
-  paletteIsIdentity,
-} from "../palettes/backend";
+import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
 import { renderPixelateGL } from "./pixelateGL";
 
 export const optionTypes = {
@@ -43,9 +39,8 @@ export const defaults = {
 
 type PixelateOptions = typeof defaults & { _linearize?: boolean };
 
-// GL always does the nearest-downsample + nearest-upsample. Palette pass
-// lives post-readout: linear-space when `_linearize` is on and palette
-// isn't identity, sRGB otherwise.
+// Each block gets the mean of its pixels, in linear light when `_linearize` is on.
+// The palette is matched afterwards.
 const pixelate = (input: any, options: PixelateOptions = defaults) => {
   const { scale, scaleXOverride, scaleYOverride, palette } = options;
   const W = input.width,
@@ -54,16 +49,14 @@ const pixelate = (input: any, options: PixelateOptions = defaults) => {
   const effScaleY = scaleYOverride || scale;
   const downW = Math.max(1, Math.floor(W * effScaleX));
   const downH = Math.max(1, Math.floor(H * effScaleY));
-  const rendered = renderPixelateGL(input, W, H, downW, downH);
+  const rendered = renderPixelateGL(input, W, H, downW, downH, options._linearize);
   if (!rendered) return input;
   const identity = paletteIsIdentity(palette);
   let out: HTMLCanvasElement | OffscreenCanvas | null = rendered;
   if (!identity) {
-    out = options._linearize
-      ? applyLinearPalettePassToCanvas(rendered, W, H, palette)
-      : applyPalettePassToCanvas(rendered, W, H, palette);
+    out = applyPalettePassToCanvas(rendered, W, H, palette);
   }
-  const suffix = identity ? "" : options._linearize ? "+linearPalette" : "+palette";
+  const suffix = identity ? "" : "+palette";
   logFilterBackend("Pixelate", "WebGL2", `scale=${effScaleX}x${effScaleY}${suffix}`);
   return out ?? input;
 };

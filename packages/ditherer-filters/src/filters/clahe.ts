@@ -60,14 +60,13 @@ const clahe = (input: any, options: ClaheOptions = defaults) => {
   const W = input.width,
     H = input.height;
   const buf = inputCtx.getImageData(0, 0, W, H).data;
-  const outBuf = new Uint8ClampedArray(buf.length);
 
   // Compute luminance
   const lum = new Uint8Array(W * H);
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
       const i = getBufferIndex(x, y, W);
-      lum[y * W + x] = Math.round(0.2126 * buf[i] + 0.7152 * buf[i + 1] + 0.0722 * buf[i + 2]);
+      lum[y * W + x] = 0.2126 * buf[i] + 0.7152 * buf[i + 1] + 0.0722 * buf[i + 2] + 0.5;
     }
 
   // Tile grid
@@ -83,6 +82,9 @@ const clahe = (input: any, options: ClaheOptions = defaults) => {
     const wrapped = ((coordinate % period) + period) % period;
     return wrapped < size ? wrapped : period - wrapped;
   };
+  // The tiles can reach beyond the picture, where it is mirrored.
+  const columns = Int32Array.from({ length: tilesX * tileSize }, (_, x) => reflect101(x, W));
+  const rows = Int32Array.from({ length: tilesY * tileSize }, (_, y) => reflect101(y, H) * W);
   for (let ty = 0; ty < tilesY; ty++) {
     for (let tx = 0; tx < tilesX; tx++) {
       const x0 = tx * tileSize,
@@ -92,11 +94,9 @@ const clahe = (input: any, options: ClaheOptions = defaults) => {
       let pixels = 0;
       for (let dy = 0; dy < tileSize; dy++)
         for (let dx = 0; dx < tileSize; dx++) {
-          const x = reflect101(x0 + dx, W);
-          const y = reflect101(y0 + dy, H);
-          const pixelIndex = getBufferIndex(x, y, W);
-          if (buf[pixelIndex + 3] === 0) continue;
-          hist[lum[y * W + x]]++;
+          const pixel = rows[y0 + dy] + columns[x0 + dx];
+          if (buf[pixel * 4 + 3] === 0) continue;
+          hist[lum[pixel]]++;
           pixels++;
         }
 
@@ -197,6 +197,7 @@ const clahe = (input: any, options: ClaheOptions = defaults) => {
   }
 
   // Apply with bilinear interpolation between tiles
+  const outBuf = new Uint8ClampedArray(buf.length);
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const i = getBufferIndex(x, y, W);

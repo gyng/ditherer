@@ -93,7 +93,8 @@ void main() {
   float skyMask = region * own * around * smooth_ * u_blend;
 
   vec3 target = mix(u_gradientTop, u_gradientBottom, pow(skyPosition, 0.82));
-  float horizon = exp(-pow((skyPosition - 0.95) / 0.22, 2.0));
+  float near_ = (skyPosition - 0.95) / 0.22;
+  float horizon = exp(-near_ * near_);
   target = mix(target, vec3(1.0, 0.82, 0.66), horizon * u_horizonGlow * 0.4);
 
   if (u_mode == 1 && u_cloudAmount > 0.0) {

@@ -74,7 +74,8 @@ uniform float u_havePrevInput;
 uniform float u_haveAccum;
 
 void main() {
-  vec3 cur = texture(u_source, v_uv).rgb;
+  vec4 c = texture(u_source, v_uv);
+  vec3 cur = c.rgb;
   vec3 edge = vec3(0.0);
 
   if (u_havePrevInput > 0.5) {
@@ -85,11 +86,12 @@ void main() {
   }
 
   if (u_haveAccum > 0.5) {
-    vec3 prevDecay = texture(u_prevOutput, v_uv).rgb * u_decayRetain;
+    // Rounded down, or a small decay would leave the last few of 255 steps forever.
+    vec3 prevDecay = floor(texture(u_prevOutput, v_uv).rgb * 255.0 * u_decayRetain) / 255.0;
     edge = max(edge, prevDecay);
   }
 
-  fragColor = vec4(edge, 1.0);
+  fragColor = vec4(edge, c.a);
 }
 `;
 

@@ -10,6 +10,7 @@ import {
   uploadSourceTexture,
   type Program,
 } from "../gl/index";
+import { drawGaussianBlur } from "../utils/gaussianBlurPass";
 import { SRGB_GLSL } from "./opticalConvolutionContracts";
 
 const BOKEH_FS = `#version 300 es
@@ -175,37 +176,7 @@ void main() {
 }
 `;
 
-const GAUSS_FS = `#version 300 es
-precision highp float;
-in vec2 v_uv;
-out vec4 fragColor;
-
-uniform sampler2D u_input;
-uniform vec2  u_res;
-uniform vec2  u_dir;
-uniform float u_sigma;
-uniform int   u_radius;
-
-void main() {
-  float twoSigmaSq = 2.0 * u_sigma * u_sigma;
-  vec4 acc = vec4(0.0);
-  float wsum = 0.0;
-  for (int k = -64; k <= 64; k++) {
-    if (k < -u_radius || k > u_radius) continue;
-    float fk = float(k);
-    float w = exp(-(fk * fk) / twoSigmaSq);
-    vec2 uv = clamp(v_uv + u_dir * fk,
-                    vec2(0.5) / u_res,
-                    vec2(1.0) - vec2(0.5) / u_res);
-    acc += texture(u_input, uv) * w;
-    wsum += w;
-  }
-  fragColor = acc / wsum;
-}
-`;
-
 type Cache = {
-  gaussProg: Program;
   bokehProg: Program;
 };
 let _cache: Cache | null = null;
@@ -213,13 +184,6 @@ let _cache: Cache | null = null;
 const initCache = (gl: WebGL2RenderingContext): Cache => {
   if (_cache) return _cache;
   _cache = {
-    gaussProg: linkProgram(gl, GAUSS_FS, [
-      "u_input",
-      "u_res",
-      "u_dir",
-      "u_sigma",
-      "u_radius",
-    ] as const),
     bokehProg: linkProgram(gl, BOKEH_FS, [
       "u_input",
       "u_source",
@@ -265,7 +229,6 @@ export const renderBokehGL = (
   const vao = getQuadVAO(gl);
 
   const sigma = radius / 2.0;
-  const gRadius = Math.min(64, Math.ceil(sigma * 3));
 
   resizeGLCanvas(canvas, width, height);
 
@@ -274,42 +237,8 @@ export const renderBokehGL = (
 
   // 1. Gaussian blur base
   const temp1 = ensureTexture(gl, "bokeh:temp1", width, height);
-  drawPass(
-    gl,
-    temp1,
-    width,
-    height,
-    cache.gaussProg,
-    () => {
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
-      gl.uniform1i(cache.gaussProg.uniforms.u_input, 0);
-      gl.uniform2f(cache.gaussProg.uniforms.u_res, width, height);
-      gl.uniform2f(cache.gaussProg.uniforms.u_dir, 1 / width, 0);
-      gl.uniform1f(cache.gaussProg.uniforms.u_sigma, sigma);
-      gl.uniform1i(cache.gaussProg.uniforms.u_radius, gRadius);
-    },
-    vao,
-  );
-
   const temp2 = ensureTexture(gl, "bokeh:temp2", width, height);
-  drawPass(
-    gl,
-    temp2,
-    width,
-    height,
-    cache.gaussProg,
-    () => {
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, temp1.tex);
-      gl.uniform1i(cache.gaussProg.uniforms.u_input, 0);
-      gl.uniform2f(cache.gaussProg.uniforms.u_res, width, height);
-      gl.uniform2f(cache.gaussProg.uniforms.u_dir, 0, 1 / height);
-      gl.uniform1f(cache.gaussProg.uniforms.u_sigma, sigma);
-      gl.uniform1i(cache.gaussProg.uniforms.u_radius, gRadius);
-    },
-    vao,
-  );
+  drawGaussianBlur(gl, vao, sourceTex, temp1, temp2, width, height, sigma);
 
   // 2. Bokeh highlights pass → gl canvas.
   drawPass(

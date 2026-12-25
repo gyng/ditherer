@@ -38,12 +38,12 @@ void main() {
   if (u_invert == 1) mask = 1.0 - mask;
 
   if (u_bgMode == 0) {
-    float a = floor(mask * 255.0 + 0.5) / 255.0;
+    float a = floor(mask * c.a * 255.0 + 0.5) / 255.0;
     fragColor = vec4(c.rgb, a);
   } else {
     float bg = u_bgMode == 2 ? 1.0 : 0.0;
     vec3 out3 = floor(src * mask + bg * 255.0 * (1.0 - mask) + 0.5) / 255.0;
-    fragColor = vec4(out3, 1.0);
+    fragColor = vec4(out3, c.a);
   }
 }
 `;

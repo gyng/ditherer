@@ -1,13 +1,9 @@
 import { PALETTE } from "../constants/controlTypes";
 import { nearest } from "../palettes/index";
-import { resolvePaletteColorAlgorithm, logFilterBackend } from "../utils/index";
+import { cloneCanvas, resolvePaletteColorAlgorithm, logFilterBackend } from "../utils/index";
 import { RGB_NEAREST, RGB_APPROX } from "../constants/color";
 import { defineFilter, type FilterOptionValues } from "./types";
-import {
-  applyPalettePassToCanvas,
-  applyLinearPalettePassToCanvas,
-  paletteIsIdentity,
-} from "../palettes/backend";
+import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
 import {
   drawPass,
   ensureTexture,
@@ -189,14 +185,9 @@ const quantize = (input: any, options: QuantizeOptions = defaults) => {
     logFilterBackend("Quantize", "WebGL2", "identity palette");
     return input;
   }
-  const out = options._linearize
-    ? applyLinearPalettePassToCanvas(input, W, H, palette)
-    : applyPalettePassToCanvas(input, W, H, palette);
-  logFilterBackend(
-    "Quantize",
-    "WebGL2",
-    `palettePass${options._linearize ? " linear" : ""}${algo ? ` algo=${algo}` : ""}`,
-  );
+  // On a copy: the pass writes in place, and the input can be the user's own picture.
+  const out = applyPalettePassToCanvas(cloneCanvas(input, true), W, H, palette);
+  logFilterBackend("Quantize", "WebGL2", `palettePass${algo ? ` algo=${algo}` : ""}`);
   return out ?? input;
 };
 

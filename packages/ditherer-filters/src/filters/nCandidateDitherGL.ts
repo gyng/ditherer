@@ -119,8 +119,8 @@ void main() {
   // JS-y space so threshold indexing matches the CPU reference.
   float y = u_res.y - 1.0 - floor(px.y);
 
-  vec3 src = texture(u_source, vec2((x + 0.5) / u_res.x, 1.0 - (y + 0.5) / u_res.y)).rgb;
-  vec3 p = toWorking(src);
+  vec4 src = texture(u_source, vec2((x + 0.5) / u_res.x, 1.0 - (y + 0.5) / u_res.y));
+  vec3 p = toWorking(src.rgb);
 
   int tix = int(mod(x, float(u_mapSize.x)));
   int tiy = int(mod(y, float(u_mapSize.y)));
@@ -228,7 +228,7 @@ void main() {
     if (cumulative > threshold) break;
   }
 
-  fragColor = vec4(u_palOut[idx] / 255.0, 1.0);
+  fragColor = vec4(u_palOut[idx] / 255.0, src.a);
 }
 `;
 
