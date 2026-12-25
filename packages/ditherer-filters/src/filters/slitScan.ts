@@ -14,7 +14,7 @@ import {
 
 const DIR = { HORIZONTAL: "HORIZONTAL", VERTICAL: "VERTICAL" };
 const SCAN = { CENTER: "CENTER", LEFT: "LEFT", RIGHT: "RIGHT" };
-const MAX_BYTES = 40 * 1024 * 1024; // 40MB cap on the array texture
+const MAX_BYTES = 128 * 1024 * 1024; // cap on the array texture, 16 frames of 1080p
 
 export const optionTypes = {
   direction: {
@@ -59,6 +59,7 @@ type SlitScanOptions = FilterOptionValues & {
   reverse?: boolean;
   scanLine?: string;
   _frameIndex?: number;
+  _chainIndex?: number;
 };
 
 const FS = `#version 300 es
@@ -89,19 +90,22 @@ void main() {
   int newest = (u_head - 1 + u_capacity) - (((u_head - 1 + u_capacity) / u_capacity) * u_capacity);
   int layerSigned = newest - idx;
   int layer = (layerSigned + u_capacity * 64) - (((layerSigned + u_capacity * 64) / u_capacity) * u_capacity);
-  fragColor = vec4(texture(u_frames, vec3(v_uv, float(layer))).rgb, 1.0);
+  fragColor = texture(u_frames, vec3(v_uv, float(layer)));
 }
 `;
 
 let _prog: Program | null = null;
-let _arrTex: WebGLTexture | null = null;
-/** Width, height and depth that the texture was made with. */
-let _arrSize = "";
-let _ringW = 0;
-let _ringH = 0;
-let _ringDepth = 0;
-let _ringHead = 0;
-let _ringFilled = 0;
+
+type Ring = {
+  tex: WebGLTexture;
+  /** Width, height and depth that the texture was made with. */
+  size: string;
+  head: number;
+  filled: number;
+  lastFrame: number;
+};
+/** The recent frames, for each place in the chain. */
+const rings = new Map<number, Ring>();
 
 const getProg = (gl: WebGL2RenderingContext): Program => {
   if (_prog) return _prog;
@@ -118,11 +122,29 @@ const getProg = (gl: WebGL2RenderingContext): Program => {
   return _prog;
 };
 
-const ensureArrayTex = (gl: WebGL2RenderingContext, w: number, h: number, depth: number) => {
+const ringFor = (
+  gl: WebGL2RenderingContext,
+  place: number,
+  frame: number,
+  w: number,
+  h: number,
+  depth: number,
+): Ring | null => {
+  // A ring is large, so let go of those of filters that have left the chain.
+  for (const [at, { tex, lastFrame }] of rings)
+    if (at !== place && Math.abs(frame - lastFrame) > 1) {
+      gl.deleteTexture(tex);
+      rings.delete(at);
+    }
   const size = `${w}x${h}x${depth}`;
-  if (_arrTex && _arrSize === size) return _arrTex;
-  if (_arrTex) gl.deleteTexture(_arrTex);
-  _arrTex = null;
+  const kept = rings.get(place);
+  if (kept && kept.size === size) {
+    if (frame === 0) kept.head = kept.filled = 0;
+    kept.lastFrame = frame;
+    return kept;
+  }
+  if (kept) gl.deleteTexture(kept.tex);
+  rings.delete(place);
   const tex = gl.createTexture();
   if (!tex) return null;
   gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
@@ -131,9 +153,9 @@ const ensureArrayTex = (gl: WebGL2RenderingContext, w: number, h: number, depth:
   gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, w, h, depth, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-  _arrTex = tex;
-  _arrSize = size;
-  return tex;
+  const ring = { tex, size, head: 0, filled: 0, lastFrame: frame };
+  rings.set(place, ring);
+  return ring;
 };
 
 const slitScan = (input: any, options: SlitScanOptions = defaults) => {
@@ -157,19 +179,11 @@ const slitScan = (input: any, options: SlitScanOptions = defaults) => {
   const vao = getQuadVAO(gl);
   resizeGLCanvas(canvas, W, H);
 
-  if (_ringW !== W || _ringH !== H || _ringDepth !== depth || frameIndex === 0) {
-    _ringW = W;
-    _ringH = H;
-    _ringDepth = depth;
-    _ringHead = 0;
-    _ringFilled = 0;
-  }
+  const ring = ringFor(gl, options._chainIndex ?? 0, frameIndex, W, H, depth);
+  if (!ring) return glUnavailableStub(W, H);
 
-  const arrTex = ensureArrayTex(gl, W, H, depth);
-  if (!arrTex) return glUnavailableStub(W, H);
-
-  const layer = _ringHead % depth;
-  gl.bindTexture(gl.TEXTURE_2D_ARRAY, arrTex);
+  const layer = ring.head % depth;
+  gl.bindTexture(gl.TEXTURE_2D_ARRAY, ring.tex);
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
   gl.texSubImage3D(
     gl.TEXTURE_2D_ARRAY,
@@ -184,8 +198,8 @@ const slitScan = (input: any, options: SlitScanOptions = defaults) => {
     gl.UNSIGNED_BYTE,
     input as TexImageSource,
   );
-  _ringHead++;
-  _ringFilled = Math.min(_ringFilled + 1, depth);
+  ring.head++;
+  ring.filled = Math.min(ring.filled + 1, depth);
 
   drawPass(
     gl,
@@ -195,11 +209,11 @@ const slitScan = (input: any, options: SlitScanOptions = defaults) => {
     prog,
     () => {
       gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D_ARRAY, arrTex);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, ring.tex);
       gl.uniform1i(prog.uniforms.u_frames, 0);
-      gl.uniform1i(prog.uniforms.u_filled, _ringFilled);
+      gl.uniform1i(prog.uniforms.u_filled, ring.filled);
       gl.uniform1i(prog.uniforms.u_capacity, depth);
-      gl.uniform1i(prog.uniforms.u_head, _ringHead);
+      gl.uniform1i(prog.uniforms.u_head, ring.head);
       gl.uniform1i(prog.uniforms.u_horizontal, direction === DIR.HORIZONTAL ? 1 : 0);
       gl.uniform1i(prog.uniforms.u_reverse, reverse ? 1 : 0);
       gl.uniform1i(
