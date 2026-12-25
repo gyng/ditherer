@@ -30,6 +30,7 @@ const CHAIN_TOGGLE = "CHAIN_TOGGLE";
 const CHAIN_SET_RESOLUTION = "CHAIN_SET_RESOLUTION";
 const CHAIN_SET_MIX = "CHAIN_SET_MIX";
 const CHAIN_SET_KEYS = "CHAIN_SET_KEYS";
+const CHAIN_SET_BRANCH = "CHAIN_SET_BRANCH";
 const CHAIN_REPLACE = "CHAIN_REPLACE";
 const CHAIN_DUPLICATE = "CHAIN_DUPLICATE";
 
@@ -39,7 +40,10 @@ import {
   paletteList,
   SCALING_ALGORITHM,
   THEMES,
+  sameTrack,
+  validBranch,
   validMix,
+  type FilterBranch,
   type FilterDefinition,
   type FilterMix,
   type FilterOptionValues,
@@ -59,6 +63,8 @@ import { isLiveVideo, stopLiveVideo } from "utils/liveVideo";
 import { RESOLUTIONS } from "utils/adaptiveResolution";
 import { validKeyframes, type Keyframes } from "utils/keyframes";
 import { currentOptionName, resolveRegisteredFilter } from "utils/registeredFilters";
+
+import { arrangeBranches, trackAt, withBranch, type BranchChange } from "./branches";
 
 type FilterOptionMap = FilterOptionValues;
 type PaletteColor = number[];
@@ -81,12 +87,25 @@ export type ChainEntry = {
   keys?: Keyframes;
   /** The area it is for, by the id of its layer. Left out, the whole picture. */
   area?: string;
+  /** The line beside the main one that it is on. All of a branch have the same. */
+  branch?: FilterBranch;
 };
 
 export type SelectedFilterState = {
   displayName: string;
   name: string;
   filter: FilterDefinition;
+};
+
+/** Reads branches, which are written out only at their first filter. */
+const branchReader = () => {
+  const known = new Map<string, FilterBranch>();
+  return (value: unknown): { branch?: FilterBranch } => {
+    const read = typeof value === "string" ? null : validBranch(value);
+    if (read && !known.has(read.id)) known.set(read.id, read);
+    const branch = known.get(typeof value === "string" ? value : (read?.id ?? ""));
+    return branch ? { branch } : {};
+  };
 };
 
 export const MAX_CHAIN_LENGTH = 16;
@@ -115,7 +134,15 @@ const withKeyframes = (value: unknown, filter: FilterDefinition, savedName = "")
 };
 
 /** What an entry can start with besides its filter. */
-export type EntryStart = { enabled?: boolean; mix?: FilterMix | null };
+export type EntryStart = {
+  enabled?: boolean;
+  mix?: FilterMix | null;
+  branch?: FilterBranch | null;
+  /** Starts a branch beside the filter with this id. */
+  beside?: string;
+  /** Goes right behind the filter with this id, on the same line. */
+  behind?: string;
+};
 
 const sameArea = (one: ChainEntry | undefined, other: ChainEntry | undefined) =>
   one?.area === other?.area;
@@ -123,13 +150,14 @@ const sameArea = (one: ChainEntry | undefined, other: ChainEntry | undefined) =>
 const makeChainEntry = (
   displayName: string,
   filter: FilterDefinition,
-  { enabled = true, mix }: EntryStart = {},
+  { enabled = true, mix, branch }: EntryStart = {},
 ): ChainEntry => ({
   id: crypto.randomUUID(),
   displayName,
   filter,
   enabled,
   ...(mix && { mix }),
+  ...(branch && { branch }),
   audioMod: null,
 });
 
@@ -582,6 +610,13 @@ type ScalarStateAction =
       mix: FilterMix | null;
     }
   | {
+      type: typeof CHAIN_SET_BRANCH;
+      /** Any filter on it. */
+      id: string;
+      /** Null puts its filters on the main line. */
+      change: BranchChange | null;
+    }
+  | {
       type: typeof CHAIN_SET_KEYS;
       id: string;
       keys: Keyframes | null;
@@ -644,7 +679,8 @@ const filterReducer = (
       const data = action.data as SerializedFilterState;
 
       if (isShareStateV2(data)) {
-        const chain: ChainEntry[] = [];
+        let chain: ChainEntry[] = [];
+        const readBranch = branchReader();
         const usedIds = new Set<string>();
         for (const entry of data.chain) {
           if (chain.length >= MAX_CHAIN_LENGTH) break;
@@ -696,8 +732,10 @@ const filterReducer = (
             ...withMix(entry.x),
             ...withKeyframes(entry.k, localFilter, entry.n),
             ...(data.y && typeof entry.a === "string" ? { area: entry.a } : {}),
+            ...readBranch(entry.b),
           });
         }
+        chain = arrangeBranches(chain, chain);
         if (chain.length === 0) return state;
         const animation = validAnimation(data.an);
         const active = state.chain[state.activeIndex];
@@ -791,6 +829,22 @@ const filterReducer = (
     case CHAIN_ADD: {
       if (state.chain.length >= MAX_CHAIN_LENGTH) return state;
       const entry = makeChainEntry(action.displayName, action.filter, action.start);
+      const { beside, behind } = action.start ?? {};
+      const near = state.chain.findIndex(({ id }) => id === (beside ?? behind));
+      if (near >= 0) {
+        const { area, branch } = state.chain[near];
+        if (area) entry.area = area;
+        // Half of each, so that one sees both at once.
+        if (beside && !branch)
+          entry.branch = { id: crypto.randomUUID(), beside: 1, mix: { strength: 0.5 } };
+        else if (branch) entry.branch = branch;
+        const chain = [...state.chain.slice(0, near + 1), entry, ...state.chain.slice(near + 1)];
+        return withSelected({
+          ...state,
+          chain: arrangeBranches(state.chain, chain),
+          activeIndex: near + 1,
+        });
+      }
       const { area } = state.chain[state.activeIndex] ?? {};
       if (area) entry.area = area;
       // After the others of its area.
@@ -804,7 +858,10 @@ const filterReducer = (
       if (idx === -1) return state;
       const removed = state.chain[idx];
       if (state.chain.filter((one) => sameArea(one, removed)).length <= 1) return state;
-      const chain = state.chain.filter((_, i) => i !== idx);
+      const chain = arrangeBranches(
+        state.chain,
+        state.chain.filter((_, i) => i !== idx),
+      );
       let activeIndex =
         idx < state.activeIndex
           ? state.activeIndex - 1
@@ -820,9 +877,11 @@ const filterReducer = (
       if (toIndex < 0 || toIndex >= state.chain.length) return state;
       if (fromIndex === toIndex) return state;
       if (!sameArea(state.chain[fromIndex], state.chain[toIndex])) return state;
-      const chain = [...state.chain];
-      const [moved] = chain.splice(fromIndex, 1);
-      chain.splice(toIndex, 0, moved);
+      const moving = [...state.chain];
+      const [moved] = moving.splice(fromIndex, 1);
+      moving.splice(toIndex, 0, moved);
+      moving[toIndex] = withBranch(moved, trackAt(moving, toIndex));
+      const chain = arrangeBranches(state.chain, moving);
       // activeIndex follows the entry the user was editing
       let activeIndex = state.activeIndex;
       if (state.activeIndex === fromIndex) {
@@ -863,6 +922,17 @@ const filterReducer = (
       });
       return withSelected({ ...state, chain });
     }
+    case CHAIN_SET_BRANCH: {
+      const one = state.chain.find(({ id }) => id === action.id);
+      if (!one?.branch) return state;
+      const branch = action.change
+        ? validBranch({ ...one.branch, ...action.change, id: one.branch.id })
+        : null;
+      const chain = state.chain.map((entry) =>
+        sameTrack(entry, one) ? withBranch(entry, branch) : entry,
+      );
+      return withSelected({ ...state, chain });
+    }
     case CHAIN_SET_KEYS: {
       const chain = state.chain.map((entry: ChainEntry) => {
         if (entry.id !== action.id) return entry;
@@ -892,6 +962,7 @@ const filterReducer = (
         id: crypto.randomUUID(),
         displayName: source.displayName,
         ...(source.area ? { area: source.area } : {}),
+        ...(source.branch ? { branch: source.branch } : {}),
         filter: { ...source.filter, options: { ...source.filter.options } },
         enabled: source.enabled,
         ...(source.resolution === undefined ? {} : { resolution: source.resolution }),
@@ -906,7 +977,11 @@ const filterReducer = (
       };
       const chain = [...state.chain];
       chain.splice(idx + 1, 0, clone);
-      return withSelected({ ...state, chain, activeIndex: idx + 1 });
+      return withSelected({
+        ...state,
+        chain: arrangeBranches(state.chain, chain),
+        activeIndex: idx + 1,
+      });
     }
     case SET_CHAIN_AUDIO_MODULATION: {
       const chain = state.chain.map((entry) =>

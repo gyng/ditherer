@@ -86,7 +86,8 @@ export const withoutOff = <Step extends BranchStep>(
     if (!step.branch?.beside) return [step];
     let first = index;
     while (first > 0 && sameTrack(chain[first - 1], step)) first -= 1;
-    const { beside: _, ...branch } = step.branch;
+    const branch = { ...step.branch };
+    delete branch.beside;
     const beside = chain
       .slice(branchStart(chain, first), first)
       .filter((one) => !one.branch && isOn(one)).length;

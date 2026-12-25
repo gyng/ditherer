@@ -73,6 +73,9 @@ into controls, including palettes, colours, curves and threshold previews.
 - Areas painted with the filter brush are layers with filters of their own. `state.chain` stays one
   flat list, in which an entry names its `area`; `useChainEditor` shows one group of it, and both
   runners lay the areas with `trackAreas` (package, `utils/area.ts`)
+- A branch (`docs/plan/131-branching-chains.md`) is a line of filters beside the main one. Its entries stay in the flat
+  chain and each carry the same `branch`. Change it with `chainSetBranch`; rules and lanes are in
+  `src/reducers/branches.ts`, and `ChainColumn/BranchControls` sets how it joins
 - `LayerTools` — paint, text and layers on the picture. They are drawn before the filters
   (`src/utils/layers.ts`), onto the input canvas and onto each frame of an export. Undo steps and
   project files have them, links and looks do not. Glitter, stickers and frames (`src/utils/bling.ts`)

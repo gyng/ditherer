@@ -36,6 +36,7 @@ const describeEntry = (from: SerializedChainEntry, to: SerializedChainEntry) => 
   if (!same(from.x, to.x)) return `${name}: strength or mask`;
   if (!same(from.k, to.k)) return `${name}: keyframes`;
   if (from.s !== to.s) return `${name}: resolution`;
+  if (!same(from.b, to.b)) return "Branch";
   return null;
 };
 
@@ -59,7 +60,7 @@ const describeChain = (from: SerializedChainEntry[], to: SerializedChainEntry[])
     const old = before.get(entry.i);
     return (old && describeEntry(old, entry)) || [];
   });
-  return changes.length > 1 ? "Change several filters" : (changes[0] ?? null);
+  return new Set(changes).size > 1 ? "Change several filters" : (changes[0] ?? null);
 };
 
 const strokesOf = (layer: Layer): Stroke[] => ("strokes" in layer ? layer.strokes : []);

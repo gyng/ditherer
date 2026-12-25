@@ -6,6 +6,7 @@ import filterReducer, {
   type FilterReducerState,
   type StepTime,
 } from "reducers/filters";
+import { branchesOf, type BranchChange } from "reducers/branches";
 import type { Resolutions } from "utils/adaptiveResolution";
 import { glintAt } from "utils/bling";
 import { frameAt, frameNow, layersAt } from "utils/frames";
@@ -31,6 +32,8 @@ import {
   type FilterMix,
   type TemporalFilterState,
   type WorkerPrevOutputPayload,
+  sameTrack,
+  withoutOff,
 } from "@gyng/ditherer-filters";
 import { decodeShareState } from "utils/shareState";
 import { syncRandomCycleSeconds } from "utils/randomCycleBridge";
@@ -131,13 +134,23 @@ const SUPERSEDED_MS = 2500;
 type Areas = ReturnType<typeof areasOf>;
 /** The filters that are on, without those of an area that does not show. */
 const runnableEntries = (chain: ChainEntry[], areas: Areas) =>
-  chain.filter(
+  withoutOff(
+    chain,
     ({ enabled, filter, area }) =>
       enabled && typeof filter?.func === "function" && (!area || areas.has(area)),
   );
-const areaFor = (entry: ChainEntry, areas: Areas) => {
-  const area = entry.area && areas.get(entry.area);
-  return area ? { area } : {};
+/** The area and the branch that a filter works in. */
+const tracksOf = ({ area: id, branch }: ChainEntry, areas: Areas) => {
+  const area = id && areas.get(id);
+  return { ...(area && { area }), ...(branch && { branch }) };
+};
+/** Whether a run can start behind a place with nothing but the picture from there. */
+const canStartBehind = (chain: ChainEntry[], index: number) => {
+  const [entry, next] = [chain[index], chain[index + 1]];
+  if (!next) return true;
+  if (entry.area && entry.area === next.area) return false;
+  if (entry.branch && sameTrack(entry, next)) return false;
+  return branchesOf(chain).every(({ first, start }) => first <= index || start > index);
 };
 
 export const FilterProvider = ({ children }: { children: ReactNode }) => {
@@ -777,7 +790,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       displayName: entry.displayName,
       resolution: resolutionOf(entry),
       ...mixNow(entry, time),
-      ...areaFor(entry, areas),
+      ...tracksOf(entry, areas),
       ...(entry.filter.options ? { options: entry.filter.options } : {}),
     }));
     const libraryTemporalState: TemporalFilterState = {
@@ -963,9 +976,8 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     if (!isAnimating && enabledEntries.length > 1) {
       for (let i = enabledEntries.length - 1; i >= 0; i--) {
         const cached = cachedOutputsRef.current.get(enabledEntries[i].id);
-        const { area } = enabledEntries[i];
-        // In the middle of an area it would not be known what lies below.
-        if (cached && !(area && enabledEntries[i + 1]?.area === area)) {
+        // In the middle of an area or a branch it would not be known what lies below.
+        if (cached && canStartBehind(enabledEntries, i)) {
           canvas = cached;
           pinnedPrefixCanvas = cached;
           pinCachedCanvas(cached);
@@ -988,9 +1000,12 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     };
 
     let preprocessingCanvas: HTMLCanvasElement | null = null;
-    /** What areas start from, when earlier filters are not run again. */
+    /** What areas and some branches start from, when earlier filters are not run again. */
     let source: HTMLCanvasElement | OffscreenCanvas | null =
-      startIdx > 0 && enabledEntries.slice(startIdx).some(({ area }) => area) ? input : null;
+      startIdx > 0 &&
+      enabledEntries.slice(startIdx).some(({ area, branch }) => area || branch?.from === "source")
+        ? input
+        : null;
     if ((startIdx === 0 || source) && curState.convertGrayscale) {
       const maybeGrayscale = grayscale.func(input);
       if (maybeGrayscale instanceof HTMLCanvasElement) {
@@ -1036,7 +1051,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
           options: serializeOptions(optionsNow(e, time)),
           resolution: resolutionOf(e),
           ...mixNow(e, time),
-          ...areaFor(e, areas),
+          ...tracksOf(e, areas),
         }));
         const sourceContext = source?.getContext("2d", { willReadFrequently: true }) as
           | CanvasRenderingContext2D
@@ -1727,6 +1742,10 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     // Chain actions
     chainAdd: (displayName: string, filter, start = {}) => {
       invalidateProcessingGeneration();
+      const near = stateRef.current.chain.findIndex(
+        ({ id }) => id === (start.beside ?? start.behind),
+      );
+      if (near >= 0) evictCachedOutputsFromChainIndex(near + 1);
       clearMotionVectorsState();
       dispatch({ type: "CHAIN_ADD", displayName, filter, start });
       // Filters with `autoAnimate: true` in their metadata (e.g., CRT
@@ -1791,6 +1810,13 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
         stateRef.current.chain.findIndex((entry) => entry.id === id),
       );
       dispatch({ type: "CHAIN_SET_MIX", id, mix });
+    },
+    chainSetBranch: (id: string, change: BranchChange | null) => {
+      supersedeRun();
+      const { chain } = stateRef.current;
+      const one = chain.find((entry) => entry.id === id);
+      if (one) evictCachedOutputsFromChainIndex(chain.findIndex((entry) => sameTrack(entry, one)));
+      dispatch({ type: "CHAIN_SET_BRANCH", id, change });
     },
     chainSetKeys: (id: string, keys: Keyframes | null) => {
       supersedeRun();

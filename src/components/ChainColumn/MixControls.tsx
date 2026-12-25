@@ -22,12 +22,12 @@ const START: Record<FilterMask["by"], FilterMask> = {
 };
 
 const REACH = {
-  dark: { label: "Up to brightness", hint: "Anything darker than this gets the filter." },
-  light: { label: "From brightness", hint: "Anything lighter than this gets the filter." },
+  dark: { label: "Up to brightness", hint: "Anything darker than this is taken." },
+  light: { label: "From brightness", hint: "Anything lighter than this is taken." },
   color: { label: "Color range", hint: "How far from the color still counts as the color." },
 };
 
-const describe = ({ strength, mask }: FilterMix, animated: boolean) =>
+export const describeMix = ({ strength, mask }: FilterMix, animated: boolean) =>
   [
     animated ? "Animated" : strength < 1 ? `${Math.round(strength * 100)}%` : "",
     mask
@@ -39,6 +39,83 @@ const describe = ({ strength, mask }: FilterMix, animated: boolean) =>
     .filter(Boolean)
     .join(", ");
 
+type MaskFieldsProps = {
+  mask: FilterMask | undefined;
+  hint: string;
+  onChange: (mask: FilterMask | undefined) => void;
+};
+
+const Percent = ({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  onChange: (share: number) => void;
+}) => (
+  <RangeControl
+    label={label}
+    value={Math.round(value * 100)}
+    min={0}
+    max={100}
+    onChange={(next) => onChange(next / 100)}
+  />
+);
+
+/** Where something shows. */
+export const MaskFields = ({ mask, hint, onChange }: MaskFieldsProps) => {
+  const reach = mask && REACH[mask.by];
+  return (
+    <>
+      <Field label="Apply to" hint={hint} onReset={mask ? () => onChange(undefined) : undefined}>
+        <Select
+          label="Apply to"
+          value={mask?.by ?? ALL}
+          options={PLACES}
+          onChange={(next) => onChange(next === ALL ? undefined : START[next as FilterMask["by"]])}
+        />
+      </Field>
+      {mask && reach ? (
+        <>
+          {mask.by === "color" ? (
+            <>
+              <Field label="Color">
+                <ColorControl
+                  label="Color"
+                  value={mask.color ?? [0, 0, 0]}
+                  onChange={(color) => onChange({ ...mask, color })}
+                />
+              </Field>
+              <Field label="All other colors" hint="Leaves this color alone instead.">
+                <Switch
+                  label="All other colors"
+                  checked={mask.invert ?? false}
+                  onChange={(invert) => onChange({ ...mask, invert })}
+                />
+              </Field>
+            </>
+          ) : null}
+          <Field label={reach.label} hint={reach.hint}>
+            <Percent
+              label={reach.label}
+              value={mask.at}
+              onChange={(at) => onChange({ ...mask, at })}
+            />
+          </Field>
+          <Field label="Soft edge" hint="How gradually it fades out where its part ends.">
+            <Percent
+              label="Soft edge"
+              value={mask.soft}
+              onChange={(soft) => onChange({ ...mask, soft })}
+            />
+          </Field>
+        </>
+      ) : null}
+    </>
+  );
+};
+
 type MixControlsProps = {
   mix: FilterMix | undefined;
   /** The strength has keyframes. */
@@ -49,20 +126,8 @@ type MixControlsProps = {
 /** How much of a filter shows, and where. Most people never need it, so it starts closed. */
 export const MixControls = ({ mix = { strength: 1 }, animated, onChange }: MixControlsProps) => {
   const { strength, mask } = mix;
-  const setMask = (next: FilterMask | undefined) =>
-    onChange(next ? { strength, mask: next } : { strength });
-  const percent = (label: string, value: number, set: (share: number) => void) => (
-    <RangeControl
-      label={label}
-      value={Math.round(value * 100)}
-      min={0}
-      max={100}
-      onChange={(next) => set(next / 100)}
-    />
-  );
-  const reach = mask && REACH[mask.by];
   return (
-    <Disclosure label="Strength and mask" summary={describe(mix, animated)}>
+    <Disclosure label="Strength and mask" summary={describeMix(mix, animated)}>
       <RangeField
         name={STRENGTH}
         label="Strength"
@@ -74,46 +139,11 @@ export const MixControls = ({ mix = { strength: 1 }, animated, onChange }: MixCo
         onReset={strength < 1 ? () => onChange({ ...mix, strength: 1 }) : undefined}
         onChange={(next) => onChange({ ...mix, strength: next / 100 })}
       />
-      <Field
-        label="Apply to"
+      <MaskFields
+        mask={mask}
         hint="Limits the filter to parts of the picture, by how they look before it."
-        onReset={mask ? () => setMask(undefined) : undefined}
-      >
-        <Select
-          label="Apply to"
-          value={mask?.by ?? ALL}
-          options={PLACES}
-          onChange={(next) => setMask(next === ALL ? undefined : START[next as FilterMask["by"]])}
-        />
-      </Field>
-      {mask && reach ? (
-        <>
-          {mask.by === "color" ? (
-            <>
-              <Field label="Color">
-                <ColorControl
-                  label="Color"
-                  value={mask.color ?? [0, 0, 0]}
-                  onChange={(color) => setMask({ ...mask, color })}
-                />
-              </Field>
-              <Field label="All other colors" hint="Leaves this color alone instead.">
-                <Switch
-                  label="All other colors"
-                  checked={mask.invert ?? false}
-                  onChange={(invert) => setMask({ ...mask, invert })}
-                />
-              </Field>
-            </>
-          ) : null}
-          <Field label={reach.label} hint={reach.hint}>
-            {percent(reach.label, mask.at, (at) => setMask({ ...mask, at }))}
-          </Field>
-          <Field label="Soft edge" hint="How gradually the filter fades out where its part ends.">
-            {percent("Soft edge", mask.soft, (soft) => setMask({ ...mask, soft }))}
-          </Field>
-        </>
-      ) : null}
+        onChange={(next) => onChange(next ? { strength, mask: next } : { strength })}
+      />
     </Disclosure>
   );
 };

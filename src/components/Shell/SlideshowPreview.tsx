@@ -24,9 +24,11 @@ const MAX_BLANK_RETRIES = 3;
 type Interval = { seconds: string; swap: SwapTiming };
 
 const pickLook = (): PreviewStep[] =>
-  pickSlideshowLook().flatMap(({ displayName, filter, mix }) => {
+  pickSlideshowLook().flatMap(({ displayName, filter, mix, branch }) => {
     const entry = findFilter(displayName);
-    return entry ? [{ entry, options: (filter.options ?? {}) as FilterOptionValues, mix }] : [];
+    return entry
+      ? [{ entry, options: (filter.options ?? {}) as FilterOptionValues, mix, branch }]
+      : [];
   });
 
 /** Calls `swap` one interval after `shown` changes, on a beat if it is set in beats. */

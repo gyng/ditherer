@@ -24,7 +24,7 @@
   /* Beyond the line, where the pointer finds it. */
   --grip: -46px;
 
-  padding-left: 28px;
+  padding-left: calc(28px + 16px * var(--lanes, 0));
 }
 
 /* The picture's route through the chain, as on a transit map: a stop for each filter,
@@ -56,19 +56,55 @@
   display: none;
 }
 
-.list > li:first-child > .rail::before {
+/* The main line begins above a branch and ends below it. */
+.list > li:first-child > .rail[data-on="main"]:not(:has(> .track:not([data-from])))::before {
   top: calc(var(--row) / 2);
 }
 
-.list > li:last-child > .rail::before {
+.list > li:last-child > .rail[data-on="main"]::before {
   bottom: calc(100% - var(--row) / 2);
+}
+
+/* A branch: a line beside the main one that curves out of it and back in. */
+.track {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 7px;
+  width: calc(16px * var(--lane));
+  border: 0 solid var(--ui-accent);
+  border-right-width: 2px;
+  transition: width var(--ui-quick) var(--ui-ease);
+}
+
+.track[data-splits="true"]:not([data-from]) {
+  border-top-width: 2px;
+  border-top-right-radius: 12px;
+}
+
+/* From the original picture it starts on its own. */
+.track[data-splits="true"][data-from] {
+  top: calc(var(--row) / 2);
+}
+
+.track[data-joins="true"] {
+  border-bottom-width: 2px;
+  border-bottom-right-radius: 12px;
+}
+
+.list[data-sorting] .track {
+  display: none;
+}
+
+.join {
+  padding-bottom: 14px;
 }
 
 .rail::after {
   content: "";
   position: absolute;
   top: calc(var(--row) / 2 - 5px);
-  left: 2px;
+  left: calc(2px + 16px * var(--lane, 0));
   box-sizing: border-box;
   width: 10px;
   height: 10px;
@@ -91,7 +127,7 @@
   position: absolute;
   z-index: 1;
   top: 0;
-  left: -7px;
+  left: calc(-7px + 16px * var(--lane, 0));
   width: 28px;
   height: var(--row);
   pointer-events: auto;

@@ -15,7 +15,9 @@ The list stays, and its line can split and join again.
 - Both show in the metro line, as a second track beside the first. A chain without a split looks and
   works as it does now.
 
-Making one: "Branch from here" in a filter's menu, or dropping a filter beside another one.
+Making one: "Add a branch" in a filter's menu asks for the first filter of a line beside that one.
+While a branch is open, Add goes on with it. A filter dropped between two of a branch joins it, and one
+moved away from the others of its branch leaves it.
 
 ## Why not a node canvas
 
@@ -28,9 +30,12 @@ The stored form below could be drawn as nodes later.
 Painted areas are already branches: `state.chain` is flat, entries next to each other share an
 `area`, start from the original and are laid over the rest (`trackAreas` in the package).
 
-- `ChainEntry.branch?: string`, and `state.branches: Record<id, { from: "split" | "source"; blend; mix }>`.
-  The chain stays one flat list, so reorder, undo, audio, keyframes and timing keep working.
-- `trackAreas` becomes `trackBranches`. An area is a branch whose mask is painted.
+- `ChainEntry.branch?: { id; from?: "source"; beside?; blend?; mix? }`, the same for each filter of the
+  branch. `beside` is how many filters of the main line, right before it, run beside it. The chain
+  stays one flat list, so reorder, undo, audio, keyframes and timing keep working.
+- `trackAreas` follows both areas and branches, and a branch can lie inside an area.
+- `reducers/branches.ts` keeps them in order when filters come, go or move (`arrangeBranches`), and
+  gives those that run at the same time lanes of their own (`lanesOf`).
 - Both runners (main thread and worker), exports, previews and thumbnails use it already.
 - Blend modes are those of the layers (`BLENDS` in `utils/layers.ts`).
 - Links, saved looks and projects gain the two fields. A chain without a branch is stored as before.

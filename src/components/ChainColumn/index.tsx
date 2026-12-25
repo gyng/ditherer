@@ -33,11 +33,13 @@ import { IconButton } from "@src/ui/IconButton";
 import { randomFilter } from "components/filterCatalog";
 import { glAvailable } from "@gyng/ditherer-filters";
 import { resolutionChoices } from "./resolutionChoices";
+import { BranchControls } from "./BranchControls";
 import { EntrySettings } from "./EntrySettings";
 import { Starters } from "./Starters";
 import { StepPreview } from "./StepPreview";
 import type { Resolutions } from "utils/adaptiveResolution";
 import { useSettle } from "./useSettle";
+import { lanesOf } from "reducers/branches";
 import { withViewTransition } from "@src/ui/viewTransition";
 import s from "./styles.module.css";
 
@@ -88,10 +90,15 @@ export const ChainColumn = memo(function ChainColumn({
     [...chain.map((entry) => `${entry.id} ${entry.displayName}`), openId].join(),
   );
   const [replacingId, setReplacingId] = useState<string | null>(null);
+  /** The filter whose list picks one for a branch, instead of another for itself. */
+  const [branchingId, setBranchingId] = useState<string | null>(null);
+  const lanes = lanesOf(chain);
+  const width = Math.max(0, ...lanes.map(({ lane }) => lane));
   const [announcement, setAnnouncement] = useState("");
   const nameRefs = useRef(new Map<string, HTMLButtonElement>());
   const addRef = useRef<HTMLButtonElement>(null);
   const addedRef = useRef(false);
+  const branchedRef = useRef(false);
   // Pressing the open picker's name closes it, so the click must not reopen it.
   const pressClosesPickerRef = useRef(false);
   // The picker's close handler outlives the render that created it.
@@ -193,6 +200,24 @@ export const ChainColumn = memo(function ChainColumn({
         >
           Duplicate
         </MenuItem>
+        {entry.branch ? (
+          <MenuItem
+            onSelect={() => {
+              setAnnouncement("The branch is now part of the chain.");
+              editor.setBranch(entryId, null);
+            }}
+          >
+            Put branch into the chain
+          </MenuItem>
+        ) : (
+          <MenuItem
+            disabled={editor.isFull}
+            // Once the menu has closed, as its focus would close the list.
+            onSelect={() => window.setTimeout(() => setBranchingId(entryId))}
+          >
+            Add a branch
+          </MenuItem>
+        )}
         {chain.length > 1 ? (
           <>
             <MenuItem disabled={index === 0} onSelect={() => move(index, index - 1)}>
@@ -263,7 +288,7 @@ export const ChainColumn = memo(function ChainColumn({
         <ol
           ref={sortable.listRef}
           className={s.list}
-          style={{ "--stops": chain.length } as CSSProperties}
+          style={{ "--stops": chain.length, "--lanes": width } as CSSProperties}
           aria-label="Filters"
         >
           {chain.map((entry, index) => {
@@ -274,6 +299,9 @@ export const ChainColumn = memo(function ChainColumn({
             const last = enabled ? stepTimes?.find((step) => step.id === entryId) : undefined;
             const step = last?.name === name ? last : undefined;
             const isSlow = enabled && entryId === slowStep.id;
+            const beside = lanes.filter(({ start, last }) => index >= start && index <= last);
+            const own = beside.find(({ first }) => entry.branch && index >= first);
+            const joining = own?.last === index ? own : undefined;
             const timing = showTimings && step ? <StepTiming {...step} /> : null;
             return (
               <li
@@ -292,7 +320,19 @@ export const ChainColumn = memo(function ChainColumn({
                   data-open={isOpen}
                   data-off={!enabled}
                   data-slow={isSlow}
+                  data-on={own ? "branch" : "main"}
+                  style={{ "--lane": own?.lane ?? 0 } as CSSProperties}
                 >
+                  {beside.map(({ branch, lane, start, first, last }) => (
+                    <span
+                      key={`${branch.id} ${first}`}
+                      className={s.track}
+                      style={{ "--lane": lane } as CSSProperties}
+                      data-from={branch.from}
+                      data-splits={index === start}
+                      data-joins={index === last}
+                    />
+                  ))}
                   {isSlow ? <span className={s.srOnly}>{`${name} slows the video`}</span> : null}
                   {/* For the pointer. The name does the same for keyboards and screen readers. */}
                   <button
@@ -323,12 +363,28 @@ export const ChainColumn = memo(function ChainColumn({
                   />
                 </span>
                 <FilterPicker
-                  label={`Replace ${name}`}
-                  currentValue={name}
-                  open={replacingId === entryId}
-                  onOpenChange={(open) => setReplacingId(open ? entryId : null)}
-                  onSelect={(choice) => editor.replace(entryId, choice)}
-                  restoreFocus={() => nameRefs.current.get(entryId) ?? null}
+                  label={branchingId === entryId ? `Branch beside ${name}` : `Replace ${name}`}
+                  currentValue={branchingId === entryId ? undefined : name}
+                  open={replacingId === entryId || branchingId === entryId}
+                  onOpenChange={(open) => {
+                    setReplacingId(open ? entryId : null);
+                    if (!open) setBranchingId(null);
+                  }}
+                  onSelect={(choice) => {
+                    if (branchingId !== entryId) {
+                      editor.replace(entryId, choice);
+                      return;
+                    }
+                    branchedRef.current = true;
+                    setCollapsedId(null);
+                    editor.addBranch(entryId, choice);
+                    setAnnouncement(`${choice.displayName} branches off beside ${name}.`);
+                  }}
+                  restoreFocus={() => {
+                    const target = branchedRef.current ? activeIdRef.current : entryId;
+                    branchedRef.current = false;
+                    return nameRefs.current.get(target ?? "") ?? null;
+                  }}
                   anchor={
                     <div
                       className={s.row}
@@ -370,6 +426,7 @@ export const ChainColumn = memo(function ChainColumn({
                         <Glitch className={s.label} data-tip={entry.filter.description}>
                           {name}
                         </Glitch>
+                        {own ? <span className={s.srOnly}>, on a branch</span> : null}
                         {enabled ? null : <span className={s.srOnly}>, off</span>}
                         {isOpen ? <Caret /> : null}
                       </button>
@@ -430,6 +487,14 @@ export const ChainColumn = memo(function ChainColumn({
                     <EntrySettings key={name} entry={entry} editor={editor} />
                   </div>
                 ) : null}
+                {joining ? (
+                  <div className={s.join} role="group" aria-label="Where the branch joins">
+                    <BranchControls
+                      branch={joining.branch}
+                      onChange={(change) => editor.setBranch(entryId, change)}
+                    />
+                  </div>
+                ) : null}
               </li>
             );
           })}
@@ -472,11 +537,11 @@ export const ChainColumn = memo(function ChainColumn({
                 ref={addRef}
                 variant="solid"
                 className={s.add}
-                aria-label="Add filter"
+                aria-label={activeEntry?.branch ? undefined : "Add filter"}
                 disabled={editor.isFull}
                 aria-describedby={editor.isFull ? `${id}-full` : undefined}
               >
-                Add
+                {activeEntry?.branch ? "Add to branch" : "Add"}
               </Button>
             }
           />

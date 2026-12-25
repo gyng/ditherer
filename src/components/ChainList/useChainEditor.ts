@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useFilter } from "context/useFilter";
 import { MAX_CHAIN_LENGTH, type ChainEntry } from "reducers/filters";
-import { filterIndex, type FilterMix } from "@gyng/ditherer-filters";
+import { filterIndex, sameTrack, type FilterMix } from "@gyng/ditherer-filters";
+import type { BranchChange } from "reducers/branches";
 import { buildPresetSignatureMap, getChainSignature, type ChainPreset } from "./presets";
 import {
   findFilter,
@@ -62,6 +63,10 @@ export interface ChainEditor {
   toggle: (id: string) => void;
   setResolution: (id: string, resolution: number | null) => void;
   setMix: (id: string, mix: FilterMix | null) => void;
+  /** Starts a branch beside a filter, or adds to the one that it is on. */
+  addBranch: (id: string, choice: FilterChoice) => void;
+  /** Changes the branch that a filter is on. Null puts its filters on the main line. */
+  setBranch: (id: string, change: BranchChange | null) => void;
   duplicate: (id: string) => void;
   reset: (id: string) => void;
   reroll: (id: string) => void;
@@ -154,7 +159,10 @@ export const useChainEditor = (): ChainEditor => {
   const add = ({ displayName, filter }: FilterChoice) => {
     const placeholder = isEmpty ? chain[0] : undefined;
     if (!placeholder) {
-      actions.chainAdd(displayName, filter);
+      // The line that is open goes on.
+      const branch = activeEntry?.branch;
+      const last = branch && chain.filter((entry) => sameTrack(entry, activeEntry)).pop();
+      actions.chainAdd(displayName, filter, last ? { behind: last.id } : {});
       return;
     }
     if (!placeholder.enabled) actions.chainToggle(placeholder.id);
@@ -291,9 +299,12 @@ export const useChainEditor = (): ChainEditor => {
     const [first, ...rest] = choices;
     if (!first) return;
     // selectFilter resets the chain to one entry.
-    actions.selectFilter(first.displayName, first.filter, { mix: first.mix ?? null });
-    for (const { displayName, filter, mix } of rest) {
-      actions.chainAdd(displayName, filter, { mix: mix ?? null });
+    actions.selectFilter(first.displayName, first.filter, {
+      mix: first.mix ?? null,
+      branch: first.branch ?? null,
+    });
+    for (const { displayName, filter, mix, branch } of rest) {
+      actions.chainAdd(displayName, filter, { mix: mix ?? null, branch: branch ?? null });
     }
   };
 
@@ -474,6 +485,9 @@ export const useChainEditor = (): ChainEditor => {
     toggle: (id) => actions.chainToggle(id),
     setResolution: (id, resolution) => actions.chainSetResolution(id, resolution),
     setMix: (id, mix) => actions.chainSetMix(id, mix),
+    addBranch: (id, { displayName, filter }) =>
+      actions.chainAdd(displayName, filter, { beside: id }),
+    setBranch: (id, change) => actions.chainSetBranch(id, change),
     duplicate: (id) => actions.chainDuplicate(id),
     reset,
     reroll,
