@@ -344,6 +344,16 @@ import hologram from "./hologram";
 import circuitBoard from "./circuitBoard";
 import mirrorBall from "./mirrorBall";
 import crayon from "./crayon";
+import fresco from "./fresco";
+import goldLeaf from "./goldLeaf";
+import ukiyoE from "./ukiyoE";
+import cubist from "./cubist";
+import softPastel from "./softPastel";
+import pointillism from "./pointillism";
+import watercolor from "./watercolor";
+import starrySwirls from "./starrySwirls";
+import impasto from "./impasto";
+import brushStrokes from "./brushStrokes";
 import bubbleWrap from "./bubbleWrap";
 import chalkboard from "./chalkboard";
 import {
@@ -556,6 +566,16 @@ export { default as hologram } from "./hologram";
 export { default as circuitBoard } from "./circuitBoard";
 export { default as mirrorBall } from "./mirrorBall";
 export { default as crayon } from "./crayon";
+export { default as fresco } from "./fresco";
+export { default as goldLeaf } from "./goldLeaf";
+export { default as ukiyoE } from "./ukiyoE";
+export { default as cubist } from "./cubist";
+export { default as softPastel } from "./softPastel";
+export { default as pointillism } from "./pointillism";
+export { default as watercolor } from "./watercolor";
+export { default as starrySwirls } from "./starrySwirls";
+export { default as impasto } from "./impasto";
+export { default as brushStrokes } from "./brushStrokes";
 export { default as bubbleWrap } from "./bubbleWrap";
 export { default as chalkboard } from "./chalkboard";
 export { default as temporalPosterHold } from "./temporalPosterHold";
@@ -2949,6 +2969,71 @@ const catalog = [
     filter: crayon,
     category: "Stylize",
     description: "Color the picture in with wax crayons on rough paper",
+  },
+  {
+    displayName: "Brush Strokes",
+    filter: brushStrokes,
+    category: "Stylize",
+    description: "Paint the picture over, from broad strokes to fine ones that follow the shapes",
+  },
+  {
+    displayName: "Impasto",
+    filter: impasto,
+    category: "Stylize",
+    description: "Thick paint laid on with a brush or a knife, whose ridges catch the light",
+  },
+  {
+    displayName: "Starry Swirls",
+    filter: starrySwirls,
+    category: "Stylize",
+    description:
+      "Short curling strokes that stream round the shapes and through the sky like Van Gogh's",
+  },
+  {
+    displayName: "Watercolor",
+    filter: watercolor,
+    category: "Stylize",
+    description: "Washes of thin paint that dry darker at the edge, bloom, and settle in the paper",
+  },
+  {
+    displayName: "Pointillism",
+    filter: pointillism,
+    category: "Stylize",
+    description: "Dots of pure color that mix in the eye, as Seurat painted",
+  },
+  {
+    displayName: "Soft Pastel",
+    filter: softPastel,
+    category: "Stylize",
+    description: "Broad dusty strokes of chalk pastel on tinted paper that shows between them",
+  },
+  {
+    displayName: "Cubist",
+    filter: cubist,
+    category: "Stylize",
+    description:
+      "Break the picture into tilted planes, each seen from its own side and shaded on its own",
+  },
+  {
+    displayName: "Ukiyo-e",
+    filter: ukiyoE,
+    category: "Stylize",
+    description:
+      "A Japanese woodblock print: flat faded colors, a fine key line, wood grain and a graded sky",
+  },
+  {
+    displayName: "Gold Leaf",
+    filter: goldLeaf,
+    category: "Stylize",
+    description:
+      "Gild the light or the dark parts with leaf, seams, cracks and pressed patterns, as Klimt did",
+  },
+  {
+    displayName: "Fresco",
+    filter: fresco,
+    category: "Stylize",
+    description:
+      "An old wall painting: faded earth colors on cracked plaster that flakes off in places",
   },
 ] satisfies FilterListEntry[];
 

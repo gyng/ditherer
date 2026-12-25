@@ -2143,5 +2143,65 @@ export const filterCatalog = [
     "filterName": "Crayon",
     "category": "Stylize",
     "description": "Color the picture in with wax crayons on rough paper"
+  },
+  {
+    "displayName": "Brush Strokes",
+    "filterName": "Brush Strokes",
+    "category": "Stylize",
+    "description": "Paint the picture over, from broad strokes to fine ones that follow the shapes"
+  },
+  {
+    "displayName": "Impasto",
+    "filterName": "Impasto",
+    "category": "Stylize",
+    "description": "Thick paint laid on with a brush or a knife, whose ridges catch the light"
+  },
+  {
+    "displayName": "Starry Swirls",
+    "filterName": "Starry Swirls",
+    "category": "Stylize",
+    "description": "Short curling strokes that stream round the shapes and through the sky like Van Gogh's"
+  },
+  {
+    "displayName": "Watercolor",
+    "filterName": "Watercolor",
+    "category": "Stylize",
+    "description": "Washes of thin paint that dry darker at the edge, bloom, and settle in the paper"
+  },
+  {
+    "displayName": "Pointillism",
+    "filterName": "Pointillism",
+    "category": "Stylize",
+    "description": "Dots of pure color that mix in the eye, as Seurat painted"
+  },
+  {
+    "displayName": "Soft Pastel",
+    "filterName": "Soft Pastel",
+    "category": "Stylize",
+    "description": "Broad dusty strokes of chalk pastel on tinted paper that shows between them"
+  },
+  {
+    "displayName": "Cubist",
+    "filterName": "Cubist",
+    "category": "Stylize",
+    "description": "Break the picture into tilted planes, each seen from its own side and shaded on its own"
+  },
+  {
+    "displayName": "Ukiyo-e",
+    "filterName": "Ukiyo-e",
+    "category": "Stylize",
+    "description": "A Japanese woodblock print: flat faded colors, a fine key line, wood grain and a graded sky"
+  },
+  {
+    "displayName": "Gold Leaf",
+    "filterName": "Gold Leaf",
+    "category": "Stylize",
+    "description": "Gild the light or the dark parts with leaf, seams, cracks and pressed patterns, as Klimt did"
+  },
+  {
+    "displayName": "Fresco",
+    "filterName": "Fresco",
+    "category": "Stylize",
+    "description": "An old wall painting: faded earth colors on cracked plaster that flakes off in places"
   }
 ] as const satisfies readonly FilterCatalogEntry[];

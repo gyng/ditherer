@@ -13,6 +13,13 @@ type ShaderFilter = {
   optionTypes: ShaderOptions;
   /** GLSL with `vec3 shade(vec2 p)`, where p is in pixels from the top left. */
   shader: string;
+  /** Finds the direction of the shapes first, for `flowAt` and `heading`. */
+  flow?: boolean;
+  /**
+   * GLSL with `vec3 finish(vec2 p)`, drawn after `shade`. It reads what that painted with
+   * `painted(p)`, whose alpha is what `shade` put in `high`, such as the thickness of paint.
+   */
+  finish?: string;
   /** Has a `speed` option, and gets the time in `u_time`. */
   animated?: boolean;
 };
@@ -54,6 +61,34 @@ mat2 turn(float a) { float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }
 float inside(float d) { return clamp(0.5 - d, 0.0, 1.0); }
 `;
 
+const FLOW_HELPERS = `
+uniform sampler2D u_flow;
+/** Twice the angle of the contour in rg, and how clear it is in b. */
+vec4 flowAt(vec2 p) { vec2 uv = clamp(p / u_res, 0.0, 1.0); return texture(u_flow, vec2(uv.x, 1.0 - uv.y)); }
+/** Its angle, which jumps by half a turn only across the usual direction, where few strokes lie. */
+float heading(vec2 p) { vec2 t = flowAt(p).rg * 2.0 - 1.0; return 0.5 * atan(t.x, -t.y + 1e-5) - 0.25 * PI; }
+`;
+
+const FLOW_MAIN = `
+void main() {
+  vec2 p = vec2(v_uv.x, 1.0 - v_uv.y) * u_res;
+  float s = max(2.0, min(u_res.x, u_res.y) / 180.0);
+  // Where nothing gives a clear direction, strokes run diagonally. That also keeps the noise
+  // of a video from turning them.
+  vec2 tensor = vec2(0.0, -0.03);
+  float all_ = 0.0;
+  for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) {
+    vec2 q = p + vec2(i, j) * s;
+    vec2 g = vec2(lum(src(q + vec2(s * 0.5, 0.0))) - lum(src(q - vec2(s * 0.5, 0.0))),
+                  lum(src(q + vec2(0.0, s * 0.5))) - lum(src(q - vec2(0.0, s * 0.5))));
+    float w = exp(-0.2 * float(i * i + j * j));
+    // Turned by 90 degrees, from the slope to the contour.
+    tensor += vec2(g.y * g.y - g.x * g.x, -2.0 * g.x * g.y) * w;
+    all_ += dot(g, g) * w;
+  }
+  fragColor = vec4(normalize(tensor + vec2(1e-7, 0.0)) * 0.5 + 0.5, clamp(sqrt(all_) * 2.0, 0.0, 1.0), 1.0);
+}`;
+
 const uniformType = (type: string) => (type === COLOR ? "vec3" : "float");
 
 /**
@@ -66,6 +101,8 @@ export const shaderFilter = ({
   optionTypes,
   shader,
   animated = false,
+  flow = false,
+  finish,
 }: ShaderFilter) => {
   const types: ShaderOptions = { ...optionTypes, palette: PALETTE_OPTION };
   const defaults: Record<string, unknown> = Object.fromEntries(
@@ -75,16 +112,31 @@ export const shaderFilter = ({
   const uniforms = Object.entries(optionTypes).filter(([, { type }]) =>
     [RANGE, BOOL, ENUM, COLOR].includes(type as never),
   );
-  const fragmentShader = `#version 300 es
+  const head = `#version 300 es
 precision highp float;
 in vec2 v_uv; out vec4 fragColor;
 uniform sampler2D u_source; uniform vec2 u_res; uniform float u_time;
 ${uniforms.map(([key, { type }]) => `uniform ${uniformType(type)} u_${key};`).join("\n")}
 ${COMMON}
+${flow ? FLOW_HELPERS : ""}`;
+  const fragmentShader = `${head}
+float high = 0.0;
 ${shader}
 void main() {
   vec2 p = vec2(v_uv.x, 1.0 - v_uv.y) * u_res;
   vec3 c = shade(p);
+  fragColor = vec4(clamp(c, 0.0, 1.0), ${finish ? "clamp(high, 0.0, 1.0)" : "seen < 0.0 ? raw(p).a : seen"});
+}`;
+  const flowShader = flow ? `${head.replace(FLOW_HELPERS, "")}${FLOW_MAIN}` : undefined;
+  const finishShader =
+    finish &&
+    `${head}
+uniform sampler2D u_painted;
+vec4 painted(vec2 p) { vec2 uv = clamp(p / u_res, 0.0, 1.0); return texture(u_painted, vec2(uv.x, 1.0 - uv.y)); }
+${finish}
+void main() {
+  vec2 p = vec2(v_uv.x, 1.0 - v_uv.y) * u_res;
+  vec3 c = finish(p);
   fragColor = vec4(clamp(c, 0.0, 1.0), seen < 0.0 ? raw(p).a : seen);
 }`;
 
@@ -100,6 +152,9 @@ void main() {
       height,
       key: name,
       fragmentShader,
+      flowShader,
+      finishShader,
+      smooth: flow || !!finish,
       uniformNames: ["u_time", ...uniforms.map(([key]) => `u_${key}`)],
       setUniforms: (gl, at) => {
         gl.uniform1f(at.u_time ?? null, (options._frameIndex ?? 0) * 0.04 * (options.speed ?? 0));

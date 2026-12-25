@@ -26,6 +26,10 @@ type SinglePassOptions = {
   setUniforms?: UniformSetter;
   /** Read between the pixels of the source, for effects that bend or project it. */
   smooth?: boolean;
+  /** Drawn first, a third of the size, and handed to the others as `u_flow`. */
+  flowShader?: string | undefined;
+  /** Drawn over the result of `fragmentShader`, which it gets as `u_painted`. */
+  finishShader?: string | undefined;
 };
 
 const programs = new Map<string, Program>();
@@ -36,6 +40,8 @@ const programs = new Map<string, Program>();
  * controls, and all effect-specific uniforms.
  */
 export const renderGLSinglePass = ({
+  flowShader,
+  finishShader,
   source,
   width,
   height,
@@ -48,11 +54,19 @@ export const renderGLSinglePass = ({
   const context = getGLCtx();
   if (!context) return null;
   const { gl, canvas } = context;
-  let program = programs.get(key);
-  if (!program) {
-    program = linkProgram(gl, fragmentShader, ["u_source", "u_res", ...uniformNames]);
-    programs.set(key, program);
-  }
+  const programOf = (name: string, shader: string) => {
+    const known = programs.get(name);
+    if (known) return known;
+    const linked = linkProgram(gl, shader, [
+      "u_source",
+      "u_res",
+      "u_flow",
+      "u_painted",
+      ...uniformNames,
+    ]);
+    programs.set(name, linked);
+    return linked;
+  };
 
   const sourceTexture = ensureTexture(gl, `${key}:source`, width, height);
   uploadSourceTexture(gl, sourceTexture, source);
@@ -62,20 +76,43 @@ export const renderGLSinglePass = ({
   }
   resizeGLCanvas(canvas, width, height);
   const vao = getQuadVAO(gl);
-  drawPass(
-    gl,
-    null,
-    width,
-    height,
-    program,
-    () => {
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, sourceTexture.tex);
-      gl.uniform1i(program?.uniforms.u_source ?? null, 0);
-      gl.uniform2f(program?.uniforms.u_res ?? null, width, height);
-      setUniforms?.(gl, program?.uniforms ?? {});
-    },
-    vao,
-  );
+  const target = (name: string, w: number, h: number) => {
+    const texture = ensureTexture(gl, `${key}:${name}`, w, h);
+    gl.bindTexture(gl.TEXTURE_2D, texture.tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    return texture;
+  };
+  const flow = flowShader
+    ? target("flow", Math.max(1, Math.ceil(width / 3)), Math.max(1, Math.ceil(height / 3)))
+    : null;
+  const painted = finishShader ? target("painted", width, height) : null;
+  const draw = (program: Program, into: typeof flow, inputs: Record<string, typeof flow>) =>
+    drawPass(
+      gl,
+      into,
+      into?.w ?? width,
+      into?.h ?? height,
+      program,
+      () => {
+        for (const [unit, [name, texture]] of Object.entries(inputs).entries()) {
+          if (!texture) continue;
+          gl.activeTexture(gl.TEXTURE0 + unit);
+          gl.bindTexture(gl.TEXTURE_2D, texture.tex);
+          gl.uniform1i(program.uniforms[name] ?? null, unit);
+        }
+        gl.uniform2f(program.uniforms.u_res ?? null, width, height);
+        setUniforms?.(gl, program.uniforms);
+      },
+      vao,
+    );
+  if (flowShader) draw(programOf(`${key}:flow`, flowShader), flow, { u_source: sourceTexture });
+  draw(programOf(key, fragmentShader), painted, { u_source: sourceTexture, u_flow: flow });
+  if (finishShader)
+    draw(programOf(`${key}:finish`, finishShader), null, {
+      u_source: sourceTexture,
+      u_flow: flow,
+      u_painted: painted,
+    });
   return readoutToCanvas(canvas, width, height);
 };

@@ -1508,6 +1508,54 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     ],
     category: "Stylize",
   },
+  {
+    name: "Old Master",
+    desc: "Oil on canvas, dark at the corners",
+    filters: [f("Brush Strokes", { size: 12, detail: 0.85, vary: 0.25 }), f("Vignette")],
+    category: "Stylize",
+  },
+  {
+    name: "Summer in Arles",
+    desc: "Thick yellow and blue under a hot sun",
+    filters: [f("Starry Swirls", { size: 10, color: 0.85, relief: 0.6 })],
+    category: "Stylize",
+  },
+  {
+    name: "Sunday Afternoon",
+    desc: "A park by the river, all in dots",
+    filters: [f("Pointillism", { size: 5, divide: 0.6 })],
+    category: "Stylize",
+  },
+  {
+    name: "Travel Journal",
+    desc: "Quick washes on a torn page",
+    filters: [f("Watercolor", { size: 6, water: 0.65, margin: 0.06 })],
+    category: "Stylize",
+  },
+  {
+    name: "Floating World",
+    desc: "A print from old Edo",
+    filters: [f("Ukiyo-e", { sky: 0.8, grain: 0.6 }), f("Paper Texture")],
+    category: "Stylize",
+  },
+  {
+    name: "Golden Phase",
+    desc: "Painted faces in a field of gold",
+    filters: [f("Gold Leaf", { where: "DARK", amount: 0.42, pattern: 0.8 })],
+    category: "Stylize",
+  },
+  {
+    name: "Villa Wall",
+    desc: "Buried for two thousand years",
+    filters: [f("Fresco", { flaking: 0.5, cracks: 0.7 })],
+    category: "Stylize",
+  },
+  {
+    name: "Paris, 1911",
+    desc: "The cafe table from every side",
+    filters: [f("Cubist", { planes: 14, earth: 0.85, shading: 0.75 })],
+    category: "Stylize",
+  },
 ];
 
 /** Shown first, where there is room for only a few. Varied, and good on most pictures. */

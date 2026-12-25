@@ -21,6 +21,8 @@ package follows semantic versioning.
   distortion: **Fluted Glass**, **Heat Haze**, **Print Gallery**, **Page Curl**, **Macroblock Smear**.
 - And eleven: **Stencil Spray**, **Linocut**, **Crayon**, **Circuit Board**, **Ferrofluid**, **Handheld LCD**,
   **Pinhole Camera**, **Folded Poster**, **Broken Screen**, **Hologram** and **Mirror Ball**.
+- Ten that paint: **Brush Strokes**, **Impasto**, **Starry Swirls**, **Watercolor**, **Pointillism**, **Soft Pastel**,
+  **Cubist**, **Ukiyo-e**, **Gold Leaf** and **Fresco**. Their strokes keep their place in a video.
 - **Median filter** has a threshold, which removes specks and keeps detail.
 - **Color threshold** can fade out at the edge of the band, and mute the rest only in part.
 - **Anime Color Grade** has the looks cherry blossom, nineties cel and rainy day; **Anime Ink Lines**
