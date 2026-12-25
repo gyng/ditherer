@@ -27,6 +27,7 @@ const MODE = { MAGNITUDE: "MAGNITUDE", REAL: "REAL", IMAGINARY: "IMAGINARY" };
 
 const PLOT_FS = `#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec2 v_uv;
 out vec4 fragColor;
 
@@ -35,7 +36,9 @@ uniform vec2  u_padRes;
 uniform vec2  u_outRes;
 uniform int   u_mode;        // 0 magnitude (log-scaled), 1 real, 2 imaginary
 uniform float u_scale;
-uniform int   u_shift;
+uniform ivec2 u_shift;        // which axes are fully transformed
+uniform float u_samples;     // pixels summed into each value so far
+uniform float u_progress;    // 0 = spatial, 1 = fully-forward
 uniform float u_levels;
 
 vec3 magCmap(float t) {
@@ -63,6 +66,13 @@ vec3 divergingCmap(float v) {
   return t < 0.5 ? mix(neg, mid, t * 2.0) : mix(mid, pos, (t - 0.5) * 2.0);
 }
 
+// The picture is linear, the spectrum spans many decades: go from one to the
+// other with the stages.
+float compress(float v) {
+  float range = max(pow(1.0 + u_scale * 1000.0, u_progress) - 1.0, 0.01);
+  return log(1.0 + v / u_samples * range) / log(1.0 + range);
+}
+
 void main() {
   vec2 px = v_uv * u_outRes;
   float ox = floor(px.x);
@@ -72,23 +82,17 @@ void main() {
   float v = oy / u_outRes.y;
   float fx = floor(u * u_padRes.x);
   float fy = floor(v * u_padRes.y);
-  if (u_shift == 1) {
-    fx = mod(fx + u_padRes.x * 0.5, u_padRes.x);
-    fy = mod(fy + u_padRes.y * 0.5, u_padRes.y);
-  }
+  if (u_shift.x == 1) fx = mod(fx + u_padRes.x * 0.5, u_padRes.x);
+  if (u_shift.y == 1) fy = mod(fy + u_padRes.y * 0.5, u_padRes.y);
 
   vec4 c = texelFetch(u_state, ivec2(fx, fy), 0);
   vec3 rgb;
   if (u_mode == 0) {
-    float mag = length(c.rg);
-    float t = log(1.0 + mag * u_scale) / log(1.0 + u_scale);
-    rgb = magCmap(t);
+    rgb = magCmap(compress(length(c.rg)));
   } else if (u_mode == 1) {
-    // Normalise by u_scale; values outside [-1, 1] clamp at the
-    // diverging extremes.
-    rgb = divergingCmap(c.r * u_scale * 0.001);
+    rgb = divergingCmap(sign(c.r) * compress(abs(c.r)));
   } else {
-    rgb = divergingCmap(c.g * u_scale * 0.001);
+    rgb = divergingCmap(sign(c.g) * compress(abs(c.g)));
   }
   rgb = clamp(rgb, 0.0, 255.0) / 255.0;
   if (u_levels > 1.5) {
@@ -124,7 +128,11 @@ export const optionTypes = {
     default: 500,
     desc: "Brightness scale — higher compresses dynamic range harder",
   },
-  centred: { type: BOOL, default: true, desc: "fftshift — place DC at image centre" },
+  centred: {
+    type: BOOL,
+    default: true,
+    desc: "fftshift — place DC at image centre, along each axis once it is fully transformed",
+  },
   palette: { type: PALETTE, default: nearest },
 };
 
@@ -150,6 +158,8 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
       "u_mode",
       "u_scale",
       "u_shift",
+      "u_samples",
+      "u_progress",
       "u_levels",
     ] as const),
   };
@@ -197,7 +207,13 @@ const fftButterflyPlot = (input: any, options = defaults) => {
             gl.uniform2f(cache.plot.uniforms.u_outRes, W, H);
             gl.uniform1i(cache.plot.uniforms.u_mode, MODE_ID[mode] ?? 0);
             gl.uniform1f(cache.plot.uniforms.u_scale, scale);
-            gl.uniform1i(cache.plot.uniforms.u_shift, centred ? 1 : 0);
+            gl.uniform2i(
+              cache.plot.uniforms.u_shift,
+              centred && stopStage >= result.logW ? 1 : 0,
+              centred && stopStage >= maxStage ? 1 : 0,
+            );
+            gl.uniform1f(cache.plot.uniforms.u_samples, 2 ** stopStage);
+            gl.uniform1f(cache.plot.uniforms.u_progress, stopStage / Math.max(1, maxStage));
             const identity = paletteIsIdentity(palette);
             const pOpts = (palette as { options?: { levels?: number } }).options;
             const levels = identity ? (pOpts?.levels ?? 256) : 256;

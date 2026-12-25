@@ -24,6 +24,7 @@ import { fft2dAvailable, forwardFFT2D } from "../gl/fft2d";
 
 const PLOT_FS = `#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec2 v_uv;
 out vec4 fragColor;
 
@@ -60,33 +61,35 @@ void main() {
   float dy = oy - cy;
   float rPx = sqrt(dx * dx + dy * dy);
   float rMax = min(cx, cy);
-  if (rPx > rMax) {
+  if (rPx > rMax + 0.5) {
     fragColor = vec4(0.0, 0.0, 0.0, 1.0);
     return;
   }
   float theta = atan(dy, dx);
-  // Remap disc radius → FFT radius (optionally log-scaled so high-freq rim
-  // spreads out).
-  float rNorm = rPx / rMax;
-  float fftR;
+  // Disc radius → frequency in cycles per pixel, 0.5 at the rim (optionally
+  // log-scaled so the low frequencies at the centre spread out).
+  float rNorm = min(rPx / rMax, 1.0);
+  float freq;
   float fftRMax = min(u_padRes.x, u_padRes.y) * 0.5;
   if (u_logRadius == 1) {
-    fftR = exp(rNorm * log(fftRMax + 1.0)) - 1.0;
+    freq = 0.5 * (exp(rNorm * log(fftRMax + 1.0)) - 1.0) / fftRMax;
   } else {
-    fftR = rNorm * fftRMax;
+    freq = 0.5 * rNorm;
   }
 
-  float kx = fftR * cos(theta);
-  float ky = fftR * sin(theta);
+  float kx = freq * u_padRes.x * cos(theta);
+  float ky = freq * u_padRes.y * sin(theta);
   float fx = kx < 0.0 ? kx + u_padRes.x : kx;
   float fy = ky < 0.0 ? ky + u_padRes.y : ky;
   fx = mod(fx, u_padRes.x);
   fy = mod(fy, u_padRes.y);
 
   vec4 c = texelFetch(u_fft, ivec2(fx, fy), 0);
-  float mag = length(c.rg);
-  float t = log(1.0 + mag * u_scale) / log(1.0 + u_scale);
-  vec3 rgb = magCmap(t) / 255.0;
+  // Per pixel of the picture, so that the plot is the same at every size.
+  float mag = length(c.rg) / (u_padRes.x * u_padRes.y);
+  float range = u_scale * 1000.0;
+  float t = log(1.0 + mag * range) / log(1.0 + range);
+  vec3 rgb = magCmap(t) / 255.0 * clamp(rMax + 0.5 - rPx, 0.0, 1.0);
   if (u_levels > 1.5) {
     float q = u_levels - 1.0;
     rgb = floor(rgb * q + 0.5) / q;
@@ -100,7 +103,7 @@ export const optionTypes = {
   logRadius: {
     type: BOOL,
     default: false,
-    desc: "Log-scale radius — rim of the disc gets more resolution at high spatial frequencies",
+    desc: "Log-scale radius — gives the low frequencies at the centre more room",
   },
   palette: { type: PALETTE, default: nearest },
 };

@@ -31,6 +31,7 @@ import {
 
 const WEDGE_FS = `#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec2 v_uv;
 out vec4 fragColor;
 
@@ -56,7 +57,8 @@ void main() {
     return;
   }
 
-  float freqAngle = atan(ky, kx);
+  // Bins are only square in frequency when the padded picture is.
+  float freqAngle = atan(ky / u_padRes.y, kx / u_padRes.x);
   // Fold into [-π/2, π/2] since the FFT of a real image is 180°-symmetric;
   // a "wedge" test against ±u_angle is the same as against u_angle + π.
   float diff = freqAngle - u_angle;
@@ -65,7 +67,8 @@ void main() {
   if (diff < -1.5707963) diff += 3.1415927;
 
   float ad = abs(diff);
-  float mask = 1.0 - smoothstep(u_wedge - u_softness * 0.5, u_wedge + u_softness * 0.5, ad);
+  float soft = max(u_softness, 1e-3);
+  float mask = 1.0 - smoothstep(u_wedge - soft * 0.5, u_wedge + soft * 0.5, ad);
   if (u_invert == 1) mask = 1.0 - mask;
   mask *= u_gain;
 
@@ -148,7 +151,13 @@ const fftAngularWedge = (input: any, options = defaults) => {
       uploadSourceTexture(gl, sourceTex, input);
       const fwd = forwardFFT2D(gl, sourceTex, W, H);
       if (fwd) {
-        const modified = ensureFloatTex(gl, "fftAngularWedge:modified", fwd.paddedW, fwd.paddedH);
+        const modified = ensureFloatTex(
+          gl,
+          "fftAngularWedge:modified",
+          fwd.paddedW,
+          fwd.paddedH,
+          "rg32f",
+        );
         if (modified) {
           const angleRad = (angle * Math.PI) / 180;
           const wedgeRad = (wedge * Math.PI) / 180;
@@ -172,7 +181,7 @@ const fftAngularWedge = (input: any, options = defaults) => {
             },
             vao,
           );
-          const inv = inverseFFT2D(gl, modified, fwd.paddedW, fwd.paddedH, fwd.logW, fwd.logH);
+          const inv = inverseFFT2D(gl, modified, fwd.paddedW, fwd.paddedH, W, H);
           if (inv) {
             finaliseIFFT(gl, inv, sourceTex, W, H, fwd.paddedW, fwd.paddedH, W, H);
             const rendered = readoutToCanvas(canvas, W, H);

@@ -2,7 +2,7 @@ import { RANGE, PALETTE } from "../constants/controlTypes";
 import { nearest } from "../palettes/index";
 import { defineFilter } from "./types";
 import { cloneCanvas, logFilterBackend, logFilterWasmStatus } from "../utils/index";
-import { applyPalettePassToCanvas } from "../palettes/backend";
+import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
 import {
   drawPass,
   ensureTexture,
@@ -28,6 +28,7 @@ import {
 
 const NOTCH_FS = `#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec2 v_uv;
 out vec4 fragColor;
 
@@ -60,7 +61,7 @@ export const optionTypes = {
     range: [0.01, 1],
     step: 0.01,
     default: 0.3,
-    desc: "Ring centre as a fraction of Nyquist",
+    desc: "Ring centre as a fraction of the highest frequency",
   },
   width: { type: RANGE, range: [0.005, 0.5], step: 0.005, default: 0.06, desc: "Ring width" },
   depth: {
@@ -116,7 +117,13 @@ const fftRadialNotch = (input: any, options = defaults) => {
       uploadSourceTexture(gl, sourceTex, input);
       const fwd = forwardFFT2D(gl, sourceTex, W, H);
       if (fwd) {
-        const masked = ensureFloatTex(gl, "fftRadialNotch:masked", fwd.paddedW, fwd.paddedH);
+        const masked = ensureFloatTex(
+          gl,
+          "fftRadialNotch:masked",
+          fwd.paddedW,
+          fwd.paddedH,
+          "rg32f",
+        );
         if (masked) {
           drawPass(
             gl,
@@ -135,18 +142,18 @@ const fftRadialNotch = (input: any, options = defaults) => {
             },
             vao,
           );
-          const inv = inverseFFT2D(gl, masked, fwd.paddedW, fwd.paddedH, fwd.logW, fwd.logH);
+          const inv = inverseFFT2D(gl, masked, fwd.paddedW, fwd.paddedH, W, H);
           if (inv) {
             finaliseIFFT(gl, inv, sourceTex, W, H, fwd.paddedW, fwd.paddedH, W, H);
             const rendered = readoutToCanvas(canvas, W, H);
             if (rendered) {
-              const isNearest = (palette as { name?: string }).name === "nearest";
-              const out = isNearest ? rendered : applyPalettePassToCanvas(rendered, W, H, palette);
+              const identity = paletteIsIdentity(palette);
+              const out = identity ? rendered : applyPalettePassToCanvas(rendered, W, H, palette);
               if (out) {
                 logFilterBackend(
                   "FFT Radial Notch",
                   "WebGL2",
-                  `radius=${radius} width=${width}${isNearest ? "" : "+palettePass"}`,
+                  `radius=${radius} width=${width}${identity ? "" : "+palettePass"}`,
                 );
                 return out;
               }

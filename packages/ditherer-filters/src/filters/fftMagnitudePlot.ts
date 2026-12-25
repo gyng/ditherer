@@ -2,7 +2,7 @@ import { RANGE, ENUM, BOOL, PALETTE } from "../constants/controlTypes";
 import { nearest } from "../palettes/index";
 import { defineFilter } from "./types";
 import { cloneCanvas, logFilterBackend, logFilterWasmStatus } from "../utils/index";
-import { applyPalettePassToCanvas } from "../palettes/backend";
+import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
 import {
   drawPass,
   ensureTexture,
@@ -59,6 +59,7 @@ const MAX_STOPS = 8;
 
 const PLOT_FS = `#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec2 v_uv;
 out vec4 fragColor;
 
@@ -95,9 +96,11 @@ void main() {
   }
 
   vec4 c = texelFetch(u_fft, ivec2(fx, fy), 0);
-  float mag = length(c.rg);
   // Log-scale for readability — magnitudes span many decades.
-  float t = log(1.0 + mag * u_scale) / log(1.0 + u_scale);
+  // Per pixel of the picture, so that the plot is the same at every size.
+  float mag = length(c.rg) / (u_padRes.x * u_padRes.y);
+  float range = u_scale * 1000.0;
+  float t = log(1.0 + mag * range) / log(1.0 + range);
   vec3 rgb = sampleCmap(t) / 255.0;
   fragColor = vec4(rgb, 1.0);
 }
@@ -201,13 +204,13 @@ const fftMagnitudePlot = (input: any, options = defaults) => {
         );
         const rendered = readoutToCanvas(canvas, W, H);
         if (rendered) {
-          const isNearest = (palette as { name?: string }).name === "nearest";
-          const out = isNearest ? rendered : applyPalettePassToCanvas(rendered, W, H, palette);
+          const identity = paletteIsIdentity(palette);
+          const out = identity ? rendered : applyPalettePassToCanvas(rendered, W, H, palette);
           if (out) {
             logFilterBackend(
               "FFT Magnitude Plot",
               "WebGL2",
-              `${colormap} scale=${scale}${isNearest ? "" : "+palettePass"}`,
+              `${colormap} scale=${scale}${identity ? "" : "+palettePass"}`,
             );
             return out;
           }

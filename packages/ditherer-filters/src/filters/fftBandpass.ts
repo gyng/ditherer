@@ -10,7 +10,7 @@ import {
   logFilterBackend,
   logFilterWasmStatus,
 } from "../utils/index";
-import { applyPalettePassToCanvas } from "../palettes/backend";
+import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
 import {
   drawPass,
   ensureTexture,
@@ -53,28 +53,28 @@ export const optionTypes = {
     type: RANGE,
     range: [0.01, 1],
     step: 0.01,
-    default: 0.15,
-    desc: "Inner/primary radius as a fraction of Nyquist",
+    default: 0.05,
+    desc: "Inner/primary radius as a fraction of the highest frequency",
   },
   bandWidth: {
     type: RANGE,
     range: [0.01, 1],
     step: 0.01,
     default: 0.15,
-    desc: "Band width (band-pass only) as a fraction of Nyquist",
+    desc: "Band width (band-pass only) as a fraction of the highest frequency",
   },
   softness: {
     type: RANGE,
     range: [0, 1],
     step: 0.01,
-    default: 0.1,
-    desc: "Gaussian rolloff around the mask edge",
+    default: 0.05,
+    desc: "Rolloff around the mask edge",
   },
   gain: {
     type: RANGE,
     range: [0, 4],
     step: 0.05,
-    default: 1.0,
+    default: 3,
     desc: "Gain applied to the kept band before IFFT",
   },
   palette: { type: PALETTE, default: nearest },
@@ -96,6 +96,7 @@ export const defaults = {
 // which matches the natural FFT layout.
 const MASK_FS = `#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec2 v_uv;
 out vec4 fragColor;
 
@@ -185,7 +186,7 @@ const fftBandpass = (input: any, options = defaults) => {
       const fwd = forwardFFT2D(gl, sourceTex, W, H);
       if (fwd) {
         // Run the frequency-domain mask into a dedicated float texture.
-        const masked = ensureFloatTex(gl, "fftBandpass:masked", fwd.paddedW, fwd.paddedH);
+        const masked = ensureFloatTex(gl, "fftBandpass:masked", fwd.paddedW, fwd.paddedH, "rg32f");
         if (masked) {
           drawPass(
             gl,
@@ -207,18 +208,18 @@ const fftBandpass = (input: any, options = defaults) => {
             vao,
           );
 
-          const inv = inverseFFT2D(gl, masked, fwd.paddedW, fwd.paddedH, fwd.logW, fwd.logH);
+          const inv = inverseFFT2D(gl, masked, fwd.paddedW, fwd.paddedH, W, H);
           if (inv) {
             finaliseIFFT(gl, inv, sourceTex, W, H, fwd.paddedW, fwd.paddedH, W, H);
             const rendered = readoutToCanvas(canvas, W, H);
             if (rendered) {
-              const isNearest = (palette as { name?: string }).name === "nearest";
-              const out = isNearest ? rendered : applyPalettePassToCanvas(rendered, W, H, palette);
+              const identity = paletteIsIdentity(palette);
+              const out = identity ? rendered : applyPalettePassToCanvas(rendered, W, H, palette);
               if (out) {
                 logFilterBackend(
                   "FFT Bandpass",
                   "WebGL2",
-                  `${mode} cutoff=${cutoff} gain=${gain}${isNearest ? "" : "+palettePass"}`,
+                  `${mode} cutoff=${cutoff} gain=${gain}${identity ? "" : "+palettePass"}`,
                 );
                 return out;
               }
