@@ -73,7 +73,7 @@ void main() {
   float humPhase = (yJs / max(1.0, u_res.y)) * 12.5663706
     + u_frame * (50.0 / max(1.0, u_fieldRate)) * 0.055;
   ySignal += sin(humPhase) * u_banding * 0.08;
-  ySignal += (hash(vec2(x, yJs), u_frame * 19.37 + 3.1) - 0.5) * u_rfNoise;
+  ySignal += (hash(vec2(x, yJs), mod(u_frame, 256.0) * 19.37 + 3.1) - 0.5) * u_rfNoise;
   fragColor = vec4(clamp(yiqToRgb(vec3(ySignal, chroma)), 0.0, 1.0), centre.a);
 }
 `;

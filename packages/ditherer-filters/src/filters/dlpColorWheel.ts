@@ -151,7 +151,7 @@ const dlpColorWheel = (input: FilterCanvas, options: DlpOptions = defaults): Fil
     clamp(options.motionY, defaults.motionY, -40, 40),
     cycles,
   );
-  const frame = clamp(options._frameIndex, 0, 0, 1_000_000);
+  const frame = clamp(options._frameIndex, 0, 0, Number.MAX_SAFE_INTEGER);
   const output = renderGLSinglePass({
     source: input,
     width: input.width,
@@ -176,7 +176,8 @@ const dlpColorWheel = (input: FilterCanvas, options: DlpOptions = defaults): Fil
         clamp(options.bitplaneSparkle, defaults.bitplaneSparkle, 0, 0.35),
       );
       gl.uniform1f(uniforms.u_softness, clamp(options.lensSoftness, defaults.lensSoftness, 0, 2.5));
-      gl.uniform1f(uniforms.u_phase, frame);
+      // Wrapped, as a large seed leaves the hash no precision and the noise stands still.
+      gl.uniform1f(uniforms.u_phase, frame % 256);
       gl.uniform1i(uniforms.u_rgbw, options.wheel === WHEEL_RGBW ? 1 : 0);
     },
   });

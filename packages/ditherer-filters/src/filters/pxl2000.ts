@@ -267,7 +267,8 @@ const pxl2000 = (input: FilterCanvas, options: PxlOptions = defaults): FilterCan
         program?.uniforms.u_tracking ?? null,
         clamp(options.tracking, defaults.tracking, 0, 6),
       );
-      gl.uniform1f(program?.uniforms.u_capture ?? null, timing.captureIndex);
+      // Wrapped, as a large seed leaves the hash no precision and the noise stands still.
+      gl.uniform1f(program?.uniforms.u_capture ?? null, timing.captureIndex % 256);
     },
     vao,
   );

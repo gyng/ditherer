@@ -209,7 +209,8 @@ const projectionFilm = (input: any, options: ProjectionFilmOptions = defaults) =
   const cy = H / 2;
   const maxDist = Math.sqrt(cx * cx + cy * cy);
 
-  const grainSeed = frameIndex * 2731 + 5381;
+  // Wrapped, as a large seed leaves the shader's hash no precision.
+  const grainSeed = (frameIndex % 256) * 2731 + 5381;
 
   // GL fast path. Per-pixel composite + bloom all live in shaders; dust and
   // scratch positions are built here on the CPU (they need the seeded RNG

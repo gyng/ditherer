@@ -304,7 +304,8 @@ const bayerSensor = (input: any, options: BayerSensorOptions = defaults) => {
       gl.uniform1f(prog.uniforms.u_hotPixels, resolved.hotPixels);
       gl.uniform1f(prog.uniforms.u_colorBleed, resolved.colorBleed);
       gl.uniform1f(prog.uniforms.u_opticalBlur, resolved.opticalBlur);
-      gl.uniform1f(prog.uniforms.u_frameSeed, Number(resolved._frameIndex ?? 0));
+      // Wrapped, as a large seed leaves the hash no precision and the noise stands still.
+      gl.uniform1f(prog.uniforms.u_frameSeed, Number(resolved._frameIndex ?? 0) % 256);
     },
     vao,
   );

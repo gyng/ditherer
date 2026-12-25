@@ -323,7 +323,8 @@ const thermalCamera = (input: any, options: ThermalOptions = defaults) => {
       gl.uniform1f(program.uniforms.u_sensorWidth, sensorWidth);
       gl.uniform1f(program.uniforms.u_noise, noiseAmount);
       gl.uniform1f(program.uniforms.u_fixedPatternNoise, fixedPatternNoise);
-      gl.uniform1f(program.uniforms.u_frameSeed, (options._frameIndex ?? 0) * 7919 + 31337);
+      // Wrapped, as a large seed leaves the hash no precision and the noise stands still.
+      gl.uniform1f(program.uniforms.u_frameSeed, ((options._frameIndex ?? 0) % 256) * 7919 + 31337);
       gl.uniform1i(program.uniforms.u_stopCount, stopCount);
       gl.uniform3fv(program.uniforms["u_stops[0]"], flatStops);
       gl.uniform1i(program.uniforms.u_crosshair, crosshair ? 1 : 0);

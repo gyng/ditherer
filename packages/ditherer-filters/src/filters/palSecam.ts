@@ -290,7 +290,8 @@ const palSecam = (input: HTMLCanvasElement | OffscreenCanvas, options: Options =
       gl.uniform1f(u.u_crossLuma, crossLuma);
       gl.uniform1f(u.u_noise, channelNoise);
       gl.uniform1f(u.u_seed, randomSeed);
-      gl.uniform1f(u.u_frame, frame);
+      // Wrapped, as a large seed leaves the hash no precision and the noise stands still.
+      gl.uniform1f(u.u_frame, frame % 256);
       gl.uniform1f(u.u_interlace, options.interlace === false ? 0 : 1);
     },
   });

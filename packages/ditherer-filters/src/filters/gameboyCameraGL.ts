@@ -194,7 +194,8 @@ export const renderGameboyCameraGL = (
       gl.uniform3f(cache.prog.uniforms.u_kernel, options.kernelP, options.kernelM, options.kernelX);
       gl.uniform1f(cache.prog.uniforms.u_sensorNoise, options.sensorNoise);
       gl.uniform1f(cache.prog.uniforms.u_seed, options.randomSeed);
-      gl.uniform1f(cache.prog.uniforms.u_frame, options.frame);
+      // Wrapped, as a large seed leaves the hash no precision and the noise stands still.
+      gl.uniform1f(cache.prog.uniforms.u_frame, options.frame % 256);
       gl.uniform1f(cache.prog.uniforms.u_ditherStrength, options.ditherStrength);
     },
     vao,
