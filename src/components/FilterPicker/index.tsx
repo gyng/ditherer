@@ -177,9 +177,6 @@ const PickerList = ({
       <p id={hintId} hidden>
         Shift and Enter makes the filter a favorite, or no longer one.
       </p>
-      <p className={s.srOnly} role="status">
-        {announcement}
-      </p>
       <Command.Input
         ref={inputRef}
         aria-describedby={hintId}
@@ -268,6 +265,9 @@ const PickerList = ({
           </>
         )}
       </Command.List>
+      <p className={s.srOnly} role="status">
+        {announcement}
+      </p>
     </Command>
   );
 };
