@@ -14,7 +14,7 @@
 }
 
 .star svg {
-  transition: scale var(--ui-quick) var(--ui-bounce);
+  transition: scale var(--ui-bounce);
 }
 
 [role="option"]:hover > .star,
@@ -38,6 +38,18 @@
 
 .star[data-on="true"] svg {
   fill: currentColor;
+}
+
+/* Only under the pointer, so that it does not run for each one that is already on. */
+.star[data-on="true"]:hover svg {
+  animation: pop var(--ui-bounce);
+}
+
+@keyframes pop {
+  from {
+    rotate: -72deg;
+    scale: 0.4;
+  }
 }
 
 @media (pointer: coarse) {

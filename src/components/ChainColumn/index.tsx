@@ -34,13 +34,11 @@ import { randomFilter } from "components/filterCatalog";
 import { glAvailable } from "@gyng/ditherer-filters";
 import { resolutionChoices } from "./resolutionChoices";
 import { EntrySettings } from "./EntrySettings";
+import { Starters } from "./Starters";
 import { StepPreview } from "./StepPreview";
 import type { Resolutions } from "utils/adaptiveResolution";
 import { useSettle } from "./useSettle";
 import { withViewTransition } from "@src/ui/viewTransition";
-import { AtlasThumbnail } from "components/ChainList/AtlasThumbnail";
-import { atlasTile } from "components/ChainList/lookAtlas";
-import { FEATURED_PRESETS } from "components/ChainList/presets";
 import s from "./styles.module.css";
 
 type ChainColumnProps = {
@@ -255,25 +253,7 @@ export const ChainColumn = memo(function ChainColumn({
         or off. Alt with the up and down arrows moves it. Delete removes it.
       </p>
       {editor.isEmpty ? (
-        <div className={s.starters}>
-          <p className={s.hint}>No filters yet. Start from a look:</p>
-          <div className={s.featured}>
-            {FEATURED_PRESETS.map((preset) => {
-              const tile = atlasTile(preset.filters);
-              return (
-                <Button
-                  key={preset.name}
-                  data-tip={preset.desc}
-                  onClick={() => editor.loadPreset(preset)}
-                >
-                  {tile ? <AtlasThumbnail tile={tile} className={s.featuredPicture} /> : null}
-                  <span className={s.featuredName}>{preset.name}</span>
-                </Button>
-              );
-            })}
-          </div>
-          <p className={s.hint}>Or add a filter:</p>
-        </div>
+        <Starters editor={editor} />
       ) : (
         <ol
           ref={sortable.listRef}
@@ -511,7 +491,12 @@ export const ChainColumn = memo(function ChainColumn({
             <Icon name="dice" />
           </Button>
         </div>
-        <Button data-tip="Swap the chain for a ready-made look" onClick={() => onFindLooks("")}>
+        <Button
+          className={s.looks}
+          data-tip="Swap the chain for a ready-made look"
+          onClick={() => onFindLooks("")}
+        >
+          <Icon name="look" />
           Looks
         </Button>
         <IconButton

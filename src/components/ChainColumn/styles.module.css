@@ -316,6 +316,7 @@
 }
 
 .starters {
+  width: 100%;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -329,25 +330,76 @@
   min-height: var(--row);
 }
 
-.featured {
+.choices {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
   width: 100%;
 }
 
-.featured button {
+.choices button {
   text-align: start;
 }
 
-.featuredPicture {
+.starterPicture {
   aspect-ratio: 8 / 5;
 }
 
-.featuredName {
-  display: block;
-  overflow: hidden;
+/* The names stay as they are, to be read. */
+@media (hover: hover) {
+  .starterPicture {
+    opacity: 0.45;
+    transition:
+      opacity var(--ui-quick),
+      translate var(--ui-bounce);
+  }
+
+  .choices button:is(:hover, :focus-visible) .starterPicture {
+    opacity: 1;
+  }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .choices button:hover .starterPicture {
+    translate: 0 -3px;
+  }
+}
+
+.noPicture {
+  display: grid;
+  place-items: center;
+  background: var(--ui-fill);
+  color: var(--ui-mute);
+}
+
+.starterName {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   padding: 4px 0;
   font-size: 12px;
+}
+
+.starterName > svg {
+  width: 12px;
+  height: 12px;
+  color: var(--ui-mute);
+}
+
+.starterName > span {
+  overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.looks {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* The narrowest phones have no room for it. */
+@media (max-width: 359px) {
+  .looks > svg {
+    display: none;
+  }
 }

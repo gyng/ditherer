@@ -267,7 +267,7 @@ exit in shader; keep that connectivity invariant if its wall logic changes.
 
 Filters compose into chains (max 16 entries). The chain is the unit of work — the package runtime runs each enabled entry sequentially, feeding one output into the next, while `FilterContext` supplies app-level caching and scheduling. State is serialized to URL hash and localStorage so users can share or save chains.
 
-Curated chain presets live in `src/components/ChainList/presets.ts` (`CHAIN_PRESETS`). To add a preset, append an entry referencing existing filter `displayName`s — no code change needed. Its category says what one looks for; `Motion` is for what shows nothing on a still, and gets a moving picture. `FEATURED_PRESETS` are shown first, also in an empty chain. Then run `npm run looks`, which draws its picture for the looks browser.
+Curated chain presets live in `src/components/ChainList/presets.ts` (`CHAIN_PRESETS`). To add a preset, append an entry referencing existing filter `displayName`s — no code change needed. Its category says what one looks for; `Motion` is for what shows nothing on a still, and gets a moving picture. Then run `npm run looks`, which draws its picture for the looks browser.
 `npm run images` makes the link preview, icons and screenshots again (`scripts/generate-images.mjs`).
 Previews and thumbnails go through `src/utils/renderPreview.ts`, which runs them in a worker of
 their own. Do not run filters for them on the main thread.

@@ -35,8 +35,8 @@ const openLooks = async (page: Page) => {
 test("a look can be found by category or search, previewed and used", async ({ page }) => {
   await openApp(page);
   const { looks, search, details, category, item } = await openLooks(page);
-  await category("Dithering").click();
-  await expect(category("Dithering")).toHaveAttribute("aria-pressed", "true");
+  await category("Pixels & Dither").click();
+  await expect(category("Pixels & Dither")).toHaveAttribute("aria-pressed", "true");
   await expect(item("Gameboy Screen")).toBeVisible();
 
   await search.fill("nothing is called this");
@@ -108,4 +108,21 @@ test("a step leads to the looks that use its filter", async ({ page }) => {
   await expect(looks.getByRole("searchbox")).toHaveValue("Scanline");
   await expect(looks.getByRole("option", { name: "Amber Terminal", exact: true })).toBeVisible();
   await expect(looks.getByRole("option", { name: "Median Palette", exact: true })).toHaveCount(0);
+});
+
+test("an empty chain offers favorites first, and one click uses them", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("ditherer-look-favorites", '["preset:Noir"]');
+    localStorage.setItem("ditherer-filter-favorites", '["Invert"]');
+  });
+  await openApp(page);
+  await runCommand(page, "Clear chain");
+  const starters = page
+    .getByRole("complementary", { name: "Filters" })
+    .locator('button:has([data-loaded="true"])');
+  await expect(starters).toHaveCount(12);
+  await expect(starters.nth(0)).toHaveText("Noir");
+  await expect(starters.nth(1)).toHaveText("Invert");
+  await starters.nth(1).click();
+  await expectSteps(page, ["Invert"]);
 });

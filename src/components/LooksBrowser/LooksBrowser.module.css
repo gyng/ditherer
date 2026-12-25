@@ -127,6 +127,22 @@
   aspect-ratio: 8 / 5;
   overflow: hidden;
   background: var(--ui-fill);
+  transition:
+    translate var(--ui-bounce),
+    scale var(--ui-bounce);
+}
+
+/* Moved and not made larger, which would blur the dots of a dither. */
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .cell:hover:not([aria-disabled="true"]) .thumbnail {
+    translate: 0 -3px;
+  }
+}
+
+.cell:active:not([aria-disabled="true"]) .thumbnail {
+  translate: 0 0;
+  scale: 0.96;
+  transition-duration: min(var(--ui-quick), 60ms);
 }
 
 .thumbnail img {
@@ -213,6 +229,22 @@
 
 .about > * {
   flex: none;
+  animation: settle calc(var(--ui-quick) * 2) var(--ui-ease) backwards;
+}
+
+.about > :nth-child(2) {
+  animation-delay: calc(var(--ui-quick) / 5);
+}
+
+.about > :nth-child(n + 3) {
+  animation-delay: calc(var(--ui-quick) / 2.5);
+}
+
+@keyframes settle {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+  }
 }
 
 .preview {
