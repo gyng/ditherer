@@ -103,3 +103,33 @@ vec3 calm(vec2 p, float r) {
   return best / all_;
 }
 `;
+
+/** GLSL for lines of ink along the shapes. Needs `flow` of shaderFilter. */
+export const INK_LINES = `
+/** How much darker a line of width w here is than both its sides. */
+float across(vec2 p, vec2 n, float w) {
+  float near = lum(src(p)) * 2.0 + lum(src(p + n * w * 0.45)) + lum(src(p - n * w * 0.45));
+  float left = lum(src(p + n * w * 1.5)) + lum(src(p + n * w * 2.3)), right = lum(src(p - n * w * 1.5)) + lum(src(p - n * w * 2.3));
+  // One bright side is enough, so that outlines are drawn and not only lines.
+  return max(max(left, right) * 0.5, (left + right) * 0.25) - near * 0.25;
+}
+/** Follows the shape both ways and takes the average, so that specks vanish and lines hold together. */
+float inkLine(vec2 p, float w, float stride) {
+  float sum = 0.0, total = 0.0;
+  for (int side = -1; side <= 1; side += 2) {
+    vec2 q = p;
+    float a = heading(p);
+    vec2 way = vec2(cos(a), sin(a)) * float(side);
+    for (int i = side < 0 ? 0 : 1; i < 7; i++) {
+      float weight = 1.0 - float(i) / 8.0;
+      sum += clamp(across(q, vec2(-way.y, way.x), w), -0.12, 0.3) * weight;
+      total += weight;
+      q += way * stride;
+      float b = heading(q);
+      vec2 next = vec2(cos(b), sin(b));
+      way = dot(next, way) < 0.0 ? -next : next;
+    }
+  }
+  return sum / total;
+}
+`;

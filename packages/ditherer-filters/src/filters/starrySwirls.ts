@@ -9,6 +9,7 @@ vec2 whirl(vec2 p) {
   vec2 q = p / (u_size * 14.0), id = floor(q), d = vec2(0.0);
   for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
     vec2 i = id + vec2(x, y), r = q - i - hash2(i + 5.0);
+    if (dot(r, r) > 2.2) continue;
     float side = hash(i + 9.0) < 0.5 ? -1.0 : 1.0;
     d += vec2(-r.y, r.x) * side * exp(-dot(r, r) * 2.2);
   }

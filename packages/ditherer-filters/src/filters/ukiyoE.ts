@@ -1,66 +1,79 @@
 import { RANGE } from "../constants/controlTypes";
-import { CALM } from "../utils/paintStrokes";
+import { CALM, INK_LINES } from "../utils/paintStrokes";
 import { shaderFilter } from "../utils/shaderFilter";
 import { defineFilter } from "./types";
 
 const shader = `${CALM}
-float key_(vec2 p, float r) {
-  // The difference of a narrow and a wide average finds the lines, light or dark.
-  float small = 0.0, wide = 0.0;
-  for (int k = 0; k < 8; k++) {
-    float a = float(k) * PI / 4.0 + 0.3;
-    vec2 d = vec2(cos(a), sin(a));
-    small += lum(src(p + d * r * 0.6)); wide += lum(src(p + d * r * 2.2));
-  }
-  return (wide - small) / 8.0;
-}
-vec3 inkOf(vec3 c) {
-  float l = lum(c);
-  vec3 d = c - l;
-  float strong = length(d);
-  vec3 best = mix(vec3(0.08, 0.17, 0.33), vec3(0.95, 0.9, 0.78), smoothstep(0.06, 0.62, l));
-  // The pigments of the time: indigo, red ocher, yellow, and green mixed from them.
-  vec3 hue = d / max(strong, 0.001);
-  float blue = max(dot(hue, normalize(vec3(-0.45, -0.1, 0.85))), 0.0);
-  float red = max(dot(hue, normalize(vec3(0.85, -0.35, -0.4))), 0.0);
-  float yellow = max(dot(hue, normalize(vec3(0.4, 0.3, -0.9))), 0.0);
-  float green = max(dot(hue, normalize(vec3(-0.45, 0.6, -0.4))), 0.0);
-  vec4 w = pow(vec4(blue, red, yellow, green), vec4(4.0));
-  vec3 pigment = (w.x * vec3(0.16, 0.34, 0.52) + w.y * vec3(0.76, 0.28, 0.2) + w.z * vec3(0.87, 0.67, 0.29) + w.w * vec3(0.34, 0.47, 0.32)) / (w.x + w.y + w.z + w.w + 0.001);
-  pigment = l < 0.3 ? mix(vec3(0.07, 0.15, 0.3), pigment, smoothstep(0.02, 0.26, l)) : mix(pigment, vec3(0.95, 0.9, 0.78), min((l - 0.3) * 1.35, 1.0));
-  return mix(best, pigment, smoothstep(0.04, 0.2, strong));
-}
+/** Each block prints one pigment, flat. These are the ones of Hokusai's and Hiroshige's time. */
+const vec3 INKS[12] = vec3[12](
+  vec3(0.945, 0.895, 0.77), vec3(0.075, 0.15, 0.3), vec3(0.16, 0.33, 0.53), vec3(0.47, 0.63, 0.7),
+  vec3(0.75, 0.83, 0.79), vec3(0.76, 0.25, 0.17), vec3(0.9, 0.56, 0.42), vec3(0.88, 0.68, 0.32),
+  vec3(0.27, 0.41, 0.3), vec3(0.6, 0.68, 0.42), vec3(0.45, 0.27, 0.2), vec3(0.86, 0.8, 0.68));
 vec3 shade(vec2 p) {
   float s = u_size;
-  vec3 c = calm(p, s);
-  float l = lum(c), at = l * u_blocks;
-  float stepped = (floor(at) + smoothstep(0.4, 0.6, fract(at)) + 0.12) / u_blocks;
-  c = inkOf(clamp(c * clamp(stepped / max(l, 0.03), 0.5, 1.8), 0.0, 1.0));
-  // The printer wipes the block so that the color fades down from the top.
-  float sky = smoothstep(0.24, 0.0, p.y / u_res.y + (noise(vec2(p.x * 0.01, 3.0)) - 0.5) * 0.02);
-  c = mix(c, c * vec3(0.2, 0.34, 0.52), sky * u_sky);
-  vec2 g = vec2(p.x * 0.006, p.y * 0.09);
-  float knots = fbm(g + 4.0);
-  float grain = noise(vec2(p.x * 0.012, p.y * 0.5 + knots * 26.0)) * 0.6 + noise(vec2(p.x * 0.03, p.y * 1.1)) * 0.4;
-  vec3 paper = vec3(0.95, 0.9, 0.78);
-  float thin = u_grain * (0.55 * smoothstep(0.45, 0.8, grain) + 0.15);
-  c = mix(c, paper, thin * 0.42);
-  float line = smoothstep(0.03, 0.062, key_(p + (vec2(noise(p * 0.08), noise(p * 0.08 + 9.0)) - 0.5) * 1.5, u_line)) * step(0.01, u_line);
-  c = mix(c, vec3(0.07, 0.11, 0.23), line * 0.94);
-  return c * (0.965 + 0.05 * noise(p * vec2(0.5, 0.12)));
+  // Carved curves are smooth.
+  vec2 shake = (vec2(noise(p / (s * 2.2)), noise(p / (s * 2.2) + 31.0)) - 0.5) * s * 0.7;
+  vec3 c = calm(p + shake, s) * 0.5 + calm(p + shake + s * 0.35, s * 0.8) * 0.5;
+  float l = lum(c);
+  // Clear tones: paper for the light and dark blue for the shade.
+  float lit = floor(clamp(l * 1.12, 0.0, 0.999) * u_blocks + 0.5) / u_blocks;
+  vec3 want = clamp(vec3(lit) + (c - l) * 1.35, 0.0, 1.0);
+  vec3 best = INKS[0];
+  float least = 1e9;
+  for (int i = 0; i < 12; i++) {
+    vec3 d = want - INKS[i];
+    float light = lum(d);
+    vec3 tint = d - light;
+    float far = light * light * 1.6 + dot(tint, tint) * 1.5;
+    if (far < least) { least = far; best = INKS[i]; }
+  }
+  high = l;
+  return best;
+}`;
+
+const finish = `${INK_LINES}
+vec3 finish(vec2 p) {
+  vec3 paper = vec3(0.945, 0.895, 0.77);
+  // Each color comes from its own block, which never lies quite the same.
+  vec3 c = vec3(0.0);
+  for (int i = 0; i < 5; i++) c += painted(p + vec2(0.7, -0.4) + (i == 0 ? vec2(0.0) : vec2(cos(float(i) * 1.5708), sin(float(i) * 1.5708)) * 0.6)).rgb * 0.2;
+  // The printer wipes the block, so that a dark band fades down from the top.
+  float wave = (noise(vec2(p.x / u_res.x * 3.0, 3.0)) - 0.5) * 0.03;
+  float top = smoothstep(0.26, 0.0, p.y / u_res.y + wave);
+  float open = smoothstep(0.35, 0.75, lum(c));
+  c = mix(c, vec3(0.1, 0.24, 0.45), top * top * u_sky * (0.35 + 0.6 * open));
+  // Wood grain shows where the ink lies thin.
+  vec2 g = vec2(p.x * 0.005, p.y * 0.045);
+  float rings = fbm(g + 4.0) * 9.0 + p.y * 0.12;
+  float grain = smoothstep(0.25, 0.95, abs(fract(rings) * 2.0 - 1.0)) * 0.6 + noise(vec2(p.x * 0.02, p.y * 0.9)) * 0.4;
+  float baren = fbm(p / 60.0 + 12.0);
+  float filled = smoothstep(0.02, 0.25, distance(c, paper));
+  c = mix(c, paper, filled * u_grain * (0.3 * grain + 0.25 * smoothstep(0.45, 0.75, baren)));
+  // The key block: lines that swell and taper like those of a brush.
+  if (u_line > 0.01) {
+    float swell = noise(p / 34.0 + 5.0);
+    vec2 loose = (vec2(noise(p / 15.0), noise(p / 15.0 + 9.0)) - 0.5) * 1.2;
+    float edge = inkLine(p + loose, u_line * mix(0.4, 1.15, swell), 3.0);
+    float line = smoothstep(0.05, 0.085, edge);
+    c = mix(c, vec3(0.06, 0.09, 0.17), line * (0.96 - 0.12 * u_grain * grain));
+  }
+  // The paper is pressed into the block and keeps its fibers.
+  return c * (0.955 + 0.05 * noise(p * vec2(0.6, 0.15)) + 0.035 * noise(p * 0.9));
 }`;
 
 const filter = shaderFilter({
   name: "Ukiyo-e",
   description:
-    "A Japanese woodblock print: flat faded colors, a fine key line, wood grain and a graded sky",
+    "A Japanese woodblock print: flat old pigments, a brushed key line, wood grain and a graded sky",
   shader,
+  flow: true,
+  finish,
   optionTypes: {
     size: {
       type: RANGE,
       range: [2, 24],
       step: 1,
-      default: 9,
+      default: 8,
       label: "Simplify",
       desc: "Size of the smallest area of color in pixels",
     },
@@ -68,7 +81,7 @@ const filter = shaderFilter({
       type: RANGE,
       range: [2, 8],
       step: 1,
-      default: 4,
+      default: 5,
       label: "Tones",
       desc: "Steps of light and dark",
     },
@@ -84,7 +97,7 @@ const filter = shaderFilter({
       type: RANGE,
       range: [0, 1],
       step: 0.05,
-      default: 0.45,
+      default: 0.6,
       label: "Graded sky",
       desc: "How dark the color fades in from the top",
     },

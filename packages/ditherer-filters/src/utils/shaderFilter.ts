@@ -13,8 +13,11 @@ type ShaderFilter = {
   optionTypes: ShaderOptions;
   /** GLSL with `vec3 shade(vec2 p)`, where p is in pixels from the top left. */
   shader: string;
-  /** Finds the direction of the shapes first, for `flowAt` and `heading`. */
-  flow?: boolean;
+  /**
+   * Finds the direction of the shapes first, for `flowAt` and `heading`. Or GLSL with a `main` of
+   * its own, drawn into a picture that `shade` reads from `u_flow`.
+   */
+  flow?: boolean | string;
   /**
    * GLSL with `vec3 finish(vec2 p)`, drawn after `shade`. It reads what that painted with
    * `painted(p)`, whose alpha is what `shade` put in `high`, such as the thickness of paint.
@@ -33,7 +36,20 @@ const float PI = 3.14159265;
 float seen = -1.0;
 float lum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 vec4 raw(vec2 p) { vec2 uv = clamp(p / u_res, 0.0, 1.0); return texture(u_source, vec2(uv.x, 1.0 - uv.y)); }
-vec3 src(vec2 p) { return raw(p).rgb; }
+/** The color of the picture. Where that is cut out, the nearest there is, or its edge would look black. */
+vec3 src(vec2 p) {
+  vec4 c = raw(p);
+  if (c.a > 0.5) return c.rgb;
+  for (float r = 4.0; r < 40.0; r *= 2.5) {
+    vec4 sum = vec4(0.0);
+    for (int i = 0; i < 8; i++) {
+      vec4 n = raw(p + vec2(cos(float(i) * 0.7854), sin(float(i) * 0.7854)) * r);
+      sum += vec4(n.rgb, 1.0) * step(0.5, n.a);
+    }
+    if (sum.a > 0.0) return sum.rgb / sum.a;
+  }
+  return c.rgb;
+}
 /** The average of a square around a point. */
 vec3 area(vec2 p, float size) {
   vec3 sum = vec3(0.0);
@@ -127,7 +143,9 @@ void main() {
   vec3 c = shade(p);
   fragColor = vec4(clamp(c, 0.0, 1.0), ${finish ? "clamp(high, 0.0, 1.0)" : "seen < 0.0 ? raw(p).a : seen"});
 }`;
-  const flowShader = flow ? `${head.replace(FLOW_HELPERS, "")}${FLOW_MAIN}` : undefined;
+  const flowShader = flow
+    ? `${head.replace(FLOW_HELPERS, "")}${flow === true ? FLOW_MAIN : flow}`
+    : undefined;
   const finishShader =
     finish &&
     `${head}
@@ -153,8 +171,9 @@ void main() {
       key: name,
       fragmentShader,
       flowShader,
+      flowInFull: typeof flow === "string",
       finishShader,
-      smooth: flow || !!finish,
+      smooth: !!flow || !!finish,
       uniformNames: ["u_time", ...uniforms.map(([key]) => `u_${key}`)],
       setUniforms: (gl, at) => {
         gl.uniform1f(at.u_time ?? null, (options._frameIndex ?? 0) * 0.04 * (options.speed ?? 0));
@@ -162,7 +181,11 @@ void main() {
           const value: unknown = options[key];
           const place = at[`u_${key}`] ?? null;
           if (definition.type === COLOR) {
-            const [r, g, b] = value as number[];
+            const [r, g, b] = (
+              Array.isArray(value) && value.slice(0, 3).every(Number.isFinite) && value.length > 2
+                ? value
+                : definition.default
+            ) as number[];
             gl.uniform3f(place, r / 255, g / 255, b / 255);
           } else if (definition.type === ENUM) {
             const choices = (definition as { options: EnumOption[] }).options;
@@ -174,7 +197,9 @@ void main() {
               ),
             );
           } else {
-            gl.uniform1f(place, Number(value));
+            // Saved links may hold anything.
+            const number = value === null || value === "" ? NaN : Number(value);
+            gl.uniform1f(place, Number.isFinite(number) ? number : Number(definition.default));
           }
         }
       },

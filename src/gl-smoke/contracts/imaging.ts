@@ -15,122 +15,59 @@ import type { FilterLike } from "../types";
 // stay in memory, so that only the filter can cause a difference.
 const CPU_BACKED: CanvasRenderingContext2DSettings = { willReadFrequently: true };
 
-export const runStainedGlassColorModes = (): { ok: true } | { ok: false; reason: string } => {
-  const filter = filterIndex["Stained Glass"];
-  if (!filter) return { ok: false, reason: "Stained glass not in registry" };
-  const width = 48;
-  const height = 32;
+export const runStainedGlassWindow = (): { ok: true } | { ok: false; reason: string } => {
+  const filter = filterIndex["Stained Glass"] as FilterLike;
+  const width = 96;
+  const height = 64;
   const source = document.createElement("canvas");
   source.width = width;
   source.height = height;
   const context = source.getContext("2d", { willReadFrequently: true });
   if (!context) return { ok: false, reason: "Stained glass fixture has no 2d context" };
   const image = context.createImageData(width, height);
-  const swatches = [
-    [240, 20, 20],
-    [240, 20, 20],
-    [240, 20, 20],
-    [240, 20, 20],
-    [20, 20, 240],
-    [20, 20, 240],
-    [20, 20, 240],
-    [20, 240, 20],
-    [20, 240, 20],
-    [20, 240, 20],
-  ];
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const offset = (y * width + x) * 4;
-      const swatch = swatches[(x + y * 3) % swatches.length];
-      image.data[offset] = swatch[0];
-      image.data[offset + 1] = swatch[1];
-      image.data[offset + 2] = swatch[2];
-      image.data[offset + 3] = (x * 37 + y * 19) & 255;
+      image.data.set(x < width / 2 ? [230, 40, 30] : [30, 60, 220], offset);
+      image.data[offset + 3] = y < 8 ? 0 : 255;
     }
   }
   context.putImageData(image, 0, 0);
-
-  for (const webgl of [false, true]) {
-    const signatures = new Set<string>();
-    for (const colorMode of ["AVERAGE", "MEDIAN", "DOMINANT"]) {
-      const output = filter.func(source, {
+  const plain = { ...nearest, options: { ...nearest.options, levels: 256 } };
+  const render = (options: Record<string, unknown>) =>
+    canvasPixels(
+      filter.func(source, {
         ...(filter.defaults ?? {}),
-        cellSize: 24,
-        irregularity: 0.35,
-        leadingWidth: 2,
-        colorMode,
-        palette: { ...nearest, options: { ...nearest.options, levels: 256 } },
-        _webglAcceleration: webgl,
-      }) as HTMLCanvasElement;
-      const pixels = output
-        .getContext("2d", { willReadFrequently: true })
-        ?.getImageData(0, 0, width, height).data;
-      if (!pixels)
-        return { ok: false, reason: `Stained glass ${webgl ? "GL" : "CPU"} readback failed` };
-      let signature = 2166136261;
-      for (let offset = 0; offset < pixels.length; offset += 4) {
-        if (pixels[offset + 3] !== image.data[offset + 3]) {
-          return {
-            ok: false,
-            reason: `Stained glass ${webgl ? "GL" : "CPU"} changed source alpha in ${colorMode}`,
-          };
-        }
-        signature ^= pixels[offset];
-        signature = Math.imul(signature, 16777619);
-        signature ^= pixels[offset + 1];
-        signature = Math.imul(signature, 16777619);
-        signature ^= pixels[offset + 2];
-        signature = Math.imul(signature, 16777619);
-      }
-      signatures.add(String(signature >>> 0));
-    }
-    if (signatures.size !== 3) {
-      return {
-        ok: false,
-        reason: `Stained glass ${webgl ? "GL" : "CPU"} color modes are not all live`,
-      };
-    }
-
-    const customPalette = {
-      name: "contract-bright-panes",
-      options: {},
-      getColor: (pixel: number[]) => [230, 210, 190, pixel[3]],
-    };
-    const customOutput = filter.func(source, {
-      ...(filter.defaults ?? {}),
-      cellSize: 24,
-      irregularity: 0.35,
-      leadingWidth: 3,
-      leadingColor: [5, 7, 9],
-      colorMode: "AVERAGE",
-      palette: customPalette,
-      _webglAcceleration: webgl,
-    }) as HTMLCanvasElement;
-    const customPixels = customOutput
-      .getContext("2d", { willReadFrequently: true })
-      ?.getImageData(0, 0, width, height).data;
-    if (!customPixels)
-      return {
-        ok: false,
-        reason: `Stained glass ${webgl ? "GL" : "CPU"} custom-palette readback failed`,
-      };
-    let darkLeadingPixels = 0;
-    for (let offset = 0; offset < customPixels.length; offset += 4) {
-      if (
-        customPixels[offset] < 40 &&
-        customPixels[offset + 1] < 40 &&
-        customPixels[offset + 2] < 40
-      ) {
-        darkLeadingPixels++;
-      }
-    }
-    if (darkLeadingPixels < width) {
-      return {
-        ok: false,
-        reason: `Stained glass ${webgl ? "GL" : "CPU"} custom palette recolored its lead network`,
-      };
-    }
+        ...runtimeOptions(),
+        palette: plain,
+        ...options,
+      }) as HTMLCanvasElement,
+    );
+  const window = render({ cellSize: 16 });
+  if (!window) return { ok: false, reason: "Stained glass readback failed" };
+  let lead = 0;
+  let red = 0;
+  let blue = 0;
+  for (let offset = 0; offset < window.length; offset += 4) {
+    if (window[offset + 3] !== image.data[offset + 3])
+      return { ok: false, reason: `Stained glass changed alpha at ${offset / 4}` };
+    if (window[offset + 3] === 0) continue;
+    if (Math.max(window[offset], window[offset + 1], window[offset + 2]) < 70) lead++;
+    const isLeft = (offset / 4) % width < width / 2 - 8;
+    const isRight = (offset / 4) % width > width / 2 + 8;
+    if (isLeft && window[offset] > window[offset + 2] + 60) red++;
+    if (isRight && window[offset + 2] > window[offset] + 60) blue++;
   }
+  if (lead < width || red < 500 || blue < 500)
+    return { ok: false, reason: `Stained glass: lead=${lead}, red=${red}, blue=${blue}` };
+  // The smallest panes, whose list must still fit, may not leave holes or black.
+  const small = render({ cellSize: 5, leadingWidth: 1 });
+  const total = window.length / 4;
+  let dark = 0;
+  for (let offset = 0; small && offset < small.length; offset += 4)
+    if (small[offset + 3] && Math.max(small[offset], small[offset + 2]) < 70) dark++;
+  if (!small || dark > total * 0.6)
+    return { ok: false, reason: `Stained glass has ${dark} dark pixels with small panes` };
   return { ok: true };
 };
 
@@ -1184,7 +1121,7 @@ export const runPainterlyStylizerContracts = (): { ok: true } | { ok: false; rea
   context.putImageData(image, 0, 0);
 
   for (const [name, filter, backends] of [
-    ["Pencil sketch", pencil, [false, true]],
+    ["Pencil sketch", pencil, [true]],
     ["Mosaic tile", mosaic, [false, true]],
     ["Oil painting", oil, [true]],
   ] as const) {
@@ -1218,10 +1155,7 @@ export const runPainterlyStylizerContracts = (): { ok: true } | { ok: false; rea
   }
 
   const opaque = makeGradientCanvas(48, 40);
-  for (const [name, filter] of [
-    ["Pencil sketch", pencil],
-    ["Mosaic tile", mosaic],
-  ] as const) {
+  for (const [name, filter] of [["Mosaic tile", mosaic]] as const) {
     const base = { ...(filter.defaults ?? {}), ...runtimeOptions(), palette: identityPalette };
     const cpu = canvasPixels(
       filter.func(opaque, { ...base, _webglAcceleration: false }) as HTMLCanvasElement,
@@ -1263,7 +1197,6 @@ export const runPainterlyStylizerContracts = (): { ok: true } | { ok: false; rea
   }
   hiddenContext.putImageData(hiddenImage, 0, 0);
   for (const [name, filter, webgl] of [
-    ["Pencil sketch CPU", pencil, false],
     ["Pencil sketch GL", pencil, true],
     ["Mosaic tile CPU", mosaic, false],
     ["Mosaic tile GL", mosaic, true],
@@ -1290,75 +1223,27 @@ export const runPainterlyStylizerContracts = (): { ok: true } | { ok: false; rea
     }
   }
 
-  const densitySource = makeSolidCanvas(64, 64, 128);
-  const transitionCount = (density: number, webgl: boolean): number => {
+  // Darker places get more graphite, and an outline is drawn where nothing is shaded.
+  const drawn = (canvas: HTMLCanvasElement) => {
     const pixels = canvasPixels(
-      pencil.func(densitySource, {
+      pencil.func(canvas, {
         ...(pencil.defaults ?? {}),
         ...runtimeOptions(),
         palette: identityPalette,
-        strokeDensity: density,
-        _webglAcceleration: webgl,
       }) as HTMLCanvasElement,
     );
-    if (!pixels) return -1;
-    let transitions = 0;
-    for (let x = 1; x < densitySource.width; x += 1) {
-      const previous = (20 * densitySource.width + x - 1) * 4;
-      const current = (20 * densitySource.width + x) * 4;
-      if (pixels[previous] < 213 !== pixels[current] < 213) transitions += 1;
-    }
-    return transitions;
+    return pixels ? meanChannel(pixels, 0) : -1;
   };
-  for (const webgl of [false, true]) {
-    const transitions = Array.from({ length: 10 }, (_, index) => transitionCount(index + 1, webgl));
-    if (
-      transitions.some((count, index) => count < 0 || (index > 0 && count < transitions[index - 1]))
-    ) {
-      return {
-        ok: false,
-        reason: `Pencil ${webgl ? "GL" : "CPU"} density is not monotonic: ${transitions.join(",")}`,
-      };
-    }
-  }
-
-  const edgeFlow = document.createElement("canvas");
-  edgeFlow.width = 64;
-  edgeFlow.height = 64;
-  const edgeFlowContext = edgeFlow.getContext("2d");
-  if (!edgeFlowContext) return { ok: false, reason: "Pencil edge-flow fixture has no 2d context" };
-  edgeFlowContext.fillStyle = "rgb(40,40,40)";
-  edgeFlowContext.fillRect(0, 0, 32, 64);
-  edgeFlowContext.fillStyle = "rgb(210,210,210)";
-  edgeFlowContext.fillRect(32, 0, 32, 64);
-  const edgeFlowPixels = canvasPixels(
-    pencil.func(edgeFlow, {
-      ...(pencil.defaults ?? {}),
-      ...runtimeOptions(),
-      palette: identityPalette,
-      strokeDensity: 6,
-      _webglAcceleration: true,
-    }) as HTMLCanvasElement,
-  );
-  if (!edgeFlowPixels) return { ok: false, reason: "Pencil edge-flow readback failed" };
-  let tangentDelta = 0;
-  let normalDelta = 0;
-  for (let y = 1; y < 64; y += 1) {
-    const previous = ((y - 1) * 64 + 31) * 4;
-    const current = (y * 64 + 31) * 4;
-    tangentDelta += Math.abs(edgeFlowPixels[current] - edgeFlowPixels[previous]);
-  }
-  for (let x = 28; x < 35; x += 1) {
-    const left = (32 * 64 + x) * 4;
-    const right = left + 4;
-    normalDelta += Math.abs(edgeFlowPixels[right] - edgeFlowPixels[left]);
-  }
-  if (tangentDelta > normalDelta * 0.25) {
-    return {
-      ok: false,
-      reason: `Pencil strokes cross edge flow: tangent=${tangentDelta}, normal=${normalDelta}`,
-    };
-  }
+  const tones = [255, 190, 125, 60, 0].map((level) => drawn(makeSolidCanvas(96, 96, level)));
+  if (tones.some((tone, index) => tone < 0 || (index > 0 && tone >= tones[index - 1])))
+    return { ok: false, reason: `Pencil tones do not darken: ${tones.join(",")}` };
+  const outlined = makeSolidCanvas(96, 96, 255);
+  const outlinedContext = outlined.getContext("2d");
+  if (!outlinedContext) return { ok: false, reason: "Pencil outline fixture has no 2d context" };
+  outlinedContext.fillStyle = "rgb(205,205,205)";
+  outlinedContext.fillRect(24, 24, 48, 48);
+  if (drawn(outlined) > tones[0] - 0.005)
+    return { ok: false, reason: "Pencil sketch draws no outline" };
 
   const tileFixture = makeSolidCanvas(4, 4, 0);
   const tileContext = tileFixture.getContext("2d");

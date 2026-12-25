@@ -28,6 +28,8 @@ type SinglePassOptions = {
   smooth?: boolean;
   /** Drawn first, a third of the size, and handed to the others as `u_flow`. */
   flowShader?: string | undefined;
+  /** Draws that one in full size, for a shader that keeps a table in it. */
+  flowInFull?: boolean;
   /** Drawn over the result of `fragmentShader`, which it gets as `u_painted`. */
   finishShader?: string | undefined;
 };
@@ -41,6 +43,7 @@ const programs = new Map<string, Program>();
  */
 export const renderGLSinglePass = ({
   flowShader,
+  flowInFull = false,
   finishShader,
   source,
   width,
@@ -84,7 +87,9 @@ export const renderGLSinglePass = ({
     return texture;
   };
   const flow = flowShader
-    ? target("flow", Math.max(1, Math.ceil(width / 3)), Math.max(1, Math.ceil(height / 3)))
+    ? flowInFull
+      ? target("flow", Math.max(16, width), Math.max(8, height))
+      : target("flow", Math.max(1, Math.ceil(width / 3)), Math.max(1, Math.ceil(height / 3)))
     : null;
   const painted = finishShader ? target("painted", width, height) : null;
   const draw = (program: Program, into: typeof flow, inputs: Record<string, typeof flow>) =>

@@ -1,303 +1,127 @@
-import { RANGE, COLOR, PALETTE } from "../constants/controlTypes";
-import { nearest } from "../palettes/index";
-import { formLuma, PRINTMAKING_TONE_GLSL } from "./printmakingToneContracts";
-import { cloneCanvas, getBufferIndex, logFilterBackend, logFilterWasmStatus } from "../utils/index";
+import { COLOR, RANGE } from "../constants/controlTypes";
+import { shaderFilter } from "../utils/shaderFilter";
 import { defineFilter } from "./types";
-import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
-import {
-  drawPass,
-  ensureTexture,
-  getGLCtx,
-  getQuadVAO,
-  glAvailable,
-  linkProgram,
-  readoutToCanvas,
-  resizeGLCanvas,
-  uploadSourceTexture,
-  type Program,
-} from "../gl/index";
 
-export const optionTypes = {
-  strokeDensity: {
-    type: RANGE,
-    range: [1, 10],
-    step: 1,
-    default: 4,
-    desc: "Hatching line density — higher values draw more closely spaced strokes",
-  },
-  contrast: {
-    type: RANGE,
-    range: [0.5, 3],
-    step: 0.1,
-    default: 1.5,
-    desc: "Contrast boost for pencil strokes",
-  },
-  pencilColor: { type: COLOR, default: [30, 25, 20], desc: "Pencil graphite color" },
-  paperColor: { type: COLOR, default: [250, 245, 235], desc: "Background paper color" },
-  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
-};
-
-export const defaults = {
-  strokeDensity: optionTypes.strokeDensity.default,
-  contrast: optionTypes.contrast.default,
-  pencilColor: optionTypes.pencilColor.default,
-  paperColor: optionTypes.paperColor.default,
-  palette: { ...optionTypes.palette.default, options: { levels: 256 } },
-};
-
-// How far the strokes bend between black and white, in stroke spacings.
-const FOLLOW = 2.5;
-
-// Diagonal strokes that bend around the form, with Sobel contours. Single pass.
-const PS_FS = `#version 300 es
-precision highp float;
-in vec2 v_uv;
-out vec4 fragColor;
-
-uniform sampler2D u_source;
-uniform vec2  u_res;
-uniform float u_strokeSpacing;
-uniform float u_contrast;
-uniform vec3  u_pencilColor;  // 0..1
-uniform vec3  u_paperColor;   // 0..1
-
-${PRINTMAKING_TONE_GLSL}
-
-float lum(vec3 c) { return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; }
-
-vec4 samplePx(float sx, float sy) {
-  float cx = clamp(floor(sx), 0.0, u_res.x - 1.0);
-  float cy = clamp(floor(sy), 0.0, u_res.y - 1.0);
-  vec2 uv = vec2((cx + 0.5) / u_res.x, 1.0 - (cy + 0.5) / u_res.y);
-  return texture(u_source, uv);
+const shader = `
+/** How dark the drawing should be here, from 0 for bare paper to 1. */
+float shadeAt(vec2 p, float r) {
+  float l = lum(src(p)) * 2.0;
+  for (int i = 0; i < 6; i++) l += lum(src(p + vec2(cos(float(i) * 1.0472), sin(float(i) * 1.0472)) * r));
+  float d = clamp(1.0 - l / 8.0, 0.0, 1.0);
+  return clamp(0.4 + (d - 0.48) * (0.45 + 0.5 * u_contrast), 0.0, 1.0);
 }
-
-float edgeSignal(vec4 sampleValue) {
-  return sampleValue.a * (0.25 + 0.75 * lum(sampleValue.rgb));
+/**
+ * Shading as a hand does it: patches of quick lines, each patch from one position of the wrist.
+ * Lines sway, end where they like, and are pressed harder where it is dark.
+ */
+float hatch(vec2 p, float gap, float size, float seed, float lean, float from, float to, float dark) {
+  float press = smoothstep(from, to, dark);
+  if (press <= 0.0) return 0.0;
+  vec2 base = floor(p / size);
+  float bare = 1.0;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec2 id = base + vec2(x, y), j = hash2(id + seed);
+    vec2 middle = (id + 0.2 + 0.6 * j) * size;
+    float own = hash(id + seed + 5.0), angle = -0.85 + lean + (own - 0.5) * 0.55;
+    // Lines lean towards the shape, as far as it is clear there.
+    vec4 shape = flowAt(middle);
+    vec2 along = (shape.rg * 2.0 - 1.0) * shape.b * 2.2 * u_follow, usual = vec2(cos(2.0 * angle), sin(2.0 * angle));
+    float way = heading(middle);
+    vec2 both = usual + vec2(cos(2.0 * way), sin(2.0 * way)) * length(along);
+    angle = 0.5 * atan(both.y, both.x);
+    vec2 q = turn(-angle) * (p - middle);
+    q.y += q.x * q.x / size * (j.y - 0.5) * 0.5 + (noise(vec2(q.x / (gap * 11.0) + own * 50.0, q.y / (gap * 6.0))) - 0.5) * gap * 1.5;
+    float row = floor(q.y / gap), r1 = hash(vec2(row, own * 91.0)), r2 = hash(vec2(row + 40.0, own * 57.0));
+    float reach = size * (0.55 + 0.35 * r1), at = q.x - (r2 - 0.5) * size * 0.3;
+    float ends = smoothstep(reach, reach * 0.55, abs(at)) * smoothstep(size * 0.75, size * 0.55, abs(q.y));
+    if (ends <= 0.0) continue;
+    float off = abs(fract(q.y / gap) - 0.5 + (r2 - 0.5) * 0.4) * gap;
+    float width = mix(0.35, gap * 0.36, press) * (0.75 + 0.5 * r1);
+    float weight = (0.35 + 0.65 * press) * (0.65 + 0.35 * r2) * (0.8 + 0.4 * noise(vec2(at / 9.0, row)));
+    bare *= 1.0 - clamp(width - off + 0.5, 0.0, 1.0) * ends * weight;
+  }
+  return 1.0 - bare;
 }
-
-void main() {
-  vec2 px = v_uv * u_res;
-  float x = floor(px.x);
-  float y = u_res.y - 1.0 - floor(px.y);
-
-  // Normalised luminance at the centre pixel.
-  vec4 source = samplePx(x, y);
-  float l = source.a > (0.5 / 255.0) ? lum(source.rgb) : 1.0;
-
-  // Sobel on normalised luminance.
-  float a = edgeSignal(samplePx(x - 1.0, y - 1.0));
-  float b = edgeSignal(samplePx(x,       y - 1.0));
-  float c = edgeSignal(samplePx(x + 1.0, y - 1.0));
-  float d = edgeSignal(samplePx(x - 1.0, y      ));
-  float f = edgeSignal(samplePx(x + 1.0, y      ));
-  float g = edgeSignal(samplePx(x - 1.0, y + 1.0));
-  float h = edgeSignal(samplePx(x,       y + 1.0));
-  float iv = edgeSignal(samplePx(x + 1.0, y + 1.0));
-  float gx = (c + 2.0 * f + iv) - (a + 2.0 * d + g);
-  float gy = (g + 2.0 * h + iv) - (a + 2.0 * b + c);
-  float rawMag = sqrt(gx * gx + gy * gy);
-  float mag = rawMag * 255.0;
-
-  float darkness = clamp((1.0 - l) * u_contrast, 0.0, 1.0);
-
-  float edgeFactor = clamp(mag / 100.0, 0.0, 1.0);
-  float bend = pm_formLuma(u_source, u_res, vec2(x, y), u_strokeSpacing) * ${FOLLOW.toFixed(1)};
-  float proj = (x + y) * 0.70710678 / u_strokeSpacing + bend;
-  // Hatching, which joins into a line along a contour.
-  float lineCoverage = max(0.5 + 0.5 * cos(6.2831853 * proj), edgeFactor);
-
-  // Darker parts are gone over again across the first strokes.
-  float across = 0.5 + 0.5 * cos(6.2831853 * ((x * 0.94 - y * 0.34) / (u_strokeSpacing * 1.3) + bend * 0.5));
-  float again = clamp((darkness - 0.55) / 0.45, 0.0, 1.0);
-  float strokeIntensity = darkness * mix(0.15, 0.55 + edgeFactor * 0.45, lineCoverage);
-  strokeIntensity += (1.0 - strokeIntensity) * again * (0.28 + 0.3 * across);
-
-  vec3 rgb = mix(u_paperColor, u_pencilColor, strokeIntensity);
-  fragColor = vec4(clamp(rgb, 0.0, 1.0), source.a);
+/** A contour drawn with a loose hand. */
+float contour(vec2 p, float seed, float loose) {
+  p += (vec2(fbm(p / 38.0 + seed), fbm(p / 38.0 + seed + 31.0)) - 0.5) * loose;
+  float near = 0.0, wide = 0.0;
+  for (int i = 0; i < 12; i++) {
+    float a = float(i) * 0.5236;
+    vec2 d = vec2(cos(a), sin(a));
+    wide += lum(src(p + d * ((i & 1) == 0 ? 5.0 : 3.0)));
+    if ((i & 1) == 0) near += lum(src(p + d));
+  }
+  float edge = wide / 12.0 - near / 6.0;
+  float pressure = 0.45 + 0.9 * noise(p / 27.0 + seed);
+  return smoothstep(0.012, 0.085, edge) * clamp(pressure, 0.0, 1.0);
 }
-`;
+vec3 shade(vec2 p) {
+  float gap = 2.0 + 10.0 / (u_strokeDensity + 1.0), size = gap * 11.0;
+  float dark = shadeAt(p, gap);
+  // Graphite rubbed into the paper, then three goes of lines, each across the last.
+  float bare = 1.0 - 0.3 * smoothstep(0.2, 1.0, dark);
+  bare *= 1.0 - 0.5 * hatch(p, gap, size, 1.0, 0.0, 0.12, 0.8, dark);
+  bare *= 1.0 - 0.55 * hatch(p, gap * 0.9, size * 0.85, 20.0, 0.45, 0.42, 0.95, dark);
+  bare *= 1.0 - 0.62 * hatch(p, gap * 0.8, size * 0.7, 45.0, -0.6, 0.66, 1.05, dark);
+  bare *= 1.0 - u_outline * 0.85 * contour(p, 3.0, 3.0);
+  bare *= 1.0 - u_outline * 0.45 * contour(p, 60.0, 9.0);
+  float ink = 1.0 - bare;
+  // It catches on the raised parts of the paper, and fills the hollows only where pressed.
+  float tooth = noise(p * 0.8) * 0.55 + noise(p * 1.9 + 9.0) * 0.45;
+  ink = clamp(ink * (1.0 + 0.45 * u_grain) - u_grain * 0.9 * tooth * (1.0 - 0.75 * ink * ink) * smoothstep(0.0, 0.25, ink), 0.0, 1.0);
+  vec3 paper = u_paperColor * (1.0 - 0.05 * u_grain * (fbm(p / 3.0) - 0.3));
+  return mix(paper, u_pencilColor, ink * 0.94);
+}`;
 
-type Cache = { ps: Program };
-let _cache: Cache | null = null;
-const initCache = (gl: WebGL2RenderingContext): Cache => {
-  if (_cache) return _cache;
-  _cache = {
-    ps: linkProgram(gl, PS_FS, [
-      "u_source",
-      "u_res",
-      "u_strokeSpacing",
-      "u_contrast",
-      "u_pencilColor",
-      "u_paperColor",
-    ] as const),
-  };
-  return _cache;
-};
-
-const finite = (value: unknown, fallback: number, min: number, max: number) => {
-  const parsed = typeof value === "number" ? value : Number.NaN;
-  return Math.max(min, Math.min(max, Number.isFinite(parsed) ? parsed : fallback));
-};
-
-const validColor = (value: unknown, fallback: number[]): number[] =>
-  Array.isArray(value) &&
-  value.length >= 3 &&
-  value.slice(0, 3).every((channel) => typeof channel === "number" && Number.isFinite(channel))
-    ? value.slice(0, 3).map((channel) => Math.max(0, Math.min(255, channel as number)))
-    : fallback;
-
-const pencilSketch = (
-  input: any,
-  options: Partial<typeof defaults> & { _webglAcceleration?: boolean } = defaults,
-) => {
-  const strokeDensity = finite(options.strokeDensity, defaults.strokeDensity, 1, 10);
-  // This maps the complete saved-state range to 1/8..1/2 cycles per pixel,
-  // preserving the old default spacing while staying at or below Nyquist.
-  const strokeSpacing = 24 / (strokeDensity + 2);
-  const contrast = finite(options.contrast, defaults.contrast, 0.5, 3);
-  const pencilColor = validColor(options.pencilColor, defaults.pencilColor);
-  const paperColor = validColor(options.paperColor, defaults.paperColor);
-  const palette = options.palette ?? defaults.palette;
-  const W = input.width,
-    H = input.height;
-
-  if (glAvailable() && (options as { _webglAcceleration?: boolean })._webglAcceleration !== false) {
-    const ctx = getGLCtx();
-    if (ctx) {
-      const { gl, canvas } = ctx;
-      const cache = initCache(gl);
-      const vao = getQuadVAO(gl);
-      resizeGLCanvas(canvas, W, H);
-      const sourceTex = ensureTexture(gl, "pencilSketch:source", W, H);
-      uploadSourceTexture(gl, sourceTex, input);
-
-      drawPass(
-        gl,
-        null,
-        W,
-        H,
-        cache.ps,
-        () => {
-          gl.activeTexture(gl.TEXTURE0);
-          gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
-          gl.uniform1i(cache.ps.uniforms.u_source, 0);
-          gl.uniform2f(cache.ps.uniforms.u_res, W, H);
-          gl.uniform1f(cache.ps.uniforms.u_strokeSpacing, strokeSpacing);
-          gl.uniform1f(cache.ps.uniforms.u_contrast, contrast);
-          gl.uniform3f(
-            cache.ps.uniforms.u_pencilColor,
-            pencilColor[0] / 255,
-            pencilColor[1] / 255,
-            pencilColor[2] / 255,
-          );
-          gl.uniform3f(
-            cache.ps.uniforms.u_paperColor,
-            paperColor[0] / 255,
-            paperColor[1] / 255,
-            paperColor[2] / 255,
-          );
-        },
-        vao,
-      );
-
-      const rendered = readoutToCanvas(canvas, W, H);
-      if (rendered) {
-        const identity = paletteIsIdentity(palette);
-        const out = identity ? rendered : applyPalettePassToCanvas(rendered, W, H, palette);
-        if (out) {
-          logFilterBackend(
-            "Pencil Sketch",
-            "WebGL2",
-            `density=${strokeDensity}${identity ? "" : "+palettePass"}`,
-          );
-          return out;
-        }
-      }
-    }
-  }
-
-  logFilterWasmStatus("Pencil Sketch", false, "fallback JS");
-  const output = cloneCanvas(input, false);
-  const inputCtx = input.getContext("2d");
-  const outputCtx = output.getContext("2d");
-  if (!inputCtx || !outputCtx) return input;
-
-  const buf = inputCtx.getImageData(0, 0, W, H).data;
-  const outBuf = new Uint8ClampedArray(buf.length);
-
-  const tone = new Float32Array(W * H);
-  const signal = new Float32Array(W * H);
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      const i = getBufferIndex(x, y, W);
-      const pixel = y * W + x;
-      const alpha = buf[i + 3] / 255;
-      const luminance = (0.2126 * buf[i] + 0.7152 * buf[i + 1] + 0.0722 * buf[i + 2]) / 255;
-      tone[pixel] = alpha > 0.5 / 255 ? luminance : 1;
-      signal[pixel] = alpha * (0.25 + 0.75 * luminance) * 255;
-    }
-  }
-
-  const lumaAt = (x: number, y: number) => {
-    const i = getBufferIndex(Math.max(0, Math.min(W - 1, x)), Math.max(0, Math.min(H - 1, y)), W);
-    return (0.2126 * buf[i] + 0.7152 * buf[i + 1] + 0.0722 * buf[i + 2]) / 255;
-  };
-  const sampleSignal = (x: number, y: number) =>
-    signal[Math.max(0, Math.min(H - 1, y)) * W + Math.max(0, Math.min(W - 1, x))];
-
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      const i = getBufferIndex(x, y, W);
-      const pixel = y * W + x;
-      const l = tone[pixel];
-      const a = sampleSignal(x - 1, y - 1);
-      const top = sampleSignal(x, y - 1);
-      const topRight = sampleSignal(x + 1, y - 1);
-      const left = sampleSignal(x - 1, y);
-      const right = sampleSignal(x + 1, y);
-      const bottomLeft = sampleSignal(x - 1, y + 1);
-      const bottom = sampleSignal(x, y + 1);
-      const bottomRight = sampleSignal(x + 1, y + 1);
-      const gx = topRight + 2 * right + bottomRight - a - 2 * left - bottomLeft;
-      const gy = bottomLeft + 2 * bottom + bottomRight - a - 2 * top - topRight;
-      const edge = Math.hypot(gx, gy);
-
-      let darkness = (1 - l) * contrast;
-      darkness = Math.max(0, Math.min(1, darkness));
-
-      const edgeFactor = Math.min(1, edge / 100);
-      const bend = formLuma(lumaAt, x, y, strokeSpacing) * FOLLOW;
-      const proj = ((x + y) * Math.SQRT1_2) / strokeSpacing + bend;
-      const lineCoverage = Math.max(0.5 + 0.5 * Math.cos(2 * Math.PI * proj), edgeFactor);
-
-      const across =
-        0.5 +
-        0.5 * Math.cos(2 * Math.PI * ((x * 0.94 - y * 0.34) / (strokeSpacing * 1.3) + bend * 0.5));
-      const again = Math.max(0, Math.min(1, (darkness - 0.55) / 0.45));
-      let strokeIntensity = darkness * (0.15 + (0.4 + edgeFactor * 0.45) * lineCoverage);
-      strokeIntensity += (1 - strokeIntensity) * again * (0.28 + 0.3 * across);
-
-      const r = Math.round(paperColor[0] + (pencilColor[0] - paperColor[0]) * strokeIntensity);
-      const g = Math.round(paperColor[1] + (pencilColor[1] - paperColor[1]) * strokeIntensity);
-      const b = Math.round(paperColor[2] + (pencilColor[2] - paperColor[2]) * strokeIntensity);
-
-      outBuf[i] = r;
-      outBuf[i + 1] = g;
-      outBuf[i + 2] = b;
-      outBuf[i + 3] = buf[i + 3];
-    }
-  }
-
-  outputCtx.putImageData(new ImageData(outBuf, W, H), 0, 0);
-  if (paletteIsIdentity(palette)) return output;
-  return applyPalettePassToCanvas(output, W, H, palette) ?? output;
-};
-
-export default defineFilter({
+const filter = shaderFilter({
   name: "Pencil Sketch",
-  func: pencilSketch,
-  optionTypes,
-  options: defaults,
-  defaults,
+  description: "A drawing in pencil: loose outlines, and lines that cross where it is dark",
+  shader,
+  flow: true,
+  optionTypes: {
+    strokeDensity: {
+      type: RANGE,
+      range: [1, 10],
+      step: 1,
+      default: 4,
+      label: "Line density",
+      desc: "How close together the lines are",
+    },
+    contrast: {
+      type: RANGE,
+      range: [0.5, 3],
+      step: 0.1,
+      default: 1.5,
+      desc: "How much darker the shade gets than the light",
+    },
+    outline: {
+      type: RANGE,
+      range: [0, 1],
+      step: 0.05,
+      default: 0.8,
+      label: "Outlines",
+      desc: "How strongly the shapes are drawn around",
+    },
+    follow: {
+      type: RANGE,
+      range: [0, 1],
+      step: 0.05,
+      default: 0.5,
+      label: "Follow shapes",
+      desc: "How much the lines run along the shapes instead of all one way",
+    },
+    grain: {
+      type: RANGE,
+      range: [0, 1],
+      step: 0.05,
+      default: 0.6,
+      label: "Paper grain",
+      desc: "How rough the paper is",
+    },
+    pencilColor: { type: COLOR, default: [58, 57, 62], desc: "Color of the pencil" },
+    paperColor: { type: COLOR, default: [250, 248, 242], desc: "Color of the paper" },
+  },
 });
+
+export default defineFilter(filter);

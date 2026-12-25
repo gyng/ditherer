@@ -7,7 +7,6 @@ vi.mock("utils", async (importOriginal) => {
 
 import delaunay, { defaults as delaunayDefaults } from "filters/delaunay";
 import { buildMedianCutPalette } from "filters/medianCut";
-import { resolveStainedGlassCellColors } from "../../packages/ditherer-filters/src/utils/stainedGlassColor";
 import nearest from "palettes/nearest";
 
 type Pixel = readonly [number, number, number, number];
@@ -103,44 +102,6 @@ describe("Delaunay quality contracts", () => {
       expect(output[offset]).toBeGreaterThan(200);
       expect(output[offset + 2]).toBeLessThan(60);
     });
-  });
-});
-
-describe("Stained Glass color statistics", () => {
-  const visible: Pixel[] = [
-    ...Array.from({ length: 4 }, () => [240, 20, 20, 255] as const),
-    ...Array.from({ length: 3 }, () => [20, 20, 240, 255] as const),
-    ...Array.from({ length: 3 }, () => [20, 240, 20, 255] as const),
-  ];
-  const toBuffer = (pixels: readonly Pixel[]) => {
-    const out = new Uint8ClampedArray(pixels.length * 4);
-    pixels.forEach((pixel, index) => out.set(pixel, index * 4));
-    return out;
-  };
-
-  it("implements distinct average, weighted-median, and dominant-cluster modes", () => {
-    const ids = new Int32Array(visible.length);
-    const source = toBuffer(visible);
-    const average = Array.from(
-      resolveStainedGlassCellColors(ids, source, 1, "AVERAGE").slice(0, 3),
-    );
-    const median = Array.from(resolveStainedGlassCellColors(ids, source, 1, "MEDIAN").slice(0, 3));
-    const dominant = Array.from(
-      resolveStainedGlassCellColors(ids, source, 1, "DOMINANT").slice(0, 3),
-    );
-    expect(new Set([average.join(","), median.join(","), dominant.join(",")]).size).toBe(3);
-    expect(dominant).toEqual([240, 20, 20]);
-  });
-
-  it("does not let fully transparent outliers alter pane colors", () => {
-    const baselineIds = new Int32Array(visible.length);
-    const expanded = [...visible, ...Array.from({ length: 20 }, () => [255, 0, 255, 0] as const)];
-    const expandedIds = new Int32Array(expanded.length);
-    for (const mode of ["AVERAGE", "MEDIAN", "DOMINANT"] as const) {
-      expect(
-        Array.from(resolveStainedGlassCellColors(expandedIds, toBuffer(expanded), 1, mode)),
-      ).toEqual(Array.from(resolveStainedGlassCellColors(baselineIds, toBuffer(visible), 1, mode)));
-    }
   });
 });
 

@@ -1529,7 +1529,7 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   {
     name: "Travel Journal",
     desc: "Quick washes on a torn page",
-    filters: [f("Watercolor", { size: 6, water: 0.65, margin: 0.06 })],
+    filters: [f("Watercolor", { size: 6, water: 0.65 })],
     category: "Stylize",
   },
   {

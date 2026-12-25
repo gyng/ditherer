@@ -43,12 +43,6 @@ vec3 finish(vec2 p) {
   float bare = smoothstep(0.7, 0.86, lum(own.rgb) + (tooth - 0.5) * 0.12);
   ink *= thin * (1.0 - 0.32 * u_water) * (1.0 - bare) * (1.0 + rim * 1.5 * u_edge) * (1.0 + 0.5 * ring) * (1.0 - 0.3 * u_water * smoothstep(0.56, 0.7, bloom));
   ink *= 1.0 + (0.5 - tooth) * 1.1 * u_grain * smoothstep(0.05, 0.6, ink.r + ink.g + ink.b);
-  if (u_margin > 0.0) {
-    float m = u_margin * min(u_res.x, u_res.y);
-    vec2 d = min(p, u_res - p);
-    float side = min(d.x, d.y) - m + (fbm(p / (s * 4.0) + 50.0) - 0.5) * m * 1.4;
-    ink *= smoothstep(0.0, 1.5, side) * (1.0 + 0.6 * u_edge * smoothstep(s * 0.7, 0.0, side));
-  }
   return paper * (0.97 + 0.045 * tooth) * exp(-ink);
 }`;
 
@@ -94,14 +88,6 @@ const filter = shaderFilter({
       step: 0.05,
       default: 0.5,
       desc: "How far the washes stray from the shapes",
-    },
-    margin: {
-      type: RANGE,
-      range: [0, 0.15],
-      step: 0.01,
-      default: 0.04,
-      label: "Bare edge",
-      desc: "Width of the bare paper around the picture",
     },
   },
 });
