@@ -45,7 +45,7 @@ export const optionTypes = {
     type: RANGE,
     range: [0, 1.5],
     step: 0.05,
-    default: 0.5,
+    default: 1,
     desc: "Ink intensity of the brush strokes at strong edges",
   },
   inkColor: {

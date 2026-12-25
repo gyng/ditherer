@@ -11,7 +11,7 @@ const ANGLE_MODE = {
 };
 
 export const optionTypes = {
-  cellSize: { type: RANGE, range: [8, 48], step: 1, default: 16, desc: "Grid cell size in pixels" },
+  cellSize: { type: RANGE, range: [8, 48], step: 1, default: 8, desc: "Grid cell size in pixels" },
   angleMode: {
     type: ENUM,
     options: [
