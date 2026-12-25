@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { addButton, openApp, pickFilter, playback } from "./app";
+import { PHONE, addButton, openApp, pickFilter, playback, result } from "./app";
 
 test("a light is dragged over the picture, and moved with the arrow keys", async ({ page }) => {
   await openApp(page, "image:pepper.png");
@@ -8,8 +8,8 @@ test("a light is dragged over the picture, and moved with the arrow keys", async
   const across = page.getByRole("slider", { name: "Light across" });
   const down = page.getByRole("slider", { name: "Light down" });
   await expect(across).toBeVisible();
-  const result = page.getByRole("img", { name: "Result" });
-  const box = (await result.boundingBox())!;
+  const picture = result(page);
+  const box = (await picture.boundingBox())!;
   const light = page.getByRole("button", { name: "Light position", exact: true });
   await light.hover();
   await page.mouse.down();
@@ -49,7 +49,46 @@ test("dragging over a video keeps it playing, and sets keyframes where there are
   await expect(across).toHaveAttribute("aria-valuenow", "0.6");
   await expect(key).toHaveAttribute("aria-pressed", "true");
 
-  // A press on the dot is not one on the picture, which would play it.
-  await center.click();
+  // A press that does not move the dot is one on the picture.
   await expect(play).toBeVisible();
+  await center.click();
+  await expect(pause).toBeVisible();
+  await expect(across).toHaveAttribute("aria-valuenow", "0.6");
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: PHONE, hasTouch: true, isMobile: true });
+
+  test("a pinch that begins on a dot zooms and leaves the dot alone", async ({ page }) => {
+    await openApp(page, "image:pepper.png");
+    await addButton(page).click();
+    await pickFilter(page, "Swirl");
+    const box = (await page.getByRole("button", { name: "Center", exact: true }).boundingBox())!;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    const wide = async () => (await result(page).boundingBox())!.width;
+    const before = await wide();
+    const session = await page.context().newCDPSession(page);
+    const touch = (type: string, points: number[][]) =>
+      session.send("Input.dispatchTouchEvent", {
+        type: type as "touchStart",
+        touchPoints: points.map(([px, py], id) => ({ x: px, y: py, id })),
+      });
+    await touch("touchStart", [[x, y]]);
+    await touch("touchMove", [[x + 12, y]]);
+    await touch("touchStart", [
+      [x + 12, y],
+      [x + 60, y],
+    ]);
+    for (let by = 10; by <= 60; by += 10)
+      await touch("touchMove", [
+        [x + 12 - by, y],
+        [x + 60 + by, y],
+      ]);
+    await touch("touchEnd", []);
+    await expect.poll(wide).toBeGreaterThan(before * 1.3);
+    await expect(page.getByRole("slider", { name: "Center x" })).toHaveAttribute(
+      "aria-valuenow",
+      "0.5",
+    );
+  });
 });

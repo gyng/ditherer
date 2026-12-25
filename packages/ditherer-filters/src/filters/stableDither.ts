@@ -56,14 +56,14 @@ export const optionTypes = {
     range: [0, 1],
     step: 0.05,
     default: 1,
-    desc: "How closely the pattern moves along with what is in the picture. At 0 it stays fixed to the screen",
+    desc: "How closely the pattern moves along with what is in the picture. At 0 it stays fixed to the screen. Very fast motion is not followed",
   },
   hold: {
     type: RANGE,
     range: [0, 1],
     step: 0.05,
-    default: 0.5,
-    desc: "How much a color has to change before a dot does. More is calmer, and leaves fainter traces behind",
+    default: 0.35,
+    desc: "How much a color has to change before its dots do. More is calmer, and shows faint changes later",
   },
   palette: { type: PALETTE, default: nearest, desc: "The colors to dither with" },
 };
@@ -79,6 +79,11 @@ export const defaults = {
 /** Blocks for finding what moved, and how far they are searched for, in pixels. */
 const BLOCK = 16;
 const REACH = 12;
+/** Offsets start over after a whole pattern. They are kept small, as large half floats skip pixels. */
+const WRAP_GLSL = `uniform float u_wrap;
+vec2 wrapped(vec2 offset) { return mod(offset + u_wrap * 0.5, u_wrap) - u_wrap * 0.5; }`;
+/** Instead of where a block came from, when it is new. */
+const NEW = "-9999.0";
 
 /**
  * Settles where each block came from. The best match alone is often noise, or one of many in a
@@ -119,35 +124,79 @@ void main() {
     float apart = 0.0;
     for (int k = 0; k < 9; k++) apart += min(length(vec2(by - around[k])), 2.0) / 18.0;
     float found = miss(block * ${BLOCK}, by);
-    float cost = found + 2.0 * apart + (i < 0 ? 0.0 : 1.0);
+    // Among many places one fits by chance, the more so the more noise there is.
+    float cost = (i < 0 ? found : found * 1.35 + 1.0) + 2.0 * apart;
     if (cost < least) { least = cost; best = by; error = found; }
   }
   fragColor = vec4(vec2(best), error, 1.0);
 }`;
 
 /**
- * How far the pattern has been carried in each pixel, in rg. Everything counts from the top
- * left. The offset is taken from where the pixel came from, so it stays with what is there.
+ * How far the pattern has been carried in each block, in rg, and where the block came from, in ba.
+ * Everything counts from the top left. A block has one offset for all of its pixels, or the
+ * pattern would tear into streaks after a while. It is the one that most of what is there now
+ * had before, so that patches with offsets of their own grow together again.
  */
 const CARRY_FS = `#version 300 es
 precision highp float;
 uniform sampler2D u_carried;
 uniform sampler2D u_settled;
-uniform vec2 u_res;
 uniform float u_stick;
 out vec4 fragColor;
+${WRAP_GLSL}
 void main() {
-  vec2 p = vec2(gl_FragCoord.x, u_res.y - gl_FragCoord.y);
-  ivec2 blocks = textureSize(u_settled, 0);
-  vec4 found = texelFetch(u_settled, min(ivec2(p) / ${BLOCK}, blocks - 1), 0);
-  vec2 from = found.xy;
+  ivec2 block = ivec2(gl_FragCoord.xy), last = textureSize(u_settled, 0) - 1;
+  vec4 found = texelFetch(u_settled, block, 0);
   // A block without a match is something new, which gets the pattern of the screen and no dots
   // from before.
-  bool isNew = found.z > 24.0;
-  vec2 q = p + from;
-  vec2 offset = isNew ? vec2(0.0) : texelFetch(u_carried, ivec2(clamp(vec2(q.x, u_res.y - q.y), vec2(0.0), u_res - 1.0)), 0).rg + from * u_stick;
-  // Large numbers would lose their fractions.
-  fragColor = vec4(mod(offset, 64.0 * 60.0), isNew ? vec2(-999.0) : from / 64.0 + 0.5);
+  if (found.z > 24.0) { fragColor = vec4(0.0, 0.0, ${NEW}, ${NEW}); return; }
+  vec2 from = found.xy;
+  if (from == vec2(0.0)) { fragColor = vec4(texelFetch(u_carried, block, 0).rg, from); return; }
+  // Looks a little beyond the block, so that neighbors that move alike agree.
+  const float WIDE = ${BLOCK / 2}.0;
+  vec2 low = vec2(block * ${BLOCK}) + from - WIDE, high = low + ${BLOCK}.0 + 2.0 * WIDE;
+  ivec2 first = ivec2(floor(low / ${BLOCK}.0));
+  vec2 offsets[9];
+  float areas[9];
+  for (int i = 0; i < 9; i++) {
+    ivec2 at = first + ivec2(i % 3, i / 3);
+    vec2 corner = vec2(at * ${BLOCK});
+    vec2 shared = max(min(high, corner + ${BLOCK}.0) - max(low, corner), 0.0);
+    bool inside = all(greaterThanEqual(at, ivec2(0))) && all(lessThanEqual(at, last));
+    offsets[i] = texelFetch(u_carried, clamp(at, ivec2(0), last), 0).rg;
+    areas[i] = inside ? shared.x * shared.y : 0.0;
+  }
+  vec2 offset = vec2(0.0);
+  float most = -1.0;
+  for (int i = 0; i < 9; i++) {
+    float area = 0.0;
+    for (int k = 0; k < 9; k++) if (distance(offsets[i], offsets[k]) < 0.01) area += areas[k];
+    if (area > most) { most = area; offset = offsets[i]; }
+  }
+  fragColor = vec4(wrapped(offset + from * u_stick), from);
+}`;
+
+/**
+ * The color of each pixel without its flicker: that of the place it came from, as long as the
+ * new one is nearly the same. It moves on slowly, so that it catches up after a fade.
+ */
+const CALM_FS = `#version 300 es
+precision highp float;
+uniform sampler2D u_source;
+uniform sampler2D u_carried;
+uniform sampler2D u_calmBefore;
+uniform vec2 u_res;
+uniform float u_hold;
+out vec4 fragColor;
+void main() {
+  vec4 now = texelFetch(u_source, ivec2(gl_FragCoord.xy), 0);
+  vec2 p = vec2(gl_FragCoord.x, u_res.y - gl_FragCoord.y);
+  vec2 q = p + texelFetch(u_carried, min(ivec2(p) / ${BLOCK}, textureSize(u_carried, 0) - 1), 0).ba;
+  bool inside = all(greaterThanEqual(q, vec2(0.0))) && all(lessThan(q, u_res));
+  vec4 was = inside ? texelFetch(u_calmBefore, ivec2(q.x, u_res.y - q.y), 0) : vec4(0.0);
+  vec3 off = abs(now.rgb - was.rgb);
+  bool isSame = was.a > 0.5 && max(off.r, max(off.g, off.b)) < u_hold * 0.15;
+  fragColor = vec4(isSame ? mix(was.rgb, now.rgb, 0.1) : now.rgb, 1.0);
 }`;
 
 const DITHER_FS = `#version 300 es
@@ -156,11 +205,9 @@ precision highp int;
 uniform sampler2D u_source;
 uniform sampler2D u_threshold;
 uniform sampler2D u_carried;
-uniform sampler2D u_last;
+uniform sampler2D u_calm;
 uniform vec2 u_res;
 uniform float u_scale;
-uniform float u_hold;
-uniform float u_stick;
 uniform int u_levels;
 uniform int u_byColor;
 uniform int u_linearize;
@@ -168,13 +215,7 @@ out vec4 fragColor;
 ${COLORS_GLSL}
 vec3 mixing(vec3 c) { return u_linearize == 1 ? toLight(c) : c; }
 
-/** Leans toward the dot that was here, so that only a real change turns it over. */
-float hold;
-float lean(float share, bool was, bool known) {
-  return known ? share + (was ? 0.5 : -0.5) * hold : share;
-}
-
-vec3 byColor(vec3 color, float threshold, vec4 last) {
+vec3 byColor(vec3 color, float threshold) {
   int first = nearestColor(color);
   vec3 here = mixing(color), a = mixing(u_colors[first]);
   int second = first;
@@ -194,27 +235,14 @@ vec3 byColor(vec3 color, float threshold, vec4 last) {
   bool rises = dot(u_colors[second], luma) >= dot(u_colors[first], luma);
   vec3 low = u_colors[rises ? first : second], high = u_colors[rises ? second : first];
   float light = rises ? share : 1.0 - share;
-  bool wasLow = distance(last.rgb, low) < 0.01, wasHigh = distance(last.rgb, high) < 0.01;
-  // Nearly plain areas stay plain.
-  float strength = smoothstep(0.0, 0.12, light) * smoothstep(0.0, 0.12, 1.0 - light);
-  light = mix(light, lean(light, wasHigh, last.a > 0.0 && (wasLow || wasHigh)), strength);
   return light > mix(0.999, 0.001, threshold) ? high : low;
 }
 
-vec3 byLevel(vec3 color, float threshold, vec4 last) {
+vec3 byLevel(vec3 color, float threshold) {
   float count = float(max(u_levels - 1, 1));
   vec3 at = (u_linearize == 1 ? toLight(color) : color) * count;
   vec3 low = floor(min(at, count - 1e-4)), light = at - low;
-  vec3 shown = last.rgb;
-  if (u_linearize == 1) shown = toLight(shown);
-  shown = floor(shown * count + 0.5);
-  vec3 result;
-  for (int i = 0; i < 3; i++) {
-    bool wasHigh = shown[i] == low[i] + 1.0, wasLow = shown[i] == low[i];
-    float strength = smoothstep(0.0, 0.12, light[i]) * smoothstep(0.0, 0.12, 1.0 - light[i]);
-    float s = mix(light[i], lean(light[i], wasHigh, last.a > 0.0 && (wasHigh || wasLow)), strength);
-    result[i] = low[i] + (s > mix(0.999, 0.001, threshold) ? 1.0 : 0.0);
-  }
+  vec3 result = low + vec3(greaterThan(light, vec3(mix(0.999, 0.001, threshold))));
   result /= count;
   if (u_linearize == 0) return result;
   return clamp(mix(result * 12.92, 1.055 * pow(max(result, 0.0), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, result)), 0.0, 1.0);
@@ -223,36 +251,30 @@ vec3 byLevel(vec3 color, float threshold, vec4 last) {
 void main() {
   ivec2 at = ivec2(gl_FragCoord.xy);
   vec4 source = texelFetch(u_source, at, 0);
-  vec4 carried = texelFetch(u_carried, at, 0);
   vec2 p = vec2(gl_FragCoord.x, u_res.y - gl_FragCoord.y);
-  vec2 from = floor((carried.ba - 0.5) * 64.0 + 0.5);
-  // Dots that move away from the pattern would pile up.
-  hold = u_hold * (from == vec2(0.0) ? 1.0 : u_stick);
-  vec2 q = p + from;
-  bool inside = all(greaterThanEqual(q, vec2(0.0))) && all(lessThan(q, u_res));
-  vec4 last = inside ? texelFetch(u_last, ivec2(q.x, u_res.y - q.y), 0) : vec4(0.0);
+  vec2 offset = texelFetch(u_carried, min(ivec2(p) / ${BLOCK}, textureSize(u_carried, 0) - 1), 0).rg;
+  vec3 color = texelFetch(u_calm, at, 0).rgb;
   vec2 cells = vec2(textureSize(u_threshold, 0));
-  vec2 cell = mod(floor((p + carried.rg) / u_scale), cells);
+  vec2 cell = mod(floor((p + offset) / u_scale), cells);
   float threshold = texelFetch(u_threshold, ivec2(cell), 0).r;
-  vec3 c = u_byColor == 1 ? byColor(source.rgb, threshold, last) : byLevel(source.rgb, threshold, last);
+  vec3 c = u_byColor == 1 ? byColor(color, threshold) : byLevel(color, threshold);
   fragColor = vec4(c, source.a);
 }`;
 
-type Programs = { settle: Program; carry: Program; dither: Program };
+type Programs = { settle: Program; carry: Program; calm: Program; dither: Program };
 let programs: Programs | null = null;
 const programsOf = (gl: WebGL2RenderingContext) =>
   (programs ??= {
     settle: linkProgram(gl, SETTLE_FS, ["u_field", "u_source", "u_previous", "u_res"]),
-    carry: linkProgram(gl, CARRY_FS, ["u_carried", "u_settled", "u_res", "u_stick"]),
+    carry: linkProgram(gl, CARRY_FS, ["u_carried", "u_settled", "u_stick", "u_wrap"]),
+    calm: linkProgram(gl, CALM_FS, ["u_source", "u_carried", "u_calmBefore", "u_res", "u_hold"]),
     dither: linkProgram(gl, DITHER_FS, [
       "u_source",
       "u_threshold",
       "u_carried",
-      "u_last",
+      "u_calm",
       "u_res",
       "u_scale",
-      "u_hold",
-      "u_stick",
       "u_levels",
       "u_byColor",
       "u_linearize",
@@ -305,10 +327,12 @@ const stableDither = (input: FilterCanvas, options: Options = defaults): FilterC
   const { width, height } = input;
   const state = stateOf(options);
   const slot = chainSlot(options);
-  const { settle, carry, dither } = programsOf(gl);
+  const { settle, carry, calm, dither } = programsOf(gl);
   const vao = getQuadVAO(gl);
   const stick = limited(options.stick, defaults.stick, 0, 1);
   const hold = limited(options.hold, defaults.hold, 0, 1);
+  const scale = Math.round(limited(options.scale, 1, 1, 6));
+  const wrap = 64 * scale;
   const pattern = PATTERNS.includes(options.pattern ?? "") ? options.pattern! : defaults.pattern;
   const palette = options.palette ?? defaults.palette;
   const { levels = 2, colors: given } = (palette.options ?? {}) as {
@@ -336,13 +360,15 @@ const stableDither = (input: FilterCanvas, options: Options = defaults): FilterC
   state.frame = frame;
 
   const own = (name: string) => `stableDither:${slot}:${name}`;
-  const carriedOf = (turn: number) => ensureFloatTexture(gl, own(`carried${turn}`), width, height);
-  const shownOf = (turn: number) => ensureTexture(gl, own(`shown${turn}`), width, height);
+  const across = Math.ceil(width / BLOCK);
+  const down = Math.ceil(height / BLOCK);
+  const carriedOf = (turn: number) => ensureFloatTexture(gl, own(`carried${turn}`), across, down);
+  const calmOf = (turn: number) => ensureFloatTexture(gl, own(`calm${turn}`), width, height);
   const next = isRepeat ? state.turn : 1 - state.turn;
   const [carriedBefore, carried] = [carriedOf(1 - next), carriedOf(next)];
-  const [shownBefore, shown] = [shownOf(1 - next), shownOf(next)];
+  const [calmBefore, calmed] = [calmOf(1 - next), calmOf(next)];
   const threshold = thresholdTexture(gl, pattern);
-  if (!carriedBefore || !carried || !threshold) return input;
+  if (!carriedBefore || !carried || !calmBefore || !calmed || !threshold) return input;
   state.turn = next;
 
   const clear = (texture: TexEntry, [r, g, b, a]: [number, number, number, number]) => {
@@ -394,48 +420,59 @@ const stableDither = (input: FilterCanvas, options: Options = defaults): FilterC
     drawPass(
       gl,
       carried,
-      width,
-      height,
+      across,
+      down,
       carry,
       () => {
         bind(0, carriedBefore, carry.uniforms.u_carried ?? null);
         bind(1, settled, carry.uniforms.u_settled ?? null);
-        gl.uniform2f(carry.uniforms.u_res ?? null, width, height);
         gl.uniform1f(carry.uniforms.u_stick ?? null, stick);
+        gl.uniform1f(carry.uniforms.u_wrap ?? null, wrap);
       },
       vao,
     );
   } else if (!isRepeat) {
-    clear(carried, [0, 0, 0.5, 0.5]);
-    clear(shownBefore, [0, 0, 0, 0]);
+    clear(carried, [0, 0, 0, 0]);
+    clear(carriedBefore, [0, 0, 0, 0]);
+    clear(calmBefore, [0, 0, 0, 0]);
   }
 
-  const draw = (into: TexEntry | null) =>
-    drawPass(
-      gl,
-      into,
-      width,
-      height,
-      dither,
-      () => {
-        const at = dither.uniforms;
-        bind(0, source, at.u_source ?? null);
-        bind(1, threshold, at.u_threshold ?? null);
-        bind(2, carried, at.u_carried ?? null);
-        bind(3, shownBefore, at.u_last ?? null);
-        gl.uniform2f(at.u_res ?? null, width, height);
-        gl.uniform1f(at.u_scale ?? null, Math.round(limited(options.scale, 1, 1, 6)));
-        gl.uniform1f(at.u_hold ?? null, hold);
-        gl.uniform1f(at.u_stick ?? null, stick);
-        gl.uniform1i(at.u_levels ?? null, Math.round(limited(levels, 2, 2, 256)));
-        gl.uniform1i(at.u_linearize ?? null, options._linearize ? 1 : 0);
-        gl.uniform1i(at.u_byColor ?? null, byColor ? 1 : 0);
-        if (byColor && algorithm) setColorUniforms(gl, at, colors, algorithm);
-      },
-      vao,
-    );
-  draw(shown);
-  draw(null);
+  drawPass(
+    gl,
+    calmed,
+    width,
+    height,
+    calm,
+    () => {
+      bind(0, source, calm.uniforms.u_source ?? null);
+      bind(1, carried, calm.uniforms.u_carried ?? null);
+      bind(2, calmBefore, calm.uniforms.u_calmBefore ?? null);
+      gl.uniform2f(calm.uniforms.u_res ?? null, width, height);
+      gl.uniform1f(calm.uniforms.u_hold ?? null, hold);
+    },
+    vao,
+  );
+  drawPass(
+    gl,
+    null,
+    width,
+    height,
+    dither,
+    () => {
+      const at = dither.uniforms;
+      bind(0, source, at.u_source ?? null);
+      bind(1, threshold, at.u_threshold ?? null);
+      bind(2, carried, at.u_carried ?? null);
+      bind(3, calmed, at.u_calm ?? null);
+      gl.uniform2f(at.u_res ?? null, width, height);
+      gl.uniform1f(at.u_scale ?? null, scale);
+      gl.uniform1i(at.u_levels ?? null, Math.round(limited(levels, 2, 2, 256)));
+      gl.uniform1i(at.u_linearize ?? null, options._linearize ? 1 : 0);
+      gl.uniform1i(at.u_byColor ?? null, byColor ? 1 : 0);
+      if (byColor && algorithm) setColorUniforms(gl, at, colors, algorithm);
+    },
+    vao,
+  );
   logFilterBackend("Stable Dither", "WebGL2", `${pattern} ${field ? "following" : "still"}`);
   return readoutToCanvas(canvas, width, height) ?? input;
 };

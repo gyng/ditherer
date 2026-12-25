@@ -86,14 +86,16 @@ export const runStableDither = (): Result => {
   let flipped = 0;
   let looked = 0;
   for (let frame = 0; frame < 5; frame += 1) {
-    const input = scene(frame * 3);
+    // To one side and back again.
+    const step = frame < 3 ? 3 : -3;
+    const input = scene(frame < 3 ? frame * 3 : 12 - frame * 3);
     const settings = { ...options, _frameIndex: 100 + frame, _prevInput: before };
     const now = render("Stable Dither", input, settings);
     if (last) {
       for (let y = 24; y < HEIGHT - 24; y += 1) {
         for (let x = 24; x < WIDTH - 24; x += 1) {
           looked += 1;
-          if (at(now, x, y)[0] !== at(last, x + 3, y)[0]) flipped += 1;
+          if (at(now, x, y)[0] !== at(last, x + step, y)[0]) flipped += 1;
         }
       }
     }
@@ -115,6 +117,107 @@ export const runStableDither = (): Result => {
     const left = after.filter((value, i) => value !== alone[i]).length / after.length;
     if (left > 0.02) return { ok: false, reason: `${left} of the picture before is left` };
   }
+  // After a slow fade it has the same tones as without one.
+  let faded: Uint8ClampedArray | null = null;
+  let shown: Uint8ClampedArray | null = null;
+  const plain = (tone: number) =>
+    drawing((context) => {
+      context.fillStyle = `rgb(${tone} ${tone} ${tone})`;
+      context.fillRect(0, 0, WIDTH, HEIGHT);
+    });
+  for (let frame = 0; frame <= 45; frame += 1) {
+    const input = plain(Math.min(128, frame * 5));
+    const settings = { ...options, _chainIndex: 9, _frameIndex: 300 + frame, _prevInput: faded };
+    shown = render("Stable Dither", input, settings);
+    faded = canvasPixels(input);
+  }
+  const mean = (pixels: Uint8ClampedArray) =>
+    pixels.reduce((sum, value, i) => sum + (i % 4 ? 0 : value), 0) / (WIDTH * HEIGHT);
+  const wantedTone = mean(
+    render("Stable Dither", plain(128), { ...options, _chainIndex: 10, _isAnimating: false }),
+  );
+  if (!shown || Math.abs(mean(shown) - wantedTone) > 8)
+    return { ok: false, reason: `after a fade it is ${shown && mean(shown)}, not ${wantedTone}` };
+  // Noise is not motion, so on a still scene it must not set the pattern going.
+  let seed = 7;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  let noisy: Uint8ClampedArray | null = null;
+  let dots: Uint8ClampedArray | null = null;
+  let turned = 0;
+  for (let frame = 0; frame < 10; frame += 1) {
+    const input = drawing((context) => {
+      const image = context.createImageData(WIDTH, HEIGHT);
+      for (let i = 0; i < image.data.length; i += 4) {
+        const light = 60 + (((i / 4) % WIDTH) / WIDTH) * 130 + (random() - 0.5) * 20;
+        image.data.set([light, light, light, 255], i);
+      }
+      context.putImageData(image, 0, 0);
+    });
+    const settings = { ...options, _chainIndex: 11, _frameIndex: 400 + frame, _prevInput: noisy };
+    const now = render("Stable Dither", input, settings);
+    const before = dots;
+    if (before && frame > 4)
+      turned += now.filter((value, i) => value !== before[i]).length / (WIDTH * HEIGHT * 3 * 5);
+    dots = now;
+    noisy = canvasPixels(input);
+  }
+  if (turned > 0.05) return { ok: false, reason: `noise turns ${turned} of the dots` };
+  // Things that move apart for a while must not tear the pattern, which would change the tones.
+  const crossing = (frame: number) =>
+    drawing((context) => {
+      for (let y = 0; y < HEIGHT; y += 1) {
+        const moved = frame * [3, -2, 1, -4, 2][Math.floor(y / 24)];
+        const bump = frame % 2 ? 6 : 0;
+        for (let x = 0; x < WIDTH; x += 1) {
+          const light = 150 + bump + 40 * Math.sin((x + moved) / 7) * Math.cos(y / 6);
+          context.fillStyle = `rgb(${light} ${light} ${light})`;
+          context.fillRect(x, y, 1, 1);
+        }
+      }
+    });
+  const tones = (pixels: Uint8ClampedArray) => {
+    const sums = new Float32Array((WIDTH / 8) * (HEIGHT / 8));
+    for (let y = 0; y < HEIGHT; y += 1)
+      for (let x = 0; x < WIDTH; x += 1)
+        sums[Math.floor(y / 8) * (WIDTH / 8) + Math.floor(x / 8)] += at(pixels, x, y)[1] / 64;
+    return sums;
+  };
+  const linear = (value: number) =>
+    value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  let torn = 0;
+  let fresh = 0;
+  let earlier: Uint8ClampedArray | null = null;
+  for (let frame = 0; frame < 50; frame += 1) {
+    const input = crossing(frame);
+    const settings = {
+      ...options,
+      _linearize: true,
+      _chainIndex: 7,
+      _frameIndex: 200 + frame,
+      _prevInput: earlier,
+    };
+    const now = tones(render("Stable Dither", input, settings));
+    earlier = canvasPixels(input);
+    if (frame < 49 || !earlier) continue;
+    const wanted = tones(earlier.map((value) => 255 * linear(value / 255)));
+    const still = {
+      ...options,
+      _linearize: true,
+      _chainIndex: 8,
+      _isAnimating: false,
+      _frameIndex: 0,
+    };
+    const anew = tones(render("Stable Dither", input, still));
+    wanted.forEach((tone, i) => {
+      torn += Math.abs(now[i] - tone) / wanted.length;
+      fresh += Math.abs(anew[i] - tone) / wanted.length;
+    });
+  }
+  if (torn > fresh * 2)
+    return {
+      ok: false,
+      reason: `tones are off by ${torn.toFixed(1)}, and ${fresh.toFixed(1)} anew`,
+    };
   const share = flipped / looked;
   return share < 0.03
     ? { ok: true }
