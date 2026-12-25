@@ -1808,6 +1808,8 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       );
       dispatch({ type: "CHAIN_TOGGLE", id });
       maybeStopAutoAnimLoop(nextChain);
+      const toggled = nextChain[chainIndex];
+      if (toggled?.enabled) startAutoAnimation(toggled.filter);
     },
     chainSetResolution: (id: string, resolution: number | null) => {
       supersedeRun();

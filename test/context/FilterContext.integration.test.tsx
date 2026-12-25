@@ -633,6 +633,17 @@ describe("FilterProvider action contract", () => {
     const autoId = latest.state.chain.at(-1)!.id;
     await flush(() => latest.actions.chainToggle(autoId));
     expect(latest.actions.isAnimating()).toBe(false);
+
+    // A copy that is off moves only once it is on.
+    const copied = latest.state.chain.at(-1)!;
+    await flush(() => latest.actions.chainRemove(autoId));
+    await flush(() => latest.actions.chainPaste([copied], latest.state.chain[0].id));
+    expect(latest.actions.isAnimating()).toBe(false);
+    const pastedId = latest.state.chain.find(({ displayName }) => displayName === "Auto")!.id;
+    await flush(() => latest.actions.chainToggle(pastedId));
+    expect(latest.actions.isAnimating()).toBe(true);
+    await flush(() => latest.actions.chainToggle(pastedId));
+    expect(latest.actions.isAnimating()).toBe(false);
     expect(request).toHaveBeenCalled();
   });
 

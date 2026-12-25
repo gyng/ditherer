@@ -32,9 +32,12 @@ export const useLineMotion = (
   chain: readonly ChainEntry[],
   pictures: boolean,
 ) => {
-  const known = useRef<{ stops: Set<string>; branches: Set<string>; pictures: boolean } | null>(
-    null,
-  );
+  const known = useRef<{
+    area: string | undefined;
+    stops: Set<string>;
+    branches: Set<string>;
+    pictures: boolean;
+  } | null>(null);
   const listOf = () => columnRef.current?.querySelector("ol");
   const rowsOf = (ids: ReadonlySet<string>) =>
     chain.flatMap(({ id }, index) => {
@@ -42,13 +45,15 @@ export const useLineMotion = (
       return row instanceof HTMLElement ? [row] : [];
     });
 
+  // Of an area or the whole picture. To look at the other is not to add its filters.
+  const area = chain[0]?.area;
   const stops = chain.map(({ id }) => id);
   const branches = chain.flatMap(({ branch }) => (branch ? [branch.id] : []));
   useLayoutEffect(() => {
     const before = known.current;
-    known.current = { stops: new Set(stops), branches: new Set(branches), pictures };
+    known.current = { area, stops: new Set(stops), branches: new Set(branches), pictures };
     const list = listOf();
-    if (!before || !list || !hasMotion(list)) return;
+    if (!before || before.area !== area || !list || !hasMotion(list)) return;
     const changed =
       before.pictures === pictures ? stops.filter((id) => !before.stops.has(id)) : stops;
     const rows = rowsOf(new Set(changed));
@@ -77,7 +82,7 @@ export const useLineMotion = (
         ),
       );
     }
-  }, [stops.join(), branches.join(), pictures]);
+  }, [area, stops.join(), branches.join(), pictures]);
 
   /** A ring goes out from each stop, down the line. */
   const signal = useCallback(
