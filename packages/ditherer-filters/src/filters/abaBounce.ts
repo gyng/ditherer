@@ -11,6 +11,7 @@ import {
   readoutToCanvas,
   resizeGLCanvas,
   type Program,
+  type TexEntry,
 } from "../gl/index";
 
 export const optionTypes = {
@@ -49,14 +50,16 @@ uniform sampler2D u_b;
 uniform float u_strength;
 
 void main() {
-  vec3 a = texture(u_a, v_uv).rgb;
+  vec4 first = texture(u_a, v_uv);
+  vec3 a = first.rgb;
   vec3 b = texture(u_b, v_uv).rgb;
   vec3 d = b - a;
-  fragColor = vec4(clamp(a - d * u_strength, 0.0, 1.0), 1.0);
+  fragColor = vec4(clamp(a - d * u_strength, 0.0, 1.0), first.a);
 }
 `;
 
 let _prog: Program | null = null;
+let _lastA: TexEntry | null = null;
 const getProg = (gl: WebGL2RenderingContext): Program => {
   if (_prog) return _prog;
   _prog = linkProgram(gl, FS, ["u_a", "u_b", "u_strength"] as const);
@@ -92,19 +95,18 @@ const abaBounce = (input: any, options: AbaBounceOptions = defaults) => {
   const aTex = ensureTexture(gl, "abaBounce:A", W, H);
   const bTex = ensureTexture(gl, "abaBounce:B", W, H);
   const phase = computeEffectivePhase(frameIndex, cadenceDrift);
+  // New textures are black, and old ones may be from another video.
+  const isNew = _lastA !== aTex || frameIndex === 0;
+  _lastA = aTex;
+  const capture = (target: TexEntry) => {
+    gl.bindTexture(gl.TEXTURE_2D, target.tex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, input as TexImageSource);
+  };
+  if (phase === 0 || isNew) capture(aTex);
+  if (phase === 1 || isNew) capture(bTex);
 
-  if (phase === 0) {
-    gl.bindTexture(gl.TEXTURE_2D, aTex.tex);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, input as TexImageSource);
-    return cloneCanvas(input, true);
-  }
-  if (phase === 1) {
-    gl.bindTexture(gl.TEXTURE_2D, bTex.tex);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, input as TexImageSource);
-    return cloneCanvas(input, true);
-  }
+  if (phase !== 2) return cloneCanvas(input, true);
 
   const prog = getProg(gl);
   const vao = getQuadVAO(gl);

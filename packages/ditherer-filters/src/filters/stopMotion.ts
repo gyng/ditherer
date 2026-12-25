@@ -24,6 +24,7 @@ export const defaults = {
 
 const stopMotion = (input: any, options = defaults) => {
   const { holdFrames } = options;
+  const frameIndex = Number((options as { _frameIndex?: number })._frameIndex ?? 0);
   const output = cloneCanvas(input, false);
   const inputCtx = input.getContext("2d");
   const outputCtx = output.getContext("2d");
@@ -31,16 +32,23 @@ const stopMotion = (input: any, options = defaults) => {
 
   const W = input.width,
     H = input.height;
-  const buf = inputCtx.getImageData(0, 0, W, H).data;
+  const capture = () => new Uint8ClampedArray(inputCtx.getImageData(0, 0, W, H).data);
 
-  if (!heldFrame || heldW !== W || heldH !== H || lastHoldFrames !== holdFrames) {
-    heldFrame = new Uint8ClampedArray(buf);
+  // Frame 0 is a new video or a still, which must not show what was held before.
+  if (
+    !heldFrame ||
+    frameIndex === 0 ||
+    heldW !== W ||
+    heldH !== H ||
+    lastHoldFrames !== holdFrames
+  ) {
+    heldFrame = capture();
     heldW = W;
     heldH = H;
     lastHoldFrames = holdFrames;
     holdCounter = 0;
   } else if (holdCounter >= holdFrames - 1) {
-    heldFrame = new Uint8ClampedArray(buf);
+    heldFrame = capture();
     holdCounter = 0;
   } else {
     holdCounter++;

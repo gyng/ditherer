@@ -12,6 +12,7 @@ import {
   resizeGLCanvas,
   uploadSourceTexture,
   type Program,
+  type TexEntry,
 } from "../gl/index";
 
 export const optionTypes = {
@@ -51,16 +52,14 @@ uniform sampler2D u_keyframe;
 uniform float u_smearMix;
 
 void main() {
-  vec3 cur = texture(u_source, v_uv).rgb;
-  vec3 key = texture(u_keyframe, v_uv).rgb;
-  fragColor = vec4(key * u_smearMix + cur * (1.0 - u_smearMix), 1.0);
+  fragColor = mix(texture(u_source, v_uv), texture(u_keyframe, v_uv), u_smearMix);
 }
 `;
 
 let _prog: Program | null = null;
 let _intervalCache = 0;
 let _framesSinceCapture = 0;
-let _lastFrameIndex = -1;
+let _lastKey: TexEntry | null = null;
 
 const getProg = (gl: WebGL2RenderingContext): Program => {
   if (_prog) return _prog;
@@ -90,9 +89,10 @@ const keyframeSmear = (input: any, options: KeyframeSmearOptions = defaults) => 
   uploadSourceTexture(gl, sourceTex, input);
 
   const keyTex = ensureTexture(gl, "keyframeSmear:keyframe", W, H);
-  const restarted = frameIndex === 0 && _lastFrameIndex > 0;
-  if (_intervalCache !== keyframeInterval || restarted) {
+  // A new texture is black, and an old one may be from another video.
+  if (_intervalCache !== keyframeInterval || _lastKey !== keyTex || frameIndex === 0) {
     _intervalCache = keyframeInterval;
+    _lastKey = keyTex;
     _framesSinceCapture = keyframeInterval; // force capture this frame
   }
   if (_framesSinceCapture >= keyframeInterval) {
@@ -101,7 +101,6 @@ const keyframeSmear = (input: any, options: KeyframeSmearOptions = defaults) => 
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, input as TexImageSource);
     _framesSinceCapture = 0;
   }
-  _lastFrameIndex = frameIndex;
 
   const phase = Math.min(1, _framesSinceCapture / Math.max(1, keyframeInterval));
   const smearMix = smear * (1 - phase * 0.45);

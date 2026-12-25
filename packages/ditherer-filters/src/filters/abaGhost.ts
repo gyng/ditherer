@@ -12,6 +12,7 @@ import {
   resizeGLCanvas,
   uploadSourceTexture,
   type Program,
+  type TexEntry,
 } from "../gl/index";
 
 export const optionTypes = {
@@ -108,14 +109,16 @@ uniform sampler2D u_ghost;
 uniform float u_carry;
 
 void main() {
-  vec3 c = texture(u_source, v_uv).rgb;
+  vec4 source = texture(u_source, v_uv);
+  vec3 c = source.rgb;
   vec3 g = texture(u_ghost, v_uv).rgb;
-  fragColor = vec4(clamp(c * (1.0 - u_carry) + g * u_carry, 0.0, 1.0), 1.0);
+  fragColor = vec4(clamp(c * (1.0 - u_carry) + g * u_carry, 0.0, 1.0), source.a);
 }
 `;
 
 let _ghostProg: Program | null = null;
 let _renderProg: Program | null = null;
+let _lastA: TexEntry | null = null;
 
 const getGhostProg = (gl: WebGL2RenderingContext): Program => {
   if (_ghostProg) return _ghostProg;
@@ -174,16 +177,16 @@ const abaGhost = (input: any, options: AbaGhostOptions = defaults) => {
   const ghostB = ensureTexture(gl, "abaGhost:ghostB", W, H);
   const phase = computeEffectivePhase(frameIndex, cadenceDrift);
 
-  // Capture A on phase 0, B on phase 1 (as in JS).
-  if (phase === 0) {
-    gl.bindTexture(gl.TEXTURE_2D, aTex.tex);
+  // New textures are black, and old ones may be from another video.
+  const isNew = _lastA !== aTex || frameIndex === 0;
+  _lastA = aTex;
+  const capture = (target: TexEntry) => {
+    gl.bindTexture(gl.TEXTURE_2D, target.tex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, input as TexImageSource);
-  } else if (phase === 1) {
-    gl.bindTexture(gl.TEXTURE_2D, bTex.tex);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, input as TexImageSource);
-  }
+  };
+  if (phase === 0 || isNew) capture(aTex);
+  if (phase === 1 || isNew) capture(bTex);
 
   const ghostProg = getGhostProg(gl);
   const renderProg = getRenderProg(gl);
@@ -197,6 +200,11 @@ const abaGhost = (input: any, options: AbaGhostOptions = defaults) => {
   const writeGhost = frameIndex % 2 === 0 ? ghostA : ghostB;
   const readGhost = frameIndex % 2 === 0 ? ghostB : ghostA;
   const ghostWrite = phase === 2 ? 1 : 0.18;
+  // The first ghost is the picture, as bright as the ghost gets after a while.
+  const settled = Math.min(
+    1,
+    (flash * (1 + 0.18 * persistence + 0.18 * persistence ** 2)) / (1 - persistence ** 3),
+  );
   const carry = phase === 2 ? 1 : Math.min(0.65, persistence * 0.55);
 
   drawPass(
@@ -213,10 +221,10 @@ const abaGhost = (input: any, options: AbaGhostOptions = defaults) => {
       gl.bindTexture(gl.TEXTURE_2D, bTex.tex);
       gl.uniform1i(ghostProg.uniforms.u_b, 1);
       gl.activeTexture(gl.TEXTURE2);
-      gl.bindTexture(gl.TEXTURE_2D, readGhost.tex);
+      gl.bindTexture(gl.TEXTURE_2D, (isNew ? sourceTex : readGhost).tex);
       gl.uniform1i(ghostProg.uniforms.u_prevGhost, 2);
       gl.uniform1f(ghostProg.uniforms.u_ghostMix, ghostMix);
-      gl.uniform1f(ghostProg.uniforms.u_persistence, persistence);
+      gl.uniform1f(ghostProg.uniforms.u_persistence, isNew ? persistence * settled : persistence);
       gl.uniform1f(ghostProg.uniforms.u_flash, flash);
       gl.uniform1f(ghostProg.uniforms.u_ghostWrite, ghostWrite);
     },

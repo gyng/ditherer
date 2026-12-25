@@ -137,6 +137,7 @@ void main() {
 
 let _prog: Program | null = null;
 let _arrTex: WebGLTexture | null = null;
+let _arrSize = "";
 let _emaScratch: Uint8ClampedArray | null = null;
 let _expW = 0;
 let _expH = 0;
@@ -163,7 +164,9 @@ const getProg = (gl: WebGL2RenderingContext): Program => {
 };
 
 const ensureArrayTex = (gl: WebGL2RenderingContext, w: number, h: number, capacity: number) => {
-  if (_arrTex && _expW === w && _expH === h && _expCount === capacity) return _arrTex;
+  // The ring's own size is set anew before this is called, so the texture keeps one.
+  const size = `${w}x${h}x${capacity}`;
+  if (_arrTex && _arrSize === size) return _arrTex;
   if (_arrTex) gl.deleteTexture(_arrTex);
   const tex = gl.createTexture();
   if (!tex) return null;
@@ -185,6 +188,7 @@ const ensureArrayTex = (gl: WebGL2RenderingContext, w: number, h: number, capaci
     null,
   );
   _arrTex = tex;
+  _arrSize = size;
   return tex;
 };
 

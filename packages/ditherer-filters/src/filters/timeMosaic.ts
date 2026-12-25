@@ -22,7 +22,6 @@ let stabilizerBlocksX = 0;
 let stabilizerBlocksY = 0;
 let stabilizerTileSize = 0;
 let stabilizerBehavior = "";
-let lastFrameIndex = -1;
 
 const resetStabilizerState = (
   width: number,
@@ -147,8 +146,8 @@ const timeMosaic = (input: any, options: TimeMosaicOptions = defaults) => {
   const W = input.width,
     H = input.height;
   const buf = inputCtx.getImageData(0, 0, W, H).data;
-  const restartedAnimation = frameIndex === 0 && lastFrameIndex > 0;
-  lastFrameIndex = frameIndex;
+  // Another video or still may have the same size, and must not show the last one.
+  const restarted = frameIndex === 0;
 
   if (behavior === BEHAVIOR.STABILIZER) {
     if (
@@ -157,7 +156,7 @@ const timeMosaic = (input: any, options: TimeMosaicOptions = defaults) => {
       stabilizerBlocksX !== Math.ceil(W / tileSize) ||
       stabilizerBlocksY !== Math.ceil(H / tileSize) ||
       stabilizerBehavior !== behavior ||
-      restartedAnimation ||
+      restarted ||
       ringW !== W ||
       ringH !== H
     ) {
@@ -225,8 +224,7 @@ const timeMosaic = (input: any, options: TimeMosaicOptions = defaults) => {
     return output;
   }
 
-  // Reset ring buffer if dimensions changed
-  if (ringW !== W || ringH !== H || ringDepth !== maxDelay) {
+  if (restarted || ringW !== W || ringH !== H || ringDepth !== maxDelay) {
     ringBuf = [];
     ringHead = 0;
     ringW = W;
