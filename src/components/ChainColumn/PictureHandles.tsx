@@ -61,6 +61,7 @@ export const PictureHandles = ({ entry }: { entry: ChainEntry }) => {
     x: 0,
     y: 0,
     from: [0, 0] as [number, number],
+    keys: entry.keys,
     moved: false,
   });
   const cancelRef = useRef(() => {});
@@ -102,8 +103,12 @@ export const PictureHandles = ({ entry }: { entry: ChainEntry }) => {
       const isHeld = held?.x === pair.x;
       if (isHeld)
         cancelRef.current = () => {
-          const { from, time, moved } = holdRef.current;
-          if (moved) move(pair, from, time);
+          const { from, time, moved, keys: before } = holdRef.current;
+          if (moved) {
+            move(pair, from, time);
+            // Without the key that the drag has set.
+            if (before) actions.chainSetKeys(id, before);
+          }
           drop();
         };
       const shownAt = (isHeld ? held.at : at).map((value) => Math.min(1, Math.max(0, value)));
@@ -124,7 +129,8 @@ export const PictureHandles = ({ entry }: { entry: ChainEntry }) => {
           aria-label={pair.label}
           aria-description="Drag it, or use the arrow keys"
           onPointerDown={(event) => {
-            if (event.button !== 0) return;
+            // With Space held, a drag moves the picture.
+            if (event.button !== 0 || layer.closest('[data-space="true"]')) return;
             const [x, y] = placeOf(event);
             holdRef.current = {
               dx: shownAt[0] - x,
@@ -133,6 +139,7 @@ export const PictureHandles = ({ entry }: { entry: ChainEntry }) => {
               x: event.clientX,
               y: event.clientY,
               from: at,
+              keys,
               moved: false,
             };
             event.currentTarget.setPointerCapture(event.pointerId);
@@ -152,7 +159,9 @@ export const PictureHandles = ({ entry }: { entry: ChainEntry }) => {
           onPointerUp={drop}
           onClick={(event) => {
             // A press that moves nothing is one on the picture, such as to pause a video.
-            if (event.detail === 0 || holdRef.current.moved) return;
+            // While comparing, such a press is for the divider.
+            const compares = layer.parentElement?.querySelector("input[type='range']");
+            if (event.detail === 0 || holdRef.current.moved || compares) return;
             const { clientX, clientY } = event;
             layer.parentElement
               ?.querySelector("canvas")

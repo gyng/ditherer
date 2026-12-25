@@ -203,6 +203,17 @@ export const Stage = ({
       else if (fingers === 3) app.history.redo();
     },
   );
+  // Not a prop, as what the filter column puts over the picture would not reach that.
+  useEffect(() => {
+    if (!stage) return;
+    const onPress = () => {
+      dismissesRef.current = Boolean(
+        document.querySelector('[data-part="surface"][data-state="open"]:not([role="tooltip"])'),
+      );
+    };
+    stage.addEventListener("pointerdown", onPress, true);
+    return () => stage.removeEventListener("pointerdown", onPress, true);
+  }, [stage]);
   const resetZoom = zoom.reset;
   useEffect(resetZoom, [resetZoom, opened, sideBySide]);
   const setOriginal = compare.setOriginal;
@@ -228,11 +239,6 @@ export const Stage = ({
       onDragStart={(event) => event.preventDefault()}
       data-long-press
       onContextMenu={canvas.fullscreen || !state.inputImage ? undefined : onContextMenu}
-      onPointerDownCapture={() => {
-        dismissesRef.current = Boolean(
-          document.querySelector('[data-part="surface"][data-state="open"]:not([role="tooltip"])'),
-        );
-      }}
       onClick={(event) => {
         // A click that closes a menu does only that.
         if (dismissesRef.current) return;

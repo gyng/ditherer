@@ -56,6 +56,35 @@ test("dragging over a video keeps it playing, and sets keyframes where there are
   await expect(across).toHaveAttribute("aria-valuenow", "0.6");
 });
 
+test("a press on the dot closes a menu without playing, and Space pans", async ({ page }) => {
+  await openApp(page, "video:akiyo.mp4");
+  await addButton(page).click();
+  await pickFilter(page, "Swirl");
+  const center = page.getByRole("button", { name: "Center", exact: true });
+  const pause = playback(page).getByRole("button", { name: "Pause", exact: true });
+  const box = (await center.boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+
+  await page.mouse.click(x + 90, y + 40, { button: "right" });
+  await expect(page.getByRole("menu")).toBeVisible();
+  await page.mouse.click(x, y);
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(pause).toBeVisible();
+  await page.mouse.click(x, y);
+  await expect(playback(page).getByRole("button", { name: "Play", exact: true })).toBeVisible();
+
+  await page.keyboard.down("Space");
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 60, y, { steps: 4 });
+  await page.mouse.up();
+  await page.keyboard.up("Space");
+  await expect(page.getByRole("slider", { name: "Center x" })).toHaveAttribute(
+    "aria-valuenow",
+    "0.5",
+  );
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: PHONE, hasTouch: true, isMobile: true });
 
