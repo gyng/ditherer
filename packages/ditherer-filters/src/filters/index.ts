@@ -34,6 +34,7 @@ import halftone from "./halftone";
 import invert from "./invert";
 import nCandidateDither from "./nCandidateDither";
 import ordered from "./ordered";
+import stableDither from "./stableDither";
 import quantize from "./quantize";
 import random from "./random";
 import riemersma from "./riemersma";
@@ -397,6 +398,7 @@ export { default as halftone } from "./halftone";
 export { default as invert } from "./invert";
 export { default as nCandidateDither } from "./nCandidateDither";
 export { default as ordered } from "./ordered";
+export { default as stableDither } from "./stableDither";
 export { default as quantize } from "./quantize";
 export { default as scanline } from "./scanline";
 export { default as rgbStripe } from "./rgbstripe";
@@ -700,6 +702,13 @@ const catalog = [
     filter: ordered,
     category: "Dithering",
     description: "Bayer matrix threshold dithering — fast, tiled, no error diffusion",
+  },
+  {
+    displayName: "Stable Dither",
+    filter: stableDither,
+    category: "Dithering",
+    description:
+      "Dithering for video: the dots move along with the picture and change only when it does",
   },
   {
     displayName: "Posterize dither",
