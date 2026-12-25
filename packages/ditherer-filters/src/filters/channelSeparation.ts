@@ -69,8 +69,7 @@ uniform vec2  u_bOff;
 uniform vec2  u_aOff;
 uniform vec4  u_opacity;  // (rOp, gOp, bOp, aOp)
 
-// CPU reads past-end indices for offsets past-edge — effectively sampling
-// out-of-bounds returns 0. Matches that with a transparent-black sample.
+// Transparent black outside the picture.
 vec4 samplePx(float sx, float sy) {
   if (sx < 0.0 || sx >= u_res.x || sy < 0.0 || sy >= u_res.y) return vec4(0.0);
   float cx = floor(sx);
@@ -187,42 +186,25 @@ const channelSeparation = (input: any, options = defaults) => {
     return input;
   }
 
-  const buf = inputCtx.getImageData(0, 0, input.width, input.height).data;
+  const buf = inputCtx.getImageData(0, 0, W, H).data;
+  const outBuf = new Uint8ClampedArray(buf.length);
+  const at = (x: number, y: number, channel: number) =>
+    x < W && y < H ? buf[getBufferIndex(Math.floor(x), Math.floor(y), W) + channel] : 0;
 
-  for (let x = 0; x < input.width; x += 1) {
-    for (let y = 0; y < input.height; y += 1) {
-      const i = getBufferIndex(x, y, input.width);
-
-      const rX = rOffsetX + x;
-      const rY = rOffsetY + y;
-      const rI = getBufferIndex(rX, rY, input.width);
-
-      const gX = gOffsetX + x;
-      const gY = gOffsetY + y;
-      const gI = getBufferIndex(gX, gY, input.width);
-
-      const bX = bOffsetX + x;
-      const bY = bOffsetY + y;
-      const bI = getBufferIndex(bX, bY, input.width);
-
-      const aX = aOffsetX + x;
-      const aY = aOffsetY + y;
-      const aI = getBufferIndex(aX, aY, input.width);
-
-      const pixel = rgba(buf[rI], buf[gI + 1], buf[bI + 2], buf[aI + 3]);
-      const color = paletteGetColor(palette, pixel, palette.options, false);
-      fillBufferPixel(
-        buf,
-        i,
-        color[0] * rOpacity,
-        color[1] * gOpacity,
-        color[2] * bOpacity,
-        color[3] * aOpacity,
+  for (let y = 0; y < H; y += 1) {
+    for (let x = 0; x < W; x += 1) {
+      const pixel = rgba(
+        at(x + rOffsetX, y + rOffsetY, 0) * rOpacity,
+        at(x + gOffsetX, y + gOffsetY, 1) * gOpacity,
+        at(x + bOffsetX, y + bOffsetY, 2) * bOpacity,
+        at(x + aOffsetX, y + aOffsetY, 3) * aOpacity,
       );
+      const color = paletteGetColor(palette, pixel, palette.options, false);
+      fillBufferPixel(outBuf, getBufferIndex(x, y, W), color[0], color[1], color[2], color[3]);
     }
   }
 
-  outputCtx.putImageData(new ImageData(buf, output.width, output.height), 0, 0);
+  outputCtx.putImageData(new ImageData(outBuf, W, H), 0, 0);
   return output;
 };
 
