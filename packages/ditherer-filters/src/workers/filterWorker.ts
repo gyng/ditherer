@@ -177,6 +177,7 @@ export const runWorkerFilterRequest = async (
       if (inCtx && (history.prevInput || history.ema)) {
         inputSnapshot = inCtx.getImageData(0, 0, work.width, work.height).data;
       }
+      opts._inputPixels = inputSnapshot;
 
       if (opts.palette?.options) {
         opts.palette = {

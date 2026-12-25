@@ -82,4 +82,17 @@ describe("Error diffusing temporal bleed", () => {
     expect(data).not.toBeNull();
     expect(Array.from(data!)).toEqual([255, 255, 255, 255]);
   });
+
+  it("leaves the pixels it is given as they are, as they are the next frame's past", () => {
+    const input = makeFakeInputCanvas(4, 3, [0, 0, 0, 255]);
+    const pixels = new Uint8ClampedArray(4 * 3 * 4).fill(140);
+    const seen = runAndCapture(floydSteinberg.func, input, {
+      ...floydSteinberg.defaults,
+      palette: binaryPalette,
+      _inputPixels: pixels,
+    });
+
+    expect(seen!.some((value, at) => at % 4 !== 3 && value === 255)).toBe(true);
+    expect(pixels.every((value) => value === 140)).toBe(true);
+  });
 });

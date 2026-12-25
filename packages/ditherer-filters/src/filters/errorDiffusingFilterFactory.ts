@@ -142,6 +142,7 @@ type ErrorDiffusingRuntimeOptions = FilterOptionValues & {
   errorStrategy?: string;
   _frameIndex?: number;
   _chainIndex?: number;
+  _inputPixels?: Uint8ClampedArray | null;
   _prevInput?: Uint8ClampedArray | null;
   _prevOutput?: Uint8ClampedArray | null;
   _linearize?: boolean;
@@ -331,6 +332,10 @@ export const defaults = {
   palette: optionTypes.palette.default,
 };
 
+/** One number for each pixel. The alpha is in it, and the order of the bytes does not matter. */
+const wholePixels = (bytes: Uint8ClampedArray) =>
+  new Uint32Array(bytes.buffer, bytes.byteOffset, bytes.length >> 2);
+
 // Transpose an interleaved RGBA Uint8ClampedArray of size w*h.
 // Used by VERTICAL serpentine to reuse the standard horizontal scan/kernel
 // code: transpose in, scan, transpose out.
@@ -340,14 +345,16 @@ const transposeRGBA8 = (
   h: number,
 ): Uint8ClampedArray<ArrayBuffer> => {
   const dst = new Uint8ClampedArray(src.length);
-  for (let y = 0; y < h; y += 1) {
-    for (let x = 0; x < w; x += 1) {
-      const si = (y * w + x) * 4;
-      const di = (x * h + y) * 4;
-      dst[di] = readU8(src, si);
-      dst[di + 1] = readU8(src, si + 1);
-      dst[di + 2] = readU8(src, si + 2);
-      dst[di + 3] = readU8(src, si + 3);
+  const from = wholePixels(src);
+  const to = wholePixels(dst);
+  // In tiles, as a step down in either picture leaves what the cache holds.
+  const tile = 16;
+  for (let top = 0; top < h; top += tile) {
+    const bottom = Math.min(h, top + tile);
+    for (let left = 0; left < w; left += tile) {
+      const right = Math.min(w, left + tile);
+      for (let y = top; y < bottom; y += 1)
+        for (let x = left; x < right; x += 1) to[x * h + y] = from[y * w + x];
     }
   }
   return dst;
@@ -441,10 +448,10 @@ const snapDirection = (dx: number, dy: number): number => {
 
 // Hilbert space-filling curve. Pad image to next power-of-2 for the curve,
 // then drop out-of-bounds points. Adapted from the standard d2xy mapping.
-const hilbertOrder = (W: number, H: number): Int32Array => {
+const hilbertOrder = (W: number, H: number): Uint32Array => {
   let n = 1;
   while (n < W || n < H) n *= 2;
-  const order = new Int32Array(W * H);
+  const order = new Uint32Array(W * H);
   let idx = 0;
   for (let d = 0; d < n * n; d += 1) {
     let x = 0;
@@ -472,8 +479,8 @@ const hilbertOrder = (W: number, H: number): Int32Array => {
 };
 
 // Clockwise outside-in spiral.
-const spiralOrder = (W: number, H: number): Int32Array => {
-  const order = new Int32Array(W * H);
+const spiralOrder = (W: number, H: number): Uint32Array => {
+  const order = new Uint32Array(W * H);
   let idx = 0;
   let top = 0;
   let bot = H - 1;
@@ -498,8 +505,8 @@ const spiralOrder = (W: number, H: number): Int32Array => {
 
 // Anti-diagonal serpentine: walk top-left→bottom-right diagonals, alternating
 // the within-diagonal direction so adjacent diagonals snake into each other.
-const diagonalOrder = (W: number, H: number): Int32Array => {
-  const order = new Int32Array(W * H);
+const diagonalOrder = (W: number, H: number): Uint32Array => {
+  const order = new Uint32Array(W * H);
   let idx = 0;
   for (let d = 0; d < W + H - 1; d += 1) {
     const xMin = Math.max(0, d - H + 1);
@@ -515,8 +522,8 @@ const diagonalOrder = (W: number, H: number): Int32Array => {
 
 // Random pixel order: Fisher-Yates with a stable LCG seeded by W,H so the
 // shuffle is deterministic across frames (no flicker during animation).
-const randomPixelOrder = (W: number, H: number): Int32Array => {
-  const order = new Int32Array(W * H);
+const randomPixelOrder = (W: number, H: number): Uint32Array => {
+  const order = new Uint32Array(W * H);
   for (let i = 0; i < order.length; i += 1) order[i] = i;
   let seed = ((W * 73856093) ^ (H * 19349663)) >>> 0;
   for (let i = order.length - 1; i > 0; i -= 1) {
@@ -529,39 +536,33 @@ const randomPixelOrder = (W: number, H: number): Int32Array => {
   return order;
 };
 
-const buildVisitOrder = (order: string, W: number, H: number): Int32Array => {
+const buildVisitOrder = (order: string, W: number, H: number): Uint32Array => {
   if (order === ORDER.HILBERT) return hilbertOrder(W, H);
   if (order === ORDER.SPIRAL) return spiralOrder(W, H);
   if (order === ORDER.DIAGONAL) return diagonalOrder(W, H);
   return randomPixelOrder(W, H); // RANDOM_PIXEL fallback
 };
 
-const majorityColorAt = (frames: Uint8ClampedArray[], filled: number, pixelIndex: number) => {
+// Only the last one, which takes 4 bytes a pixel: a video asks for the same each frame.
+let lastVisitOrder: { key: string; order: Uint32Array } = { key: "", order: new Uint32Array(0) };
+const getVisitOrder = (order: string, W: number, H: number): Uint32Array => {
+  const key = `${order} ${W} ${H}`;
+  if (lastVisitOrder.key !== key) lastVisitOrder = { key, order: buildVisitOrder(order, W, H) };
+  return lastVisitOrder.order;
+};
+
+/** The most common color of a pixel, or of equally common ones the one seen last. */
+const majorityColorAt = (frames: Uint32Array[], pixel: number) => {
   let bestColor = 0;
   let bestCount = -1;
   let bestLastSeen = -1;
 
-  for (let f = 0; f < filled; f += 1) {
-    const frame = frames[f];
-    if (!frame) continue;
-    const color =
-      (((readU8(frame, pixelIndex) << 24) >>> 0) |
-        (readU8(frame, pixelIndex + 1) << 16) |
-        (readU8(frame, pixelIndex + 2) << 8) |
-        readU8(frame, pixelIndex + 3)) >>>
-      0;
+  for (let f = 0; f < frames.length; f += 1) {
+    const color = frames[f][pixel];
     let count = 1;
     let lastSeen = f;
-    for (let g = f + 1; g < filled; g += 1) {
-      const compare = frames[g];
-      if (!compare) continue;
-      const compareColor =
-        (((readU8(compare, pixelIndex) << 24) >>> 0) |
-          (readU8(compare, pixelIndex + 1) << 16) |
-          (readU8(compare, pixelIndex + 2) << 8) |
-          readU8(compare, pixelIndex + 3)) >>>
-        0;
-      if (compareColor === color) {
+    for (let g = f + 1; g < frames.length; g += 1) {
+      if (frames[g][pixel] === color) {
         count += 1;
         lastSeen = g;
       }
@@ -571,9 +572,11 @@ const majorityColorAt = (frames: Uint8ClampedArray[], filled: number, pixelIndex
       bestCount = count;
       bestLastSeen = lastSeen;
     }
+    // No other color can have as many.
+    if (count * 2 > frames.length) break;
   }
 
-  return bestColor >>> 0;
+  return bestColor;
 };
 
 export const errorDiffusingFilter = (
@@ -615,13 +618,17 @@ export const errorDiffusingFilter = (
     const rowAlt: string = options.rowAlternation || ROW_ALT.BOUSTROPHEDON;
     const errorStrategy: string = options.errorStrategy || ERR_STRATEGY.CLAMPED;
 
-    const output = cloneCanvas(input, true);
+    const realW = input.width;
+    const realH = input.height;
+    const known = options._inputPixels?.length === realW * realH * 4 ? options._inputPixels : null;
+    const output = cloneCanvas(input, !known);
     const outputCtx = output.getContext("2d");
     if (!outputCtx) return input;
 
-    const realW = output.width;
-    const realH = output.height;
-    let buf = outputCtx.getImageData(0, 0, realW, realH).data;
+    // The known pixels belong to the runtime, which keeps them for the next frame.
+    let buf = known
+      ? new Uint8ClampedArray(known)
+      : outputCtx.getImageData(0, 0, realW, realH).data;
     if (!buf) return input;
 
     // Custom-order modes (Hilbert/Spiral/Diagonal/Random Pixel) use a separate
@@ -711,9 +718,7 @@ export const errorDiffusingFilter = (
           // function expects: for ROTATE we pre-rotate into 4 cardinal kernels;
           // for SYMMETRIC we substitute the 8-neighbor kernel; the rest just
           // use the filter's base kernel as the only entry.
-          const visitOrder = buildVisitOrder(scanOrder, W, H);
-          const visitOrderU32 =
-            visitOrder instanceof Uint32Array ? visitOrder : new Uint32Array(visitOrder);
+          const visitOrder = getVisitOrder(scanOrder, W, H);
 
           const { tuples: baseTuples, total: kernelTotal } = kernelToTuples(
             errorMatrix.kernel,
@@ -768,7 +773,7 @@ export const errorDiffusingFilter = (
             buf,
             W,
             H,
-            visitOrderU32,
+            visitOrder,
             tuples,
             starts,
             lens,
@@ -891,7 +896,7 @@ export const errorDiffusingFilter = (
         // not-yet-visited targets. The errorStrategy option picks how the error
         // is distributed when neighbors are blocked (visible at curve sub-quadrant
         // boundaries — see ERR_STRATEGY for tradeoffs).
-        const visitOrder = buildVisitOrder(scanOrder, W, H);
+        const visitOrder = getVisitOrder(scanOrder, W, H);
         const visited = new Uint8Array(W * H);
         const { tuples: baseTuples, total: kernelTotal } = kernelToTuples(
           errorMatrix.kernel,
@@ -1173,20 +1178,15 @@ export const errorDiffusingFilter = (
       vote.frames[vote.head % voteWindow] = new Uint8ClampedArray(finalBuf);
       vote.head += 1;
       const filled = Math.min(vote.head, voteWindow);
-      const orderedFrames: Uint8ClampedArray[] = [];
+      const orderedFrames: Uint32Array[] = [];
       for (let f = 0; f < filled; f += 1) {
         const frame = vote.frames[(vote.head - filled + f) % voteWindow];
-        if (frame) orderedFrames.push(frame);
+        if (frame) orderedFrames.push(wholePixels(frame));
       }
 
       const votedBuf = new Uint8ClampedArray(finalBuf.length);
-      for (let i = 0; i < finalBuf.length; i += 4) {
-        const color = majorityColorAt(orderedFrames, filled, i);
-        votedBuf[i] = (color >>> 24) & 0xff;
-        votedBuf[i + 1] = (color >>> 16) & 0xff;
-        votedBuf[i + 2] = (color >>> 8) & 0xff;
-        votedBuf[i + 3] = color & 0xff;
-      }
+      const voted = wholePixels(votedBuf);
+      for (let i = 0; i < voted.length; i += 1) voted[i] = majorityColorAt(orderedFrames, i);
 
       outputCtx.putImageData(new ImageData(votedBuf, realW, realH), 0, 0);
       return output;

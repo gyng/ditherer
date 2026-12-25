@@ -223,6 +223,7 @@ export const runFilterChain = async (
         _webglAcceleration: webglAcceleration,
         _hasVideoInput: frame.hasVideoInput ?? false,
         _prevOutput: temporal.prevOutputs.get(entry.id) ?? null,
+        _inputPixels: inputSnapshot,
         _prevInput: ofSize(temporal.prevInputs.get(entry.id), work),
         _ema: ofSize(temporal.ema.get(entry.id), work),
         _frameIndex: frameIndex,
