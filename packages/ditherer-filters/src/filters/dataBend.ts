@@ -1,17 +1,13 @@
 import { RANGE, ENUM, PALETTE } from "../constants/controlTypes";
 import { nearest } from "../palettes/index";
-import {
-  cloneCanvas,
-  fillBufferPixel,
-  getBufferIndex,
-  rgba,
-  paletteGetColor,
-} from "../utils/index";
+import { applyPalettePassToCanvas, applyPaletteToBuffer } from "../palettes/backend";
+import { cloneCanvas, logFilterBackend } from "../utils/index";
 import {
   normalizeEnumOption,
   normalizePaletteOption,
   normalizeRangeOption,
 } from "../utils/filterOptions";
+import { renderGLSinglePass } from "../utils/glSinglePass";
 import { defineFilter } from "./types";
 
 const EFFECT = {
@@ -54,6 +50,66 @@ export const defaults = {
 
 const clamp255 = (v: number): number => (v < 0 ? 0 : v > 255 ? 255 : Math.round(v));
 
+// The byte stream as a shader reads it. Halves round up like Math.round, with a little to spare for
+// the lesser precision of the GPU.
+const FS = `#version 300 es
+precision highp float;
+precision highp int;
+in vec2 v_uv;
+out vec4 fragColor;
+uniform sampler2D u_source;
+uniform vec2 u_res;
+uniform int u_effect;
+uniform int u_offset;
+uniform float u_intensity;
+uniform float u_step;
+
+float byteAt(int i) {
+  int width = int(u_res.x);
+  int pixel = i >> 2;
+  vec4 color = texelFetch(u_source, ivec2(pixel % width, int(u_res.y) - 1 - pixel / width), 0);
+  return floor(color[i & 3] * 255.0 + 0.5);
+}
+
+float whole(float value) { return floor(value + 0.5002); }
+
+float bend(int i) {
+  if (u_effect == 0) {
+    float value = byteAt(i);
+    return i < u_offset ? value : whole(value + (byteAt(i - u_offset) - 128.0) * u_intensity);
+  }
+  if (u_effect == 1) {
+    float value = byteAt(i);
+    float decay = u_intensity;
+    for (int echo = 1; echo <= 5; echo++) {
+      decay *= 0.6;
+      if (i < u_offset * echo) break;
+      value += (byteAt(i - u_offset * echo) - 128.0) * decay;
+    }
+    return whole(value);
+  }
+  if (u_effect == 2) {
+    return whole(byteAt(i - i % u_offset) / u_step) * u_step;
+  }
+  int count = int(u_res.x) * int(u_res.y) * 4;
+  int place = i % (u_offset * 2);
+  if (place >= u_offset) return byteAt(i);
+  int start = i - place;
+  return byteAt(start + min(start + u_offset, count) - 1 - i);
+}
+
+void main() {
+  ivec2 here = ivec2(v_uv * u_res);
+  int i = ((int(u_res.y) - 1 - here.y) * int(u_res.x) + here.x) * 4;
+  vec3 color = vec3(bend(i), bend(i + 1), bend(i + 2));
+  fragColor = vec4(clamp(color, 0.0, 255.0), byteAt(i + 3)) / 255.0;
+}`;
+
+/** The distance between the levels that are left when bits are dropped. */
+const crushStep = (intensity: number) => 2 ** (8 - Math.max(1, Math.round(8 - intensity * 6)));
+const crushRun = (offset: number) => Math.max(1, Math.round(offset / 10));
+const reverseChunk = (offset: number) => Math.max(2, offset);
+
 // Databending opens the raw image byte stream in an audio editor and applies
 // DSP. The glitch character comes from operating on the *flat interleaved*
 // byte stream (so a delay bleeds R into G/B and shears rows) and from treating
@@ -65,6 +121,39 @@ const dataBend = (input: any, options: Partial<typeof defaults> = defaults) => {
   const intensity = normalizeRangeOption(options.intensity, defaults.intensity, 0, 1);
   const offset = normalizeRangeOption(options.offset, defaults.offset, 1, 500, true);
   const palette = normalizePaletteOption(options.palette, defaults.palette);
+  const { _webglAcceleration, _wasmAcceleration } = options as {
+    _webglAcceleration?: boolean;
+    _wasmAcceleration?: boolean;
+  };
+  if (_webglAcceleration !== false) {
+    const rendered = renderGLSinglePass({
+      source: input,
+      width: input.width,
+      height: input.height,
+      key: "dataBend",
+      fragmentShader: FS,
+      uniformNames: ["u_effect", "u_offset", "u_intensity", "u_step"],
+      setUniforms: (gl, uniforms) => {
+        const bytes =
+          effect === EFFECT.BITCRUSH
+            ? crushRun(offset)
+            : effect === EFFECT.REVERSE
+              ? reverseChunk(offset)
+              : offset;
+        gl.uniform1i(uniforms.u_effect, EFFECTS.indexOf(effect));
+        gl.uniform1i(uniforms.u_offset, bytes);
+        gl.uniform1f(uniforms.u_intensity, intensity);
+        gl.uniform1f(uniforms.u_step, crushStep(intensity));
+      },
+    });
+    if (rendered) {
+      logFilterBackend("Data Bend", "WebGL2", effect);
+      const { width, height } = input;
+      const usesWasm = _wasmAcceleration !== false;
+      return applyPalettePassToCanvas(rendered, width, height, palette, usesWasm) ?? rendered;
+    }
+  }
+
   const output = cloneCanvas(input, false);
   const inputCtx = input.getContext("2d");
   const outputCtx = output.getContext("2d");
@@ -103,10 +192,9 @@ const dataBend = (input: any, options: Partial<typeof defaults> = defaults) => {
     }
     case EFFECT.BITCRUSH: {
       // Bit-depth reduction plus sample-rate decimation, on the flat stream.
-      const bits = Math.max(1, Math.round(8 - intensity * 6));
-      const step = Math.pow(2, 8 - bits);
+      const step = crushStep(intensity);
       for (let i = 0; i < n; i++) outBuf[i] = Math.min(255, Math.round(buf[i] / step) * step);
-      const sampleBytes = Math.max(1, Math.round(offset / 10));
+      const sampleBytes = crushRun(offset);
       for (let i = 0; i < n; i++) {
         const aligned = Math.floor(i / sampleBytes) * sampleBytes;
         if (aligned !== i) outBuf[i] = outBuf[aligned];
@@ -115,7 +203,7 @@ const dataBend = (input: any, options: Partial<typeof defaults> = defaults) => {
     }
     case EFFECT.REVERSE: {
       // Reverse raw byte chunks — scrambles channel order like a real databend.
-      const chunk = Math.max(2, offset);
+      const chunk = reverseChunk(offset);
       for (let start = 0; start < n; start += chunk * 2) {
         const end = Math.min(start + chunk, n);
         for (let i = start, j = end - 1; i < j; i++, j--) {
@@ -131,17 +219,7 @@ const dataBend = (input: any, options: Partial<typeof defaults> = defaults) => {
   // Restore alpha so transparency does not flicker from the byte-stream ops.
   for (let i = 3; i < n; i += 4) outBuf[i] = buf[i];
 
-  for (let y = 0; y < H; y++)
-    for (let x = 0; x < W; x++) {
-      const i = getBufferIndex(x, y, W);
-      const color = paletteGetColor(
-        palette,
-        rgba(outBuf[i], outBuf[i + 1], outBuf[i + 2], outBuf[i + 3]),
-        palette.options,
-        false,
-      );
-      fillBufferPixel(outBuf, i, color[0], color[1], color[2], outBuf[i + 3]);
-    }
+  applyPaletteToBuffer(outBuf, outBuf, W, H, palette, _wasmAcceleration !== false);
 
   outputCtx.putImageData(new ImageData(outBuf, W, H), 0, 0);
   return output;
@@ -153,5 +231,4 @@ export default defineFilter({
   optionTypes,
   options: defaults,
   defaults,
-  noGL: "Operates on the raw byte stream (echo/reverb/bitcrush/reverse) rather than pixel neighbourhoods — not a fragment-shader problem.",
 });
