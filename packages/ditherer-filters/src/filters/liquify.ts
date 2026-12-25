@@ -17,8 +17,8 @@ export const optionTypes = {
     type: RANGE,
     range: [0, 100],
     step: 1,
-    default: 20,
-    desc: "Maximum warp displacement",
+    default: 60,
+    desc: "Warp strength. Hard edges move the most.",
   },
   smoothness: {
     type: RANGE,
