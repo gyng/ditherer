@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
-import { createEntryState } from "utils/entryState";
+import { createEntryState } from "../../packages/ditherer-filters/src/utils/entryState";
 
 describe("createEntryState", () => {
   it("keeps the memory of two entries apart", () => {
