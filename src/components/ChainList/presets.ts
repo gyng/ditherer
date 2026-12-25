@@ -21,7 +21,7 @@ const f = (name: string, options?: Record<string, unknown>): PresetFilterEntry =
 
 /** Filters on a branch, which is laid over the chain before them. */
 const branch = (
-  about: Omit<FilterBranch, "id">,
+  about: Omit<FilterBranch, "id"> & { id?: string },
   ...filters: PresetFilterEntry[]
 ): PresetFilterEntry[] => filters.map((step) => ({ ...step, branch: { id: "branch", ...about } }));
 
@@ -1707,6 +1707,85 @@ export const CHAIN_PRESETS: ChainPreset[] = [
       ...branch({ beside: 1, blend: "screen" }, f("Edge glow"), f("Bloom")),
     ],
     category: "Light & Depth",
+  },
+  {
+    name: "Proof Print",
+    desc: "The color photo lies on its own newspaper print",
+    filters: [
+      f("Newspaper"),
+      ...branch(
+        { from: "source" },
+        f("Picture in Picture", {
+          behind: false,
+          size: 0.45,
+          x: 0.7,
+          y: 0.68,
+          angle: -4,
+          corners: 0,
+          border: 0.02,
+        }),
+      ),
+    ],
+    category: "Print & Ink",
+  },
+  {
+    name: "Painted Relief",
+    desc: "The picture pressed into plaster and painted in oil",
+    filters: [f("Emboss"), ...branch({ beside: 1, blend: "color" }, f("Oil painting"))],
+    category: "Paint & Craft",
+  },
+  {
+    name: "Kaleidoscope Ghost",
+    desc: "A kaleidoscope of the picture shines through a gray print of it",
+    filters: [
+      f("Grayscale"),
+      ...branch({ from: "source", blend: "overlay" }, f("Mirror / Kaleidoscope")),
+    ],
+    category: "Glass & Warp",
+  },
+  {
+    name: "Echo Dance",
+    desc: "Two late copies follow whatever moves",
+    filters: [
+      ...branch({ mix: { strength: 0.45 } }, f("Delay", { frames: 6 })),
+      ...branch(
+        { id: "later", from: "source", mix: { strength: 0.3 } },
+        f("Delay", { frames: 14 }),
+      ),
+    ],
+    category: "Motion",
+  },
+  {
+    name: "Late Colors",
+    desc: "Colors trail behind the things they belong to",
+    filters: [
+      f("Grayscale"),
+      ...branch({ from: "source", blend: "color" }, f("Delay", { frames: 10 }), f("Gaussian blur")),
+    ],
+    category: "Motion",
+  },
+  {
+    name: "Only What Moves",
+    desc: "Black where nothing happens, and glowing where something moves",
+    filters: [
+      ...branch({ blend: "difference" }, f("Delay", { frames: 5 })),
+      f("Bloom", { threshold: 40 }),
+    ],
+    category: "Motion",
+  },
+  {
+    name: "Instant Replay",
+    desc: "A monitor in the corner shows what just happened",
+    filters: [
+      ...branch(
+        {},
+        f("Delay", { frames: 20 }),
+        f("Grayscale"),
+        f("Scanline"),
+        f("Picture in Picture", { behind: false, size: 0.38 }),
+      ),
+    ],
+    category: "Motion",
   },
   {
     name: "Open Sea",

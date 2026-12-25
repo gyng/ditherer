@@ -40,6 +40,27 @@ test("a branch is added, blended, survives a reload and goes back into the chain
   await expect(filters(page)).toHaveCount(3);
 });
 
+test("a press on the line puts a filter in between, on the line it is on", async ({ page }) => {
+  await startBranch(page);
+  const press = async (row: number, x: number) => {
+    const box = (await filters(page).nth(row).boundingBox())!;
+    await page.mouse.click(box.x + x, box.y + box.height - 12);
+  };
+  // Below the branch: its own line, then the main one.
+  await press(1, 23);
+  await pickFilter(page, "Sepia");
+  await expect(filters(page).nth(2)).toContainText(/Sepia ?, on a branch/);
+  await press(2, 7);
+  await pickFilter(page, "Grayscale");
+  await expect(filters(page).nth(3)).toContainText("Grayscale");
+  await expect(filters(page).nth(3)).not.toContainText("on a branch");
+
+  await page.getByRole("button", { name: /^Posterize/ }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Insert a filter below" }).click();
+  await pickFilter(page, "Solarize");
+  await expect(filters(page).nth(1)).toContainText("Solarize");
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: PHONE, hasTouch: true });
   test("a branch fits", async ({ page }) => {

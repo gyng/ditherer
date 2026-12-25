@@ -193,7 +193,7 @@ export const addButton = (page: Page) =>
   page.getByRole("button", { name: "Add filter", exact: true });
 /** The filter list, open to add a filter or replace one. */
 export const filterList = (page: Page) =>
-  page.getByRole("dialog", { name: /^(Add a filter|Replace |Branch beside )/ });
+  page.getByRole("dialog", { name: /^(Add a filter|Replace |Insert behind |Branch beside )/ });
 export const filterSearch = (page: Page) => filterList(page).getByRole("combobox");
 
 /** Picks a filter in the open filter list. */
