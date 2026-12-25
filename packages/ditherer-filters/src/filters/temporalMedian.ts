@@ -84,6 +84,7 @@ out vec4 fragColor;
 
 uniform sampler2DArray u_frames;
 uniform int  u_filled;
+uniform int  u_latest;
 
 void sortInPlace(inout float v[${MAX_WINDOW}], int n) {
   for (int i = 1; i < ${MAX_WINDOW}; i++) {
@@ -111,7 +112,7 @@ void main() {
     vr[i] = s.r;
     vg[i] = s.g;
     vb[i] = s.b;
-    if (i == u_filled - 1) a = s.a;
+    if (i == u_latest) a = s.a;
   }
   sortInPlace(vr, u_filled);
   sortInPlace(vg, u_filled);
@@ -131,7 +132,7 @@ let _cache: Cache | null = null;
 
 const initCache = (gl: WebGL2RenderingContext): Cache => {
   if (_cache) return _cache;
-  const prog = linkProgram(gl, TMED_FS, ["u_frames", "u_filled"] as const);
+  const prog = linkProgram(gl, TMED_FS, ["u_frames", "u_filled", "u_latest"] as const);
   _cache = { prog, tex: null, w: 0, h: 0, depth: 0 };
   return _cache;
 };
@@ -170,9 +171,13 @@ let glHistoryHead = 0;
 let glHistoryFilled = 0;
 let glHistoryW = 0;
 let glHistoryH = 0;
+let glHistoryWindow = 0;
 
 const temporalMedian = (input: any, options: TemporalMedianOptions = defaults) => {
-  const windowSize = Math.max(3, Math.round(Number(options.windowSize ?? defaults.windowSize)));
+  const windowSize = Math.min(
+    MAX_WINDOW,
+    Math.max(3, Math.round(Number(options.windowSize ?? defaults.windowSize))),
+  );
   const frameIndex = Number(options._frameIndex ?? 0);
   const W = input.width;
   const H = input.height;
@@ -187,16 +192,22 @@ const temporalMedian = (input: any, options: TemporalMedianOptions = defaults) =
       const arrTex = ensureArrayTex(gl, cache, W, H);
       if (arrTex) {
         const restartedAnimation = frameIndex === 0 && lastFrameIndex > 0;
-        if (glHistoryW !== W || glHistoryH !== H || restartedAnimation) {
+        if (
+          glHistoryW !== W ||
+          glHistoryH !== H ||
+          glHistoryWindow !== windowSize ||
+          restartedAnimation
+        ) {
           glHistoryW = W;
           glHistoryH = H;
+          glHistoryWindow = windowSize;
           glHistoryHead = 0;
           glHistoryFilled = 0;
         }
         lastFrameIndex = frameIndex;
 
-        // Upload the current input as the next history layer.
-        const layer = glHistoryHead % MAX_WINDOW;
+        // The shader reads the first `filled` layers, so the ring is only as long as the window.
+        const layer = glHistoryHead % windowSize;
         gl.bindTexture(gl.TEXTURE_2D_ARRAY, arrTex);
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
         gl.texSubImage3D(
@@ -213,8 +224,8 @@ const temporalMedian = (input: any, options: TemporalMedianOptions = defaults) =
           input as TexImageSource,
         );
         glHistoryHead++;
-        glHistoryFilled = Math.min(glHistoryFilled + 1, MAX_WINDOW);
-        const filled = Math.min(glHistoryFilled, windowSize);
+        glHistoryFilled = Math.min(glHistoryFilled + 1, windowSize);
+        const filled = glHistoryFilled;
 
         drawPass(
           gl,
@@ -227,6 +238,7 @@ const temporalMedian = (input: any, options: TemporalMedianOptions = defaults) =
             gl.bindTexture(gl.TEXTURE_2D_ARRAY, arrTex);
             gl.uniform1i(cache.prog.uniforms.u_frames, 0);
             gl.uniform1i(cache.prog.uniforms.u_filled, filled);
+            gl.uniform1i(cache.prog.uniforms.u_latest, layer);
           },
           vao,
         );

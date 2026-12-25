@@ -157,7 +157,9 @@ void main() {
   }
 
   if (u_hasPrev == 1 && u_persistence > 0.0) {
-    vec3 decayed = texture(u_prevOutput, uv).rgb * clamp(u_persistence, 0.0, 1.0);
+    vec3 last = texture(u_prevOutput, uv).rgb;
+    // The history is 8-bit: without the loss of a level, rounding stops the fade part way.
+    vec3 decayed = u_persistence < 1.0 ? min(last * u_persistence, last - 1.0 / 255.0) : last;
     rgb = max(rgb, decayed);
   }
   fragColor = vec4(rgb, 1.0);
@@ -195,36 +197,6 @@ const getCache = (gl: WebGL2RenderingContext): Cache => {
     ] as const),
   };
   return cache;
-};
-
-const uploadPrevOutput = (
-  gl: WebGL2RenderingContext,
-  data: Uint8ClampedArray,
-  width: number,
-  height: number,
-): WebGLTexture | null => {
-  if (data.byteLength !== width * height * 4) return null;
-  const texture = gl.createTexture();
-  if (!texture) return null;
-  gl.bindTexture(gl.TEXTURE_2D, texture);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-  gl.texImage2D(
-    gl.TEXTURE_2D,
-    0,
-    gl.RGBA8,
-    width,
-    height,
-    0,
-    gl.RGBA,
-    gl.UNSIGNED_BYTE,
-    new Uint8Array(data.buffer, data.byteOffset, data.byteLength),
-  );
-  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-  return texture;
 };
 
 export const oscilloscopeGLAvailable = (): boolean => glAvailable();
@@ -277,7 +249,8 @@ export const renderOscilloscopeGL = (
       gl.uniform1f(programs.density.uniforms.u_beamWidth, Math.max(0.5, params.beamWidth));
       gl.uniform1f(programs.density.uniforms.u_intensity, Math.max(0, params.intensity));
       gl.uniform1f(programs.density.uniforms.u_noiseFloor, Math.max(0, params.noiseFloor));
-      gl.uniform1f(programs.density.uniforms.u_frameSeed, params.frameIndex * 3571 + 41);
+      // Wrapped, as a large seed leaves the hash no precision and the noise stands still.
+      gl.uniform1f(programs.density.uniforms.u_frameSeed, (params.frameIndex % 256) * 3571 + 41);
     },
     vao,
   );
@@ -298,10 +271,27 @@ export const renderOscilloscopeGL = (
     vao,
   );
 
-  const previousTexture =
-    params.prevOutput && params.persistence > 0
-      ? uploadPrevOutput(gl, params.prevOutput, width, height)
-      : null;
+  let previousTexture: WebGLTexture | null = null;
+  if (
+    params.prevOutput &&
+    params.persistence > 0 &&
+    params.prevOutput.length === width * height * 4
+  ) {
+    previousTexture = ensureTexture(gl, "oscilloscope:prev", width, height).tex;
+    gl.bindTexture(gl.TEXTURE_2D, previousTexture);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.texSubImage2D(
+      gl.TEXTURE_2D,
+      0,
+      0,
+      0,
+      width,
+      height,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      params.prevOutput,
+    );
+  }
   drawPass(
     gl,
     null,
@@ -340,7 +330,5 @@ export const renderOscilloscopeGL = (
     vao,
   );
 
-  const output = readoutToCanvas(canvas, width, height);
-  if (previousTexture) gl.deleteTexture(previousTexture);
-  return output;
+  return readoutToCanvas(canvas, width, height);
 };

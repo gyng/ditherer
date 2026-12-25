@@ -83,10 +83,10 @@ void main() {
   float alpha = 1.0;
 
   if (barBri > 0.5) {
-    float n = hash(vec2(x, y + u_frameIndex * 19.0));
+    float n = hash(vec2(x, y + mod(u_frameIndex, 256.0) * 19.0));
     rgb = vec3(n);
   } else if (inDropout) {
-    float n = (180.0 + hash(vec2(x + 7.0, y + u_frameIndex * 13.0)) * 75.0) / 255.0;
+    float n = (180.0 + hash(vec2(x + 7.0, y + mod(u_frameIndex, 256.0) * 13.0)) * 75.0) / 255.0;
     rgb = vec3(n);
   } else {
 
@@ -119,7 +119,7 @@ void main() {
 
     // Time-base error rotates the chroma vector by a small, scanline-specific
     // amount. This produces tape-like hue flutter instead of RGB splitting.
-    float phaseNoise = (hash(vec2(y * 0.17, floor(u_frameIndex * 0.5))) - 0.5)
+    float phaseNoise = (hash(vec2(y * 0.17, floor(mod(u_frameIndex, 512.0) * 0.5))) - 0.5)
       * u_tapeNoise * 0.42;
     float cp = cos(phaseNoise);
     float sp = sin(phaseNoise);
@@ -240,31 +240,12 @@ const uploadPrevOutputTexture = (
   prevOutput: Uint8ClampedArray | null,
   width: number,
   height: number,
-) => {
-  if (!prevOutput) return null;
-  const tex = gl.createTexture();
-  gl.activeTexture(gl.TEXTURE2);
+): WebGLTexture | null => {
+  if (!prevOutput || prevOutput.length !== width * height * 4) return null;
+  const { tex } = ensureTexture(gl, "vhs:prev", width, height);
   gl.bindTexture(gl.TEXTURE_2D, tex);
-  // JS stores top-to-bottom; UNPACK_FLIP_Y convention used elsewhere flips
-  // on upload so the shader's sampling math stays consistent.
-  const prevUpload = gl.getParameter(gl.UNPACK_FLIP_Y_WEBGL);
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-  gl.texImage2D(
-    gl.TEXTURE_2D,
-    0,
-    gl.RGBA,
-    width,
-    height,
-    0,
-    gl.RGBA,
-    gl.UNSIGNED_BYTE,
-    new Uint8Array(prevOutput.buffer, prevOutput.byteOffset, prevOutput.byteLength),
-  );
-  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, prevUpload);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, prevOutput);
   return tex;
 };
 
@@ -316,7 +297,8 @@ export const renderVHSGL = (
     params.dropoutPacked,
     height,
   );
-  const prevTex = uploadPrevOutputTexture(gl, params.prevOutput, width, height);
+  const prevTex =
+    params.ghosting > 0 ? uploadPrevOutputTexture(gl, params.prevOutput, width, height) : null;
 
   // When blur is enabled we render VHS into a scratch texture and then
   // apply the blur into the final GL canvas, otherwise straight to canvas.
@@ -371,9 +353,6 @@ export const renderVHSGL = (
   }
 
   const result = readoutToCanvas(canvas, width, height);
-  // Row-state and prev textures are single-frame, so release rather than
-  // pool — they'd require invalidation keyed on row-state content.
   gl.deleteTexture(rowStateTex);
-  if (prevTex) gl.deleteTexture(prevTex);
   return result;
 };
