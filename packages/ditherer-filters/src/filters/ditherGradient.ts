@@ -136,7 +136,8 @@ void main() {
   vec2 onePx = 1.0 / u_res;
   vec2 suv = vec2((x + 0.5) / u_res.x, 1.0 - (y + 0.5) / u_res.y);
 
-  vec3 srcRGB = texture(u_source, suv).rgb;
+  vec4 src = texture(u_source, suv);
+  vec3 srcRGB = src.rgb;
   float srcLuma = lum(srcRGB);
 
   vec3 l = texture(u_source, suv - vec2(onePx.x, 0.0)).rgb;
@@ -173,7 +174,7 @@ void main() {
     : threshold * 255.0 * u_amount * (0.55 + edge * u_detailInfluence);
 
   rgb = clamp(rgb + ditherBias, 0.0, 255.0) / 255.0;
-  fragColor = vec4(rgb, 1.0);
+  fragColor = vec4(rgb, src.a);
 }
 `;
 
@@ -367,7 +368,7 @@ const ditherGradient = (input: any, options: any = defaults) => {
         palette.options,
         false,
       );
-      fillBufferPixel(outBuf, i, color[0], color[1], color[2], 255);
+      fillBufferPixel(outBuf, i, color[0], color[1], color[2], src[i + 3]);
     }
   }
 
