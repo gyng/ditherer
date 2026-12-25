@@ -14,12 +14,11 @@ import { PRINTMAKING_TONE_GLSL } from "./printmakingToneContracts";
 
 // Relief printing: ink sits on the raised surface and carved gouges print as
 // white lines. Tone in the mid-values is carried by the *width* of those
-// gouges, and the gouges follow the block's form — their direction is the
-// local structure-tensor tangent, not a fixed 45° screen in device pixels.
+// gouges, and the gouges follow the block's form: they are ruled lines, bent
+// by its smoothed luminance.
 // The carved (paper) fraction equals the local lightness, so ink coverage
 // tracks darkness and a mid-grey differs from a near-black. Strong edges keep
-// a solid ink contour. The whole filter is a single pass; the structure tensor
-// is smoothed over a 3×3 grid of gradient samples for coherent orientation.
+// a solid ink contour. The whole filter is a single pass.
 const FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
@@ -55,21 +54,19 @@ void main() {
   vec4 srcRGBA = texture(u_source, suv);
   float l = pm_luma(srcRGBA.rgb);
 
-  // Smoothed structure tensor over a 3x3 grid of gradient samples.
-  float gxx = 0.0, gyy = 0.0, gxy = 0.0, mag = 0.0;
+  // Edge strength, smoothed over 3x3 pixels.
+  float mag = 0.0;
   for (int dy = -1; dy <= 1; dy++) {
     for (int dx = -1; dx <= 1; dx++) {
-      vec2 g = gradAt(jsX + float(dx), jsY + float(dy));
-      gxx += g.x * g.x; gyy += g.y * g.y; gxy += g.x * g.y;
-      mag += length(g);
+      mag += length(gradAt(jsX + float(dx), jsY + float(dy)));
     }
   }
   mag /= 9.0;
-  float theta = pm_tensorTangentAngle(gxx, gyy, gxy);
-  // Gouges run along the tangent; measure distance across them.
-  vec2 across = vec2(-sin(theta), cos(theta));
+  // Gouges run almost level and bend by three lines between black and white.
   float spacing = max(2.0, u_lineWeight + 2.0);
-  float proj = dot(vec2(jsX, jsY), across);
+  vec2 at = vec2(jsX, jsY);
+  float proj = dot(at, vec2(-0.2588, 0.9659))
+    + pm_formLuma(u_source, u_res, at, spacing) * spacing * 3.0;
   float m = mod(proj, spacing);
   float dist = min(m, spacing - m);
 

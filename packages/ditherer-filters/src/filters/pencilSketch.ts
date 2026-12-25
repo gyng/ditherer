@@ -1,5 +1,6 @@
 import { RANGE, COLOR, PALETTE } from "../constants/controlTypes";
 import { nearest } from "../palettes/index";
+import { formLuma, PRINTMAKING_TONE_GLSL } from "./printmakingToneContracts";
 import { cloneCanvas, getBufferIndex, logFilterBackend, logFilterWasmStatus } from "../utils/index";
 import { defineFilter } from "./types";
 import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
@@ -44,9 +45,10 @@ export const defaults = {
   palette: { ...optionTypes.palette.default, options: { levels: 256 } },
 };
 
-// Shader computes luminance + Sobel (magnitude + direction) inline, then
-// projects each pixel onto the edge-perpendicular axis to build flow-aligned
-// hatching. Single pass.
+// How far the strokes bend between black and white, in stroke spacings.
+const FOLLOW = 2.5;
+
+// Diagonal strokes that bend around the form, with Sobel contours. Single pass.
 const PS_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
@@ -58,6 +60,8 @@ uniform float u_strokeSpacing;
 uniform float u_contrast;
 uniform vec3  u_pencilColor;  // 0..1
 uniform vec3  u_paperColor;   // 0..1
+
+${PRINTMAKING_TONE_GLSL}
 
 float lum(vec3 c) { return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; }
 
@@ -94,18 +98,15 @@ void main() {
   float gy = (g + 2.0 * h + iv) - (a + 2.0 * b + c);
   float rawMag = sqrt(gx * gx + gy * gy);
   float mag = rawMag * 255.0;
-  float dir = rawMag > 1e-6 ? atan(gy, gx) : 0.0;
 
   float darkness = clamp((1.0 - l) * u_contrast, 0.0, 1.0);
 
-  // The Sobel direction is the contour normal, so using it as the stripe
-  // normal makes each stroke tangent follow the local contour.
-  float proj = x * cos(dir) + y * sin(dir);
-  float linePos = mod(proj, u_strokeSpacing);
-  if (linePos < 0.0) linePos += u_strokeSpacing;
-  float lineCoverage = 0.5 + 0.5 * cos(6.2831853 * linePos / u_strokeSpacing);
-
   float edgeFactor = clamp(mag / 100.0, 0.0, 1.0);
+  float bend = pm_formLuma(u_source, u_res, vec2(x, y), u_strokeSpacing) * ${FOLLOW.toFixed(1)};
+  float proj = (x + y) * 0.70710678 / u_strokeSpacing + bend;
+  // Hatching, which joins into a line along a contour.
+  float lineCoverage = max(0.5 + 0.5 * cos(6.2831853 * proj), edgeFactor);
+
   float strokeIntensity = darkness * mix(0.15, 0.3 + edgeFactor * 0.7, lineCoverage);
 
   vec3 rgb = mix(u_paperColor, u_pencilColor, strokeIntensity);
@@ -234,6 +235,10 @@ const pencilSketch = (
     }
   }
 
+  const lumaAt = (x: number, y: number) => {
+    const i = getBufferIndex(Math.max(0, Math.min(W - 1, x)), Math.max(0, Math.min(H - 1, y)), W);
+    return (0.2126 * buf[i] + 0.7152 * buf[i + 1] + 0.0722 * buf[i + 2]) / 255;
+  };
   const sampleSignal = (x: number, y: number) =>
     signal[Math.max(0, Math.min(H - 1, y)) * W + Math.max(0, Math.min(W - 1, x))];
 
@@ -253,16 +258,15 @@ const pencilSketch = (
       const gx = topRight + 2 * right + bottomRight - a - 2 * left - bottomLeft;
       const gy = bottomLeft + 2 * bottom + bottomRight - a - 2 * top - topRight;
       const edge = Math.hypot(gx, gy);
-      const dir = edge > 1e-4 ? Math.atan2(gy, gx) : 0;
 
       let darkness = (1 - l) * contrast;
       darkness = Math.max(0, Math.min(1, darkness));
 
-      const proj = x * Math.cos(dir) + y * Math.sin(dir);
-      const linePos = ((proj % strokeSpacing) + strokeSpacing) % strokeSpacing;
-      const lineCoverage = 0.5 + 0.5 * Math.cos((2 * Math.PI * linePos) / strokeSpacing);
-
       const edgeFactor = Math.min(1, edge / 100);
+      const bend = formLuma(lumaAt, x, y, strokeSpacing) * FOLLOW;
+      const proj = ((x + y) * Math.SQRT1_2) / strokeSpacing + bend;
+      const lineCoverage = Math.max(0.5 + 0.5 * Math.cos(2 * Math.PI * proj), edgeFactor);
+
       const strokeIntensity = darkness * (0.15 + (0.15 + edgeFactor * 0.7) * lineCoverage);
 
       const r = Math.round(paperColor[0] + (pencilColor[0] - paperColor[0]) * strokeIntensity);

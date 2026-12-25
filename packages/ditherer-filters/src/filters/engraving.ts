@@ -12,7 +12,7 @@ import { defineFilter } from "./types";
 import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
 import {
   engravingShadowStructure,
-  gradientTangent,
+  formLuma,
   lineCoverage,
   luminance01,
   PRINTMAKING_TONE_GLSL,
@@ -34,10 +34,11 @@ import {
 // structures: the primary ruled lines swell with darkness, a crossing set
 // enters the mid-shadows, and a lozenge/dot texture fills the deepest shadows
 // — so a shadow no longer collapses into a single thick bar. The lines follow
-// the subject's form gently (structure-tensor tangent) around the ruled base
-// angle. The inked fraction rises monotonically with darkness.
+// the subject's form: they are ruled at the base angle and bent by its smoothed
+// luminance. The inked fraction rises monotonically with darkness.
 
-const FOLLOW = 0.5;
+// How far the lines bend between black and white, in line spacings.
+const FOLLOW = 2;
 
 export const optionTypes = {
   lineSpacing: {
@@ -82,14 +83,7 @@ uniform float u_levels;
 
 ${PRINTMAKING_TONE_GLSL}
 
-float lumaAt(float jsX, float jsY) {
-  float sx = clamp(jsX, 0.0, u_res.x - 1.0);
-  float sy = clamp(jsY, 0.0, u_res.y - 1.0);
-  return pm_luma(texture(u_source, vec2((sx + 0.5) / u_res.x, 1.0 - (sy + 0.5) / u_res.y)).rgb);
-}
-
-float ruledCoverage(vec2 pos, vec2 across, float spacing, float coverage) {
-  float proj = dot(pos, across);
+float ruledCoverage(float proj, float spacing, float coverage) {
   float m = mod(proj, spacing);
   float dist = min(m, spacing - m);
   float hw = 0.5 * clamp(coverage, 0.0, 0.95) * spacing;
@@ -109,26 +103,18 @@ void main() {
   float secondaryFill = clamp((darkness - 0.4) / 0.4, 0.0, 1.0);
   float lozengeFill = clamp((darkness - 0.72) / 0.28, 0.0, 1.0);
 
-  // Gentle form following around the ruled base angle.
-  vec2 grad = vec2(lumaAt(x + 1.0, y) - lumaAt(x - 1.0, y),
-                   lumaAt(x, y + 1.0) - lumaAt(x, y - 1.0));
-  vec2 baseDir = vec2(cos(u_baseAngle), sin(u_baseAngle));
-  vec2 dir = baseDir;
-  if (length(grad) > 0.02) {
-    vec2 tan = pm_gradientTangent(grad.x, grad.y);
-    if (dot(tan, baseDir) < 0.0) tan = -tan;
-    dir = normalize(mix(baseDir, tan, ${FOLLOW.toFixed(2)}));
-  }
-  vec2 acrossPrimary = vec2(-dir.y, dir.x);
-  vec2 acrossSecondary = dir;
-
+  // The ruled lines, bent around the form.
   vec2 pos = vec2(x, y);
-  float c1 = ruledCoverage(pos, acrossPrimary, u_lineSpacing, 0.5 * primaryFill);
-  float c2 = ruledCoverage(pos, acrossSecondary, u_lineSpacing, 0.5 * secondaryFill);
+  vec2 dir = vec2(cos(u_baseAngle), sin(u_baseAngle));
+  float bend = pm_formLuma(u_source, u_res, pos, u_lineSpacing) * u_lineSpacing * ${FOLLOW.toFixed(1)};
+  float primary = dot(pos, vec2(-dir.y, dir.x)) + bend;
+  float secondary = dot(pos, dir) + bend;
+  float c1 = ruledCoverage(primary, u_lineSpacing, 0.5 * primaryFill);
+  float c2 = ruledCoverage(secondary, u_lineSpacing, 0.5 * secondaryFill);
 
   // Lozenge / dot texture on a lattice aligned to the line grid.
-  float cellX = mod(dot(pos, acrossPrimary), u_lineSpacing) - u_lineSpacing * 0.5;
-  float cellY = mod(dot(pos, acrossSecondary), u_lineSpacing) - u_lineSpacing * 0.5;
+  float cellX = mod(primary, u_lineSpacing) - u_lineSpacing * 0.5;
+  float cellY = mod(secondary, u_lineSpacing) - u_lineSpacing * 0.5;
   float dotDist = length(vec2(cellX, cellY));
   float dotR = lozengeFill * u_lineSpacing * 0.32;
   float c3 = pm_lineCoverage(dotDist, dotR, 0.75);
@@ -238,7 +224,8 @@ const engraving = (input: any, options: Partial<typeof defaults> = defaults) => 
   const buf = inputCtx.getImageData(0, 0, W, H).data;
   const outBuf = new Uint8ClampedArray(buf.length);
   const identity = paletteIsIdentity(palette);
-  const baseDir: [number, number] = [Math.cos(baseAngle), Math.sin(baseAngle)];
+  const dirX = Math.cos(baseAngle);
+  const dirY = Math.sin(baseAngle);
 
   const lumaAt = (x: number, y: number): number => {
     const cx = Math.max(0, Math.min(W - 1, x));
@@ -246,9 +233,9 @@ const engraving = (input: any, options: Partial<typeof defaults> = defaults) => 
     const i = getBufferIndex(cx, cy, W);
     return luminance01(buf[i], buf[i + 1], buf[i + 2]);
   };
-  const ruled = (px: number, py: number, ax: number, ay: number, coverage: number): number => {
-    const proj = px * ax + py * ay;
-    const m = ((proj % lineSpacing) + lineSpacing) % lineSpacing;
+  const place = (proj: number): number => ((proj % lineSpacing) + lineSpacing) % lineSpacing;
+  const ruled = (proj: number, coverage: number): number => {
+    const m = place(proj);
     const dist = Math.min(m, lineSpacing - m);
     const hw = 0.5 * Math.max(0, Math.min(0.95, coverage)) * lineSpacing;
     return lineCoverage(dist, hw, 0.75);
@@ -260,31 +247,13 @@ const engraving = (input: any, options: Partial<typeof defaults> = defaults) => 
       const darkness = 1 - luminance01(buf[i], buf[i + 1], buf[i + 2]);
       const { primaryFill, secondaryFill, lozengeFill } = engravingShadowStructure(darkness);
 
-      const gx = lumaAt(x + 1, y) - lumaAt(x - 1, y);
-      const gy = lumaAt(x, y + 1) - lumaAt(x, y - 1);
-      let dir = baseDir;
-      if (Math.hypot(gx, gy) > 0.02) {
-        let [tx, ty] = gradientTangent(gx, gy);
-        if (tx * baseDir[0] + ty * baseDir[1] < 0) {
-          tx = -tx;
-          ty = -ty;
-        }
-        const mx = baseDir[0] + (tx - baseDir[0]) * FOLLOW;
-        const my = baseDir[1] + (ty - baseDir[1]) * FOLLOW;
-        const mlen = Math.hypot(mx, my) || 1;
-        dir = [mx / mlen, my / mlen];
-      }
-      const apX = -dir[1],
-        apY = dir[0];
-      const asX = dir[0],
-        asY = dir[1];
-
-      const c1 = ruled(x, y, apX, apY, 0.5 * primaryFill);
-      const c2 = ruled(x, y, asX, asY, 0.5 * secondaryFill);
-      const cellX =
-        ((((x * apX + y * apY) % lineSpacing) + lineSpacing) % lineSpacing) - lineSpacing / 2;
-      const cellY =
-        ((((x * asX + y * asY) % lineSpacing) + lineSpacing) % lineSpacing) - lineSpacing / 2;
+      const bend = formLuma(lumaAt, x, y, lineSpacing) * lineSpacing * FOLLOW;
+      const primary = y * dirX - x * dirY + bend;
+      const secondary = x * dirX + y * dirY + bend;
+      const c1 = ruled(primary, 0.5 * primaryFill);
+      const c2 = ruled(secondary, 0.5 * secondaryFill);
+      const cellX = place(primary) - lineSpacing / 2;
+      const cellY = place(secondary) - lineSpacing / 2;
       const dotR = lozengeFill * lineSpacing * 0.32;
       const c3 = lineCoverage(Math.hypot(cellX, cellY), dotR, 0.75);
 
