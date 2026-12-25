@@ -117,7 +117,7 @@ describe("FilterPicker", () => {
         }),
       );
     });
-    expect(document.querySelector('[role="status"]')?.textContent).toBe(
+    expect(document.querySelector('[aria-live="polite"]')?.textContent).toBe(
       "Alpha Glow is a favorite.",
     );
     expect(onSelect).not.toHaveBeenCalled();

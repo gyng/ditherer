@@ -33,3 +33,5 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Compile and render every reachable GL shader
         run: npm run test:coverage:gate
+      - name: Install and work offline, which only a build can do
+        run: npx playwright test test/e2e/pwa.spec.ts --project=chromium

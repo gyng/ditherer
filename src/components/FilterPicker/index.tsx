@@ -265,7 +265,7 @@ const PickerList = ({
           </>
         )}
       </Command.List>
-      <p className={s.srOnly} role="status">
+      <p className={s.srOnly} aria-live="polite">
         {announcement}
       </p>
     </Command>

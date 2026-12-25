@@ -154,7 +154,7 @@ test("phone controls are at least 44px tall, and dialogs fit the screen", async 
   const dialog = page.getByRole("dialog");
   for (const [command, primary] of [
     ["Export image or video", "Save"],
-    ["Save chain", "Save"],
+    ["Save as a look", "Save"],
     ["Cycle random chains", "Start"],
     ["Slideshow", "Start"],
     ["Audio mixer", "Clear mix"],

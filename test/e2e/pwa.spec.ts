@@ -2,6 +2,10 @@ import { expect } from "@playwright/test";
 import { openApp, result, source, test, isDrawn } from "./app";
 
 test.use({ serviceWorkers: "allow" });
+test.skip(
+  process.env.COLLECT_BROWSER_COVERAGE === "1" || process.env.PLAYWRIGHT_DEV === "1",
+  "Only a build has the service worker",
+);
 
 test("the app opens and works without a network once it was visited", async ({ page, context }) => {
   await openApp(page);
