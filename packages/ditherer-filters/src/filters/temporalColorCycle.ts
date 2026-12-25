@@ -13,7 +13,7 @@ import {
   uploadSourceTexture,
   type Program,
 } from "../gl/index";
-import { uploadEma } from "../utils/temporalTextures";
+import { uploadEma } from "../utils/emaTexture";
 
 export const optionTypes = {
   baseSpeed: {

@@ -41,6 +41,8 @@ export type MotionAnalysisBuffers = {
   currentScalar: Float32Array | null;
   previousScalar: Float32Array | null;
   circularRange: number;
+  /** What one step of a channel counts for in the prepared values. 1 if left out. */
+  scale?: number;
 };
 
 const clamp255 = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
@@ -483,6 +485,25 @@ const scalarBlockSum = (
   return sum;
 };
 
+/** What a match says about the motion of its block. */
+export const toMotionVector = (
+  dx: number,
+  dy: number,
+  error: number,
+  searchRadius: number,
+  threshold: number,
+): MotionVector => {
+  const magnitude = Math.sqrt(dx * dx + dy * dy);
+  return {
+    dx,
+    dy,
+    magnitude,
+    motionStrength: clamp01(magnitude / Math.max(1, searchRadius)),
+    confidence: clamp01((threshold - error) / Math.max(1, threshold)),
+    error,
+  };
+};
+
 export const estimateMotionVector = (
   current: Uint8ClampedArray,
   previous: Uint8ClampedArray,
@@ -501,6 +522,7 @@ export const estimateMotionVector = (
   const currentScalar = analysisBuffers?.currentScalar || null;
   const previousScalar = analysisBuffers?.previousScalar || null;
   const circularRange = analysisBuffers?.circularRange || 0;
+  const scale = analysisBuffers?.scale ?? 1;
 
   // Full sample count for this block (constant across all candidate
   // displacements), so the early-out prune is exact.
@@ -582,18 +604,7 @@ export const estimateMotionVector = (
     }
   }
 
-  const magnitude = Math.sqrt(bestDx * bestDx + bestDy * bestDy);
-  const motionStrength = clamp01(magnitude / Math.max(1, searchRadius));
-  const confidence = clamp01((threshold - bestError) / Math.max(1, threshold));
-
-  return {
-    dx: bestDx,
-    dy: bestDy,
-    magnitude,
-    motionStrength,
-    confidence,
-    error: bestError,
-  };
+  return toMotionVector(bestDx, bestDy, bestError / scale, searchRadius, threshold);
 };
 
 export const blurVectorGrid = (

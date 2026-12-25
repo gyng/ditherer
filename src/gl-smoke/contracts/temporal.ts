@@ -1,4 +1,6 @@
 import { filterIndex, type FilterDefinition } from "@gyng/ditherer-filters";
+import { estimateMotionField } from "../../../packages/ditherer-filters/src/utils/motionField";
+import { MOTION_SOURCE } from "../../../packages/ditherer-filters/src/utils/motionVectors";
 
 type Rgba = [number, number, number, number];
 type Result = { ok: true } | { ok: false; reason: string };
@@ -58,6 +60,23 @@ const mixLight = (a: number, b: number) => {
   return 255 * (mean <= 0.0031308 ? mean * 12.92 : 1.055 * mean ** (1 / 2.4) - 0.055);
 };
 const near = (value: number, wanted: number) => Math.abs(value - wanted) <= 2;
+
+/** Blotches on noise, and a flat corner where every step matches equally well. */
+const movingPixels = (width: number, height: number, shift: number) => {
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y += 1)
+    for (let x = 0; x < width; x += 1) {
+      const at = (y * width + x) * 4;
+      const noise = ((x * 73 + y * 151 + shift * 37) % 29) - 14;
+      const flat = x < width / 3 && y < height / 3;
+      for (let channel = 0; channel < 3; channel += 1) {
+        const wave = Math.sin((x + shift) / (3 + channel)) * Math.cos((y - shift) / (4 + channel));
+        data[at + channel] = flat ? 90 : 128 + 90 * wave + noise;
+      }
+      data[at + 3] = 255;
+    }
+  return data;
+};
 
 /** What filters that work over time do with small, known frames. */
 const CASES: Record<string, () => boolean> = {
@@ -191,6 +210,57 @@ const CASES: Record<string, () => boolean> = {
       { _frameIndex: 0, _isAnimating: false },
       { _frameIndex: 3, _isAnimating: true, triggerMode: "MANUAL" },
     ].every((options) => draw(filterIndex["CRT Degauss"], input, options).join() === before);
+  },
+  "Motion vectors are the same from the GPU and the CPU": () =>
+    Object.values(MOTION_SOURCE).every((mode, i) => {
+      // Sizes that leave cut-off blocks on both sides, and gaps between blocks.
+      const [width, height] = [61, 43];
+      const request = {
+        current: movingPixels(width, height, 2),
+        previous: movingPixels(width, height, 0),
+        width,
+        height,
+        cellSize: 5 + i,
+        stride: i % 2 ? 11 + i : 5 + i,
+        searchRadius: 1 + i,
+        mode,
+      };
+      const [gpu, cpu] = [true, false].map((useGL) => estimateMotionField(request, 20, useGL));
+      return (
+        gpu.onGPU &&
+        cpu.vectors.some(({ magnitude }) => magnitude > 0) &&
+        JSON.stringify(gpu.vectors) === JSON.stringify(cpu.vectors)
+      );
+    }),
+  "Datamosh is the same from the GPU and the CPU": () => {
+    const [width, height] = [61, 43];
+    const [input, before, held] = [2, 0, 9].map((shift) => movingPixels(width, height, shift));
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    canvas.getContext("2d")!.putImageData(new ImageData(input, width, height), 0, 0);
+    const [gpu, cpu] = [true, false].map((_webglAcceleration) =>
+      draw(filterIndex.Datamosh, canvas, {
+        blockSize: 7,
+        corruptChance: 0.4,
+        motionThreshold: 8,
+        _frameIndex: 5,
+        _prevInput: before,
+        _prevOutput: held,
+        _webglAcceleration,
+      }).join(),
+    );
+    return gpu === cpu && gpu !== pixels(canvas).join();
+  },
+  "A large vectorscope looks the same from the GPU and the CPU": () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 480;
+    const context = canvas.getContext("2d")!;
+    context.putImageData(new ImageData(movingPixels(480, 480, 1), 480, 480), 0, 0);
+    const [gpu, cpu] = [true, false].map((_webglAcceleration) =>
+      draw(filterIndex.Vectorscope, canvas, { _webglAcceleration }),
+    );
+    return gpu.every((value, i) => Math.abs(value - cpu[i]) <= 4);
   },
   "Camera Shake moves from frame to frame": () => {
     const options = { amountX: 30, amountY: 24, rotation: 8, inertia: 0.2, frequency: 4 };

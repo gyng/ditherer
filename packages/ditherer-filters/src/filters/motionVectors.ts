@@ -1,6 +1,6 @@
 import { ACTION, BOOL, ENUM, RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
-import { cloneCanvas, getBufferIndex } from "../utils/index";
+import { cloneCanvas, getBufferIndex, logFilterBackend } from "../utils/index";
 import { chainSlot } from "../utils/simulation";
 import {
   MOTION_SOURCE,
@@ -15,11 +15,10 @@ import {
   drawVectorGlyph,
   encodeVectorState,
   encodeVectorStateGroups,
-  estimateMotionVector,
   fadeBuffer,
   neutralMotionBackground,
-  prepareMotionAnalysisBuffers,
 } from "../utils/motionVectors";
+import { estimateMotionField } from "../utils/motionField";
 
 const DISPLAY = {
   ARROWS: "ARROWS",
@@ -412,6 +411,7 @@ type MotionVectorsOptions = FilterOptionValues & {
   animSpeed?: number;
   _prevInput?: Uint8ClampedArray | null;
   _prevOutput?: Uint8ClampedArray | null;
+  _webglAcceleration?: boolean;
 };
 
 const motionVectors = (input: any, options: MotionVectorsOptions = defaults) => {
@@ -494,6 +494,17 @@ const motionVectors = (input: any, options: MotionVectorsOptions = defaults) => 
   const cacheKey = `${chainSlot(options)}:${width}x${height}:${cellSize}:${searchRadius}:${cacheMode}`;
   const needsSourceColor = colorMode === COLOR.SOURCE && !splitDisplay;
 
+  let backend = "JS";
+  const estimate = (mode: MotionSourceMode) => {
+    const { vectors, onGPU } = estimateMotionField(
+      { current: buf, previous: prevInput, width, height, cellSize, searchRadius, mode },
+      threshold,
+      options._webglAcceleration !== false,
+    );
+    if (onGPU) backend = "WebGL2";
+    return vectors;
+  };
+
   let vectorFields: MotionVector[][];
 
   if (splitDisplay) {
@@ -508,34 +519,7 @@ const motionVectors = (input: any, options: MotionVectorsOptions = defaults) => 
       : [];
 
     vectorFields = splitChannels.map((channelMode, channelIndex) => {
-      const analysisBuffers = prepareMotionAnalysisBuffers(
-        buf,
-        prevInput,
-        width,
-        height,
-        channelMode,
-      );
-      const estimated = new Array<MotionVector>(cellCount);
-      let vectorIndex = 0;
-      for (let y = 0; y < height; y += cellSize) {
-        for (let x = 0; x < width; x += cellSize) {
-          estimated[vectorIndex] = estimateMotionVector(
-            buf,
-            prevInput,
-            width,
-            height,
-            x,
-            y,
-            cellSize,
-            searchRadius,
-            threshold,
-            channelMode,
-            analysisBuffers,
-          );
-          vectorIndex += 1;
-        }
-      }
-
+      const estimated = estimate(channelMode);
       let vectors = blurVectorGrid(estimated, cols, rows, spatialSmoothing, searchRadius);
       vectors = blendVectorFields(vectors, previousFields[channelIndex], temporalSmoothing);
       return vectors;
@@ -543,28 +527,7 @@ const motionVectors = (input: any, options: MotionVectorsOptions = defaults) => 
 
     setCachedVectors(cacheKey, encodeVectorStateGroups(vectorFields));
   } else {
-    const analysisBuffers = prepareMotionAnalysisBuffers(buf, prevInput, width, height, sourceMode);
-    const estimated = new Array<MotionVector>(cellCount);
-    let vectorIndex = 0;
-    for (let y = 0; y < height; y += cellSize) {
-      for (let x = 0; x < width; x += cellSize) {
-        estimated[vectorIndex] = estimateMotionVector(
-          buf,
-          prevInput,
-          width,
-          height,
-          x,
-          y,
-          cellSize,
-          searchRadius,
-          threshold,
-          sourceMode,
-          analysisBuffers,
-        );
-        vectorIndex += 1;
-      }
-    }
-
+    const estimated = estimate(sourceMode);
     const previousVectors = decodeVectorState(
       vectorStateCache.get(cacheKey) || null,
       estimated.length,
@@ -674,6 +637,7 @@ const motionVectors = (input: any, options: MotionVectorsOptions = defaults) => 
     }
   }
 
+  logFilterBackend("Motion Vectors", backend, `cell=${cellSize} radius=${searchRadius}`);
   outputCtx.putImageData(new ImageData(outBuf, width, height), 0, 0);
   return output;
 };

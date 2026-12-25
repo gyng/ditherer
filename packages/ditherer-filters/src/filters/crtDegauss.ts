@@ -19,11 +19,8 @@ import {
   uploadSourceTexture,
   type Program,
 } from "../gl/index";
-import {
-  MOTION_SOURCE,
-  estimateMotionVector,
-  prepareMotionAnalysisBuffers,
-} from "../utils/motionVectors";
+import { MOTION_SOURCE } from "../utils/motionVectors";
+import { estimateMotionField } from "../utils/motionField";
 
 const TRIGGER = {
   MANUAL: "MANUAL",
@@ -60,6 +57,7 @@ type CrtDegaussOptions = FilterOptionValues & {
   _prevInput?: Uint8ClampedArray | null;
   _ema?: Float32Array | null;
   _wasmAcceleration?: boolean;
+  _webglAcceleration?: boolean;
 };
 
 const sampleTemporalEnergy = (
@@ -99,41 +97,30 @@ const sampleFlowEnergy = (
   previous: Uint8ClampedArray | null,
   width: number,
   height: number,
+  useGL: boolean,
 ) => {
   if (!previous || previous.length !== current.length) return 0;
   const cellSize = Math.max(6, Math.min(20, Math.round(Math.min(width, height) / 18) || 6));
   const searchRadius = Math.max(2, Math.min(8, Math.round(cellSize * 0.45)));
-  const threshold = 18;
-  const analysisBuffers = prepareMotionAnalysisBuffers(
-    current,
-    previous,
-    width,
-    height,
-    MOTION_SOURCE.LUMA,
+  const { vectors } = estimateMotionField(
+    {
+      current,
+      previous,
+      width,
+      height,
+      cellSize,
+      stride: cellSize * 2,
+      searchRadius,
+      mode: MOTION_SOURCE.LUMA,
+    },
+    18,
+    useGL,
   );
-  const stride = Math.max(cellSize, cellSize * 2);
-  let total = 0;
-  let count = 0;
-  for (let y = 0; y < height; y += stride) {
-    for (let x = 0; x < width; x += stride) {
-      const vector = estimateMotionVector(
-        current,
-        previous,
-        width,
-        height,
-        x,
-        y,
-        cellSize,
-        searchRadius,
-        threshold,
-        MOTION_SOURCE.LUMA,
-        analysisBuffers,
-      );
-      total += vector.motionStrength * (0.35 + vector.confidence * 0.65);
-      count += 1;
-    }
-  }
-  return count > 0 ? total / count : 0;
+  const total = vectors.reduce(
+    (sum, { motionStrength, confidence }) => sum + motionStrength * (0.35 + confidence * 0.65),
+    0,
+  );
+  return vectors.length > 0 ? total / vectors.length : 0;
 };
 
 const startBurst = (frameIndex: number, duration: number, cooldownFrames: number) => {
@@ -399,7 +386,7 @@ const crtDegauss = (input: any, options: CrtDegaussOptions = defaults) => {
         triggerMode === TRIGGER.MOTION || triggerMode === TRIGGER.FLOW ? prevInput : ema;
       const energy =
         triggerMode === TRIGGER.FLOW
-          ? sampleFlowEnergy(buf, prevInput, W, H)
+          ? sampleFlowEnergy(buf, prevInput, W, H, options._webglAcceleration !== false)
           : sampleTemporalEnergy(buf, reference, triggerMode);
       if (energy >= triggerThreshold) {
         startBurst(frameIndex, safeDuration, Math.round(cooldownFrames || 0));

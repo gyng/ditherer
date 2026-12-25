@@ -136,7 +136,7 @@ const afterImage = (input: any, options: AfterImageOptions = defaults) => {
           cache.emaBuf = new Uint8ClampedArray(ema.length);
         }
         const u8 = cache.emaBuf;
-        for (let i = 0; i < ema.length; i++) u8[i] = ema[i];
+        u8.set(ema);
 
         gl.bindTexture(gl.TEXTURE_2D, emaTex);
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);

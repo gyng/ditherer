@@ -1,7 +1,8 @@
 import { ACTION, BOOL, ENUM, PALETTE, RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { nearest } from "../palettes/index";
-import { cloneCanvas, fillBufferPixel, paletteGetColor, rgba } from "../utils/index";
+import { applyPaletteToBuffer } from "../palettes/backend";
+import { cloneCanvas } from "../utils/index";
 
 const MODE = {
   DROP: "DROP",
@@ -114,6 +115,7 @@ type BitplaneDropoutOptions = FilterOptionValues & {
   _isAnimating?: boolean;
   _hasVideoInput?: boolean;
   _prevOutput?: Uint8ClampedArray | null;
+  _wasmAcceleration?: boolean;
 };
 
 const bitplaneDropout = (input: any, options: BitplaneDropoutOptions = defaults) => {
@@ -164,38 +166,24 @@ const bitplaneDropout = (input: any, options: BitplaneDropoutOptions = defaults)
 
   const baseMask = burstActive ? burst.mask : 0;
 
-  for (let i = 0; i < src.length; i += 4) {
-    let r = src[i];
-    let g = src[i + 1];
-    let b = src[i + 2];
-
-    if (baseMask !== 0) {
-      const mr = perChannel ? ((baseMask << 1) | (baseMask >>> 7)) & 0xff : baseMask;
-      const mg = perChannel ? baseMask : baseMask;
-      const mb = perChannel ? ((baseMask >>> 1) | (baseMask << 7)) & 0xff : baseMask;
-
-      if (mode === MODE.DROP) {
-        r &= ~mr;
-        g &= ~mg;
-        b &= ~mb;
-      } else if (mode === MODE.FLIP) {
-        r ^= mr;
-        g ^= mg;
-        b ^= mb;
-      } else if (prevOutput && prevOutput.length === src.length) {
-        r = (r & ~mr) | (prevOutput[i] & mr);
-        g = (g & ~mg) | (prevOutput[i + 1] & mg);
-        b = (b & ~mb) | (prevOutput[i + 2] & mb);
-      } else {
-        r &= ~mr;
-        g &= ~mg;
-        b &= ~mb;
+  if (baseMask !== 0) {
+    const mr = perChannel ? ((baseMask << 1) | (baseMask >>> 7)) & 0xff : baseMask;
+    const mb = perChannel ? ((baseMask >>> 1) | (baseMask << 7)) & 0xff : baseMask;
+    // Whole pixels at a time. The mask is laid out in memory as a pixel is.
+    const [mask] = new Uint32Array(new Uint8Array([mr, baseMask, mb, 0]).buffer);
+    const pixels = new Uint32Array(src.buffer, src.byteOffset, w * h);
+    if (mode === MODE.FLIP) {
+      for (let i = 0; i < pixels.length; i += 1) pixels[i] ^= mask;
+    } else if (mode !== MODE.DROP && prevOutput && prevOutput.length === src.length) {
+      const last = new Uint32Array(prevOutput.buffer, prevOutput.byteOffset, w * h);
+      for (let i = 0; i < pixels.length; i += 1) {
+        pixels[i] = (pixels[i] & ~mask) | (last[i] & mask);
       }
+    } else {
+      for (let i = 0; i < pixels.length; i += 1) pixels[i] &= ~mask;
     }
-
-    const color = paletteGetColor(palette, rgba(r, g, b, src[i + 3]), palette.options, false);
-    fillBufferPixel(outBuf, i, color[0], color[1], color[2], src[i + 3]);
   }
+  applyPaletteToBuffer(src, outBuf, w, h, palette, options._wasmAcceleration !== false);
 
   outputCtx.putImageData(new ImageData(outBuf, w, h), 0, 0);
   return output;
