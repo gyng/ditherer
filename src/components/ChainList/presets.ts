@@ -312,12 +312,6 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   },
 
   {
-    name: "Acid Trip",
-    desc: "Temporal color cycling through solarized bloom",
-    filters: [f("Color Cycle"), f("Solarize"), f("Bloom")],
-    category: "Color",
-  },
-  {
     name: "Cutout",
     desc: "Luminance-based matte cutout with clean graphic separation",
     filters: [f("Luma Matte"), f("Duotone")],
@@ -348,12 +342,6 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     category: "Color",
   },
   {
-    name: "Hue Bands",
-    desc: "Map broad hue families into a deliberate palette while keeping image structure intact",
-    filters: [f("Palette Mapper by Hue Bands"), f("Sharpen")],
-    category: "Color",
-  },
-  {
     name: "Infrared Film",
     desc: "False-color IR — white foliage, dark skies, pink cast",
     filters: [f("Infrared photography"), f("Color balance"), f("Film grain")],
@@ -376,8 +364,12 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   },
   {
     name: "Resonator",
-    desc: "Motion-reactive color echo with a glowing amplified difference image",
-    filters: [f("Echo Combiner"), f("Bloom"), f("Chromatic aberration")],
+    desc: "Colored echoes that light up with movement",
+    filters: [
+      f("Echo Combiner"),
+      f("Bloom", { threshold: 215, strength: 0.4 }),
+      f("Chromatic aberration", { strength: 4 }),
+    ],
     category: "Color",
   },
   {
@@ -494,12 +486,6 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     category: "Blur & Edges",
   },
   {
-    name: "Ghost",
-    desc: "Temporal echo with soft glow — moving subjects leave ghostly trails",
-    filters: [f("Long Exposure", { mode: "BLEND", blendFactor: 0.7 }), f("Bloom")],
-    category: "Blur & Edges",
-  },
-  {
     name: "Miniature World",
     desc: "Fake tilt-shift diorama — selective focus makes scenes look tiny",
     filters: [f("Tilt shift"), f("Bloom"), f("Vignette"), f("Levels")],
@@ -513,12 +499,6 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   },
 
   {
-    name: "Band Pass",
-    desc: "Middle image frequencies isolated into a technical texture-study view",
-    filters: [f("Frequency Filter"), f("Bloom")],
-    category: "Advanced",
-  },
-  {
     name: "Ghost Self-Portrait",
     desc: "Partial dephase plus after-image — half the geometry is preserved, half becomes its own autocorrelation shadow",
     filters: [f("FFT Dephase", { amount: 0.6 }), f("After-image"), f("Bloom")],
@@ -531,21 +511,12 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     category: "Advanced",
   },
   {
-    name: "Weave Killer",
-    desc: "Inverted angular wedge on the diagonal — removes 45° weaves while preserving horizontal/vertical structure",
-    filters: [f("FFT Angular Wedge", { angle: 45, wedge: 20, invert: true })],
-    category: "Advanced",
-  },
-  {
-    name: "Phase Skeleton",
-    desc: "FFT phase-only reconstruction — strips magnitude information so only structural edges remain, levels stretch brings them out",
-    filters: [f("FFT Phase Only"), f("Levels")],
-    category: "Advanced",
-  },
-  {
     name: "Illumination Flatten",
-    desc: "Homomorphic filter removes uneven lighting then a sharpen pass brings detail back",
-    filters: [f("FFT Homomorphic"), f("Sharpen")],
+    desc: "Evens out the light, so that detail in shadow shows",
+    filters: [
+      f("FFT Homomorphic", { lowGain: 0.7, highGain: 1.3, amount: 0.7 }),
+      f("Sharpen", { strength: 0.4 }),
+    ],
     category: "Advanced",
   },
   {
@@ -558,12 +529,6 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     name: "Turing Coral",
     desc: "Gray-Scott coral reaction-diffusion grows out of the image over time",
     filters: [f("Reaction-Diffusion", { preset: "CORAL" }), f("Bloom")],
-    category: "Advanced",
-  },
-  {
-    name: "Turing Spots",
-    desc: "Gray-Scott leopard-spot Turing pattern seeded from the image",
-    filters: [f("Reaction-Diffusion", { preset: "SPOTS", mode: "OVERLAY" })],
     category: "Advanced",
   },
   {
@@ -580,8 +545,11 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   },
   {
     name: "Caustic Pool",
-    desc: "Treat the image as glass — bright caustic webs where gradients converge",
-    filters: [f("Caustics"), f("Bloom")],
+    desc: "The picture on the floor of a sunlit pool",
+    filters: [
+      f("Ripple", { amplitude: 3, wavelength: 45 }),
+      f("Caustics", { intensity: 0.7, scale: 10, tint: [210, 250, 255] }),
+    ],
     category: "Advanced",
   },
   {
@@ -591,15 +559,12 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     category: "Advanced",
   },
   {
-    name: "Fractal Overlay",
-    desc: "Mandelbrot fractal with source image colors and edge glow",
-    filters: [f("Fractal"), f("Edge glow"), f("Bloom")],
-    category: "Advanced",
-  },
-  {
     name: "Infinite Tunnel",
-    desc: "Zooming recursive video feedback with optional rainbow-vortex energy and fractal bloom",
-    filters: [f("Video feedback"), f("Bloom")],
+    desc: "The picture falls into itself, turning as it goes",
+    filters: [
+      f("Video feedback", { zoom: 1.1, rotation: 4, mix: 0.65, colorShift: 6 }),
+      f("Bloom", { strength: 0.3 }),
+    ],
     category: "Advanced",
   },
   {
@@ -618,31 +583,6 @@ export const CHAIN_PRESETS: ChainPreset[] = [
       }),
       f("JPEG artifact"),
       f("Sharpen"),
-    ],
-    category: "Advanced",
-  },
-  {
-    name: "Stargate",
-    desc: "Temporal slit scan with chromatic aberration and glow",
-    filters: [f("Slit scan"), f("Chromatic aberration"), f("Bloom")],
-    category: "Advanced",
-  },
-  {
-    name: "Traffic Trails",
-    desc: "Motion vectors plus glow for a kinetic traffic-map feel on live footage",
-    filters: [
-      f("Motion Vectors", {
-        display: "TRAILS",
-        colorMode: "MAGNITUDE",
-        glyphMode: "DOT",
-        sourceMode: "LUMA",
-        temporalSmoothing: 0.55,
-        spatialSmoothing: 0.25,
-        trailDecay: 0.92,
-        backgroundDim: 0.3,
-      }),
-      f("Bloom"),
-      f("Chromatic aberration"),
     ],
     category: "Advanced",
   },
@@ -752,8 +692,12 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   },
   {
     name: "Broadcast Failure",
-    desc: "Corrupted broadcast — smeared I-frames, split channels, shifted lines",
-    filters: [f("Datamosh"), f("Channel separation"), f("Scan line shift")],
+    desc: "A broken broadcast: smeared frames, split colors and shifted lines",
+    filters: [
+      f("Datamosh", { corruptChance: 0.08 }),
+      f("Chromatic aberration", { strength: 6, radial: false }),
+      f("Scan line shift", { maxShift: 14, chance: 0.12 }),
+    ],
     category: "Glitch",
   },
   {
@@ -799,14 +743,12 @@ export const CHAIN_PRESETS: ChainPreset[] = [
 
   {
     name: "ASCII Art",
-    desc: "Render the image as a grid of ASCII characters sized by luminance",
-    filters: [f("ASCII"), f("Sharpen")],
-    category: "Stylize",
-  },
-  {
-    name: "Cel Panel",
-    desc: "Flat cartoon shading with crisp ink contours",
-    filters: [f("Toon / Cel Shade"), f("Vignette")],
+    desc: "The picture typed out in colored letters",
+    filters: [
+      f("Brightness/Contrast", { brightness: 30, contrast: 20 }),
+      f("ASCII", { cellSize: 6, textDensity: 1.6 }),
+      f("Bloom", { threshold: 40, strength: 1.2, radius: 3 }),
+    ],
     category: "Stylize",
   },
   {
@@ -835,10 +777,10 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   },
   {
     name: "Dot Matrix Printer",
-    desc: "Fixed-pitch impact dots on warm aged paper",
+    desc: "Dots of an office printer on warm paper",
     filters: [
-      f("Dot matrix", { dotSize: 2, spacing: 1, inkDensity: 1 }),
-      f("Sepia", { intensity: 0.4 }),
+      f("Dot matrix", { dotSize: 3, spacing: 1, inkDensity: 1 }),
+      f("Sepia", { intensity: 0.25 }),
     ],
     category: "Stylize",
   },
@@ -846,12 +788,6 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     name: "Etching",
     desc: "Short ink marks build tone like a coarse engraved print",
     filters: [f("Halftone Line", { cellSize: 8 }), f("Sepia"), f("Vignette")],
-    category: "Stylize",
-  },
-  {
-    name: "Ghost Dance",
-    desc: "Chronophotography ghosts with bloom, balancing Marey-style strobing and dreamy color-fringed echoes",
-    filters: [f("Chronophotography"), f("Bloom"), f("Chromatic aberration")],
     category: "Stylize",
   },
   {
@@ -865,8 +801,12 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   },
   {
     name: "Lo-fi Print",
-    desc: "Warm-toned halftone print with film grain texture",
-    filters: [f("Sepia"), f("Halftone"), f("Film grain")],
+    desc: "A warm, coarse print with film grain",
+    filters: [
+      f("Halftone", { size: 5 }),
+      f("Sepia", { intensity: 0.5 }),
+      f("Film grain", { amount: 0.16 }),
+    ],
     category: "Stylize",
   },
   {
@@ -883,8 +823,14 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   },
   {
     name: "Night City",
-    desc: "Posterized neon signage and glowing street-edge contours without the CRT simulation layer",
-    filters: [f("Posterize edges"), f("Chromatic aberration"), f("Bloom")],
+    desc: "Glowing signs and flat blocks of color on a dark street",
+    filters: [
+      f("Anime Tone Bands", { edgeSoftness: 0.02 }),
+      f("Levels", { gamma: 0.5 }),
+      f("Anime Color Grade", { look: "NEON_NIGHT" }),
+      f("Bloom", { threshold: 110, strength: 1.4, radius: 14 }),
+      f("Chromatic aberration", { strength: 3 }),
+    ],
     category: "Stylize",
   },
   {
@@ -918,12 +864,6 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     category: "Stylize",
   },
   {
-    name: "Sprite Sheet",
-    desc: "Game-like chunky color blocks with bold sprite borders",
-    filters: [f("Pixelate"), f("Pixel outline"), f("Posterize", { levels: 2 })],
-    category: "Stylize",
-  },
-  {
     name: "Stained Glass",
     desc: "Voronoi cells with dark leading and glowing colored glass",
     filters: [
@@ -934,8 +874,12 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   },
   {
     name: "Stop-Mo Comic",
-    desc: "Choppy held frames with flatter comic-style tones",
-    filters: [f("Stop Motion"), f("Posterize", { levels: 2 })],
+    desc: "Held frames in a few flat colors, with ink around them",
+    filters: [
+      f("Stop Motion"),
+      f("Anime Tone Bands", { edgeSoftness: 0.01 }),
+      f("Anime Ink Lines"),
+    ],
     category: "Stylize",
   },
   {
@@ -952,23 +896,12 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   },
   {
     name: "Topographic Map",
-    desc: "SDF isolines over a painted fill — feels like a printed contour map",
+    desc: "The light parts as mountains on a printed map",
     filters: [
-      f("Gaussian blur"),
-      f("SDF Stylize", { mode: "ISOLINES", spacing: 10, thickness: 1 }),
+      f("Gaussian blur", { sigma: 4 }),
+      f("Contour map", { bands: 12 }),
+      f("Paper Texture"),
     ],
-    category: "Stylize",
-  },
-  {
-    name: "Bevelled Emblem",
-    desc: "Distance-field bevel stylisation — the brightest shapes punch out in relief",
-    filters: [f("SDF Stylize", { mode: "BEVEL", spacing: 24 })],
-    category: "Stylize",
-  },
-  {
-    name: "Silk Flow",
-    desc: "Line Integral Convolution along edge tangents — silky directional streaks over colour",
-    filters: [f("Line Integral Convolution", { length: 24, steps: 32 })],
     category: "Stylize",
   },
   {
@@ -979,8 +912,12 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   },
   {
     name: "Classical Hatching",
-    desc: "Paper-and-ink flow crosshatch with sepia paper",
-    filters: [f("Flow Crosshatch", { spacing: 6 }), f("Sepia")],
+    desc: "Ink hatching that follows the shapes, on old paper",
+    filters: [
+      f("Bilateral blur"),
+      f("Flow Crosshatch", { spacing: 4, thickness: 1.1, t1: 0.62, t2: 0.32 }),
+      f("Sepia", { intensity: 0.4 }),
+    ],
     category: "Stylize",
   },
   {
@@ -1089,11 +1026,11 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   },
   {
     name: "Heat Vision",
-    desc: "Motion detection with bloom glow — thermal camera aesthetic",
+    desc: "What a thermal camera sees, warm against cold",
     filters: [
-      f("Motion Analysis", { renderMode: "HEATMAP", source: "EMA" }),
-      f("Bloom"),
-      f("Color shift"),
+      f("Gaussian blur", { sigma: 1.5 }),
+      f("Thermal camera"),
+      f("Bloom", { threshold: 200, strength: 0.4 }),
     ],
     category: "Simulate",
   },
@@ -1218,13 +1155,13 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   },
   {
     name: "Security Camera",
-    desc: "Monochrome rolling-shutter feed with an explicit motion-analysis overlay for moving subjects",
+    desc: "A gray, grainy feed that wobbles as things move",
     filters: [
       f("Rolling Shutter", { readout: 0.7, skew: 6, wobble: 1 }),
       f("Grayscale"),
-      f("Motion Analysis", { renderMode: "MASK", source: "EMA" }),
       f("Scanline"),
-      f("Film grain"),
+      f("Film grain", { amount: 0.3 }),
+      f("Vignette"),
     ],
     category: "Simulate",
   },
@@ -1241,12 +1178,6 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     category: "Simulate",
   },
   {
-    name: "Thermal",
-    desc: "FLIR-style heat map with posterized temperature bands",
-    filters: [f("Thermal camera"), f("Posterize", { levels: 2 }), f("Bloom")],
-    category: "Simulate",
-  },
-  {
     name: "Underwater",
     desc: "Motion-reactive water turbulence refracted through uneven glass with chromatic split",
     filters: [
@@ -1259,22 +1190,6 @@ export const CHAIN_PRESETS: ChainPreset[] = [
       }),
       f("Chromatic aberration"),
       f("Bloom"),
-    ],
-    category: "Simulate",
-  },
-  {
-    name: "Wavelet Breakdown",
-    desc: "Low-quality wavelet reconstruction pushed through metadata damage and sharp digital recovery",
-    filters: [
-      f("Wavelet Codec", {
-        scale: 8,
-        channels: "CHROMA",
-        quality: 16,
-        detailLoss: 0.9,
-        ringing: 0.5,
-      }),
-      f("Metadata Mismatch Decode"),
-      f("Sharpen"),
     ],
     category: "Simulate",
   },
@@ -1446,17 +1361,18 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   },
   {
     name: "Dropped Packets",
-    desc: "A JPEG with pieces missing from one burst of errors",
+    desc: "A JPEG with pieces missing",
     filters: [
       f("Glitch", {
-        errors: 6,
-        area: "BURST",
-        errDrop: true,
+        errors: 2,
+        area: "MIDDLE",
+        errTranspose: true,
+        errDrop: false,
         errSubstitute: false,
         hold: true,
         seed: 12,
       }),
-      f("Chromatic aberration"),
+      f("Chromatic aberration", { strength: 3 }),
     ],
     category: "Glitch",
   },
