@@ -12,9 +12,8 @@ import {
 } from "../gl/index";
 
 // Brown-Conrady radial lens distortion. For each output pixel we invert the
-// forward distortion model r_dst = r_src * (1 + k1·r² + k2·r⁴) via 8 Newton
-// iterations (same count as the CPU/WASM reference), sample the source at
-// the inverted radius, and emit. Matches the existing WASM path's math.
+// forward distortion model r_dst = r_src * (1 + k1·r² + k2·r⁴) and sample the
+// source at the inverted radius.
 const LENS_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
@@ -26,17 +25,22 @@ uniform float u_k1;
 uniform float u_k2;
 uniform float u_zoom;
 uniform float u_levels;
+uniform float u_rFold;   // where the lens folds the picture back on itself
 
+// Newton steps, with a bracket for when one would leave the part before the fold.
 float invertRadius(float rDst) {
-  if (rDst == 0.0) return 0.0;
-  float r = rDst;
-  for (int n = 0; n < 8; n++) {
+  float lo = 0.0;
+  float hi = u_rFold;
+  float r = min(rDst, 0.5 * u_rFold);
+  for (int n = 0; n < 12; n++) {
     float r2 = r * r;
     float r4 = r2 * r2;
     float f = r * (1.0 + u_k1 * r2 + u_k2 * r4) - rDst;
-    float fp = 1.0 + 3.0 * u_k1 * r2 + 5.0 * u_k2 * r4;
-    if (fp == 0.0) break;
-    r -= f / fp;
+    if (abs(f) < 1e-6) break;
+    if (f > 0.0) hi = r;
+    else lo = r;
+    float next = r - f / (1.0 + 3.0 * u_k1 * r2 + 5.0 * u_k2 * r4);
+    r = next > lo && next < hi ? next : 0.5 * (lo + hi);
   }
   return r;
 }
@@ -46,9 +50,9 @@ void main() {
   float x = floor(px.x);
   float y = u_res.y - 1.0 - floor(px.y);
 
-  float cx = u_res.x * 0.5;
-  float cy = u_res.y * 0.5;
-  float norm = 1.0 / max(cx, cy);
+  float cx = (u_res.x - 1.0) * 0.5;
+  float cy = (u_res.y - 1.0) * 0.5;
+  float norm = 2.0 / max(u_res.x, u_res.y);
 
   float dx = (x - cx) * norm / u_zoom;
   float dy = (y - cy) * norm / u_zoom;
@@ -58,14 +62,14 @@ void main() {
   float sx = cx + dx * scale / norm;
   float sy = cy + dy * scale / norm;
 
-  if (sx < 0.0 || sx > u_res.x - 1.0 || sy < 0.0 || sy > u_res.y - 1.0) {
-    fragColor = vec4(0.0, 0.0, 0.0, 1.0);
-    return;
-  }
+  // Black outside the picture and past the fold, with a smooth edge.
+  float inside = clamp(min(min(sx, u_res.x - 1.0 - sx), min(sy, u_res.y - 1.0 - sy)) + 1.0, 0.0, 1.0);
+  float f2 = u_rFold * u_rFold;
+  float rEnd = u_rFold * (1.0 + u_k1 * f2 + u_k2 * f2 * f2);
+  inside *= clamp((rEnd - rDst) / norm * u_zoom + 0.5, 0.0, 1.0);
 
-  // Nearest-neighbour sample to match the CPU reference.
-  vec2 uv = vec2((floor(sx) + 0.5) / u_res.x, 1.0 - (floor(sy) + 0.5) / u_res.y);
-  vec4 sampled = texture(u_source, uv);
+  vec2 uv = vec2((sx + 0.5) / u_res.x, 1.0 - (sy + 0.5) / u_res.y);
+  vec4 sampled = mix(vec4(0.0, 0.0, 0.0, 1.0), texture(u_source, uv), inside);
   vec3 rgb = sampled.rgb;
   if (u_levels > 1.5) {
     float q = u_levels - 1.0;
@@ -88,9 +92,23 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
       "u_k2",
       "u_zoom",
       "u_levels",
+      "u_rFold",
     ] as const),
   };
   return _cache;
+};
+
+/** The smallest radius at which r(1 + k1 r² + k2 r⁴) stops growing. */
+export const foldRadius = (k1: number, k2: number): number => {
+  // 1 + 3 k1 s + 5 k2 s² = 0, with s = r².
+  const a = 5 * k2;
+  const b = 3 * k1;
+  const root = b * b - 4 * a;
+  const farthest = 1e3;
+  if (root < 0) return farthest;
+  const s = -b + Math.sqrt(root);
+  const inner = 2 / s;
+  return inner > 0 && Number.isFinite(inner) ? Math.min(farthest, Math.sqrt(inner)) : farthest;
 };
 
 export const lensDistortionGLAvailable = (): boolean => glAvailable();
@@ -123,12 +141,15 @@ export const renderLensDistortionGL = (
     () => {
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.uniform1i(cache.prog.uniforms.u_source, 0);
       gl.uniform2f(cache.prog.uniforms.u_res, width, height);
       gl.uniform1f(cache.prog.uniforms.u_k1, k1);
       gl.uniform1f(cache.prog.uniforms.u_k2, k2);
       gl.uniform1f(cache.prog.uniforms.u_zoom, zoom);
       gl.uniform1f(cache.prog.uniforms.u_levels, levels);
+      gl.uniform1f(cache.prog.uniforms.u_rFold, foldRadius(k1, k2));
     },
     vao,
   );
