@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { filterIndex, filterList } from "@gyng/ditherer-filters";
 import { useChainEditor, type ChainEditor } from "components/ChainList/useChainEditor";
 import { ChainColumn } from "components/ChainColumn";
+import { CHAIN_PRESETS } from "components/ChainList/presets";
+import { favoriteFilters, favoriteLooks } from "components/favorites";
 import { FilterProvider } from "context/FilterContext";
 import type { StepTime } from "reducers/filters";
 import { installDomStubs } from "../ui/domStubs";
@@ -202,5 +204,28 @@ describe("useChainEditor", () => {
     expect(editor.cycleSeconds).toBe(4);
     act(() => void editor.setCycleSeconds(0));
     expect(editor.cycleSeconds).toBeNull();
+  });
+
+  it("offers favorites first in an empty chain, then other looks and filters", () => {
+    act(() => editor.clear());
+    const starters = () => [
+      ...container.querySelectorAll<HTMLButtonElement>('button:has([data-loaded="true"])'),
+    ];
+    const offered = () => starters().map((button) => button.textContent!);
+    const isLook = (name: string) => CHAIN_PRESETS.some((preset) => preset.name === name);
+    expect(new Set(offered()).size).toBe(12);
+    expect(offered().some(isLook)).toBe(true);
+    expect(offered().every(isLook)).toBe(false);
+
+    act(() => {
+      favoriteLooks.toggle("saved:Gone");
+      favoriteLooks.toggle("preset:Noir");
+      favoriteFilters.toggle("Invert");
+    });
+    expect(offered().slice(0, 2)).toEqual(["Noir", "Invert"]);
+    expect(new Set(offered()).size).toBe(12);
+
+    act(() => starters()[1].click());
+    expect(names()).toEqual(["Invert"]);
   });
 });

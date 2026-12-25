@@ -316,6 +316,7 @@
 }
 
 .starters {
+  width: 100%;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -329,22 +330,41 @@
   min-height: var(--row);
 }
 
-.featured {
+.choices {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
   width: 100%;
 }
 
-.featured button {
+.choices button {
   text-align: start;
 }
 
-.featuredPicture {
+.starterPicture {
   aspect-ratio: 8 / 5;
 }
 
-.featuredName {
+/* The names stay as they are, to be read. */
+@media (hover: hover) {
+  .starterPicture {
+    opacity: 0.45;
+    transition: opacity var(--ui-quick);
+  }
+
+  .choices button:is(:hover, :focus-visible) .starterPicture {
+    opacity: 1;
+  }
+}
+
+.noPicture {
+  display: grid;
+  place-items: center;
+  background: var(--ui-fill);
+  color: var(--ui-mute);
+}
+
+.starterName {
   display: block;
   overflow: hidden;
   padding: 4px 0;

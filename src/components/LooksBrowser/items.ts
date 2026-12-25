@@ -1,11 +1,6 @@
 import { ACTION, glAvailable, hasTemporalBehavior } from "@gyng/ditherer-filters";
 import type { FilterDefinition, FilterMix, FilterOptionValues } from "@gyng/ditherer-filters";
-import {
-  CHAIN_PRESETS,
-  FEATURED_PRESETS,
-  PRESET_CATEGORIES,
-  type ChainPreset,
-} from "components/ChainList/presets";
+import { CHAIN_PRESETS, PRESET_CATEGORIES, type ChainPreset } from "components/ChainList/presets";
 import type { ThumbChainStep } from "components/ChainList/Thumbnail";
 import { allFilters, filterByName, type FilterEntry } from "components/filterCatalog";
 import type { SerializedFilterState } from "context/shareStateTypes";
@@ -35,7 +30,6 @@ export type Item = LookItem | FilterItem;
 
 export const ALL = "All";
 export const SAVED = "Saved";
-const FEATURED = "Featured";
 export const FAVORITES = "Favorites";
 export const RECENT = "Recent";
 export type CapabilityChoice = Capability | typeof ALL;
@@ -116,11 +110,6 @@ const PRESET_ITEMS = CHAIN_PRESETS.map((preset) =>
   lookItem("preset", preset, `preset:${preset.name}`),
 );
 
-/** In the order they are featured in. */
-const FEATURED_ITEMS = FEATURED_PRESETS.map((preset) =>
-  PRESET_ITEMS.find((item) => item.preset === preset)!,
-);
-
 const HAS_GL = glAvailable();
 const FILTER_CATEGORIES = [...new Set(allFilters.map((entry) => entry.category))];
 
@@ -180,7 +169,6 @@ export const favoriteKey = (item: Item) =>
 export const lookCategories = (hasSaved: boolean) => [
   ALL,
   FAVORITES,
-  FEATURED,
   ...(hasSaved ? [SAVED] : []),
   ...PRESET_CATEGORIES,
 ];
@@ -199,16 +187,13 @@ export const findLooks = (
   category: string,
   query: string,
   favorites: ReadonlySet<string>,
-): Item[] => {
-  if (category === FEATURED && !query.trim()) return FEATURED_ITEMS;
-  return [...saved, ...PRESET_ITEMS].filter((item) => {
+): Item[] =>
+  [...saved, ...PRESET_ITEMS].filter((item) => {
     const { preset } = item;
     if (query.trim()) return matchesPresetQuery(preset, query);
     if (category === FAVORITES) return favorites.has(favoriteKey(item));
     return category === ALL || preset.category === category;
   });
-};
-
 export const findFilters = (
   category: string,
   query: string,

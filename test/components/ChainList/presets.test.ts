@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import { filterList } from "@gyng/ditherer-filters";
 import {
   CHAIN_PRESETS,
-  FEATURED_PRESETS,
   findDuplicatePresetGroups,
   getChainSignature,
   getPresetSignature,
@@ -16,7 +15,7 @@ describe("ChainList presets", () => {
   };
 
   it("matches a resolved preset chain by canonical signature", () => {
-    const preset = CHAIN_PRESETS.find((entry) => entry.name === "Velocity Field");
+    const preset = CHAIN_PRESETS.find((entry) => entry.name === "Gameboy Screen");
     expect(preset).toBeTruthy();
 
     const chain = preset!.filters.map((entry) => {
@@ -69,16 +68,6 @@ describe("ChainList presets", () => {
       }),
     );
     expect(unknown).toEqual([]);
-  });
-
-  it("features only presets that exist", () => {
-    expect(FEATURED_PRESETS.map((preset) => preset?.name)).not.toContain(undefined);
-  });
-
-  it("features looks of many kinds that need no video", () => {
-    const kinds = FEATURED_PRESETS.map((preset) => preset.category);
-    expect(new Set(kinds).size).toBeGreaterThanOrEqual(7);
-    expect(kinds).not.toContain("Motion");
   });
 
   it("has no duplicate built-in preset signatures", () => {

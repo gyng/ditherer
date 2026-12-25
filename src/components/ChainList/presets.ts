@@ -326,34 +326,9 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     category: "Pixels & Dither",
   },
   {
-    name: "Riemersma Mono",
-    desc: "Black-and-white dots along a Hilbert curve, without rows",
-    filters: [f("Grayscale"), f("Riemersma", { palette: BLACK_AND_WHITE })],
-    category: "Pixels & Dither",
-  },
-  {
-    name: "White Noise Print",
-    desc: "Black-and-white grain, rough like a bad photocopy",
-    filters: [
-      f("Grayscale"),
-      f("Ordered", {
-        thresholdMap: "WHITE_NOISE_64X64",
-        thresholdPolarity: "CLASSIC",
-        palette: BLACK_AND_WHITE,
-      }),
-    ],
-    category: "Pixels & Dither",
-  },
-  {
     name: "Median Palette",
     desc: "Reduced to a few colors chosen from the picture",
     filters: [f("Median Cut"), f("Sharpen")],
-    category: "Pixels & Dither",
-  },
-  {
-    name: "Octree Palette",
-    desc: "Reduced to a few colors, with harder steps",
-    filters: [f("Octree Quantize"), f("Sharpen")],
     category: "Pixels & Dither",
   },
   {
@@ -397,12 +372,6 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     category: "Print & Ink",
   },
   {
-    name: "Zine Cover",
-    desc: "Two-ink offset print on warm paper stock with a poster-like finish",
-    filters: [f("Duplex / Offset Print"), f("Film grain")],
-    category: "Print & Ink",
-  },
-  {
     name: "Matchbox",
     desc: "A small print in two blocks",
     filters: [
@@ -442,12 +411,6 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     category: "Print & Ink",
   },
   {
-    name: "Cutout",
-    desc: "Light shapes on a dark ground",
-    filters: [f("Luma Matte"), f("Duotone")],
-    category: "Print & Ink",
-  },
-  {
     name: "Street Corner",
     desc: "Stencils on a brick wall, years ago",
     filters: [
@@ -470,16 +433,6 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     name: "Midnight Halftone",
     desc: "Neon dots on black with a soft glow",
     filters: [f("Halftone", { size: 5 }), f("Bloom", { threshold: 110, strength: 0.8, radius: 8 })],
-    category: "Print & Ink",
-  },
-  {
-    name: "Lo-fi Print",
-    desc: "A warm, coarse print with film grain",
-    filters: [
-      f("Halftone", { size: 5 }),
-      f("Sepia", { intensity: 0.5 }),
-      f("Film grain", { amount: 0.16 }),
-    ],
     category: "Print & Ink",
   },
   {
@@ -614,12 +567,6 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     name: "Watercolor",
     desc: "Loose washes of color on rough paper",
     filters: [f("Kuwahara", { radius: 6 }), f("Paper Texture", { strength: 0.8 })],
-    category: "Paint & Craft",
-  },
-  {
-    name: "Flow Painting",
-    desc: "Curl noise streamlines blended with thick painterly strokes",
-    filters: [f("Flow field"), f("Oil painting"), f("Bloom")],
     category: "Paint & Craft",
   },
   {
@@ -921,21 +868,6 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     category: "Film & Photo",
   },
   {
-    name: "Shop Photo",
-    desc: "Commercial-style tone cleanup with local contrast and vignette",
-    filters: [f("Curves"), f("CLAHE"), f("Vignette")],
-    category: "Film & Photo",
-  },
-  {
-    name: "Illumination Flatten",
-    desc: "Evens out the light, so that detail in shadow shows",
-    filters: [
-      f("FFT Homomorphic", { lowGain: 0.7, highGain: 1.3, amount: 0.7 }),
-      f("Sharpen", { strength: 0.4 }),
-    ],
-    category: "Film & Photo",
-  },
-  {
     name: "Mavica Photo",
     desc: "Sony Mavica floppy-disk camera with CCD highlight smear, heavy JPEG, and sensor grain",
     filters: [
@@ -1091,12 +1023,6 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     name: "Block World",
     desc: "The picture as hills of blocks, as high as things are near",
     filters: [f("Voxel Landscape", { surface: "SHAPE" })],
-    category: "Light & Depth",
-  },
-  {
-    name: "Iso Stack",
-    desc: "Cut out and raised, with dark sides",
-    filters: [f("Isometric Extrude", { depth: 14 }), f("Sharpen")],
     category: "Light & Depth",
   },
   {
@@ -1353,25 +1279,6 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     category: "Glitch",
   },
   {
-    name: "Meeting Meltdown",
-    desc: "A video call inside a video call, breaking up",
-    filters: [
-      f("Infinite call windows", {
-        layout: "GRID_2X2",
-        depth: 6,
-        scalePerDepth: 0.84,
-        drift: 0.02,
-        mix: 0.75,
-        uiChrome: true,
-        digitalDegrade: 0.45,
-        accentHue: 205,
-      }),
-      f("JPEG artifact"),
-      f("Sharpen"),
-    ],
-    category: "Glitch",
-  },
-  {
     name: "Broadcast Failure",
     desc: "A broken broadcast: smeared frames, split colors and shifted lines",
     filters: [
@@ -1397,12 +1304,6 @@ export const CHAIN_PRESETS: ChainPreset[] = [
       f("JPEG artifact"),
       f("JPEG artifact"),
     ],
-    category: "Glitch",
-  },
-  {
-    name: "Checksum Storm",
-    desc: "Stripes of the picture go missing in transit",
-    filters: [f("CRC Stripe Reject"), f("Scan line shift"), f("JPEG artifact")],
     category: "Glitch",
   },
   {
@@ -1448,12 +1349,6 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     name: "Cracked Phone",
     desc: "Dropped once too often",
     filters: [f("Broken Screen", { cracks: 22, lines: 0.6 })],
-    category: "Glitch",
-  },
-  {
-    name: "Horizontal Strip",
-    desc: "Only the upright streaks of the picture are left",
-    filters: [f("FFT Angular Wedge", { angle: 0, wedge: 15 }), f("Bloom")],
     category: "Glitch",
   },
   {
@@ -1551,12 +1446,6 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     category: "Glass & Warp",
   },
   {
-    name: "Anamorphic Mirror",
-    desc: "Stretched into a ring, as if made for a mirror cylinder",
-    filters: [f("Anamorphic Cylinder"), f("Vignette")],
-    category: "Glass & Warp",
-  },
-  {
     name: "Vinyl Record",
     desc: "The picture pressed into the grooves of a record",
     filters: [
@@ -1601,15 +1490,9 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     category: "Glass & Warp",
   },
   {
-    name: "Fractal Flame (Swirl)",
+    name: "Fractal Flame",
     desc: "Pulled into a glowing whirl",
     filters: [f("Fractal Flame", { variation: "SWIRL", taps: 5 }), f("Bloom")],
-    category: "Glass & Warp",
-  },
-  {
-    name: "Fractal Flame (Horseshoe)",
-    desc: "A burst of gold, folded over itself",
-    filters: [f("Fractal Flame", { variation: "HORSESHOE" }), f("Bloom"), f("Vignette")],
     category: "Glass & Warp",
   },
   {
@@ -1723,12 +1606,6 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     category: "Motion",
   },
   {
-    name: "Velocity Field",
-    desc: "The flow around every edge, colored by direction",
-    filters: [f("Stable Fluids", { mode: "FIELD" })],
-    category: "Motion",
-  },
-  {
     name: "Turing Coral",
     desc: "Coral grows out of the picture over time",
     filters: [f("Reaction-Diffusion", { preset: "CORAL" }), f("Bloom")],
@@ -1741,22 +1618,6 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     category: "Motion",
   },
 ];
-
-/** Shown first: the most striking of each kind, that also work on most pictures. */
-export const FEATURED_PRESETS = [
-  "Vaporwave Dither",
-  "Risograph",
-  "Summer in Arles",
-  "Neon Sides",
-  "Retro TV",
-  "Stained Glass",
-  "Anime Cel",
-  "Tempest Tubes",
-  "Liquid Chrome",
-  "Steady Handheld",
-  "Glass Tiles",
-  "Torn Bitmap",
-].map((name) => CHAIN_PRESETS.find((preset) => preset.name === name)!);
 
 export const PRESET_CATEGORIES = [...new Set(CHAIN_PRESETS.map((preset) => preset.category))];
 
