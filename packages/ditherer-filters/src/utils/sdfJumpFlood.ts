@@ -14,12 +14,13 @@ import {
 import type { FilterCanvas } from "../filters/types";
 
 // Boundary feature transform for a thresholded source image. Each boundary
-// texel stores its normalized coordinate; jump flooding propagates the nearest
-// coordinate across the image. RGBA16F is intentional: unlike the former
-// RGBA8 pipeline it preserves the -1 invalid sentinel and enough coordinate
-// precision for HD-sized fields.
+// texel is a site; jump flooding propagates the nearest one across the image.
+// RG is the offset to that site in whole pixels, which RGBA16F holds exactly up
+// to 2048 (a position between 0 and 1 is off by half a pixel at 1280). B is 1
+// inside the mask, A is 1 once a site is known.
 const SEED_FS = `#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec2 v_uv;
 out vec4 fragColor;
 
@@ -47,13 +48,13 @@ void main() {
       boundary = boundary || abs(maskAt(q) - inside) > 0.5;
     }
   }
-  vec2 site = (vec2(p) + 0.5) / u_res;
-  fragColor = boundary ? vec4(site, inside, 1.0) : vec4(-1.0, -1.0, inside, 1.0);
+  fragColor = vec4(0.0, 0.0, inside, boundary ? 1.0 : 0.0);
 }
 `;
 
 const JFA_FS = `#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec2 v_uv;
 out vec4 fragColor;
 
@@ -63,26 +64,27 @@ uniform float u_step;
 
 void main() {
   ivec2 p = ivec2(floor(v_uv * u_res));
-  vec2 here = (vec2(p) + 0.5) / u_res;
   vec4 best = texelFetch(u_input, p, 0);
-  float bestDistance = best.x < 0.0
-    ? 1e20
-    : length((best.rg - here) * u_res);
+  float inside = best.b;
+  float bestDistance = best.a < 0.5 ? 1e20 : dot(best.rg, best.rg);
 
   for (int y = -1; y <= 1; y++) {
     for (int x = -1; x <= 1; x++) {
-      ivec2 q = p + ivec2(x, y) * int(u_step);
+      if (x == 0 && y == 0) continue;
+      ivec2 jump = ivec2(x, y) * int(u_step);
+      ivec2 q = p + jump;
       if (q.x < 0 || q.y < 0 || q.x >= int(u_res.x) || q.y >= int(u_res.y)) continue;
       vec4 candidate = texelFetch(u_input, q, 0);
-      if (candidate.x < 0.0) continue;
-      float candidateDistance = length((candidate.rg - here) * u_res);
+      if (candidate.a < 0.5) continue;
+      candidate.rg += vec2(jump);
+      float candidateDistance = dot(candidate.rg, candidate.rg);
       if (candidateDistance < bestDistance) {
         bestDistance = candidateDistance;
         best = candidate;
       }
     }
   }
-  fragColor = vec4(best.rg, texelFetch(u_input, p, 0).b, 1.0);
+  fragColor = vec4(best.rg, inside, best.a);
 }
 `;
 
@@ -184,24 +186,11 @@ export const buildSdfField = ({
 // Shared shader helpers. Coordinates are framebuffer/texture coordinates;
 // returned distance is negative inside the source mask and positive outside.
 export const SDF_GLSL = `
-float sdfMask(sampler2D source, ivec2 p, vec2 res, float threshold) {
-  vec3 c = texelFetch(source, clamp(p, ivec2(0), ivec2(res) - 1), 0).rgb;
-  return dot(c, vec3(0.2126, 0.7152, 0.0722)) >= threshold ? 1.0 : 0.0;
-}
-
-float signedDistanceAt(
-  sampler2D field,
-  sampler2D source,
-  ivec2 p,
-  vec2 res,
-  float threshold
-) {
+float signedDistanceAt(sampler2D field, ivec2 p, vec2 res) {
   ivec2 q = clamp(p, ivec2(0), ivec2(res) - 1);
   vec4 site = texelFetch(field, q, 0);
-  float distancePx = site.x < 0.0
-    ? max(res.x, res.y)
-    : length((site.rg - (vec2(q) + 0.5) / res) * res);
-  return sdfMask(source, q, res, threshold) > 0.5 ? -distancePx : distancePx;
+  float distancePx = site.a < 0.5 ? max(res.x, res.y) : length(site.rg);
+  return site.b > 0.5 ? -distancePx : distancePx;
 }
 `;
 
@@ -253,13 +242,7 @@ export const renderSdfEffect = ({
 
   let program = effectPrograms.get(key);
   if (!program) {
-    program = linkProgram(gl, fragmentShader, [
-      "u_source",
-      "u_sdf",
-      "u_res",
-      "u_threshold",
-      ...uniformNames,
-    ]);
+    program = linkProgram(gl, fragmentShader, ["u_source", "u_sdf", "u_res", ...uniformNames]);
     effectPrograms.set(key, program);
   }
   const activeProgram = program;
@@ -278,7 +261,6 @@ export const renderSdfEffect = ({
       gl.bindTexture(gl.TEXTURE_2D, field.tex);
       gl.uniform1i(activeProgram.uniforms.u_sdf, 1);
       gl.uniform2f(activeProgram.uniforms.u_res, width, height);
-      gl.uniform1f(activeProgram.uniforms.u_threshold, threshold);
       setUniforms?.(gl, activeProgram.uniforms);
     },
     vao,

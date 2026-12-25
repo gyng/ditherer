@@ -5,12 +5,12 @@ import { defineFilter } from "./types";
 
 const FS = `#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec2 v_uv;
 out vec4 fragColor;
 uniform sampler2D u_source;
 uniform sampler2D u_sdf;
 uniform vec2 u_res;
-uniform float u_threshold;
 uniform float u_minRadius;
 uniform float u_probeRadius;
 uniform float u_sensitivity;
@@ -23,7 +23,7 @@ ${SDF_GLSL}
 
 void main() {
   ivec2 p = ivec2(floor(v_uv * u_res));
-  float distanceHere = signedDistanceAt(u_sdf, u_source, p, u_res, u_threshold);
+  float distanceHere = signedDistanceAt(u_sdf, p, u_res);
   float radius = max(0.0, -distanceHere);
   vec4 centerFeature = texelFetch(u_sdf, p, 0);
   float separation = 0.0;
@@ -35,8 +35,8 @@ void main() {
   for (int i = 0; i < 8; i++) {
     ivec2 q = clamp(p + directions[i] * probe, ivec2(0), ivec2(u_res) - 1);
     vec4 feature = texelFetch(u_sdf, q, 0);
-    if (centerFeature.x >= 0.0 && feature.x >= 0.0) {
-      separation = max(separation, length((feature.rg - centerFeature.rg) * u_res));
+    if (centerFeature.a > 0.5 && feature.a > 0.5) {
+      separation = max(separation, length(feature.rg + vec2(q - p) - centerFeature.rg));
     }
   }
 
@@ -48,13 +48,14 @@ void main() {
     * smoothstep(u_minRadius - 2.0, u_minRadius + 1.0, radius)
     * (distanceHere < 0.0 ? 1.0 : 0.0);
 
-  vec3 sourceColor = texelFetch(u_source, p, 0).rgb;
+  vec4 source = texelFetch(u_source, p, 0);
+  vec3 sourceColor = source.rgb;
   vec3 background = mix(u_backgroundColor / 255.0, sourceColor, u_sourceMix);
   float radiusTone = 0.55 + 0.45 * (1.0 - exp(-radius / 28.0));
   vec3 filament = u_axisColor / 255.0 * radiusTone;
   vec3 color = background + filament * halo * u_glow * 0.45;
   color = mix(color, filament, axis);
-  fragColor = vec4(clamp(color, 0.0, 1.0), 1.0);
+  fragColor = vec4(clamp(color, 0.0, 1.0), source.a);
 }
 `;
 
