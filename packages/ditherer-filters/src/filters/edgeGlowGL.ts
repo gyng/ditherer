@@ -12,7 +12,8 @@ import {
 } from "../gl/index";
 
 // Pass 1: compute luminance inline, run a 3×3 Sobel, threshold, store
-// min(1, magnitude/255) in the R channel (0 on image borders, matching JS).
+// min(1, magnitude/255) in the R channel (0 on image borders, matching JS) and
+// the picture's alpha in G.
 const EDGE_DETECT_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
@@ -36,7 +37,7 @@ void main() {
 
   // Border pixels stay at 0 (JS only computes y=1..H-2, x=1..W-2).
   if (x < 1.0 || y < 1.0 || x > u_res.x - 2.0 || y > u_res.y - 2.0) {
-    fragColor = vec4(0.0);
+    fragColor = vec4(0.0, texture(u_source, v_uv).a, 0.0, 1.0);
     return;
   }
 
@@ -53,7 +54,7 @@ void main() {
   float mag = sqrt(gx * gx + gy * gy);
 
   float edge = mag > u_threshold ? min(1.0, mag / 255.0) : 0.0;
-  fragColor = vec4(edge, 0.0, 0.0, 1.0);
+  fragColor = vec4(edge, texture(u_source, v_uv).a, 0.0, 1.0);
 }
 `;
 
@@ -74,8 +75,8 @@ void main() {
   float tss = 2.0 * u_sigma * u_sigma;
   vec2 px = v_uv * u_res;
   float y = floor(px.y);
-  for (int k = -16; k <= 16; k++) {
-    if (k < -u_radius || k > u_radius) continue;
+  for (int k = -u_radius; k <= 16; k++) {
+    if (k > u_radius) break;
     float fk = float(k);
     float w = exp(-(fk * fk) / tss);
     float nx = clamp(floor(px.x) + fk, 0.0, u_res.x - 1.0);
@@ -109,8 +110,8 @@ void main() {
   float tss = 2.0 * u_sigma * u_sigma;
   vec2 px = v_uv * u_res;
   float x = floor(px.x);
-  for (int k = -16; k <= 16; k++) {
-    if (k < -u_radius || k > u_radius) continue;
+  for (int k = -u_radius; k <= 16; k++) {
+    if (k > u_radius) break;
     float fk = float(k);
     float w = exp(-(fk * fk) / tss);
     float ny = clamp(floor(px.y) + fk, 0.0, u_res.y - 1.0);
@@ -118,7 +119,8 @@ void main() {
     wsum += w;
   }
   float vblur = u_radius > 0 ? sum / wsum : 0.0;
-  float orig = texture(u_edgeOrig, (vec2(x, floor(px.y)) + 0.5) / u_res).r;
+  vec2 kept = texture(u_edgeOrig, (vec2(x, floor(px.y)) + 0.5) / u_res).rg;
+  float orig = kept.r;
   float t = min(1.0, max(orig, u_radius > 0 ? vblur : orig));
 
   vec3 c = u_bg + (u_edge - u_bg) * t;
@@ -126,7 +128,7 @@ void main() {
     float q = u_levels - 1.0;
     c = floor(c / 255.0 * q + 0.5) / q * 255.0;
   }
-  fragColor = vec4(c / 255.0, 1.0);
+  fragColor = vec4(c / 255.0, kept.g);
 }
 `;
 

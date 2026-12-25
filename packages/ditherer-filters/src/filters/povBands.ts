@@ -59,18 +59,19 @@ uniform vec2  u_resolution;
 void main() {
   if (u_filled <= 0) { fragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
   float bandHeight = ceil(u_resolution.y / float(u_bands));
-  float py = floor(v_uv.y * u_resolution.y);
+  float py = u_resolution.y - 1.0 - floor(v_uv.y * u_resolution.y);
   int band = int(min(float(u_bands - 1), floor(py / bandHeight)));
   int frameOffset = min(u_filled - 1, band * u_framesPerBand);
   int newest = (u_head - 1 + u_capacity) - (((u_head - 1 + u_capacity) / u_capacity) * u_capacity);
   int layerSigned = newest - frameOffset;
   int layer = (layerSigned + u_capacity * 64) - (((layerSigned + u_capacity * 64) / u_capacity) * u_capacity);
-  fragColor = vec4(texture(u_frames, vec3(v_uv, float(layer))).rgb, 1.0);
+  fragColor = texture(u_frames, vec3(v_uv, float(layer)));
 }
 `;
 
 let _prog: Program | null = null;
 let _arrTex: WebGLTexture | null = null;
+let _arrSize = "";
 let _ringW = 0;
 let _ringH = 0;
 let _ringDepth = 0;
@@ -92,7 +93,9 @@ const getProg = (gl: WebGL2RenderingContext): Program => {
 };
 
 const ensureArrayTex = (gl: WebGL2RenderingContext, w: number, h: number, depth: number) => {
-  if (_arrTex && _ringW === w && _ringH === h && _ringDepth === depth) return _arrTex;
+  // The ring's own size is set anew before this is called, so the texture keeps one.
+  const size = `${w}x${h}x${depth}`;
+  if (_arrTex && _arrSize === size) return _arrTex;
   if (_arrTex) gl.deleteTexture(_arrTex);
   const tex = gl.createTexture();
   if (!tex) return null;
@@ -103,6 +106,7 @@ const ensureArrayTex = (gl: WebGL2RenderingContext, w: number, h: number, depth:
   gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, w, h, depth, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
   _arrTex = tex;
+  _arrSize = size;
   return tex;
 };
 

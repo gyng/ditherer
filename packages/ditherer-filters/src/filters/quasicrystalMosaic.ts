@@ -61,7 +61,7 @@ void main() {
   mosaic *= shade;
   mosaic = mix(mosaic, u_high / 255.0, boundary * 0.16 * u_bevel);
   mosaic = mix(mosaic, mosaic * (0.55 + source * 0.75), u_sourceMix);
-  fragColor = vec4(clamp(mosaic, 0.0, 1.0), 1.0);
+  fragColor = vec4(clamp(mosaic, 0.0, 1.0), texture(u_source, v_uv).a);
 }`;
 
 export const optionTypes = {

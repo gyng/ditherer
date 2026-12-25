@@ -144,7 +144,7 @@ const edgeGlow = (input: any, options = defaults) => {
       const b = Math.round(backgroundColor[2] + (edgeColor[2] - backgroundColor[2]) * t);
 
       const color = paletteGetColor(palette, rgba(r, g, b, 255), palette.options, false);
-      fillBufferPixel(outBuf, i, color[0], color[1], color[2], 255);
+      fillBufferPixel(outBuf, i, color[0], color[1], color[2], buf[i + 3]);
     }
   }
 

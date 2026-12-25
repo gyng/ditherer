@@ -1,4 +1,4 @@
-import { COLOR, ENUM, RANGE } from "../constants/controlTypes";
+import { BOOL, COLOR, ENUM, RANGE } from "../constants/controlTypes";
 import { cloneCanvas, getBufferIndex } from "../utils/index";
 import { defineFilter } from "./types";
 
@@ -123,6 +123,11 @@ export const optionTypes = {
     default: 0,
     desc: "Fraction of dots that stay stuck and ignore flips",
   },
+  invert: {
+    type: BOOL,
+    default: false,
+    desc: "Turn the dots to their lit side where the picture is dark",
+  },
   jitter: {
     type: RANGE,
     range: [0, 1],
@@ -146,6 +151,7 @@ export const defaults = {
   boardColor: DEFAULT_BOARD_COLOR,
   specular: optionTypes.specular.default,
   stuckDotRate: optionTypes.stuckDotRate.default,
+  invert: optionTypes.invert.default,
   jitter: optionTypes.jitter.default,
 };
 
@@ -173,9 +179,15 @@ const resetGridState = (cols: number, rows: number, stuckDotRate: number) => {
 const flipDotDisplay = (input: any, options = defaults) => {
   const cellSize = Math.max(1, Math.round(options.cellSize ?? defaults.cellSize));
   const threshold = Number(options.threshold ?? defaults.threshold);
-  const hysteresis = Math.max(0, Number(options.hysteresis ?? defaults.hysteresis));
-  const maxFlipRate = clamp01(Number(options.maxFlipRate ?? defaults.maxFlipRate));
-  const responseFrames = Math.max(1, Math.round(options.responseFrames ?? defaults.responseFrames));
+  // A still has no next frame to turn the rest of its dots in.
+  const runtime = options as { _isAnimating?: boolean; _hasVideoInput?: boolean };
+  const isStill = runtime._isAnimating === false && !runtime._hasVideoInput;
+  const hysteresis = isStill ? 0 : Math.max(0, Number(options.hysteresis ?? defaults.hysteresis));
+  const maxFlipRate = isStill ? 1 : clamp01(Number(options.maxFlipRate ?? defaults.maxFlipRate));
+  const invert = Boolean(options.invert ?? defaults.invert);
+  const responseFrames = isStill
+    ? 1
+    : Math.max(1, Math.round(options.responseFrames ?? defaults.responseFrames));
   const flipPriority = options.flipPriority ?? defaults.flipPriority;
   const dotRoundness = clamp01(Number(options.dotRoundness ?? defaults.dotRoundness));
   const gap = Math.max(0, Number(options.gap ?? defaults.gap));
@@ -202,7 +214,7 @@ const flipDotDisplay = (input: any, options = defaults) => {
   const rows = Math.ceil(H / cellSize);
   const cellCount = cols * rows;
 
-  const newAnimationCycle = frameIndex === 0 && lastFrameIndex > 0;
+  const newAnimationCycle = isStill || (frameIndex === 0 && lastFrameIndex > 0);
   const needsReset =
     !stateBits ||
     !stuckMask ||
@@ -256,13 +268,14 @@ const flipDotDisplay = (input: any, options = defaults) => {
         }
       }
 
-      const lum = count > 0 ? lumSum / count : 0;
+      const mean = count > 0 ? lumSum / count : 0;
+      const lum = invert ? 255 - mean : mean;
       const currentOn = flipProgress![idx] > 0 ? flipToBits![idx] === 1 : stateBits![idx] === 1;
       let targetOn = currentOn;
 
       if (currentOn) {
-        if (lum > threshold + hysteresis) targetOn = false;
-      } else if (lum < threshold - hysteresis) {
+        if (lum < threshold - hysteresis) targetOn = false;
+      } else if (lum > threshold + hysteresis) {
         targetOn = true;
       }
 

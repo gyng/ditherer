@@ -30,7 +30,7 @@ export const optionTypes = {
     type: RANGE,
     range: [0, 1],
     step: 0.01,
-    default: 0.16,
+    default: 0.4,
     desc: "RMS-like density fluctuation strength — strongest in middle tones",
   },
   size: {

@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import {
+  formLuma,
   dotCoverage,
   engravingShadowStructure,
   gradientTangent,
@@ -161,5 +162,19 @@ describe("printmaking tone: luminance", () => {
     expect(luminance01(255, 255, 255)).toBeCloseTo(1, 6);
     expect(luminance01(0, 0, 0)).toBe(0);
     expect(luminance01(255, 0, 0)).toBeCloseTo(0.2126, 4);
+  });
+});
+
+describe("Form-following lines", () => {
+  it("move by little from one pixel to the next, also far from the corner", () => {
+    // A hard edge is the steepest picture there is.
+    const lumaAt = (x: number, y: number) => (x + 0.4 * y > 1900 ? 1 : 0);
+    const spacing = 4;
+    for (let x = 1500; x < 1900; x++) {
+      const step = formLuma(lumaAt, x + 1, 700, spacing) - formLuma(lumaAt, x, 700, spacing);
+      expect(Math.abs(step)).toBeLessThan(0.2);
+    }
+    expect(formLuma(lumaAt, 100, 100, spacing)).toBe(0);
+    expect(formLuma(lumaAt, 3000, 100, spacing)).toBe(1);
   });
 });

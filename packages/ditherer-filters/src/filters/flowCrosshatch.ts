@@ -20,6 +20,42 @@ import {
 // angle — gives ink strokes the right anatomical direction (a cheek's
 // shading curves around the cheekbone, hair flows along its strands, etc.).
 // Two hatch layers at perpendicular orientations, stacked by darkness.
+//
+// Pass 1 finds the direction of the flow. Pass 2 follows it from each pixel
+// and adds up noise on the way, which gives streaks along the flow, and inks
+// the strongest of them. Ruled lines turned by the angle of each pixel would
+// not do: far from the corner the least change of angle moves them by whole
+// lines, so that only noise is left.
+
+const FLOW_FS = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 fragColor;
+
+uniform sampler2D u_source;
+uniform vec2 u_res;
+
+float lum(vec2 at) {
+  return dot(texture(u_source, at / u_res).rgb, vec3(0.2126, 0.7152, 0.0722));
+}
+
+void main() {
+  vec2 p = v_uv * u_res;
+  // Where nothing gives a direction, the strokes run diagonally.
+  vec2 tensor = vec2(0.0, 0.006);
+  for (int j = -2; j <= 2; j++) {
+    for (int i = -2; i <= 2; i++) {
+      vec2 q = p + vec2(i, j) * 4.0;
+      vec2 g = vec2(lum(q + vec2(1.5, 0.0)) - lum(q - vec2(1.5, 0.0)),
+                    lum(q + vec2(0.0, 1.5)) - lum(q - vec2(0.0, 1.5)));
+      float w = exp(-0.2 * float(i * i + j * j));
+      // Twice the angle, turned by 90 degrees from the gradient to the contour.
+      tensor += vec2(g.y * g.y - g.x * g.x, -2.0 * g.x * g.y) * w;
+    }
+  }
+  fragColor = vec4(normalize(tensor + vec2(1e-7, 0.0)) * 0.5 + 0.5, 0.0, 1.0);
+}
+`;
 
 const HATCH_FS = `#version 300 es
 precision highp float;
@@ -27,9 +63,11 @@ in vec2 v_uv;
 out vec4 fragColor;
 
 uniform sampler2D u_source;
+uniform sampler2D u_flow;
 uniform vec2  u_res;
-uniform float u_spacing;
-uniform float u_thickness;
+uniform float u_grain;    // width of a stroke
+uniform float u_reach;    // half its length, in steps
+uniform float u_rarity;   // how strong a streak must be, in deviations
 uniform vec3  u_inkColor;
 uniform vec3  u_paperColor;
 uniform float u_t1;       // luminance threshold for 1st hatch layer
@@ -39,24 +77,53 @@ uniform float u_levels;
 
 float lum(vec3 c) { return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; }
 
-vec2 tangent(vec2 uv, vec2 px) {
-  float l = lum(texture(u_source, uv - vec2(px.x, 0.0)).rgb);
-  float r = lum(texture(u_source, uv + vec2(px.x, 0.0)).rgb);
-  float d = lum(texture(u_source, uv - vec2(0.0, px.y)).rgb);
-  float t = lum(texture(u_source, uv + vec2(0.0, px.y)).rgb);
-  vec2 g = vec2(r - l, t - d);
-  if (length(g) < 1e-4) return vec2(1.0, 0.0);
-  return normalize(vec2(-g.y, g.x));
+float hash(vec2 p) {
+  vec3 q = fract(vec3(p.xyx) * 0.1031);
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.x + q.y) * q.z);
 }
 
-float hatchMask(vec2 pxPos, vec2 dir, float spacing, float thickness) {
-  // Project position onto the direction perpendicular to the hatch lines,
-  // then mod by spacing to find the distance-to-nearest-line.
-  vec2 perp = vec2(-dir.y, dir.x);
-  float proj = dot(pxPos, perp);
-  float m = mod(proj, spacing);
-  float dist = min(m, spacing - m);
-  return 1.0 - smoothstep(thickness * 0.5 - 0.5, thickness * 0.5 + 0.5, dist);
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x),
+             mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
+
+vec2 flowAt(vec2 p, float turned) {
+  vec2 twice = texture(u_flow, p / u_res).rg * 2.0 - 1.0;
+  float angle = 0.5 * atan(twice.y, twice.x + 1e-6) + turned * 1.57079633;
+  return vec2(cos(angle), sin(angle));
+}
+
+// Noise along the flow through p, with a mean of 0 and a deviation near 1.
+float streak(vec2 p, float turned) {
+  vec2 seed = vec2(17.0 + 60.0 * turned, 5.0);
+  float sum = noise(p / u_grain + seed) - 0.5, power = 1.0;
+  vec2 start = flowAt(p, turned);
+  for (int side = 0; side < 2; side++) {
+    vec2 at = p, before = side == 0 ? start : -start;
+    for (int i = 1; i <= 12; i++) {
+      if (float(i) > u_reach) break;
+      vec2 dir = flowAt(at, turned);
+      if (dot(dir, before) < 0.0) dir = -dir;
+      before = dir;
+      at += dir * u_grain;
+      float w = 1.0 - float(i) / (u_reach + 1.0);
+      sum += (noise(at / u_grain + seed) - 0.5) * w;
+      power += w * w;
+    }
+  }
+  // Interpolated noise deviates by about 0.2.
+  return sum / (0.2 * sqrt(power));
+}
+
+// Ink where the streak is stronger than its tone asks for. Thinner strokes
+// remain where the tone gets lighter.
+float strokes(vec2 p, float turned, float amount) {
+  if (amount <= 0.0) return 0.0;
+  float limit = u_rarity + (1.0 - amount) * 2.0;
+  return smoothstep(limit - 0.2, limit + 0.2, streak(p, turned));
 }
 
 void main() {
@@ -64,20 +131,13 @@ void main() {
   float x = floor(px.x);
   float y = u_res.y - 1.0 - floor(px.y);
   vec2 suv = vec2((x + 0.5) / u_res.x, 1.0 - (y + 0.5) / u_res.y);
-  vec2 onePx = 1.0 / u_res;
   vec3 src = texture(u_source, suv).rgb;
   float L = lum(src);
-  vec2 dir = tangent(suv, onePx);
-  vec2 perp = vec2(-dir.y, dir.x);
-
-  vec2 pxPos = vec2(x, y);
-  float h1 = hatchMask(pxPos, dir, u_spacing, u_thickness);
-  float h2 = hatchMask(pxPos, perp, u_spacing, u_thickness);
 
   // Darker areas get both hatch layers; mid tones only one; bright tones none.
   float layer1 = 1.0 - smoothstep(u_t1 - 0.05, u_t1 + 0.05, L);
   float layer2 = 1.0 - smoothstep(u_t2 - 0.05, u_t2 + 0.05, L);
-  float ink = max(h1 * layer1, h2 * layer2);
+  float ink = max(strokes(px, 0.0, layer1), strokes(px, 1.0, layer2));
 
   vec3 paper = u_preserveColor == 1 ? src : u_paperColor / 255.0;
   vec3 inkC = u_inkColor / 255.0;
@@ -87,18 +147,24 @@ void main() {
     float q = u_levels - 1.0;
     rgb = floor(rgb * q + 0.5) / q;
   }
-  fragColor = vec4(rgb, 1.0);
+  fragColor = vec4(rgb, texture(u_source, v_uv).a);
 }
 `;
 
 export const optionTypes = {
-  spacing: { type: RANGE, range: [2, 30], step: 0.5, default: 6, desc: "Hatch line spacing (px)" },
+  spacing: {
+    type: RANGE,
+    range: [2, 30],
+    step: 0.5,
+    default: 6,
+    desc: "Average space between hatch strokes (px)",
+  },
   thickness: {
     type: RANGE,
     range: [0.5, 5],
     step: 0.1,
     default: 1.2,
-    desc: "Hatch line thickness (px)",
+    desc: "Hatch stroke thickness (px)",
   },
   t1: {
     type: RANGE,
@@ -139,16 +205,26 @@ export const defaults = {
   palette: { ...optionTypes.palette.default, options: { levels: 256 } },
 };
 
-type Cache = { hatch: Program };
+// The deviations that the given part of a normal distribution lies above.
+const rarityOf = (part: number): number => {
+  const p = Math.max(1e-3, Math.min(0.5, part));
+  const t = Math.sqrt(-2 * Math.log(p));
+  return t - (2.30753 + 0.27061 * t) / (1 + 0.99229 * t + 0.04481 * t * t);
+};
+
+type Cache = { flow: Program; hatch: Program };
 let _cache: Cache | null = null;
 const initCache = (gl: WebGL2RenderingContext): Cache => {
   if (_cache) return _cache;
   _cache = {
+    flow: linkProgram(gl, FLOW_FS, ["u_source", "u_res"] as const),
     hatch: linkProgram(gl, HATCH_FS, [
       "u_source",
       "u_res",
-      "u_spacing",
-      "u_thickness",
+      "u_flow",
+      "u_grain",
+      "u_reach",
+      "u_rarity",
       "u_inkColor",
       "u_paperColor",
       "u_t1",
@@ -175,6 +251,31 @@ const flowCrosshatch = (input: any, options = defaults) => {
       const sourceTex = ensureTexture(gl, "flowCrosshatch:source", W, H);
       uploadSourceTexture(gl, sourceTex, input);
 
+      // The flow is smooth, so a third of the size will do.
+      const flowTex = ensureTexture(
+        gl,
+        "flowCrosshatch:flow",
+        Math.max(1, Math.ceil(W / 3)),
+        Math.max(1, Math.ceil(H / 3)),
+      );
+      gl.bindTexture(gl.TEXTURE_2D, flowTex.tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      drawPass(
+        gl,
+        flowTex,
+        flowTex.w,
+        flowTex.h,
+        cache.flow,
+        () => {
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
+          gl.uniform1i(cache.flow.uniforms.u_source, 0);
+          gl.uniform2f(cache.flow.uniforms.u_res, W, H);
+        },
+        vao,
+      );
+
       drawPass(
         gl,
         null,
@@ -186,8 +287,16 @@ const flowCrosshatch = (input: any, options = defaults) => {
           gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
           gl.uniform1i(cache.hatch.uniforms.u_source, 0);
           gl.uniform2f(cache.hatch.uniforms.u_res, W, H);
-          gl.uniform1f(cache.hatch.uniforms.u_spacing, spacing);
-          gl.uniform1f(cache.hatch.uniforms.u_thickness, thickness);
+          gl.activeTexture(gl.TEXTURE1);
+          gl.bindTexture(gl.TEXTURE_2D, flowTex.tex);
+          gl.uniform1i(cache.hatch.uniforms.u_flow, 1);
+          const grain = Math.max(1, thickness);
+          gl.uniform1f(cache.hatch.uniforms.u_grain, grain);
+          gl.uniform1f(
+            cache.hatch.uniforms.u_reach,
+            Math.max(3, Math.min(12, Math.round((spacing * 2) / grain))),
+          );
+          gl.uniform1f(cache.hatch.uniforms.u_rarity, rarityOf(thickness / spacing));
           gl.uniform3f(cache.hatch.uniforms.u_inkColor, inkColor[0], inkColor[1], inkColor[2]);
           gl.uniform3f(
             cache.hatch.uniforms.u_paperColor,

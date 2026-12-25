@@ -12,6 +12,7 @@ import {
   resizeGLCanvas,
   uploadSourceTexture,
   type Program,
+  type TexEntry,
 } from "../gl/index";
 
 const MODE = {
@@ -95,7 +96,8 @@ uniform float u_flash;
 uniform int   u_mode;   // 0 LIVE_GHOST, 1 STROBE, 2 HOLD_FLASH
 
 void main() {
-  vec3 c = texture(u_source, v_uv).rgb;
+  vec4 source = texture(u_source, v_uv);
+  vec3 c = source.rgb;
   vec3 h = texture(u_held, v_uv).rgb;
   vec3 r;
   if (u_mode == 0) {
@@ -108,11 +110,12 @@ void main() {
     float pulse = 1.0 + u_amount * (u_flash - 1.0);
     r = mix * pulse;
   }
-  fragColor = vec4(clamp(r, 0.0, 1.0), 1.0);
+  fragColor = vec4(clamp(r, 0.0, 1.0), source.a);
 }
 `;
 
 let _prog: Program | null = null;
+let _lastHeld: TexEntry | null = null;
 const getProg = (gl: WebGL2RenderingContext): Program => {
   if (_prog) return _prog;
   _prog = linkProgram(gl, FS, ["u_source", "u_held", "u_amount", "u_flash", "u_mode"] as const);
@@ -139,7 +142,9 @@ const flicker = (input: any, options: FlickerOptions = defaults) => {
   // Phase 0 captures the source as the new "held A" frame and returns
   // input unchanged. Phase 1 returns input unchanged. Phase 2 renders the
   // flicker using held+source.
-  if (phase === 0) {
+  // A new texture is black, so it gets the first frame, whatever the phase.
+  if (phase === 0 || _lastHeld !== heldTex) {
+    _lastHeld = heldTex;
     gl.bindTexture(gl.TEXTURE_2D, heldTex.tex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, input as TexImageSource);

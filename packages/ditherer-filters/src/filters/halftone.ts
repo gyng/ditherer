@@ -184,7 +184,12 @@ const halftone = (input: any, options: HalftoneOptions = defaults) => {
         for (let c = 0; c < 3; c += 1) {
           if (options.squareDots) {
             outputCtx.fillStyle = colors[c];
-            outputCtx.fillRect(centers[c][0], centers[c][1], radii[c], radii[c]);
+            outputCtx.fillRect(
+              centers[c][0] - radii[c],
+              centers[c][1] - radii[c],
+              radii[c] * 2,
+              radii[c] * 2,
+            );
           } else {
             outputCtx.beginPath();
             outputCtx.arc(centers[c][0], centers[c][1], radii[c], 0, Math.PI * 2);
@@ -238,7 +243,12 @@ const halftone = (input: any, options: HalftoneOptions = defaults) => {
         for (let c = 0; c < 3; c += 1) {
           if (options.squareDots) {
             outputCtx.fillStyle = colors[c];
-            outputCtx.fillRect(centers[c][0], centers[c][1], radii[c], radii[c]);
+            outputCtx.fillRect(
+              centers[c][0] - radii[c],
+              centers[c][1] - radii[c],
+              radii[c] * 2,
+              radii[c] * 2,
+            );
           } else {
             outputCtx.beginPath();
             outputCtx.arc(centers[c][0], centers[c][1], radii[c], 0, Math.PI * 2);

@@ -87,6 +87,7 @@ describe("Flip-Dot Display", () => {
     const input = makeSolidCanvas(4, 4, [0, 0, 0, 255]);
     const options = {
       ...flipDotDisplay.defaults,
+      invert: true,
       cellSize: 2,
       gap: 0,
       jitter: 0,
@@ -112,6 +113,7 @@ describe("Flip-Dot Display", () => {
 
     const base = {
       ...flipDotDisplay.defaults,
+      invert: true,
       cellSize: 2,
       gap: 0,
       jitter: 0,
@@ -136,6 +138,7 @@ describe("Flip-Dot Display", () => {
     const dark = makeSolidCanvas(2, 2, [0, 0, 0, 255]);
     const options = {
       ...flipDotDisplay.defaults,
+      invert: true,
       cellSize: 2,
       gap: 0,
       jitter: 0,
@@ -159,5 +162,19 @@ describe("Flip-Dot Display", () => {
     const r2 = centerRed(frame2!, 2, 2);
     expect(r0).toBeLessThan(r1);
     expect(r1).toBeLessThanOrEqual(r2);
+  });
+
+  it("lights the dots of the bright parts, and a still at once", () => {
+    const options = {
+      ...flipDotDisplay.defaults,
+      cellSize: 2,
+      gap: 0,
+      _frameIndex: 0,
+      _isAnimating: false,
+    };
+    const bright = runAndCapture(makeSolidCanvas(8, 8, [255, 255, 255, 255]), options);
+    expect(countLitCenters(bright!, 8, 8, 2)).toBe(16);
+    const dark = runAndCapture(makeSolidCanvas(8, 8, [0, 0, 0, 255]), options);
+    expect(countLitCenters(dark!, 8, 8, 2)).toBe(0);
   });
 });

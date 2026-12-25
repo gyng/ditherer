@@ -276,7 +276,7 @@ const temporalInkDrying = (input: any, options: TemporalInkDryingOptions = defau
       gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
       gl.uniform1i(renderProg.uniforms.u_source, 0);
       gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D, readState.tex);
+      gl.bindTexture(gl.TEXTURE_2D, (isFirst ? writeState : readState).tex);
       gl.uniform1i(renderProg.uniforms.u_prevState, 1);
       gl.activeTexture(gl.TEXTURE2);
       gl.bindTexture(gl.TEXTURE_2D, writeState.tex);

@@ -142,6 +142,20 @@ const ascii = (input: any, options = defaults) => {
   outputCtx.shadowColor =
     classicGreen && greenPhosphorGlow ? "rgba(110, 255, 140, 0.45)" : "transparent";
 
+  const glyphs =
+    charset === CHARSET_ASCII
+      ? Array.from(ASCII_CHARS)
+      : charset === CHARSET_BRAILLE || charset === CHARSET_BLOCK
+        ? []
+        : Array.from(getCharsetString(charset, CHARSET.ASCII_ART));
+  // Setting the font is slow even when it does not change.
+  let fontSet = 0;
+  const setFontSize = (fontSize: number) => {
+    if (fontSize === fontSet) return;
+    fontSet = fontSize;
+    outputCtx.font = `${fontSize}px monospace`;
+  };
+
   for (let y = 0; y < H; y += size) {
     for (let x = 0; x < W; x += size) {
       const blockW = Math.min(size, W - x);
@@ -177,10 +191,6 @@ const ascii = (input: any, options = defaults) => {
       } else if (charset === CHARSET_BLOCK) {
         ch = BLOCK_CHARS[Math.round(glyphLum * (BLOCK_CHARS.length - 1))];
       } else {
-        const glyphs =
-          charset === CHARSET_ASCII
-            ? Array.from(ASCII_CHARS)
-            : Array.from(getCharsetString(charset, CHARSET.ASCII_ART));
         ch = glyphs[Math.round(glyphLum * (glyphs.length - 1))] || glyphs[glyphs.length - 1] || " ";
       }
 
@@ -202,16 +212,16 @@ const ascii = (input: any, options = defaults) => {
       const transformMode = getTransformMode(cellX, cellY, characterFlip);
 
       if (transformMode === 0 && characterSizeVariation <= 0) {
-        outputCtx.font = `${fontSize}px monospace`;
+        setFontSize(fontSize);
         outputCtx.fillText(ch, x, y);
         continue;
       }
 
       const drawX = x + size / 2;
       const drawY = y + size / 2;
+      setFontSize(fontSize);
       outputCtx.save();
       outputCtx.translate(drawX, drawY);
-      outputCtx.font = `${fontSize}px monospace`;
 
       if (transformMode === 1) {
         outputCtx.scale(-1, 1);

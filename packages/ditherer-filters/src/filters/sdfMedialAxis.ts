@@ -54,7 +54,7 @@ void main() {
   vec3 filament = u_axisColor / 255.0 * radiusTone;
   vec3 color = background + filament * halo * u_glow * 0.45;
   color = mix(color, filament, axis);
-  fragColor = vec4(clamp(color, 0.0, 1.0), 1.0);
+  fragColor = vec4(clamp(color, 0.0, 1.0), texture(u_source, v_uv).a);
 }
 `;
 

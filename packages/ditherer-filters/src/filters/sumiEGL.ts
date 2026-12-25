@@ -28,8 +28,8 @@ void main() {
   float twoSigmaSq = 2.0 * u_sigma * u_sigma + 1e-6;
   vec4 acc = vec4(0.0);
   float wsum = 0.0;
-  for (int k = -${MAX_BLUR}; k <= ${MAX_BLUR}; k++) {
-    if (k < -u_radius || k > u_radius) continue;
+  for (int k = -u_radius; k <= ${MAX_BLUR}; k++) {
+    if (k > u_radius) break;
     float fk = float(k);
     float w = exp(-(fk * fk) / twoSigmaSq);
     vec2 uv = clamp(v_uv + u_dir * fk,
@@ -123,7 +123,8 @@ void main() {
   float lvls = float(u_washLevels);
   float band = floor(inverted * lvls) / lvls;
   float frac = inverted * lvls - floor(inverted * lvls);
-  float softEdge = smoothstep(0.5 - u_washSoftness * 0.5, 0.5 + u_washSoftness * 0.5, frac);
+  float soft = max(u_washSoftness * 0.5, 0.001);
+  float softEdge = smoothstep(0.5 - soft, 0.5 + soft, frac);
   float wash = band + softEdge / lvls;
   wash *= u_washStrength;
 

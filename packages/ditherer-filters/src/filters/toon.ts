@@ -137,7 +137,7 @@ void main() {
   } else {
     rgb = poster;
   }
-  fragColor = vec4(clamp(rgb, 0.0, 1.0), 1.0);
+  fragColor = vec4(clamp(rgb, 0.0, 1.0), texture(u_source, v_uv).a);
 }
 `;
 
@@ -278,9 +278,9 @@ const toon = (input: any, options = defaults) => {
             ),
             palette.options,
           );
-          fillBufferPixel(outBuf, i, color[0], color[1], color[2], 255);
+          fillBufferPixel(outBuf, i, color[0], color[1], color[2], buf[i + 3]);
         } else {
-          fillBufferPixel(outBuf, i, edgeColor[0], edgeColor[1], edgeColor[2], 255);
+          fillBufferPixel(outBuf, i, edgeColor[0], edgeColor[1], edgeColor[2], buf[i + 3]);
         }
         continue;
       }
@@ -289,7 +289,7 @@ const toon = (input: any, options = defaults) => {
       const g = Math.round(Math.round(buf[i + 1] / step) * step);
       const b = Math.round(Math.round(buf[i + 2] / step) * step);
       const color = srgbPaletteGetColor(palette, rgba(r, g, b, buf[i + 3]), palette.options);
-      fillBufferPixel(outBuf, i, color[0], color[1], color[2], 255);
+      fillBufferPixel(outBuf, i, color[0], color[1], color[2], buf[i + 3]);
     }
   }
 

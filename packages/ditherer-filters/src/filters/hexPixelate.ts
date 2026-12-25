@@ -38,13 +38,14 @@ const roundHex = (qf: number, rf: number): [number, number] => {
   const yDiff = Math.abs(ry - y);
   const zDiff = Math.abs(rz - z);
 
+  // The largest error is put right. When it is in y, x and z already stand.
   if (xDiff > yDiff && xDiff > zDiff) rx = -ry - rz;
-  else rz = -rx - ry;
+  else if (zDiff >= yDiff) rz = -rx - ry;
 
   return [rx, rz];
 };
 
-const pixelToHex = (x: number, y: number, size: number): [number, number] => {
+export const pixelToHex = (x: number, y: number, size: number): [number, number] => {
   const px = x - size;
   const py = y - size;
   const q = ((SQRT3 / 3) * px - py / 3) / size;
@@ -52,7 +53,7 @@ const pixelToHex = (x: number, y: number, size: number): [number, number] => {
   return roundHex(q, r);
 };
 
-const hexToCenter = (q: number, r: number, size: number): [number, number] => [
+export const hexToCenter = (q: number, r: number, size: number): [number, number] => [
   size * SQRT3 * (q + r / 2) + size,
   size * 1.5 * r + size,
 ];
@@ -110,7 +111,7 @@ vec2 roundHex(float qf, float rf) {
   float yDiff = abs(ry - y);
   float zDiff = abs(rz - z);
   if (xDiff > yDiff && xDiff > zDiff) rx = -ry - rz;
-  else rz = -rx - ry;
+  else if (zDiff >= yDiff) rz = -rx - ry;
   return vec2(rx, rz);
 }
 

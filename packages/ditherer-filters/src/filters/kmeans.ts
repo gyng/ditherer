@@ -231,6 +231,22 @@ const kmeans = (input: any, options: Partial<typeof defaults> = defaults) => {
   }
 
   const centroidRgb = centroids.map((centroid) => toSrgbColor(centroid, colorSpace));
+  // Pictures repeat most of their colors, so remember where the last ones went.
+  const cacheBits = 16;
+  const cachedColor = new Int32Array(1 << cacheBits).fill(-1);
+  const cachedCluster = new Uint8Array(1 << cacheBits);
+  const clusterOf = (r: number, g: number, b: number) => {
+    const key = (r << 16) | (g << 8) | b;
+    const slot = Math.imul(key, 0x9e3779b1) >>> (32 - cacheBits);
+    if (cachedColor[slot] !== key) {
+      cachedColor[slot] = key;
+      cachedCluster[slot] = nearestCentroid(toWorkingColor(r, g, b, colorSpace), centroids);
+    }
+    return cachedCluster[slot];
+  };
+  const mapped = (rgb: ColorPoint, alpha: number) =>
+    srgbPaletteGetColor(palette, [rgb[0], rgb[1], rgb[2], alpha], palette.options);
+  const opaque = centroidRgb.map((rgb) => mapped(rgb, 255));
   const outBuf = new Uint8ClampedArray(buf.length);
   for (let y = 0; y < H; y += 1) {
     for (let x = 0; x < W; x += 1) {
@@ -239,14 +255,8 @@ const kmeans = (input: any, options: Partial<typeof defaults> = defaults) => {
         fillBufferPixel(outBuf, i, buf[i], buf[i + 1], buf[i + 2], 0);
         continue;
       }
-      const pixel = toWorkingColor(buf[i], buf[i + 1], buf[i + 2], colorSpace);
-      const c = nearestCentroid(pixel, centroids);
-      const rgb = centroidRgb[c];
-      const col = srgbPaletteGetColor(
-        palette,
-        [rgb[0], rgb[1], rgb[2], buf[i + 3]],
-        palette.options,
-      );
+      const c = clusterOf(buf[i], buf[i + 1], buf[i + 2]);
+      const col = buf[i + 3] === 255 ? opaque[c] : mapped(centroidRgb[c], buf[i + 3]);
       fillBufferPixel(outBuf, i, col[0], col[1], col[2], col[3]);
     }
   }

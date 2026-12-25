@@ -127,6 +127,31 @@ export const structureTensorCoherence = (gxx: number, gyy: number, gxy: number):
   return clamp01(disc / trace);
 };
 
+/** Weights of the five taps along each axis of `formLuma`. */
+const FORM_TAPS = [1, 4, 6, 4, 1];
+
+/**
+ * Luminance smoothed over a few lines, 0..1. Ruled lines that are moved by it
+ * bend around the subject's form. Turning each pixel's line by its own angle
+ * instead gives noise, as neighbours at (x, y) then differ by `x * dAngle`.
+ */
+export const formLuma = (
+  lumaAt: (x: number, y: number) => number,
+  x: number,
+  y: number,
+  spacing: number,
+): number => {
+  let sum = 0;
+  for (let j = 0; j < 5; j++) {
+    for (let i = 0; i < 5; i++) {
+      const dx = Math.floor((i - 2) * spacing * 0.75 + 0.5);
+      const dy = Math.floor((j - 2) * spacing * 0.75 + 0.5);
+      sum += lumaAt(x + dx, y + dy) * FORM_TAPS[i] * FORM_TAPS[j];
+    }
+  }
+  return sum / 256;
+};
+
 // ---------------------------------------------------------------------------
 // Engraving — swelling burin lines + dot-and-lozenge shadow structure
 // ---------------------------------------------------------------------------
@@ -214,5 +239,20 @@ vec2 pm_gradientTangent(float gx, float gy) {
 float pm_tensorTangentAngle(float gxx, float gyy, float gxy) {
   if (abs(gxy) < 1e-8 && abs(gxx - gyy) < 1e-8) return 1.57079632679;
   return 0.5 * atan(2.0 * gxy, gxx - gyy) + 1.57079632679;
+}
+
+// Luminance smoothed over a few lines around pixel p (from the top left).
+const float PM_TAPS[3] = float[3](6.0, 4.0, 1.0);
+float pm_formLuma(sampler2D source, vec2 res, vec2 p, float spacing) {
+  float sum = 0.0;
+  for (int j = -2; j <= 2; j++) {
+    for (int i = -2; i <= 2; i++) {
+      vec2 d = floor(vec2(i, j) * spacing * 0.75 + 0.5);
+      vec2 at = (clamp(p + d, vec2(0.0), res - 1.0) + 0.5) / res;
+      float w = PM_TAPS[abs(i)] * PM_TAPS[abs(j)];
+      sum += pm_luma(texture(source, vec2(at.x, 1.0 - at.y)).rgb) * w;
+    }
+  }
+  return sum / 256.0;
 }
 `;
