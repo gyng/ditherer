@@ -70,6 +70,9 @@ package follows semantic versioning.
   defaults.
 - The motion search of **Datamosh**, **Motion Vectors** and **CRT Degauss** runs on the GPU: about 30 ms at 720p
   instead of 240 to 760 ms. **Infinite Call Windows**, **Bitplane Dropout** and the vectorscopes are faster too.
+- **Pixelsort**, **Median Cut**, **K-means**, **Octree Quantize**, **Delaunay**, **Pixel scatter**, **ASCII**, **Data bend**
+  and **Voronoi** take a half to a seventh of the time, with the same picture. The export `SORTS` of Pixelsort is gone,
+  and `closestVoronoiSeeds` replaces `findNearestVoronoiSeed`.
 - Faster: Median, Quantize, Voronoi, K-means, Cellular Automata, Camera Shake, Matrix Rain, Line Art, Motion
   Vectors, VHS and others, by half to a factor of ten.
 
@@ -78,6 +81,10 @@ package follows semantic versioning.
 - About forty filters turned transparent parts black.
 - Filters that remember frames showed the picture before after another was opened, went black after a change
   of size, or shared their memory with a second entry of the same filter in the chain.
+- **K-means** and **Voronoi** painted every cell in one color with a "nearest" palette of fewer than 256 levels.
+  They and **Pixelsort** made transparent pixels opaque with a palette of colors.
+- The same filter twice in a chain shared what it remembered of earlier frames in Flip-Dot, ABA Ghost,
+  Chronophotography, Time Median, Keyframe Smear, Time Mosaic, POV Bands, Ink Drying, Stop Motion and Flicker.
 - **Stable Fluids** and **Reaction-Diffusion** kept the textures of each place in the chain they had been in.
 - Noise in glitch, camera and screen filters stopped, or went black, after some minutes of video.
 - Several pictures were upside down: Facet's colors, held frames of glitches, Polar transform, the FFT
