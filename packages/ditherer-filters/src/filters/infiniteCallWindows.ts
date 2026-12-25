@@ -1,6 +1,17 @@
 import { ACTION, BOOL, ENUM, RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
-import { cloneCanvas } from "../utils/index";
+import { cloneCanvas, logFilterBackend, releasePooledCanvas } from "../utils/index";
+import {
+  drawPass,
+  ensureTexture,
+  getGLCtx,
+  getQuadVAO,
+  linkProgram,
+  readoutToCanvas,
+  resizeGLCanvas,
+  uploadSourceTexture,
+  type Program,
+} from "../gl/index";
 
 export const LAYOUT = {
   CENTER_STACK: "CENTER_STACK",
@@ -156,6 +167,20 @@ const drawPaneChrome = (
   ctx.restore();
 };
 
+/** How worn the panes look, for a strength from 0 to 1. */
+const wearOf = (strength: number) => {
+  const s = clamp01(strength);
+  return {
+    s,
+    blockSize: 3 + Math.round(s * 11),
+    quantStep: 8 + Math.round(s * 34),
+    blockBlend: 0.2 + s * 0.5,
+    lineDim: 1 - s * 0.18,
+    shift: Math.round(s * 2),
+    chromaMix: s * 0.45,
+  };
+};
+
 const applyDigitalDegrade = (
   buf: Uint8ClampedArray,
   W: number,
@@ -163,12 +188,8 @@ const applyDigitalDegrade = (
   strength: number,
   frameIndex: number,
 ) => {
-  const s = clamp01(strength);
+  const { s, blockSize, quantStep, blockBlend, lineDim, shift, chromaMix } = wearOf(strength);
   if (s <= 0.001) return;
-
-  const blockSize = 3 + Math.round(s * 11);
-  const quantStep = 8 + Math.round(s * 34);
-  const blockBlend = 0.2 + s * 0.5;
 
   for (let by = 0; by < H; by += blockSize) {
     const yEnd = Math.min(H, by + blockSize);
@@ -213,7 +234,6 @@ const applyDigitalDegrade = (
     }
   }
 
-  const lineDim = 1 - s * 0.18;
   for (let y = 0; y < H; y += 1) {
     if ((y + frameIndex) % 3 !== 0) continue;
     const row = y * W * 4;
@@ -226,11 +246,9 @@ const applyDigitalDegrade = (
     }
   }
 
-  const shift = Math.round(s * 2);
   if (shift < 1) return;
 
   const src = new Uint8ClampedArray(buf);
-  const chromaMix = s * 0.45;
   for (let y = 0; y < H; y += 1) {
     const row = y * W * 4;
     for (let x = 0; x < W; x += 1) {
@@ -248,6 +266,178 @@ const applyDigitalDegrade = (
       buf[i + 2] = clamp255(src[i + 2] * (1 - chromaMix) + shiftedB * chromaMix);
     }
   }
+};
+
+// The shaders do what applyDigitalDegrade and the mix after it do, in the same order and
+// with the same rounding.
+const BLOCK_FS = `#version 300 es
+precision highp float;
+precision highp int;
+uniform sampler2D u_overlay;
+uniform ivec2 u_size;
+uniform int u_block;
+uniform int u_quant;
+uniform int u_frame;
+uniform float u_strength;
+out vec4 fragColor;
+
+void main() {
+  ivec2 from = ivec2(gl_FragCoord.xy) * u_block;
+  ivec2 to = min(from + u_block, u_size);
+  ivec3 sum = ivec3(0);
+  int count = 0;
+  for (int yy = 0; yy < 14; yy++) {
+    if (from.y + yy >= to.y) break;
+    for (int xx = 0; xx < 14; xx++) {
+      if (from.x + xx >= to.x) break;
+      vec4 c = texelFetch(u_overlay, ivec2(from.x + xx, u_size.y - 1 - from.y - yy), 0);
+      if (c.a == 0.0) continue;
+      sum += ivec3(c.rgb * 255.0 + 0.5);
+      count++;
+    }
+  }
+  if (count == 0) {
+    fragColor = vec4(0.0);
+    return;
+  }
+  float noise = (float((from.x * 29 + from.y * 17 + u_frame) & 31) - 15.5) * u_strength;
+  ivec3 steps = (2 * sum + u_quant * count) / (2 * u_quant * count);
+  vec3 level = vec3(steps * u_quant) + noise * vec3(1.0, 0.75, 1.1);
+  fragColor = vec4(clamp(floor(level + 0.5), 0.0, 255.0) / 255.0, 1.0);
+}
+`;
+
+const PANES_FS = `#version 300 es
+precision highp float;
+precision highp int;
+uniform sampler2D u_source;
+uniform sampler2D u_overlay;
+uniform sampler2D u_blocks;
+uniform ivec2 u_size;
+uniform int u_block;
+uniform int u_line;
+uniform int u_shift;
+uniform float u_worn;
+uniform float u_blend;
+uniform float u_dim;
+uniform float u_chroma;
+uniform float u_mix;
+out vec4 fragColor;
+
+vec3 toByte(vec3 c) { return clamp(floor(c + 0.5), 0.0, 255.0); }
+
+vec4 pane(ivec2 p) {
+  vec4 c = floor(texelFetch(u_overlay, ivec2(p.x, u_size.y - 1 - p.y), 0) * 255.0 + 0.5);
+  if (u_worn < 0.5 || c.a == 0.0) return c;
+  vec3 block = floor(texelFetch(u_blocks, p / u_block, 0).rgb * 255.0 + 0.5);
+  c.rgb = toByte(c.rgb * (1.0 - u_blend) + block * u_blend);
+  if ((p.y + u_line) % 3 == 0) c.rgb = toByte(c.rgb * u_dim);
+  return c;
+}
+
+void main() {
+  ivec2 p = ivec2(int(gl_FragCoord.x), u_size.y - 1 - int(gl_FragCoord.y));
+  vec4 c = pane(p);
+  if (u_shift > 0 && c.a > 0.0) {
+    float red = pane(ivec2(min(p.x + u_shift, u_size.x - 1), p.y)).r;
+    float blue = pane(ivec2(max(p.x - u_shift, 0), p.y)).b;
+    c.rgb = toByte(vec3(
+      c.r * (1.0 - u_chroma) + red * u_chroma,
+      c.g,
+      c.b * (1.0 - u_chroma) + blue * u_chroma
+    ));
+  }
+  float opacity = c.a / 255.0 * u_mix;
+  vec3 under = floor(texelFetch(u_source, ivec2(gl_FragCoord.xy), 0).rgb * 255.0 + 0.5);
+  fragColor = vec4(toByte(under * (1.0 - opacity) + c.rgb * opacity) / 255.0, 1.0);
+}
+`;
+
+let _programs: { blocks: Program; panes: Program } | null = null;
+
+const renderPanes = (
+  input: HTMLCanvasElement | OffscreenCanvas,
+  overlay: HTMLCanvasElement | OffscreenCanvas,
+  strength: number,
+  mix: number,
+  frameIndex: number,
+) => {
+  const context = getGLCtx();
+  if (!context) return null;
+  const { gl, canvas } = context;
+  const { width, height } = input;
+  _programs ??= {
+    blocks: linkProgram(gl, BLOCK_FS, [
+      "u_overlay",
+      "u_size",
+      "u_block",
+      "u_quant",
+      "u_frame",
+      "u_strength",
+    ]),
+    panes: linkProgram(gl, PANES_FS, [
+      "u_source",
+      "u_overlay",
+      "u_blocks",
+      "u_size",
+      "u_block",
+      "u_line",
+      "u_shift",
+      "u_worn",
+      "u_blend",
+      "u_dim",
+      "u_chroma",
+      "u_mix",
+    ]),
+  };
+  const { blocks, panes } = _programs;
+  const { s, blockSize, quantStep, blockBlend, lineDim, shift, chromaMix } = wearOf(strength);
+  const worn = s > 0.001;
+  const bind = (unit: number, texture: WebGLTexture, location: WebGLUniformLocation | null) => {
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.uniform1i(location, unit);
+  };
+
+  const source = ensureTexture(gl, "infiniteCallWindows:source", width, height);
+  uploadSourceTexture(gl, source, input);
+  const over = ensureTexture(gl, "infiniteCallWindows:overlay", width, height);
+  uploadSourceTexture(gl, over, overlay);
+  const cols = Math.ceil(width / blockSize);
+  const rows = Math.ceil(height / blockSize);
+  const worked = ensureTexture(gl, "infiniteCallWindows:blocks", cols, rows);
+  const vao = getQuadVAO(gl);
+  if (worn) {
+    const setUniforms = () => {
+      const { uniforms } = blocks;
+      bind(0, over.tex, uniforms.u_overlay);
+      gl.uniform2i(uniforms.u_size, width, height);
+      gl.uniform1i(uniforms.u_block, blockSize);
+      gl.uniform1i(uniforms.u_quant, quantStep);
+      gl.uniform1i(uniforms.u_frame, (frameIndex * 11) & 31);
+      gl.uniform1f(uniforms.u_strength, s);
+    };
+    drawPass(gl, worked, cols, rows, blocks, setUniforms, vao);
+  }
+
+  resizeGLCanvas(canvas, width, height);
+  const setUniforms = () => {
+    const { uniforms } = panes;
+    bind(0, source.tex, uniforms.u_source);
+    bind(1, over.tex, uniforms.u_overlay);
+    bind(2, worked.tex, uniforms.u_blocks);
+    gl.uniform2i(uniforms.u_size, width, height);
+    gl.uniform1i(uniforms.u_block, blockSize);
+    gl.uniform1i(uniforms.u_line, frameIndex % 3);
+    gl.uniform1i(uniforms.u_shift, worn ? shift : 0);
+    gl.uniform1f(uniforms.u_worn, worn ? 1 : 0);
+    gl.uniform1f(uniforms.u_blend, blockBlend);
+    gl.uniform1f(uniforms.u_dim, lineDim);
+    gl.uniform1f(uniforms.u_chroma, chromaMix);
+    gl.uniform1f(uniforms.u_mix, mix);
+  };
+  drawPass(gl, null, width, height, panes, setUniforms, vao);
+  return gl.isContextLost() ? null : readoutToCanvas(canvas, width, height);
 };
 
 export const optionTypes = {
@@ -356,6 +546,7 @@ type InfiniteCallWindowsOptions = FilterOptionValues & {
   animSpeed?: number;
   _prevOutput?: Uint8ClampedArray | null;
   _frameIndex?: number;
+  _webglAcceleration?: boolean;
 };
 
 const infiniteCallWindows = (input: any, options: InfiniteCallWindowsOptions = defaults) => {
@@ -387,6 +578,10 @@ const infiniteCallWindows = (input: any, options: InfiniteCallWindowsOptions = d
   const prevCtx = prevCanvas.getContext("2d");
   const overlay = cloneCanvas(input, false);
   const overlayCtx = overlay.getContext("2d");
+  const release = () => {
+    releasePooledCanvas(prevCanvas);
+    releasePooledCanvas(overlay);
+  };
   if (!prevCtx || !overlayCtx) {
     outBuf.set(buf);
     outputCtx.putImageData(new ImageData(outBuf, W, H), 0, 0);
@@ -421,11 +616,22 @@ const infiniteCallWindows = (input: any, options: InfiniteCallWindowsOptions = d
     }
   }
 
+  const mixAmount = Math.max(0.1, Math.min(0.95, mix || 0.72));
+  const rendered =
+    options._webglAcceleration !== false
+      ? renderPanes(input, overlay, digitalDegrade || 0, mixAmount, frameIndex)
+      : null;
+  if (rendered) {
+    logFilterBackend("Infinite Call Windows", "WebGL2", `depth=${depthCount}`);
+    release();
+    releasePooledCanvas(output);
+    return rendered;
+  }
+
   const overlayData = overlayCtx.getImageData(0, 0, W, H);
   const overlayBuf = overlayData.data;
   applyDigitalDegrade(overlayBuf, W, H, digitalDegrade || 0, frameIndex);
 
-  const mixAmount = Math.max(0.1, Math.min(0.95, mix || 0.72));
   for (let i = 0; i < buf.length; i += 4) {
     const oa = (overlayBuf[i + 3] / 255) * mixAmount;
     const inv = 1 - oa;
@@ -435,6 +641,8 @@ const infiniteCallWindows = (input: any, options: InfiniteCallWindowsOptions = d
     outBuf[i + 3] = 255;
   }
 
+  logFilterBackend("Infinite Call Windows", "JS", `depth=${depthCount}`);
+  release();
   outputCtx.putImageData(new ImageData(outBuf, W, H), 0, 0);
   return output;
 };
@@ -449,7 +657,6 @@ export default defineFilter({
   description:
     "Recursive meeting panes with digital UI chrome, blocky compression wear, and endless self-view nesting",
   temporal: true,
-  noGL: "hot path is Canvas2D drawImage + fillRect + strokeRect + fillText for window chrome and stacked pane composites; pane scaling is GL-friendly but the chrome rendering doesn't fit a fragment-shader gather-only model",
   noWASM:
     "Canvas2D primitives (fillRect/strokeRect/fillText/drawImage) dominate; WASM can't replace those without re-implementing Canvas2D",
 });

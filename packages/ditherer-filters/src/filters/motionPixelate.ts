@@ -1,6 +1,6 @@
 import { RANGE, BOOL } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
-import { cloneCanvas, getBufferIndex } from "../utils/index";
+import { cloneCanvas } from "../utils/index";
 
 export const optionTypes = {
   blockSize: {
@@ -38,97 +38,66 @@ const motionPixelate = (input: any, options: MotionPixelateOptions = defaults) =
   const invert = Boolean(options.invert ?? defaults.invert);
   const threshold = Number(options.threshold ?? defaults.threshold);
   const ema = options._ema ?? null;
+  const { width: W, height: H } = input;
   const output = cloneCanvas(input, false);
   const inputCtx = input.getContext("2d");
   const outputCtx = output.getContext("2d");
   if (!inputCtx || !outputCtx) return input;
 
-  const W = input.width,
-    H = input.height;
   const buf = inputCtx.getImageData(0, 0, W, H).data;
-  const outBuf = new Uint8ClampedArray(buf.length);
 
-  // No EMA yet (filter just started, or not animating) — pass through
-  if (!ema) {
-    outBuf.set(buf);
-    outputCtx.putImageData(new ImageData(outBuf, W, H), 0, 0);
-    return output;
-  }
-
-  const blocksX = Math.ceil(W / blockSize);
-  const blocksY = Math.ceil(H / blockSize);
-
-  for (let by = 0; by < blocksY; by++) {
-    for (let bx = 0; bx < blocksX; bx++) {
-      const startX = bx * blockSize,
-        startY = by * blockSize;
+  // Without an EMA (filter just started, or not animating) the picture passes through.
+  for (let startY = 0; ema && startY < H; startY += blockSize) {
+    const endY = Math.min(startY + blockSize, H);
+    for (let startX = 0; startX < W; startX += blockSize) {
       const endX = Math.min(startX + blockSize, W);
-      const endY = Math.min(startY + blockSize, H);
+      const count = (endX - startX) * (endY - startY);
 
       // Per-block average diff from EMA in 0–255 range (matches motionDetect)
       let diffSum = 0;
-      let pixelCount = 0;
       for (let y = startY; y < endY; y++) {
-        for (let x = startX; x < endX; x++) {
-          const i = getBufferIndex(x, y, W);
+        const end = (y * W + endX) * 4;
+        for (let i = (y * W + startX) * 4; i < end; i += 4) {
           diffSum +=
             (Math.abs(buf[i] - ema[i]) +
               Math.abs(buf[i + 1] - ema[i + 1]) +
               Math.abs(buf[i + 2] - ema[i + 2])) /
             3;
-          pixelCount++;
         }
       }
-      const blockMotion = diffSum / Math.max(1, pixelCount);
+      const blockMotion = diffSum / count;
+      if (!(invert ? blockMotion < threshold : blockMotion > threshold)) continue;
 
-      const shouldPixelate = invert ? blockMotion < threshold : blockMotion > threshold;
-
-      if (shouldPixelate && ema) {
-        // Average block color
-        let rSum = 0,
-          gSum = 0,
-          bSum = 0,
-          aSum = 0,
-          count = 0;
-        for (let y = startY; y < endY; y++) {
-          for (let x = startX; x < endX; x++) {
-            const i = getBufferIndex(x, y, W);
-            rSum += buf[i];
-            gSum += buf[i + 1];
-            bSum += buf[i + 2];
-            aSum += buf[i + 3];
-            count++;
-          }
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      let a = 0;
+      for (let y = startY; y < endY; y++) {
+        const end = (y * W + endX) * 4;
+        for (let i = (y * W + startX) * 4; i < end; i += 4) {
+          r += buf[i];
+          g += buf[i + 1];
+          b += buf[i + 2];
+          a += buf[i + 3];
         }
-        const avgR = Math.round(rSum / count);
-        const avgG = Math.round(gSum / count);
-        const avgB = Math.round(bSum / count);
-        const avgA = Math.round(aSum / count);
-        for (let y = startY; y < endY; y++) {
-          for (let x = startX; x < endX; x++) {
-            const i = getBufferIndex(x, y, W);
-            outBuf[i] = avgR;
-            outBuf[i + 1] = avgG;
-            outBuf[i + 2] = avgB;
-            outBuf[i + 3] = avgA;
-          }
-        }
-      } else {
-        // Pass through
-        for (let y = startY; y < endY; y++) {
-          for (let x = startX; x < endX; x++) {
-            const i = getBufferIndex(x, y, W);
-            outBuf[i] = buf[i];
-            outBuf[i + 1] = buf[i + 1];
-            outBuf[i + 2] = buf[i + 2];
-            outBuf[i + 3] = buf[i + 3];
-          }
+      }
+      r = Math.round(r / count);
+      g = Math.round(g / count);
+      b = Math.round(b / count);
+      a = Math.round(a / count);
+      for (let y = startY; y < endY; y++) {
+        const end = (y * W + endX) * 4;
+        for (let i = (y * W + startX) * 4; i < end; i += 4) {
+          buf[i] = r;
+          buf[i + 1] = g;
+          buf[i + 2] = b;
+          buf[i + 3] = a;
         }
       }
     }
   }
 
-  outputCtx.putImageData(new ImageData(outBuf, W, H), 0, 0);
+  outputCtx.putImageData(new ImageData(buf, W, H), 0, 0);
   return output;
 };
 
