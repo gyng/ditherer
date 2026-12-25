@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import {
+  PACKED_APP_CHUNK_BUDGET_BYTES as BUDGET,
   assertPackedAppArtifacts,
   summarizePackedAppArtifacts,
 } from "../scripts/packed-app-artifacts.mjs";
@@ -43,11 +44,11 @@ describe("packed application artifact validation", () => {
       ["index.html", ""],
       ["assets/filterWorker-def.js", ""],
       ["assets/rgba2laba-abc.js", "data:application/wasm;base64,AGFzbQ=="],
-      ["assets/index-abc.js", "x".repeat(2_000_001)],
+      ["assets/index-abc.js", "x".repeat(BUDGET + 1)],
     ]);
 
     expect(() => assertPackedAppArtifacts(files)).toThrow(
-      "packed Ditherer JavaScript chunk assets/index-abc.js is 2000001 bytes (budget 2000000)",
+      `packed Ditherer JavaScript chunk assets/index-abc.js is ${BUDGET + 1} bytes (budget ${BUDGET})`,
     );
   });
 });
