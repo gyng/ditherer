@@ -7,6 +7,11 @@ import LooksBrowser from "components/LooksBrowser";
 import { previewSteps, savedLookItems } from "components/LooksBrowser/items";
 import { installDomStubs } from "../ui/domStubs";
 
+// Without WebGL2, most looks would be blocked.
+vi.mock("@gyng/ditherer-filters", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@gyng/ditherer-filters")>()),
+  glAvailable: () => true,
+}));
 vi.mock("context/useFilter", () => ({ useCalmFilter: () => ({ state: {}, actions: {} }) }));
 vi.mock("components/ChainList/Thumbnail", () => ({ default: () => null }));
 

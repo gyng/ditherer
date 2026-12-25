@@ -74,6 +74,7 @@ try {
         id: String(index),
         filter: filterOf(step.name),
         options: step.options,
+        mix: step.mix,
       })),
       moving: false,
       temporal: steps.some((step) => engine.hasTemporalBehavior({ filter: filterOf(step.name) })),

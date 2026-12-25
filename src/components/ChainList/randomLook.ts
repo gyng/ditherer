@@ -1,5 +1,5 @@
 import { filterList } from "@gyng/ditherer-filters";
-import type { FilterDefinition, FilterOptionDefinitions } from "@gyng/ditherer-filters";
+import type { FilterDefinition, FilterMix, FilterOptionDefinitions } from "@gyng/ditherer-filters";
 import { isSlowFilter } from "utils/slowFilterRegistry";
 import { CHAIN_PRESETS, type ChainPreset, type PresetFilterEntry } from "./presets";
 import { createRandomFilterEntry, isPaletteOption } from "./randomize";
@@ -10,6 +10,8 @@ const PRESET_CHANCE = 0.18;
 export interface FilterChoice {
   displayName: string;
   filter: FilterDefinition;
+  /** Its strength and mask, where a look sets them. */
+  mix?: FilterMix | undefined;
 }
 
 export const findFilter = (name: string) =>
@@ -27,6 +29,7 @@ export const resolvePresetFilter = (entry: PresetFilterEntry): FilterChoice | nu
         ...(entry.options || {}),
       },
     },
+    ...(entry.mix && { mix: entry.mix }),
   };
 };
 

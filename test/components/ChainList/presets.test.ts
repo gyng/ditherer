@@ -57,6 +57,16 @@ describe("ChainList presets", () => {
     expect(changed).not.toBe(base);
   });
 
+  it("tells a chain from the same one at another strength", () => {
+    const filters = [{ name: "Invert", mix: { strength: 0.5 } }];
+    expect(getPresetSignature(filters)).not.toBe(getPresetSignature([{ name: "Invert" }]));
+    const { filter } = filterList.find((candidate) => candidate.displayName === "Invert")!;
+    const chain = [{ displayName: "Invert", filter, mix: { strength: 0.5 } }];
+    expect(getChainSignature(chain as never, resolveDefaults)).toBe(
+      getPresetSignature(filters, resolveDefaults),
+    );
+  });
+
   it("uses only filters and options that exist", () => {
     const unknown = CHAIN_PRESETS.flatMap((preset) =>
       preset.filters.flatMap(({ name, options = {} }) => {

@@ -206,6 +206,16 @@ describe("useChainEditor", () => {
     expect(editor.cycleSeconds).toBeNull();
   });
 
+  it("loads a look with the strength of its filters", () => {
+    const filters = [
+      { name: "Invert", mix: { strength: 0.4 } },
+      { name: "Grayscale" },
+      { name: "Sharpen", mix: { strength: 0.5 } },
+    ];
+    act(() => editor.loadPreset({ name: "Weak", desc: "", category: "Glitch", filters }));
+    expect(editor.chain.map(({ mix }) => mix?.strength)).toEqual([0.4, undefined, 0.5]);
+  });
+
   it("offers favorites first in an empty chain, then other looks and filters", () => {
     act(() => editor.clear());
     const starters = () => [
