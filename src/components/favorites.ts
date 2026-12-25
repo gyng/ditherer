@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-const createFavorites = (key: string) => {
+const createFavorites = (key: string, renamed: Record<string, string> = {}) => {
   const listeners = new Set<() => void>();
   let raw: string | null = null;
   let names: ReadonlySet<string> = new Set();
@@ -17,7 +17,11 @@ const createFavorites = (key: string) => {
     try {
       const list = JSON.parse(stored ?? "[]") as unknown;
       names = new Set(
-        Array.isArray(list) ? list.filter((name): name is string => typeof name === "string") : [],
+        Array.isArray(list)
+          ? list
+              .filter((name): name is string => typeof name === "string")
+              .map((name) => renamed[name] ?? name)
+          : [],
       );
     } catch {
       names = new Set();
@@ -55,4 +59,6 @@ const createFavorites = (key: string) => {
 /** Favorites by name, the same everywhere they show. */
 export const favoriteFilters = createFavorites("ditherer-filter-favorites");
 /** By `preset:` or `saved:` and the name, as both can have the same one. */
-export const favoriteLooks = createFavorites("ditherer-look-favorites");
+export const favoriteLooks = createFavorites("ditherer-look-favorites", {
+  "preset:Fractal Flame (Swirl)": "preset:Fractal Flame",
+});

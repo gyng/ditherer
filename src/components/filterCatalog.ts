@@ -1,5 +1,5 @@
 import { createRandomFilterEntry } from "components/ChainList/randomize";
-import { filterList } from "@gyng/ditherer-filters";
+import { filterList, glAvailable } from "@gyng/ditherer-filters";
 import { buildFilterSearchIndex } from "./filterSearch";
 
 /** Filter catalogue, search index and recents shared by both filter pickers. */
@@ -60,6 +60,10 @@ export const allFilters = filterList
   .map((entry): SearchableFilter => ({ ...entry, keywords: getSearchKeywords(entry) }));
 
 export const filterByName = new Map(allFilters.map((entry) => [entry.displayName, entry] as const));
+
+/** Whether all of these filters run on this device. */
+export const canRun = (names: readonly string[]) =>
+  glAvailable() || !names.some((name) => filterByName.get(name)?.filter.requiresGL);
 export const searchIndex = buildFilterSearchIndex(allFilters);
 export const categoryEntries = Array.from(
   allFilters

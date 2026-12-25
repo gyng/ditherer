@@ -398,8 +398,12 @@
 }
 
 /* The narrowest phones have no room for it. */
-@media (max-width: 359px) {
+@media (max-width: 374px) {
   .looks > svg {
     display: none;
+  }
+
+  .adding {
+    gap: 6px;
   }
 }

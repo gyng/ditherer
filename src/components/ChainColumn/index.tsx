@@ -253,7 +253,12 @@ export const ChainColumn = memo(function ChainColumn({
         or off. Alt with the up and down arrows moves it. Delete removes it.
       </p>
       {editor.isEmpty ? (
-        <Starters editor={editor} />
+        <Starters
+          editor={editor}
+          onUse={() => {
+            pendingFocusRef.current = "active";
+          }}
+        />
       ) : (
         <ol
           ref={sortable.listRef}
