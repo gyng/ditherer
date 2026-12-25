@@ -53,7 +53,14 @@ void main() {
   int cellX = int(floor(jsX / u_scale));
   int cellY = int(floor(jsY / u_scale));
   int seed = cellX * 31 + cellY * 997 + 42;
-  float roll = mulberryFirst(seed);
+  // An even screen carries the picture; a share of chance keeps the uneven burn of a worn head.
+  int rank = 0;
+  for (int bit = 0; bit < 3; bit++) {
+    int bx = (cellX >> bit) & 1;
+    int by = (cellY >> bit) & 1;
+    rank += ((bx ^ by) * 2 + by) << (2 * (2 - bit));
+  }
+  float roll = mix((float(rank) + 0.5) / 64.0, mulberryFirst(seed), 0.2);
   bool printed = darkness > roll * 0.8;
 
   vec3 outRgb;

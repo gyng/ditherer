@@ -60,11 +60,14 @@ void main() {
   vec3 monochrome = vec3(estimatedNir);
   vec3 colorInfrared = vec3(estimatedNir, src.r, src.g);
   vec3 film = mix(monochrome, colorInfrared, clamp(u_falseColor, 0.0, 1.0));
+  // Contrast and grain act on density, near enough the encoded value. In linear
+  // light the pivot of a half is a bright tone, and all shadows would go black.
+  film = linearToSrgb(film);
   film = clamp((film - vec3(0.5)) * u_contrast + vec3(0.5), 0.0, 1.0);
 
   vec2 pixel = floor(v_uv * u_res);
   float densityGrain = (hash12(pixel) + hash12(pixel * 1.731 + 19.17) - 1.0) * u_grain;
-  film = clamp(film + vec3(densityGrain), 0.0, 1.0);
+  film = srgbToLinear(clamp(film + vec3(densityGrain), 0.0, 1.0));
   vec3 blended = mix(src, film, clamp(u_intensity, 0.0, 1.0));
   fragColor = vec4(clamp(linearToSrgb(blended), 0.0, 1.0), c.a);
 }

@@ -34,7 +34,7 @@ export const optionTypes = {
     type: RANGE,
     range: [0.5, 2],
     step: 0.05,
-    default: 1,
+    default: 1.6,
     desc: "Emitting-subpixel brightness multiplier",
   },
   gapDarkness: {
