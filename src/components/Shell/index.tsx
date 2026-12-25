@@ -15,7 +15,7 @@ import {
   CopyDialog,
   CycleDialog,
   ImportDialog,
-  SaveChainDialog,
+  SaveLookDialog,
   SlideshowDialog,
 } from "./dialogs";
 import { QualityButton } from "./QualityButton";
@@ -256,6 +256,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
       pickFile: files.pick,
       saveProjectFile: files.saveProject,
       goToPicture: (by) => {
+        if (projectExport.progress) return setNotice("Wait until the pictures are exported");
         const { pictures, openId, open } = media.drawings;
         const next = pictures[pictures.findIndex(({ id }) => id === openId) + by];
         if (next) void open(next.id);
@@ -397,6 +398,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
       setLooksQuery(filterName);
       setDialog("looks");
     },
+    onSaveLook: () => setDialog("save"),
   });
 
   const bar = useSteady({
@@ -670,7 +672,9 @@ const Shell = ({ app }: { app: ShellApp }) => {
           previewVideo={state.video}
         />
       ) : null}
-      {dialog === "save" ? <SaveChainDialog editor={editor} onClose={closeDialog} /> : null}
+      {dialog === "save" ? (
+        <SaveLookDialog editor={editor} onClose={closeDialog} say={setNotice} />
+      ) : null}
       {dialog === "cycle" ? <CycleDialog editor={editor} onClose={closeDialog} /> : null}
       {dialog === "new-canvas" ? (
         <NewCanvasDialog

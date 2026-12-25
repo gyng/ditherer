@@ -61,10 +61,13 @@ test("chains are saved, survive a reload, load, get replaced and can be deleted"
   test.setTimeout(120_000); // Each visit to the looks browser renders a page of previews.
   await openApp(page);
   await loadLook(page, "Amber Terminal");
-  await runCommand(page, "Save chain");
-  const save = page.getByRole("dialog", { name: "Save chain" });
+  await runCommand(page, "Save as a look");
+  const save = page.getByRole("dialog", { name: "Save as a look" });
+  const name = save.getByRole("textbox", { name: "Name" });
+  await expect(name).toHaveValue("Ordered (Amber CRT) + Scanline + more");
+  await name.fill(" ");
   await expect(save.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
-  await save.getByRole("textbox", { name: "Name" }).fill("Mine");
+  await name.fill("Mine");
   await save.getByRole("button", { name: "Save", exact: true }).click();
   await expect(save).toHaveCount(0);
 
@@ -72,16 +75,16 @@ test("chains are saved, survive a reload, load, get replaced and can be deleted"
   await expectSteps(page, GAMEBOY);
   await page.reload();
   await expect(source(page)).toHaveText("pepper.png");
-  await runCommand(page, "Saved chains", "Mine");
+  await runCommand(page, "Saved looks", "Mine");
   await expectSteps(page, AMBER);
 
   await loadLook(page, "Gameboy Screen");
-  await runCommand(page, "Save chain");
+  await runCommand(page, "Save as a look");
   await save.getByRole("textbox", { name: "Name" }).fill("Mine");
-  await expect(save).toContainText("This replaces the saved chain");
+  await expect(save).toContainText("This replaces the saved look");
   await save.getByRole("button", { name: "Replace" }).click();
   await runCommand(page, "Clear chain");
-  await runCommand(page, "Saved chains", "Mine");
+  await runCommand(page, "Saved looks", "Mine");
   await expectSteps(page, GAMEBOY);
 
   await runCommand(page, "Browse looks");
@@ -91,7 +94,7 @@ test("chains are saved, survive a reload, load, get replaced and can be deleted"
   await looks.getByRole("button", { name: "Delete for good" }).click();
   await expect(looks.getByRole("option", { name: "Mine", exact: true })).toHaveCount(0);
   await looks.getByRole("button", { name: "Close" }).click();
-  await expect(await commandRow(page, "Looks", "Saved chains")).toHaveAttribute(
+  await expect(await commandRow(page, "Looks", "Saved looks")).toHaveAttribute(
     "aria-disabled",
     "true",
   );

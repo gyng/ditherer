@@ -154,8 +154,8 @@ test.describe("automated WCAG checks", () => {
   test.setTimeout(90_000);
 
   const themes = [
-    ["modern-light", ["Browse looks", "Audio mixer", "Slideshow", "Save chain"]],
-    ["modern-dark", ["Browse looks", "Audio mixer", "Slideshow", "Save chain"]],
+    ["modern-light", ["Browse looks", "Audio mixer", "Slideshow", "Save as a look"]],
+    ["modern-dark", ["Browse looks", "Audio mixer", "Slideshow", "Save as a look"]],
     ["default", []],
     ["aqua-blue", []],
     ["dark-grey", ["Theme"]],

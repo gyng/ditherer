@@ -21,37 +21,54 @@ const submit = (run: () => void) => (event: FormEvent) => {
   run();
 };
 
-export const SaveChainDialog = ({
+/** After the filters, and not one that is taken. */
+const suggestName = ({ chain, savedChains }: ChainEditor) => {
+  const names = [...new Set(chain.map(({ displayName }) => displayName))];
+  const base = names.slice(0, 2).join(" + ") + (names.length > 2 ? " + more" : "");
+  const isTaken = (name: string) => savedChains.some((saved) => saved.name === name);
+  let name = base;
+  for (let count = 2; isTaken(name); count += 1) name = `${base} ${count}`;
+  return name;
+};
+
+export const SaveLookDialog = ({
   editor,
   onClose,
+  say,
 }: {
   editor: ChainEditor;
   onClose: () => void;
+  say: (notice: string) => void;
 }) => {
-  const [name, setName] = useState(editor.loadedSavedChain?.name ?? "");
+  const [name, setName] = useState(() => editor.loadedSavedChain?.name ?? suggestName(editor));
   const [failed, setFailed] = useState(false);
   const trimmed = name.trim();
   const replaces = editor.savedChains.some((saved) => saved.name === trimmed);
   return (
     <Dialog
-      title="Save chain"
+      title="Save as a look"
       size="small"
       onClose={onClose}
       footer={
-        <Button variant="outline" type="submit" form={FORM} disabled={!trimmed}>
+        <Button variant="solid" type="submit" form={FORM} disabled={!trimmed}>
           {replaces ? "Replace" : "Save"}
         </Button>
       }
     >
       <form
         id={FORM}
-        onSubmit={submit(() => (editor.saveChain(trimmed) ? onClose() : setFailed(true)))}
+        onSubmit={submit(() => {
+          if (!editor.saveChain(trimmed)) return setFailed(true);
+          say(`Saved “${trimmed}”. Find it in Looks, under Saved.`);
+          onClose();
+        })}
       >
         <TextField
           label="Name"
           placeholder="Name"
           value={name}
           onChange={(event) => setName(event.target.value)}
+          onFocus={(event) => event.currentTarget.select()}
           autoFocus
         />
         {failed ? (
@@ -59,7 +76,7 @@ export const SaveChainDialog = ({
             Could not save. Browser storage is full or blocked.
           </p>
         ) : replaces ? (
-          <p className={s.note}>This replaces the saved chain with the same name.</p>
+          <p className={s.note}>This replaces the saved look with the same name.</p>
         ) : null}
       </form>
     </Dialog>

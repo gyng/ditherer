@@ -10,10 +10,10 @@ type Props = {
   item: Item;
   canvasRef: Ref<HTMLCanvasElement>;
   overrides: FilterOptionValues | undefined;
-  favourite: boolean;
+  favorite: boolean;
   onOption: (optionName: string, value: unknown) => void;
   onApply: (item: Item) => void;
-  onToggleFavourite: (filterName: string) => void;
+  onToggleFavorite: (item: Item) => void;
   onFindLooks: (filterName: string) => void;
   onFindFilter: (filterName: string) => void;
   onDeleteSaved: (name: string) => void;
@@ -24,10 +24,10 @@ const LookDetails = ({
   item,
   canvasRef,
   overrides,
-  favourite,
+  favorite,
   onOption,
   onApply,
-  onToggleFavourite,
+  onToggleFavorite,
   onFindLooks,
   onFindFilter,
   onDeleteSaved,
@@ -71,19 +71,13 @@ const LookDetails = ({
         <Button disabled={item.blocked !== null} onClick={() => onApply(item)}>
           {isFilter ? "Add to chain" : "Use look"}
         </Button>
+        <Button className={s.quiet} aria-pressed={favorite} onClick={() => onToggleFavorite(item)}>
+          {favorite ? "Favorited" : "Favorite"}
+        </Button>
         {isFilter ? (
-          <>
-            <Button
-              className={s.quiet}
-              aria-pressed={favourite}
-              onClick={() => onToggleFavourite(item.name)}
-            >
-              {favourite ? "Favourited" : "Favourite"}
-            </Button>
-            <Button className={s.quiet} onClick={() => onFindLooks(item.name)}>
-              Find looks
-            </Button>
-          </>
+          <Button className={s.quiet} onClick={() => onFindLooks(item.name)}>
+            Find looks
+          </Button>
         ) : null}
         {item.kind === "saved" ? (
           <Button

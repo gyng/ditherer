@@ -114,6 +114,7 @@
 }
 
 .cell {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -153,6 +154,32 @@
   color: var(--ui-fg);
   text-decoration: underline 1px;
   text-underline-offset: 4px;
+}
+
+/* On the picture, so it brings its own ground. */
+.cell > .star {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  border-radius: var(--ui-radius);
+  background: var(--ui-raised);
+  color: var(--ui-fg);
+}
+
+/* As large as a finger, but not to look at. */
+@media (pointer: coarse) {
+  .cell > .star {
+    top: 0;
+    right: 0;
+    background: none;
+  }
+
+  .cell > .star svg {
+    box-sizing: content-box;
+    padding: 6px;
+    border-radius: var(--ui-radius);
+    background: var(--ui-raised);
+  }
 }
 
 .cell[aria-disabled="true"] {

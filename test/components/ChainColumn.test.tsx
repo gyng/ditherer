@@ -24,6 +24,7 @@ const Harness = () => {
       editor={editor}
       onOpenAudio={onOpenAudio}
       onFindLooks={onFindLooks}
+      onSaveLook={() => {}}
       stepTimes={timings}
       showTimings={timings !== null}
       slowStep={{ id: null, ms: 0 }}

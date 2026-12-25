@@ -66,7 +66,7 @@ test("looks can be searched, moved through and used with the keyboard", async ({
   await expectSteps(page, ["Ordered (Gameboy)", "Scanline", "Vignette"]);
 });
 
-test("a filter can be tried with other settings, favourited and added", async ({ page }) => {
+test("a filter can be tried with other settings, favorited and added", async ({ page }) => {
   await openApp(page);
   const { looks, search, details, show, category, item } = await openLooks(page);
   await show("Filters");
@@ -79,8 +79,8 @@ test("a filter can be tried with other settings, favourited and added", async ({
   await item("Invert").click();
   await expectDrawn(details.getByRole("img", { name: "Preview of Invert" }));
   await details.getByRole("switch", { name: "Invert R" }).click();
-  await details.getByRole("button", { name: "Favourite", exact: true }).click();
-  await expect(details.getByRole("button", { name: "Favourited" })).toHaveAttribute(
+  await details.getByRole("button", { name: "Favorite", exact: true }).click();
+  await expect(details.getByRole("button", { name: "Favorited" })).toHaveAttribute(
     "aria-pressed",
     "true",
   );
@@ -94,7 +94,7 @@ test("a filter can be tried with other settings, favourited and added", async ({
   await page.reload();
   const reopened = await openLooks(page);
   await reopened.show("Filters");
-  await category("Favourites").click();
+  await category("Favorites").click();
   await expect(item("Invert")).toBeVisible();
   await category("Recent").click();
   await expect(item("Invert")).toBeVisible();

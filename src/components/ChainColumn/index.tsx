@@ -11,6 +11,7 @@ import {
 import type { ChainEditor } from "components/ChainList/useChainEditor";
 import type { StepTime } from "reducers/filters";
 import { setTipPicture } from "@src/ui/Tooltip";
+import { favoriteFilters } from "components/favorites";
 import { FilterPicker } from "components/FilterPicker";
 import {
   Button,
@@ -45,6 +46,7 @@ type ChainColumnProps = {
   onOpenAudio: (entryId: string) => void;
   /** Opens the looks, searched for a filter's name unless it is empty. */
   onFindLooks: (filterName: string) => void;
+  onSaveLook: () => void;
   /** What each filter that is on last took. */
   stepTimes: StepTime[] | null;
   /** Puts those times beside the names. */
@@ -71,12 +73,14 @@ export const ChainColumn = memo(function ChainColumn({
   editor,
   onOpenAudio,
   onFindLooks,
+  onSaveLook,
   stepTimes,
   showTimings,
   slowStep,
   autoResolutions,
 }: ChainColumnProps) {
   const { chain, activeEntry, activeIndex, preview } = editor;
+  const favorites = favoriteFilters.use();
   const id = useId();
   const [collapsedId, setCollapsedId] = useState<string | null>(null);
   const openId = activeEntry?.id === collapsedId ? null : activeEntry?.id;
@@ -176,6 +180,9 @@ export const ChainColumn = memo(function ChainColumn({
           {preview.pinned.has(entryId) ? "Unpin preview" : "Pin preview"}
         </MenuItem>
         <MenuItem onSelect={() => onFindLooks(name)}>Find looks using this</MenuItem>
+        <MenuItem onSelect={() => favoriteFilters.toggle(name)}>
+          {favorites.has(name) ? "Remove from favorites" : "Add to favorites"}
+        </MenuItem>
         <MenuSeparator />
         <MenuItem
           disabled={editor.isFull}
@@ -504,6 +511,13 @@ export const ChainColumn = memo(function ChainColumn({
           label="Random chain"
           className={s.dice}
           onClick={editor.randomChain}
+        />
+        <IconButton
+          icon="bookmark"
+          label="Save as a look"
+          className={s.dice}
+          disabled={editor.isEmpty}
+          onClick={onSaveLook}
         />
         <IconButton
           icon="trashChain"

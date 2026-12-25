@@ -94,8 +94,7 @@
 .item {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
+  gap: 8px;
   min-height: var(--ui-row);
   padding: 3px 8px 3px 4px;
   border-radius: var(--ui-radius);
@@ -136,6 +135,7 @@
 
 .note {
   flex: none;
+  margin-left: auto;
   color: var(--ui-mute);
 }
 
@@ -143,6 +143,14 @@
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 .empty {

@@ -217,14 +217,16 @@ export const useCommands = (shell: Shell): Command[] => {
     {
       id: "save-chain",
       group: "Looks",
-      label: "Save chain",
+      label: "Save as a look",
+      keywords: "save chain preset create own",
       disabled: editor.isEmpty,
       run: () => shell.openDialog("save"),
     },
     {
       id: "saved",
       group: "Looks",
-      label: "Saved chains",
+      label: "Saved looks",
+      keywords: "chains own",
       value: String(editor.savedChains.length),
       disabled: editor.savedChains.length === 0,
       choices: {

@@ -3,6 +3,7 @@ import type { KeyboardEvent } from "react";
 import type { FilterOptionValues } from "@gyng/ditherer-filters";
 import { Button, Dialog, IconButton, Select, TextField } from "@src/ui";
 import type { ChainPreset } from "components/ChainList/presets";
+import { favoriteFilters, favoriteLooks } from "components/favorites";
 import { readRecentNames, rememberRecentName, type FilterEntry } from "components/filterCatalog";
 import useMediaQuery from "@src/hooks/useMediaQuery";
 import {
@@ -18,10 +19,10 @@ import {
   type Item,
   type SavedLook,
   type View,
+  favoriteKey,
 } from "./items";
 import LookDetails from "./LookDetails";
 import LookGrid from "./LookGrid";
-import { useFavourites } from "./useFavourites";
 import { usePreview } from "./usePreview";
 import s from "./LooksBrowser.module.css";
 
@@ -71,7 +72,9 @@ const LooksBrowser = (props: LooksBrowserProps) => {
     filters: null,
   });
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const [favourites, toggleFavourite] = useFavourites();
+  const filterFavorites = favoriteFilters.use();
+  const lookFavorites = favoriteLooks.use();
+  const favorites = view === "looks" ? lookFavorites : filterFavorites;
   const [recents] = useState(readRecentNames);
   /** Options tried on each filter before adding it. */
   const [tried, setTried] = useState<Record<string, FilterOptionValues>>({});
@@ -91,12 +94,12 @@ const LooksBrowser = (props: LooksBrowserProps) => {
     !searching && categoryOptions.includes(categories[view]) ? categories[view] : ALL;
 
   const looks = useMemo(
-    () => findLooks(savedItems, category, search),
-    [savedItems, category, search],
+    () => findLooks(savedItems, category, search, lookFavorites),
+    [savedItems, category, search, lookFavorites],
   );
   const filters = useMemo(
-    () => findFilters(category, search, capability, favourites, recents),
-    [category, search, capability, favourites, recents],
+    () => findFilters(category, search, capability, filterFavorites, recents),
+    [category, search, capability, filterFavorites, recents],
   );
   const items = view === "looks" ? looks : filters;
   const otherView = VIEWS.find(({ value }) => value !== view)!;
@@ -158,6 +161,11 @@ const LooksBrowser = (props: LooksBrowserProps) => {
     select: (item: Item) => handlers.current.select(item),
     openDetails: (item: Item) => handlers.current.openDetails(item),
   }));
+
+  const [toggleFavorite] = useState(
+    () => (item: Item) =>
+      (item.kind === "filter" ? favoriteFilters : favoriteLooks).toggle(favoriteKey(item)),
+  );
 
   const applyRandom = () => {
     const choices = items.filter((item) => !item.blocked);
@@ -300,6 +308,8 @@ const LooksBrowser = (props: LooksBrowserProps) => {
                 onSelect={isPhone ? stable.openDetails : stable.select}
                 onMove={stable.select}
                 onApply={stable.apply}
+                favorites={favorites}
+                onToggleFavorite={toggleFavorite}
               />
             ) : searching && otherCount > 0 ? (
               <Button onClick={() => changeView(otherView.value)}>
@@ -321,7 +331,7 @@ const LooksBrowser = (props: LooksBrowserProps) => {
                 item={selected}
                 canvasRef={canvasRef}
                 overrides={overrides}
-                favourite={favourites.has(selected.name)}
+                favorite={favorites.has(favoriteKey(selected))}
                 onOption={(name, value) =>
                   setTried((current) => ({
                     ...current,
@@ -329,7 +339,7 @@ const LooksBrowser = (props: LooksBrowserProps) => {
                   }))
                 }
                 onApply={apply}
-                onToggleFavourite={toggleFavourite}
+                onToggleFavorite={toggleFavorite}
                 onFindLooks={findLooksUsing}
                 onFindFilter={findFilter}
                 onDeleteSaved={props.onDeleteSaved}

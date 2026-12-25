@@ -121,11 +121,24 @@ describe("LooksBrowser", () => {
     expect(names()).toEqual([look]);
   });
 
-  it("remembers favourite filters under their own category", () => {
+  it("remembers favorite filters under their own category", () => {
     render({ initialView: "filters", initialQuery: "False Floyd-Steinberg" });
-    click(button("Favourite"));
-    click(button("Favourites"));
+    click(button("Favorite"));
+    click(button("Favorites"));
     expect(names()).toEqual(["False Floyd-Steinberg"]);
+  });
+
+  it("keeps favorite looks apart from filters, and from saved looks of the same name", () => {
+    render({ savedChains: [{ name: "Amber Terminal", stateJson: "not json" }] });
+    click(button("Favorites"));
+    expect(names()).toEqual([]);
+    click(button("Saved"));
+    click(button("Favorite"));
+    click(button("Favorites"));
+    expect(names()).toEqual(["Amber Terminal"]);
+    expect(JSON.parse(localStorage.getItem("ditherer-look-favorites")!)).toEqual([
+      "saved:Amber Terminal",
+    ]);
   });
 
   it("loads a saved chain and confirms before deleting it", () => {

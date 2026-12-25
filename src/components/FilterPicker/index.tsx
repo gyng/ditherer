@@ -1,6 +1,7 @@
 import {
   startTransition,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -24,6 +25,8 @@ import {
   type FilterEntry,
 } from "components/filterCatalog";
 import { normalizeFilterSearchText, searchFilterIndex } from "components/filterSearch";
+import { FavoriteStar } from "components/FavoriteStar";
+import { favoriteFilters } from "components/favorites";
 import { cx } from "@src/ui/cx";
 import { Icon } from "@src/ui/Icon";
 import surface from "@src/ui/surface.module.css";
@@ -62,6 +65,7 @@ const PickerList = ({
   currentValue,
   onSelect,
 }: Pick<FilterPickerProps, "currentValue" | "onSelect">) => {
+  const hintId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
@@ -79,6 +83,18 @@ const PickerList = ({
       .flatMap((name) => filterByName.get(name) ?? [])
       .slice(0, RECENTS),
   );
+  const favorites = favoriteFilters.use();
+  // As of opening, so that a star does not move the rows under the pointer.
+  const [listed] = useState(() =>
+    [...favorites].flatMap((name) => filterByName.get(name) ?? []).reverse(),
+  );
+  const [announcement, setAnnouncement] = useState("");
+  const toggleFavorite = (name: string) => {
+    setAnnouncement(
+      `${name} ${favorites.has(name) ? "is no longer a favorite" : "is a favorite"}.`,
+    );
+    favoriteFilters.toggle(name);
+  };
   const normalizedQuery = normalizeFilterSearchText(query);
   const matches = useMemo(
     () => searchFilterIndex(searchIndex, query, allFilters.length).items,
@@ -135,6 +151,10 @@ const PickerList = ({
         <span className={s.note}>
           {unavailable ? "Needs WebGL2" : isCurrent ? "Current" : note}
         </span>
+        <FavoriteStar
+          isOn={favorites.has(entry.displayName)}
+          onToggle={() => toggleFavorite(entry.displayName)}
+        />
       </Command.Item>
     );
   };
@@ -147,9 +167,22 @@ const PickerList = ({
       loop
       value={value}
       onValueChange={setValue}
+      onKeyDown={(event) => {
+        if (event.key !== "Enter" || !event.shiftKey || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        const name = value.slice(value.indexOf(":") + 1);
+        if (filterByName.has(name)) toggleFavorite(name);
+      }}
     >
+      <p id={hintId} hidden>
+        Shift and Enter makes the filter a favorite, or no longer one.
+      </p>
+      <p className={s.srOnly} role="status">
+        {announcement}
+      </p>
       <Command.Input
         ref={inputRef}
+        aria-describedby={hintId}
         className={s.input}
         value={query}
         onValueChange={setQuery}
@@ -217,6 +250,11 @@ const PickerList = ({
           </Command.Group>
         ) : (
           <>
+            {listed.length > 0 ? (
+              <Command.Group className={surface.titled} heading="Favorites">
+                {listed.map((entry) => renderEntry(entry, "favorite"))}
+              </Command.Group>
+            ) : null}
             {recents.length > 0 ? (
               <Command.Group className={surface.titled} heading="Recent">
                 {recents.map((entry) => renderEntry(entry, "recent"))}

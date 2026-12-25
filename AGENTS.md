@@ -53,7 +53,9 @@ into controls, including palettes, colours, curves and threshold previews.
 - `useSortable` (`src/ui`) — drag to reorder, used by both chain lists
 - `ChainPopover` — the chain without settings, used from the audio mixer
 - `FilterPicker` — searchable filter list for adding and replacing
-- `LooksBrowser` — presets, saved chains and filters with live previews
+- `LooksBrowser` — presets, saved looks and filters with live previews
+- `favorites.ts`, `FavoriteStar` — favorite filters and looks. A list option cannot hold a button, so the star is
+  for the pointer only; always offer the same for the keyboard
 - `SaveAs` — image and video export. Video files are decoded frame by frame
   (`export/sourceFrames.ts`), never by seeking a player, so that no frame is lost
 - `App/AudioMixer`, `App/AudioGraph`, `App/useMidiLinks`, `AudioVizControls` — audio and MIDI input
@@ -262,6 +264,7 @@ exit in shader; keep that connectivity invariant if its wall logic changes.
 Filters compose into chains (max 16 entries). The chain is the unit of work — the package runtime runs each enabled entry sequentially, feeding one output into the next, while `FilterContext` supplies app-level caching and scheduling. State is serialized to URL hash and localStorage so users can share or save chains.
 
 Curated chain presets live in `src/components/ChainList/presets.ts` (`CHAIN_PRESETS`). To add a preset, append an entry referencing existing filter `displayName`s — no code change needed. Then run `npm run looks`, which draws its picture for the looks browser.
+`npm run images` makes the link preview, icons and screenshots again (`scripts/generate-images.mjs`).
 Previews and thumbnails go through `src/utils/renderPreview.ts`, which runs them in a worker of
 their own. Do not run filters for them on the main thread.
 

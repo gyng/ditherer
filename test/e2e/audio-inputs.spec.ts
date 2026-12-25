@@ -216,14 +216,14 @@ test("an open mixer follows a saved chain, and keeps its mix on the next edit", 
   await runCommand(page, "Audio mixer");
   const audio = chainAudio(page);
   await addSound(page, "Temporal bleed", "bass");
-  await runCommand(page, "Save chain");
-  const save = page.getByRole("dialog", { name: "Save chain" });
+  await runCommand(page, "Save as a look");
+  const save = page.getByRole("dialog", { name: "Save as a look" });
   await save.getByRole("textbox", { name: "Name" }).fill("Mine");
   await save.getByRole("button", { name: "Save", exact: true }).click();
   await audio.getByRole("button", { name: "Remove Bass from Temporal bleed" }).click();
   await expect(connections(audio)).toHaveCount(0);
 
-  await runCommand(page, "Saved chains", "Mine");
+  await runCommand(page, "Saved looks", "Mine");
   await expect(connections(audio)).toHaveCount(1);
   await addSound(page, "Temporal bleed", "beat");
   await expect(connections(audio)).toHaveCount(2);

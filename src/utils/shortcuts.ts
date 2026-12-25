@@ -36,6 +36,7 @@ export const SHORTCUT_GROUPS: { label: string; shortcuts: Shortcut[] }[] = [
       { id: "history", label: "History", keys: ["Shift+H"] },
       { id: "menu", label: "Menu", keys: ["/", "Mod+K"] },
       { id: "looks", label: "Browse looks", keys: ["Shift+L"] },
+      { id: "save-chain", label: "Save as a look", keys: ["Shift+B"] },
       { id: "random-look", label: "Random look", keys: ["Shift+R"] },
       { id: "theme", label: "Settings", keys: ["Mod+,"] },
       { id: "shortcuts", label: "Keyboard shortcuts", keys: ["?"] },

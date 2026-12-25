@@ -5,7 +5,8 @@ import { AtlasThumbnail } from "components/ChainList/AtlasThumbnail";
 import { ATLAS, atlasTile } from "components/ChainList/lookAtlas";
 import { FILTER_ATLAS, filterTile } from "components/FilterPicker/filterAtlas";
 import { filterByName } from "components/filterCatalog";
-import type { Item } from "./items";
+import { FavoriteStar } from "components/FavoriteStar";
+import { favoriteKey, type Item } from "./items";
 import s from "./LooksBrowser.module.css";
 
 const THUMB_SIZE: ThumbSize = { width: 160, height: 100 };
@@ -18,9 +19,12 @@ type CellProps = {
   source: Source;
   onSelect: (item: Item) => void;
   onApply: (item: Item) => void;
+  favorite: boolean;
+  onToggleFavorite: (item: Item) => void;
 };
 
-const Cell = memo(({ item, selected, source, onSelect, onApply }: CellProps) => {
+const Cell = memo((props: CellProps) => {
+  const { item, selected, source, onSelect, onApply, favorite, onToggleFavorite } = props;
   // A chain that works on motion shows little on the one frame there is of the source.
   const tile = useMemo(
     () => (item.kind === "filter" ? filterTile(item.name) : atlasTile(item.preset.filters)),
@@ -56,6 +60,7 @@ const Cell = memo(({ item, selected, source, onSelect, onApply }: CellProps) => 
         />
       )}
       <span className={s.name}>{item.name}</span>
+      <FavoriteStar className={s.star} isOn={favorite} onToggle={() => onToggleFavorite(item)} />
     </button>
   );
 });
@@ -79,6 +84,8 @@ type GridProps = {
   /** Arrow keys moved to this item. */
   onMove: (item: Item) => void;
   onApply: (item: Item) => void;
+  favorites: ReadonlySet<string>;
+  onToggleFavorite: (item: Item) => void;
 };
 
 const LookGrid = ({
@@ -90,6 +97,8 @@ const LookGrid = ({
   onSelect,
   onMove,
   onApply,
+  favorites,
+  onToggleFavorite,
 }: GridProps) => {
   const ref = useRef<HTMLDivElement>(null);
 
@@ -140,6 +149,8 @@ const LookGrid = ({
           source={source}
           onSelect={onSelect}
           onApply={onApply}
+          favorite={favorites.has(favoriteKey(item))}
+          onToggleFavorite={onToggleFavorite}
         />
       ))}
     </div>

@@ -91,6 +91,38 @@ describe("FilterPicker", () => {
     expect(JSON.parse(localStorage.getItem(RECENTS_KEY)!)).toEqual(["Alpha Glow"]);
   });
 
+  it("lists favorites first, and a star adds one without choosing it", () => {
+    localStorage.setItem("ditherer-filter-favorites", JSON.stringify(["Gamma", "Gone"]));
+    open();
+    expect(group("Favorites")?.querySelectorAll("[cmdk-item]")).toHaveLength(1);
+    act(() => item("Beta Motion").querySelector<HTMLElement>('[data-part="favorite"]')!.click());
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(picker()).not.toBeNull();
+    expect(JSON.parse(localStorage.getItem("ditherer-filter-favorites")!)).toEqual([
+      "Gamma",
+      "Gone",
+      "Beta Motion",
+    ]);
+    // The rows stay where they are until it opens again.
+    expect(group("Favorites")?.querySelectorAll("[cmdk-item]")).toHaveLength(1);
+
+    search("alpha");
+    act(() => {
+      document.querySelector('[role="combobox"]')!.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          shiftKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(document.querySelector('[role="status"]')?.textContent).toBe(
+      "Alpha Glow is a favorite.",
+    );
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
   it("narrows to a category, and still finds what is in others", () => {
     open();
     const chip = [...document.querySelectorAll<HTMLElement>("[aria-pressed]")].find(

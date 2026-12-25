@@ -1,0 +1,49 @@
+/* Shows on the row it is about, and always once it is on. */
+.star {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  color: var(--ui-mute);
+  opacity: 0;
+  cursor: pointer;
+  transition:
+    color var(--ui-quick),
+    opacity var(--ui-quick);
+}
+
+.star svg {
+  transition: scale var(--ui-quick) var(--ui-bounce);
+}
+
+[role="option"]:hover > .star,
+[role="option"][data-selected="true"] > .star,
+.star[data-on="true"] {
+  opacity: 1;
+}
+
+.star:hover,
+.star[data-on="true"] {
+  color: inherit;
+}
+
+.star:hover svg {
+  scale: 1.15;
+}
+
+.star:active svg {
+  scale: 0.8;
+}
+
+.star[data-on="true"] svg {
+  fill: currentColor;
+}
+
+@media (pointer: coarse) {
+  .star {
+    width: 44px;
+    height: 44px;
+    opacity: 1;
+  }
+}

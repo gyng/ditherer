@@ -15,7 +15,7 @@ const CrashScreen = ({ details }: { details: string }) => {
       <Heading>Something went wrong</Heading>
       <p className={s.text}>
         Ditherer stopped working. Reload to try again. If it stops again, start fresh without the
-        filters in this link. Your saved chains and settings stay.
+        filters in this link. Your saved looks and settings stay.
       </p>
       <div className={s.actions}>
         <Button variant="solid" onClick={() => window.location.reload()}>

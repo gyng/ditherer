@@ -36,7 +36,7 @@ export type Item = LookItem | FilterItem;
 export const ALL = "All";
 export const SAVED = "Saved";
 const FEATURED = "Featured";
-export const FAVOURITES = "Favourites";
+export const FAVORITES = "Favorites";
 export const RECENT = "Recent";
 export type CapabilityChoice = Capability | typeof ALL;
 
@@ -169,8 +169,12 @@ export const savedLookItems = (saved: readonly SavedLook[]) =>
     ),
   );
 
+export const favoriteKey = (item: Item) =>
+  item.kind === "filter" ? item.name : `${item.kind}:${item.name}`;
+
 export const lookCategories = (hasSaved: boolean) => [
   ALL,
+  FAVORITES,
   FEATURED,
   ...(hasSaved ? [SAVED] : []),
   ...PRESET_CATEGORIES,
@@ -178,32 +182,38 @@ export const lookCategories = (hasSaved: boolean) => [
 
 export const filterCategories = (hasRecents: boolean) => [
   ALL,
-  FAVOURITES,
+  FAVORITES,
   ...(hasRecents ? [RECENT] : []),
   ...FILTER_CATEGORIES,
 ];
 
 // A search always covers every category.
 
-export const findLooks = (saved: LookItem[], category: string, query: string): Item[] =>
-  [...saved, ...PRESET_ITEMS].filter(({ preset }) =>
-    query.trim()
-      ? matchesPresetQuery(preset, query)
-      : category === ALL ||
-        (category === FEATURED ? FEATURED_PRESETS.includes(preset) : preset.category === category),
-  );
+export const findLooks = (
+  saved: LookItem[],
+  category: string,
+  query: string,
+  favorites: ReadonlySet<string>,
+): Item[] =>
+  [...saved, ...PRESET_ITEMS].filter((item) => {
+    const { preset } = item;
+    if (query.trim()) return matchesPresetQuery(preset, query);
+    if (category === FAVORITES) return favorites.has(favoriteKey(item));
+    if (category === FEATURED) return FEATURED_PRESETS.includes(preset);
+    return category === ALL || preset.category === category;
+  });
 
 export const findFilters = (
   category: string,
   query: string,
   capability: CapabilityChoice,
-  favourites: ReadonlySet<string>,
+  favorites: ReadonlySet<string>,
   recents: readonly string[],
 ): Item[] =>
   FILTER_ITEMS.filter(({ entry }) => {
     if (capability !== ALL && !hasCapability(entry, capability)) return false;
     if (query.trim()) return matchesFilterQuery(entry, query);
-    if (category === FAVOURITES) return favourites.has(entry.displayName);
+    if (category === FAVORITES) return favorites.has(entry.displayName);
     if (category === RECENT) return recents.includes(entry.displayName);
     return category === ALL || entry.category === category;
   });
