@@ -141,7 +141,8 @@ void main() {
   vec2 within = vec2(fract(p.x * 30.0), fract(scanY * 70.0)) - 0.5;
   float aperture = exp(-dot(within, within) * 7.5 / max(0.08, u_spotSize * u_spotSize));
   float edge = pow(max(0.0, 1.0 - length((p - 0.5) * vec2(1.15, 0.72))), 0.32);
-  float flicker = 1.0 - u_flicker * (0.35 + 0.65 * abs(sin(u_frame * 3.14159265)));
+  float lamp = fract(sin(mod(u_frame, 1024.0) * 12.9898) * 43758.5453);
+  float flicker = 1.0 - u_flicker * (0.35 + 0.65 * lamp);
   float glow = clamp(level * (0.34 + aperture * 1.35) * edge * flicker, 0.0, 1.0);
   vec3 tint = u_tint == 1 ? vec3(1.0, 0.16, 0.045)
     : u_tint == 2 ? vec3(1.0)
@@ -164,7 +165,7 @@ const bairdTelevisor = (input: FilterCanvas, options: BairdOptions = defaults): 
     source: input,
     width: input.width,
     height: input.height,
-    key: "baird-televisor:v1",
+    key: "baird-televisor:v2",
     fragmentShader: FS,
     uniformNames: [
       "u_frame",
