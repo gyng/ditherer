@@ -13,7 +13,8 @@ import {
   uploadSourceTexture,
   type Program,
 } from "../gl/index";
-import { statePair, uploadEma } from "../utils/temporalTextures";
+import { uploadEma } from "../utils/emaTexture";
+import { statePair } from "../utils/temporalTextures";
 
 const SOURCE = {
   EMA: "EMA",

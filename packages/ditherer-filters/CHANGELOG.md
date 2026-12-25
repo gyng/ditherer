@@ -66,6 +66,8 @@ package follows semantic versioning.
   greens again.
 - **Film Grain**, **Sumi-e**, **Halftone Line**, **Liquify** and **Relief Reflections** show clearly at their
   defaults.
+- The motion search of **Datamosh**, **Motion Vectors** and **CRT Degauss** runs on the GPU: about 30 ms at 720p
+  instead of 240 to 760 ms. **Infinite Call Windows**, **Bitplane Dropout** and the vectorscopes are faster too.
 - Faster: Median, Quantize, Voronoi, K-means, Cellular Automata, Camera Shake, Matrix Rain, Line Art, Motion
   Vectors, VHS and others, by half to a factor of ten.
 

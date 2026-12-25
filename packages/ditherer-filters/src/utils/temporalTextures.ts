@@ -1,41 +1,6 @@
-import {
-  ensureFloatTexture,
-  ensureTexture,
-  releasePooledTexture,
-  type TexEntry,
-} from "../gl/index";
+import { ensureTexture, releasePooledTexture, type TexEntry } from "../gl/index";
 import { createEntryState } from "./entryState";
 import { chainSlot } from "./simulation";
-
-/**
- * Uploads the running average of the input. As floats where the browser has them, so
- * that a gain applied to the difference does not amplify rounding. Shaders multiply
- * what they read with `scale` to get 0 to 1.
- */
-export const uploadEma = (
-  gl: WebGL2RenderingContext,
-  name: string,
-  ema: Float32Array,
-  width: number,
-  height: number,
-): { tex: WebGLTexture; scale: number } => {
-  const float = ensureFloatTexture(gl, `${name}16f`, width, height);
-  const entry = float ?? ensureTexture(gl, name, width, height);
-  gl.bindTexture(gl.TEXTURE_2D, entry.tex);
-  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-  gl.texSubImage2D(
-    gl.TEXTURE_2D,
-    0,
-    0,
-    0,
-    width,
-    height,
-    gl.RGBA,
-    float ? gl.FLOAT : gl.UNSIGNED_BYTE,
-    float ? ema : new Uint8ClampedArray(ema),
-  );
-  return { tex: entry.tex, scale: float ? 1 / 255 : 1 };
-};
 
 type Turn = {
   width: number;
