@@ -27,6 +27,11 @@ export interface FilterBranch {
    * picture that the first of them gets, and is laid over the result of the last.
    */
   beside?: number;
+  /**
+   * How many places before its first filter it starts, counting those of other branches. Only for
+   * a run, where `withoutOff` sets it in place of `beside`.
+   */
+  back?: number;
   /** Normal if left out. */
   blend?: BranchBlend;
   /** How much of the result shows, and where. All of it if left out. */
@@ -65,6 +70,8 @@ export const sameTrack = (one: BranchStep | undefined, other: BranchStep | undef
 
 /** The place whose picture the branch starts from that begins at `index`. */
 export const branchStart = (chain: readonly BranchStep[], index: number) => {
+  const { back } = chain[index]?.branch ?? {};
+  if (back !== undefined) return Math.max(0, index - back);
   let start = index;
   let left = chain[index]?.branch?.beside ?? 0;
   for (let at = index - 1; at >= 0 && left > 0; at -= 1) {
@@ -76,23 +83,24 @@ export const branchStart = (chain: readonly BranchStep[], index: number) => {
   return start;
 };
 
-/** The filters that are on. Those that are off do not count as beside a branch. */
+/** The filters that are on. Branches still start where they did. */
 export const withoutOff = <Step extends BranchStep>(
   chain: readonly Step[],
   isOn: (step: Step) => boolean,
-): Step[] =>
-  chain.flatMap((step, index) => {
+): Step[] => {
+  /** How many are on before each place. */
+  const before = [0];
+  for (const step of chain) before.push(before[before.length - 1] + (isOn(step) ? 1 : 0));
+  let first = 0;
+  return chain.flatMap((step, index) => {
+    if (index > 0 && !sameTrack(chain[index - 1], step)) first = index;
     if (!isOn(step)) return [];
-    if (!step.branch?.beside) return [step];
-    let first = index;
-    while (first > 0 && sameTrack(chain[first - 1], step)) first -= 1;
-    const branch = { ...step.branch };
+    if (!step.branch) return [step];
+    const branch = { ...step.branch, back: before[first] - before[branchStart(chain, first)] };
     delete branch.beside;
-    const beside = chain
-      .slice(branchStart(chain, first), first)
-      .filter((one) => !one.branch && isOn(one)).length;
-    return [{ ...step, branch: beside > 0 ? { ...branch, beside } : branch }];
+    return [{ ...step, branch }];
   });
+};
 
 /** Lays the result of a branch over the picture on the main line. The result is a new canvas. */
 export const joinBranch = (

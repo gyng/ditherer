@@ -22,6 +22,9 @@ export interface WorkerFilterRequest {
   imageData: ArrayBuffer;
   /** The original picture for areas, where `imageData` is what earlier filters made of it. */
   sourceData?: ArrayBuffer;
+  /** Of the original, as filters before may have changed the size. */
+  sourceWidth?: number;
+  sourceHeight?: number;
   width: number;
   height: number;
   chain: WorkerChainEntry[];

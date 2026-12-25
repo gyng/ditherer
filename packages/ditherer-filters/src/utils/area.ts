@@ -125,6 +125,7 @@ export const trackAreas = (chain: readonly Step[], source: FilterCanvas, useGL =
         belowArea = canvas;
         start = source;
       }
+      const main = start;
       if (branch && !(belowBranch && sameBranch(index, index - 1))) {
         belowBranch = start;
         const from = branchStart(chain, index);
@@ -132,7 +133,7 @@ export const trackAreas = (chain: readonly Step[], source: FilterCanvas, useGL =
         else start = held.get(from) ?? start;
         if (wanted.get(from) === index) held.delete(from);
       }
-      if (wanted.has(index)) held.set(index, start);
+      if (wanted.has(index)) held.set(index, main);
       return start;
     },
     /**

@@ -483,6 +483,23 @@ export const runBranchAgreement = async (): Promise<
     const reason = difference ?? findDifference("the chain", expected, last);
     if (reason) return { ok: false, reason: `${name}: ${reason}` };
   }
+  // Two from one place start alike, also when what ran beside them is off.
+  const two = await runFilterChain(
+    source,
+    withPlainOptions([
+      { id: "0", filter: "Sepia" },
+      { id: "1", filter: "Posterize" },
+      { id: "2", filter: "Invert", branch: { id: "b", beside: 1 } },
+      { id: "3", filter: "Grayscale", branch: { id: "c", beside: 1 } },
+    ]).map((step) => ({ ...step, enabled: step.id !== "1" })),
+    PLAIN,
+  );
+  const reason = findDifference(
+    "the second branch",
+    pixelsOf(two.canvas),
+    pixelsOf(await apart(sepia, "Grayscale")),
+  );
+  if (reason) return { ok: false, reason };
   return { ok: true };
 };
 

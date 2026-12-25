@@ -210,13 +210,25 @@ const readSteps = (list: FilterListEntry[], { preset, filters }: ChainArgs): Ste
   if (!Array.isArray(wanted) || wanted.length === 0 || wanted.length > MAX_CHAIN_LENGTH)
     throw new Error(`filters must list 1 to ${MAX_CHAIN_LENGTH} filters`);
   const branches = new Map<string, FilterBranch>();
+  let open = "";
   const branchOf = (value: unknown) => {
-    if (value === undefined) return undefined;
+    if (value === undefined) {
+      open = "";
+      return undefined;
+    }
     const given = (value ?? {}) as Record<string, unknown>;
     const name = typeof given.name === "string" ? given.name.trim() : "";
     if (!name) throw new Error("A branch needs a name");
     const known = branches.get(name);
+    if (known && open !== name)
+      throw new Error(`The filters of branch "${name}" must follow each other`);
+    open = name;
     if (known) return known;
+    if (
+      given.beside !== undefined &&
+      !(Number.isInteger(given.beside) && Number(given.beside) >= 0)
+    )
+      throw new Error("beside must be a whole number from 0");
     const branch = validBranch({
       id: crypto.randomUUID(),
       beside: given.beside,

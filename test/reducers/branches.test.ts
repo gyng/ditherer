@@ -59,6 +59,19 @@ describe("branches of a chain", () => {
     expect(shape(add(state, "D", { behind: "B" }))).toBe("A B D [X 2] [Y 2] C");
   });
 
+  it("stays a branch when its only filter is moved", () => {
+    const state = add(line(), "X", { beside: "B" });
+    expect(shape(state)).toBe("A B [X 1] C");
+    expect(shape(move(state, "X", 3))).toBe("A B C [X 2]");
+    expect(shape(move(state, "X", 0))).toBe("[X 0] A B C");
+  });
+
+  it("starts where it did when another branch goes into the chain", () => {
+    const state = add(add(line(), "X", { beside: "B" }), "Z", { beside: "B" });
+    const id = idOf(state, "Z");
+    expect(shape(run(state, { type: "CHAIN_SET_BRANCH", id, change: null }))).toBe("A B Z [X 2] C");
+  });
+
   it("is changed as a whole, and can become part of the chain", () => {
     const state = branched();
     const id = idOf(state, "Y");
@@ -86,11 +99,28 @@ describe("branches of a chain", () => {
   it("ignores filters that are off beside it", () => {
     const state = add(line(), "X", { beside: "B" });
     const on = withoutOff(state.chain, ({ displayName }) => displayName !== "B");
-    expect(on.map(({ displayName, branch }) => [displayName, branch?.beside])).toEqual([
+    expect(on.map(({ displayName, branch }) => [displayName, branch?.back])).toEqual([
       ["A", undefined],
-      ["X", undefined],
+      ["X", 0],
       ["C", undefined],
     ]);
+  });
+
+  it("keeps the branches of areas apart, even with one id", () => {
+    const [first, second] = [
+      { id: "look", from: "source" },
+      { id: "look", beside: 1 },
+    ];
+    const entry = (i: string, b?: unknown, a?: string) => ({ i, n: "Invert", b, a });
+    const loaded = run(initialState, {
+      type: "LOAD_STATE",
+      data: {
+        v: 2,
+        chain: [entry("1"), entry("2", first), entry("3", undefined, "a"), entry("4", second, "a")],
+        y: [{ id: "a", kind: "area", x: 0, y: 0, strokes: [] }],
+      },
+    });
+    expect(loaded.chain.map(({ branch }) => branch)).toEqual([undefined, first, undefined, second]);
   });
 
   it("draws branches that run at the same time apart", () => {

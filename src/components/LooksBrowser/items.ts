@@ -1,4 +1,4 @@
-import { ACTION, hasTemporalBehavior } from "@gyng/ditherer-filters";
+import { ACTION, hasTemporalBehavior, withoutOff } from "@gyng/ditherer-filters";
 import type {
   FilterDefinition,
   FilterBranch,
@@ -140,13 +140,12 @@ const savedFilters = (stateJson: string | undefined): ChainPreset["filters"] => 
       { ...initialState, chain: [] },
       { type: "LOAD_STATE", data: JSON.parse(stateJson) as SerializedFilterState },
     );
-    return chain
-      .filter((step) => step.enabled)
-      .map((step) => ({
-        name: step.displayName,
-        options: optionsAt(step, 0) ?? {},
-        mix: mixAt(step, 0),
-      }));
+    return withoutOff(chain, (step) => step.enabled).map((step) => ({
+      name: step.displayName,
+      options: optionsAt(step, 0) ?? {},
+      mix: mixAt(step, 0),
+      branch: step.branch,
+    }));
   } catch {
     return [];
   }

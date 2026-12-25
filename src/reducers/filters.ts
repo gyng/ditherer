@@ -97,13 +97,14 @@ export type SelectedFilterState = {
   filter: FilterDefinition;
 };
 
-/** Reads branches, which are written out only at their first filter. */
+/** Reads branches, which are written out only at their first filter. Each area has its own. */
 const branchReader = () => {
   const known = new Map<string, FilterBranch>();
-  return (value: unknown): { branch?: FilterBranch } => {
+  return (value: unknown, area: unknown): { branch?: FilterBranch } => {
     const read = typeof value === "string" ? null : validBranch(value);
-    if (read && !known.has(read.id)) known.set(read.id, read);
-    const branch = known.get(typeof value === "string" ? value : (read?.id ?? ""));
+    const key = JSON.stringify([area, typeof value === "string" ? value : read?.id]);
+    if (read && !known.has(key)) known.set(key, read);
+    const branch = known.get(key);
     return branch ? { branch } : {};
   };
 };
@@ -686,6 +687,8 @@ const filterReducer = (
           if (chain.length >= MAX_CHAIN_LENGTH) break;
           if (typeof entry !== "object" || entry === null || typeof entry.n !== "string") continue;
           const localFilter = resolveRegisteredFilter(entry.n);
+          // Before one that is not known is left out, as it may be the first of its branch.
+          const track = readBranch(entry.b, data.y && entry.a);
           if (!localFilter) continue;
           const mergedOpts: FilterOptionMap = {
             ...((localFilter.options as FilterOptionMap | undefined) ?? {}),
@@ -732,7 +735,7 @@ const filterReducer = (
             ...withMix(entry.x),
             ...withKeyframes(entry.k, localFilter, entry.n),
             ...(data.y && typeof entry.a === "string" ? { area: entry.a } : {}),
-            ...readBranch(entry.b),
+            ...track,
           });
         }
         chain = arrangeBranches(chain, chain);
@@ -851,7 +854,11 @@ const filterReducer = (
       let end = state.chain.length;
       while (end > 0 && !sameArea(state.chain[end - 1], entry)) end -= 1;
       const chain = [...state.chain.slice(0, end), entry, ...state.chain.slice(end)];
-      return withSelected({ ...state, chain, activeIndex: end });
+      return withSelected({
+        ...state,
+        chain: arrangeBranches(state.chain, chain),
+        activeIndex: end,
+      });
     }
     case CHAIN_REMOVE: {
       const idx = state.chain.findIndex((e: ChainEntry) => e.id === action.id);
@@ -931,7 +938,7 @@ const filterReducer = (
       const chain = state.chain.map((entry) =>
         sameTrack(entry, one) ? withBranch(entry, branch) : entry,
       );
-      return withSelected({ ...state, chain });
+      return withSelected({ ...state, chain: arrangeBranches(state.chain, chain) });
     }
     case CHAIN_SET_KEYS: {
       const chain = state.chain.map((entry: ChainEntry) => {

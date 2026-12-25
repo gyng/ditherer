@@ -96,7 +96,10 @@ export const arrangeBranches = (
 export const trackAt = (chain: readonly ChainEntry[], index: number): FilterBranch | null => {
   const [above, moved, below] = [chain[index - 1], chain[index], chain[index + 1]];
   if (above?.branch && below && sameTrack(above, below)) return above.branch;
-  const own = [above, below].some((one) => one && moved.branch && sameTrack(one, moved));
+  // Alone on its branch, it takes the branch along.
+  const others = chain.filter((one) => one !== moved && sameTrack(one, moved));
+  const own =
+    others.length === 0 || [above, below].some((one) => one !== undefined && others.includes(one));
   return own ? (moved.branch ?? null) : null;
 };
 

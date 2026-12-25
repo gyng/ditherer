@@ -1058,8 +1058,9 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
           | OffscreenCanvasRenderingContext2D
           | null
           | undefined;
-        const sourceData = sourceContext?.getImageData(0, 0, canvas.width, canvas.height).data
-          .buffer as ArrayBuffer | undefined;
+        const sourceImage =
+          source && sourceContext?.getImageData(0, 0, source.width, source.height);
+        const sourceData = sourceImage?.data.buffer as ArrayBuffer | undefined;
 
         const serializedPrevOutputs: Record<string, ArrayBuffer> = {};
         for (const entry of entriesToRun) {
@@ -1095,7 +1096,13 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
         workerRequest = workerRPC(
           {
             imageData: imageData.data.buffer,
-            ...(sourceData ? { sourceData } : {}),
+            ...(sourceImage && sourceData
+              ? {
+                  sourceData,
+                  sourceWidth: sourceImage.width,
+                  sourceHeight: sourceImage.height,
+                }
+              : {}),
             width: canvas.width,
             height: canvas.height,
             chain: chainConfig,

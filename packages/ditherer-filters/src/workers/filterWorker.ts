@@ -69,6 +69,8 @@ export const runWorkerFilterRequest = async (
   {
     imageData,
     sourceData,
+    sourceWidth,
+    sourceHeight,
     width,
     height,
     chain,
@@ -119,10 +121,11 @@ export const runWorkerFilterRequest = async (
     if (known.some(({ area, branch }) => area || branch?.from === "source")) {
       source = canvas;
       if (sourceData) {
-        source = createCanvas(width, height);
+        const [across, down] = [sourceWidth ?? width, sourceHeight ?? height];
+        source = createCanvas(across, down);
         source
           .getContext("2d")
-          ?.putImageData(new ImageData(new Uint8ClampedArray(sourceData), width, height), 0, 0);
+          ?.putImageData(new ImageData(new Uint8ClampedArray(sourceData), across, down), 0, 0);
       }
     }
     releaseIdleEntries();
