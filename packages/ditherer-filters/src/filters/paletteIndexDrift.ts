@@ -235,7 +235,6 @@ type PaletteIndexDriftOptions = FilterOptionValues & {
   _frameIndex?: number;
   _chainIndex?: number;
   _isAnimating?: boolean;
-  _hasVideoInput?: boolean;
 };
 
 const paletteIndexDrift = (input: any, options: PaletteIndexDriftOptions = defaults) => {
@@ -262,8 +261,8 @@ const paletteIndexDrift = (input: any, options: PaletteIndexDriftOptions = defau
     driftMaps.set(place, driftMap);
   }
 
-  // A still picture has no next frame, so it shows the first step at once.
-  const still = !options._isAnimating && !options._hasVideoInput;
+  // A still picture, or a paused video, has no next frame, so it shows the first step at once.
+  const still = !options._isAnimating;
   const rng = mulberry32(frameIndex * 4591 + 71);
   applyDrift(driftMap, driftMode, driftRate, rng, still && driftRate > 0);
 

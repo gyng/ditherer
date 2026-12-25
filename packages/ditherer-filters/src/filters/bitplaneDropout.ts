@@ -113,7 +113,6 @@ type BitplaneDropoutOptions = FilterOptionValues & {
   _frameIndex?: number;
   _chainIndex?: number;
   _isAnimating?: boolean;
-  _hasVideoInput?: boolean;
   _prevOutput?: Uint8ClampedArray | null;
   _wasmAcceleration?: boolean;
 };
@@ -148,8 +147,8 @@ const bitplaneDropout = (input: any, options: BitplaneDropoutOptions = defaults)
     bursts.set(place, burst);
   }
 
-  // A still picture has no other frame to wait for, so it always shows a burst.
-  const still = !options._isAnimating && !options._hasVideoInput && burstChance > 0;
+  // A still picture, or a paused video, has no other frame to wait for, so it always shows a burst.
+  const still = !options._isAnimating && burstChance > 0;
   const starts = rng() < burstChance;
   if ((starts && burst.framesLeft <= 0) || still) {
     burst.framesLeft = Math.max(1, Math.round(burstLength));
