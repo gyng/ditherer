@@ -305,6 +305,7 @@ const LooksBrowser = (props: LooksBrowserProps) => {
                 selectedId={selected?.id ?? null}
                 source={source}
                 listKey={`${view}:${category}:${capability}:${search}`}
+                dealKey={`${view}:${categories[view]}`}
                 onSelect={isPhone ? stable.openDetails : stable.select}
                 onMove={stable.select}
                 onApply={stable.apply}

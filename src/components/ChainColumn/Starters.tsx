@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { glAvailable, hasTemporalBehavior } from "@gyng/ditherer-filters";
 import { Button } from "@src/ui";
+import { deal } from "@src/ui/deal";
 import { Icon } from "@src/ui/Icon";
 import { AtlasThumbnail } from "components/ChainList/AtlasThumbnail";
 import { ATLAS, atlasTile, type AtlasTile } from "components/ChainList/lookAtlas";
@@ -56,6 +57,7 @@ const pick = () => {
 type Starter = {
   key: string;
   name: string;
+  isLook: boolean;
   tip?: string | undefined;
   tile: AtlasTile | null;
   atlas?: typeof ATLAS;
@@ -67,10 +69,15 @@ export const Starters = ({ editor }: { editor: ChainEditor }) => {
   const looks = favoriteLooks.use();
   const filters = favoriteFilters.use();
   const [chance] = useState(pick);
+  const listRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (listRef.current) deal(listRef.current.children);
+  }, []);
 
   const fromPreset = (preset: ChainPreset): Starter => ({
     key: `preset:${preset.name}`,
     name: preset.name,
+    isLook: true,
     tip: preset.desc,
     tile: atlasTile(preset.filters),
     use: () => editor.loadPreset(preset),
@@ -79,6 +86,7 @@ export const Starters = ({ editor }: { editor: ChainEditor }) => {
   const fromFilter = (entry: FilterEntry): Starter => ({
     key: `filter:${entry.displayName}`,
     name: entry.displayName,
+    isLook: false,
     tip: entry.description,
     tile: filterTile(entry.displayName),
     atlas: FILTER_ATLAS,
@@ -94,7 +102,7 @@ export const Starters = ({ editor }: { editor: ChainEditor }) => {
         return preset ? [fromPreset(preset)] : [];
       }
       return editor.savedChains.some((saved) => saved.name === name)
-        ? [{ key, name, tile: null, use: () => editor.loadSavedChain(name) }]
+        ? [{ key, name, isLook: true, tile: null, use: () => editor.loadSavedChain(name) }]
         : [];
     }),
     ...[...filters].reverse().flatMap((name): Starter[] => {
@@ -109,19 +117,24 @@ export const Starters = ({ editor }: { editor: ChainEditor }) => {
   return (
     <div className={s.starters}>
       <p className={s.hint}>No filters yet. Start from one of these:</p>
-      <div className={s.choices}>
-        {[...favorites, ...others].slice(0, COUNT).map(({ key, name, tip, tile, atlas, use }) => (
-          <Button key={key} data-tip={tip} onClick={use}>
-            {tile ? (
-              <AtlasThumbnail tile={tile} atlas={atlas ?? ATLAS} className={s.starterPicture} />
-            ) : (
-              <span className={`${s.starterPicture} ${s.noPicture}`}>
-                <Icon name="bookmark" />
+      <div ref={listRef} className={s.choices}>
+        {[...favorites, ...others]
+          .slice(0, COUNT)
+          .map(({ key, name, isLook, tip, tile, atlas, use }) => (
+            <Button key={key} data-tip={tip} onClick={use}>
+              {tile ? (
+                <AtlasThumbnail tile={tile} atlas={atlas ?? ATLAS} className={s.starterPicture} />
+              ) : (
+                <span className={`${s.starterPicture} ${s.noPicture}`}>
+                  <Icon name="look" />
+                </span>
+              )}
+              <span className={s.starterName}>
+                {isLook ? <Icon name="look" /> : null}
+                <span>{name}</span>
               </span>
-            )}
-            <span className={s.starterName}>{name}</span>
-          </Button>
-        ))}
+            </Button>
+          ))}
       </div>
       <p className={s.hint}>Or find one:</p>
     </div>

@@ -349,11 +349,19 @@
 @media (hover: hover) {
   .starterPicture {
     opacity: 0.45;
-    transition: opacity var(--ui-quick);
+    transition:
+      opacity var(--ui-quick),
+      translate var(--ui-bounce);
   }
 
   .choices button:is(:hover, :focus-visible) .starterPicture {
     opacity: 1;
+  }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .choices button:hover .starterPicture {
+    translate: 0 -3px;
   }
 }
 
@@ -365,9 +373,33 @@
 }
 
 .starterName {
-  display: block;
-  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 4px;
   padding: 4px 0;
   font-size: 12px;
+}
+
+.starterName > svg {
+  width: 12px;
+  height: 12px;
+  color: var(--ui-mute);
+}
+
+.starterName > span {
+  overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.looks {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* The narrowest phones have no room for it. */
+@media (max-width: 359px) {
+  .looks > svg {
+    display: none;
+  }
 }

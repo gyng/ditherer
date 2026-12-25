@@ -1,5 +1,6 @@
-import { memo, useEffect, useMemo, useRef } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import type { KeyboardEvent } from "react";
+import { deal } from "@src/ui/deal";
 import Thumbnail, { type ThumbSize } from "components/ChainList/Thumbnail";
 import { AtlasThumbnail } from "components/ChainList/AtlasThumbnail";
 import { ATLAS, atlasTile } from "components/ChainList/lookAtlas";
@@ -80,6 +81,8 @@ type GridProps = {
   source: Source;
   /** Changing this scrolls back to the top. */
   listKey: string;
+  /** Changing this deals the pictures anew. Not for a search, which changes with every letter. */
+  dealKey: string;
   onSelect: (item: Item) => void;
   /** Arrow keys moved to this item. */
   onMove: (item: Item) => void;
@@ -94,6 +97,7 @@ const LookGrid = ({
   selectedId,
   source,
   listKey,
+  dealKey,
   onSelect,
   onMove,
   onApply,
@@ -105,6 +109,10 @@ const LookGrid = ({
   useEffect(() => {
     ref.current?.scrollTo({ top: 0 });
   }, [listKey]);
+
+  useLayoutEffect(() => {
+    if (ref.current) deal(ref.current.children);
+  }, [dealKey]);
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;

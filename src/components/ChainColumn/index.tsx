@@ -491,7 +491,12 @@ export const ChainColumn = memo(function ChainColumn({
             <Icon name="dice" />
           </Button>
         </div>
-        <Button data-tip="Swap the chain for a ready-made look" onClick={() => onFindLooks("")}>
+        <Button
+          className={s.looks}
+          data-tip="Swap the chain for a ready-made look"
+          onClick={() => onFindLooks("")}
+        >
+          <Icon name="look" />
           Looks
         </Button>
         <IconButton
