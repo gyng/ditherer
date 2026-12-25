@@ -32,17 +32,22 @@ precision highp float;
 in vec2 v_uv;out vec4 fragColor;uniform sampler2D u_source;uniform vec2 u_res;uniform float u_grid;uniform float u_seed;uniform float u_journey;
 uniform float u_speed;uniform float u_wallHeight;uniform float u_fog;uniform float u_steps;uniform float u_time;uniform vec3 u_torchColor;
 float hash(vec2 p){return fract(sin(dot(p+u_seed,vec2(127.1,311.7)))*43758.5453);}bool openEast(vec2 c){if(c.y>=u_grid-1.0)return true;if(c.x>=u_grid-1.0)return false;return hash(c)<0.5;}
-bool openNorth(vec2 c){return !openEast(c);}vec2 routePosition(float progress,out vec2 heading){vec2 c=vec2(0.0);float total=max(1.0,2.0*u_grid-2.0);float target=clamp(progress,0.0,0.9999)*total;heading=vec2(1,0);
-  for(int i=0;i<48;i++){if(float(i)>=total)break;vec2 next=openEast(c)?vec2(1,0):vec2(0,1);if(float(i)<=target&&target<float(i)+1.0){heading=next;return c+vec2(0.5)+next*fract(target);}c+=next;}return c+vec2(0.5);}
-float wallDistance(vec3 p){if(p.x<0.0||p.z<0.0||p.x>u_grid||p.z>u_grid)return 0.0;vec2 c=floor(p.xz);vec2 f=fract(p.xz);float d=1e4;
-  if(!openEast(c))d=min(d,1.0-f.x);if(c.x<=0.0||!openEast(c-vec2(1,0)))d=min(d,f.x);if(!openNorth(c))d=min(d,1.0-f.y);if(c.y<=0.0||!openNorth(c-vec2(0,1)))d=min(d,f.y);
-  d=min(d,p.y);d=min(d,u_wallHeight-p.y);return d;}
-void main(){float travelProgress=fract(u_journey+u_time*u_speed*0.003);vec2 heading;vec2 pos=routePosition(travelProgress,heading);float angle=atan(heading.y,heading.x);vec3 ro=vec3(pos.x,0.42,pos.y);
-  vec2 screen=v_uv*2.0-1.0;screen.x*=u_res.x/max(u_res.y,1.0);vec3 forward=vec3(cos(angle),0,sin(angle));vec3 right=vec3(-sin(angle),0,cos(angle));vec3 rd=normalize(forward+right*screen.x*0.72+vec3(0,screen.y*0.62,0));
-  float travel=0.0;vec3 p=ro;bool hit=false;float count=clamp(u_steps,24.0,96.0);for(int i=0;i<96;i++){if(float(i)>=count)break;p=ro+rd*travel;float d=wallDistance(p);if(d<0.003){hit=true;break;}travel+=max(0.008,d*0.62);if(travel>18.0)break;}
-  vec3 exitPos=vec3(u_grid-0.35,0.5,u_grid-0.35);float beacon=0.025/max(0.015,length(cross(exitPos-ro,rd))/max(length(exitPos-ro),0.01));
-  if(!hit){fragColor=vec4(clamp((u_torchColor/255.0)*beacon,0.0,1.0),1.0);return;}vec2 wallUv=fract(vec2(p.x+p.z,p.y)*vec2(0.18,1.0));vec3 material=texture(u_source,wallUv).rgb;
-  float e=0.004;vec3 n=normalize(vec3(wallDistance(p+vec3(e,0,0))-wallDistance(p-vec3(e,0,0)),wallDistance(p+vec3(0,e,0))-wallDistance(p-vec3(0,e,0)),wallDistance(p+vec3(0,0,e))-wallDistance(p-vec3(0,0,e))));
+bool openNorth(vec2 c){return !openEast(c);}// The position on the route. The heading turns over the last and first part of a
+// step between two cells instead of at once.
+vec2 routePosition(float progress,out vec2 heading){vec2 c=vec2(0.0);float total=max(1.0,2.0*u_grid-2.0);float target=clamp(progress,0.0,0.9999)*total;heading=vec2(1,0);vec2 before=vec2(0.0);
+  for(int i=0;i<48;i++){if(float(i)>=total)break;vec2 next=openEast(c)?vec2(1,0):vec2(0,1);if(float(i)<=target&&target<float(i)+1.0){float f=fract(target);vec2 cell=c+next;vec2 after=openEast(cell)?vec2(1,0):vec2(0,1);if(float(i)+1.0>=total)after=next;if(i==0)before=next;
+    heading=normalize(next+(before-next)*0.5*(1.0-smoothstep(0.0,0.35,f))+(after-next)*0.5*smoothstep(0.65,1.0,f));return c+vec2(0.5)+next*f;}before=next;c+=next;}return c+vec2(0.5);}
+void main(){float travelProgress=fract(u_journey+u_time*u_speed*0.003);vec2 heading;vec2 pos=routePosition(travelProgress,heading);vec3 ro=vec3(pos.x,0.42,pos.y);
+  vec2 screen=v_uv*2.0-1.0;screen.x*=u_res.x/max(u_res.y,1.0);vec3 forward=vec3(heading.x,0,heading.y);vec3 right=vec3(-heading.y,0,heading.x);vec3 rd=normalize(forward+right*screen.x*0.72+vec3(0,screen.y*0.62,0));
+  rd+=vec3(lessThan(abs(rd),vec3(1e-5)))*1e-5;
+  // From cell to cell, so that the walls are met exactly.
+  float slab=(rd.y>0.0?u_wallHeight-ro.y:-ro.y)/rd.y;float travel=slab;vec3 n=vec3(0,-sign(rd.y),0);vec2 c=floor(ro.xz);vec2 ahead=step(0.0,rd.xz);float count=clamp(u_steps,24.0,96.0);
+  for(int i=0;i<96;i++){if(float(i)>=count)break;vec2 border=(c+ahead-ro.xz)/rd.xz;float t=min(border.x,border.y);if(t>=slab)break;bool open;
+    if(border.x<border.y){open=ahead.x>0.5?c.x<u_grid-1.0&&openEast(c):c.x>0.0&&openEast(c-vec2(1,0));if(!open){travel=t;n=vec3(-sign(rd.x),0,0);break;}c.x+=sign(rd.x);}
+    else{open=ahead.y>0.5?c.y<u_grid-1.0&&openNorth(c):c.y>0.0&&openNorth(c-vec2(0,1));if(!open){travel=t;n=vec3(0,0,-sign(rd.z));break;}c.y+=sign(rd.z);}}
+  vec3 p=ro+rd*travel;vec3 exitPos=vec3(u_grid-0.35,0.5,u_grid-0.35);float beacon=0.025/max(0.015,length(cross(exitPos-ro,rd))/max(length(exitPos-ro),0.01));
+  // The picture upright on each wall, as high as the wall; mirrored where it repeats.
+  float wide=u_wallHeight*u_res.x/u_res.y;vec2 wallUv=n.y!=0.0?p.xz*0.5:vec2((n.x!=0.0?-n.x*p.z:n.z*p.x)/wide,p.y/u_wallHeight);vec3 material=texture(u_source,abs(mod(wallUv+1.0,2.0)-1.0)).rgb;
   vec3 lightDir=normalize(ro-p);float diffuse=0.16+0.9*max(dot(n,lightDir),0.0);float attenuation=1.0/(1.0+travel*travel*0.12);float fogMix=1.0-exp(-travel*u_fog);
   vec3 rgb=material*diffuse*attenuation+(u_torchColor/255.0)*(0.08+beacon);rgb=mix(rgb,vec3(0.015,0.02,0.035),fogMix);fragColor=vec4(clamp(rgb,0.0,1.0),1.0);}`;
 export const optionTypes = {
@@ -94,7 +99,7 @@ export const optionTypes = {
     range: [24, 96],
     step: 8,
     default: 72,
-    desc: "Maximum wall-intersection steps",
+    desc: "How many cells a ray may cross before it is lost in the dark",
   },
   torchColor: {
     type: COLOR,
@@ -124,6 +129,7 @@ const raymarchedMaze = (input: HTMLCanvasElement | OffscreenCanvas, options = de
     height: H,
     key: "raymarchedMaze",
     fragmentShader: FS,
+    smooth: true,
     uniformNames: [
       "u_grid",
       "u_seed",

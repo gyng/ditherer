@@ -48,7 +48,7 @@ void main() {
   vec3 sky = mix(u_skyBottom, u_skyTop, clamp(reflected.y * 0.5 + 0.5, 0.0, 1.0)) / 255.0;
   vec3 reflectedColor = hitUv.x >= 0.0 ? texture(u_source, hitUv).rgb : sky;
   reflectedColor = mix(reflectedColor, vec3(dot(reflectedColor, vec3(0.333))), u_roughness * 0.35);
-  float fresnel = mix(0.18, 1.0, pow(1.0 - max(dot(n, view), 0.0), 3.0));
+  float fresnel = mix(0.4, 1.0, pow(1.0 - max(dot(n, view), 0.0), 3.0));
   vec3 rgb = mix(source.rgb, reflectedColor, u_reflectivity * fresnel);
   fragColor = vec4(clamp(rgb, 0.0, 1.0), source.a);
 }`;
@@ -122,6 +122,7 @@ const reliefReflections = (input: HTMLCanvasElement | OffscreenCanvas, options =
     height: H,
     key: "reliefReflections",
     fragmentShader: FS,
+    smooth: true,
     uniformNames: [
       "u_depth",
       "u_reflectivity",
