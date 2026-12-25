@@ -28,7 +28,8 @@ Extra repo utilities:
   Upload `docs/social-preview.png` by hand under the repository's Settings > General > Social preview,
   as GitHub has no other way
 - `npm run looks` to draw the pictures of new or changed looks and filters
-- `npm run gallery` to regenerate `docs/gallery/GALLERY.md` and preview assets
+- `npm run gallery` to regenerate `docs/gallery/GALLERY.md` and preview assets. It is older than many of
+  the filters
 
 ## Build output and deployment
 

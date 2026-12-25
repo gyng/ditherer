@@ -17,6 +17,35 @@ import { createServer } from "vite";
 const TAGLINE = "Filter, paint and animate photos and videos";
 /** Side by side, from left to right. The first is the photo itself. */
 const STRIPS = [null, "Floyd-Steinberg", "Halftone", "Toy Bricks", "CRT emulation", "Kintsugi"];
+/** The looks of the picture at the top of the README. */
+const STYLES = [
+  "Ditherpunk Blue Noise",
+  "Gameboy Screen",
+  "Risograph",
+  "Pen and Wash",
+  "Stained Glass",
+  "Manga Page",
+  "Midnight Halftone",
+  "Retro TV",
+  "Liquid Gold",
+  "Glitch Art",
+  "First Snow",
+];
+const STYLE_SIZE = { width: 624, height: 416 };
+/** The looks of the moving picture, from the top left. */
+const MOTION = {
+  clips: [
+    { name: "Motion Neon", media: "video/ice_4cif.mp4", from: 0.5 },
+    { name: "Echo Dance", media: "video/ice_4cif.mp4", from: 0.5 },
+    { name: "Up in Flames", media: "image/monarch.png" },
+    { name: "Open Sea", media: "image/sailboat.png" },
+  ],
+  width: 320,
+  height: 214,
+  count: 30,
+  fps: 12,
+  lead: 12,
+};
 const LINKS = [
   { file: "public/og-image.jpg", width: 1200, height: 630 },
   { file: "docs/social-preview.png", width: 1280, height: 640 },
@@ -192,15 +221,153 @@ const useLook = async (page, name) => {
 const finish = async (page, file) => {
   // Away from anything that has a tooltip.
   await page.mouse.move(700, 20);
+  await page.evaluate(() => document.activeElement?.blur());
   await page.waitForTimeout(600);
   await shoot(page, file);
   await page.context().close();
 };
 
+/** One photo in many looks, each with its name. */
+const makeStyles = async (file) => {
+  const page = await browser.newPage();
+  await page.goto(`${home}/wasm-smoke.html`);
+  const tiles = await page.evaluate(
+    async ({ names, width, height }) => {
+      const engine = await import("/packages/ditherer-filters/src/index.ts");
+      const { CHAIN_PRESETS } = await import("/src/components/ChainList/presets.ts");
+      await engine.wasmReady;
+      const photo = new Image();
+      photo.src = "/test-assets/image/monarch.png";
+      await photo.decode();
+      const input = Object.assign(document.createElement("canvas"), { width, height });
+      const scale = Math.max(width / photo.width, height / photo.height);
+      const [wide, high] = [photo.width * scale, photo.height * scale];
+      input.getContext("2d").drawImage(photo, (width - wide) / 2, (height - high) / 2, wide, high);
+      const pictures = [input.toDataURL()];
+      for (const name of names) {
+        const look = CHAIN_PRESETS.find((preset) => preset.name === name);
+        if (!look) throw new Error(`There is no look called ${name}`);
+        const steps = look.filters.map((step, index) => {
+          const { filter } = engine.filterList.find((entry) => entry.displayName === step.name);
+          return {
+            ...step,
+            id: String(index),
+            filter: { ...filter, options: { ...filter.defaults, ...step.options } },
+          };
+        });
+        const session = engine.createFilterSession(steps);
+        pictures.push((await session.process(input)).canvas.toDataURL());
+      }
+      return pictures;
+    },
+    { names: STYLES, ...STYLE_SIZE },
+  );
+  await page.close();
+  const sheet = await browser.newPage({
+    viewport: { width: 1280, height: 3 * 246 + 8 },
+    deviceScaleFactor: 1.5,
+  });
+  await sheet.setContent(`<style>
+    @font-face { font-family: Sans; src: url(${inline("src/styles/fonts/Geist-Variable.woff2", "font/woff2")}) }
+    body { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 8px; background: ${DARK}; color: #ededed; font: 15px Sans }
+    figure { margin: 0 }
+    img { display: block; width: 100% }
+    figcaption { height: 30px; padding: 0 2px; line-height: 30px }
+  </style>${tiles.map((tile, index) => `<figure><img src="${tile}"><figcaption>${["The photo", ...STYLES][index]}</figcaption></figure>`).join("")}`);
+  await sheet.evaluate(() => document.fonts.ready);
+  await sheet.setViewportSize({
+    width: 1280,
+    height: await sheet.evaluate(() => Math.ceil(document.body.getBoundingClientRect().bottom)),
+  });
+  await shoot(sheet, file);
+  await sheet.close();
+};
+
+/** Four looks that move, side by side. */
+const makeMotion = async (file) => {
+  const page = await browser.newPage();
+  await page.goto(`${home}/wasm-smoke.html`);
+  const gif = await page.evaluate(async ({ clips, width, height, count, fps, lead }) => {
+    const engine = await import("/packages/ditherer-filters/src/index.ts");
+    const { CHAIN_PRESETS } = await import("/src/components/ChainList/presets.ts");
+    const { encodeGif } = await import("/src/components/SaveAs/export/animatedGif.ts");
+    await engine.wasmReady;
+    const canvasOf = (wide, high) =>
+      Object.assign(document.createElement("canvas"), { width: wide, height: high });
+    const rows = Math.ceil(clips.length / 2);
+    const frames = Array.from({ length: count }, () =>
+      canvasOf(width * 2, height * rows).getContext("2d", { willReadFrequently: true }),
+    );
+    for (const [place, { name, media, from }] of clips.entries()) {
+      const look = CHAIN_PRESETS.find((preset) => preset.name === name);
+      const steps = look.filters.map((step, index) => {
+        const { filter } = engine.filterList.find((entry) => entry.displayName === step.name);
+        return {
+          ...step,
+          id: String(index),
+          filter: { ...filter, options: { ...filter.defaults, ...step.options } },
+        };
+      });
+      const session = engine.createFilterSession(steps);
+      const isVideo = media.startsWith("video");
+      const source = document.createElement(isVideo ? "video" : "img");
+      source.src = `/test-assets/${media}`;
+      if (isVideo) await new Promise((resolve) => (source.onloadeddata = resolve));
+      else await source.decode();
+      const wide = source.videoWidth || source.naturalWidth;
+      const high = source.videoHeight || source.naturalHeight;
+      const scale = Math.max(width / wide, height / high);
+      // Some look back in time, so they get a few frames before the first that shows.
+      for (let index = -lead; index < count; index += 1) {
+        if (isVideo) {
+          const seeked = new Promise((resolve) => (source.onseeked = resolve));
+          source.currentTime = from + (index + lead) / fps;
+          await seeked;
+        }
+        const input = canvasOf(width, height);
+        input
+          .getContext("2d")
+          .drawImage(
+            source,
+            (width - wide * scale) / 2,
+            (height - high * scale) / 2,
+            wide * scale,
+            high * scale,
+          );
+        const { canvas } = await session.process(input, {
+          frameIndex: index + lead,
+          isAnimating: true,
+        });
+        frames[index]?.drawImage(canvas, (place % 2) * width, Math.floor(place / 2) * height);
+      }
+    }
+    const parts = await encodeGif(
+      frames.map((context) => ({
+        data: context.getImageData(0, 0, width * 2, height * rows).data,
+        width: width * 2,
+        height: height * rows,
+        delay: 1000 / fps,
+      })),
+    );
+    const reader = new FileReader();
+    reader.readAsDataURL(new Blob(parts));
+    await new Promise((resolve) => (reader.onload = resolve));
+    return reader.result.split(",")[1];
+  }, MOTION);
+  await page.close();
+  write(file, Buffer.from(gif, "base64"));
+};
+
 const makeReadme = async () => {
   const at = (name) => `docs/screenshots/${name}.jpg`;
+  await makeStyles(at("styles"));
+  await makeMotion("docs/screenshots/motion.gif");
   let page = await openApp("modern-dark", "image:monarch.png");
-  await useLook(page, "Ditherpunk Blue Noise");
+  await useLook(page, "Pen and Wash");
+  await run(page, "Pin all previews");
+  // The menu stays for more changes.
+  await page.keyboard.press("Escape");
+  await settle(page);
   await finish(page, at("editor"));
 
   page = await openApp("modern-light", "image:monarch.png");
