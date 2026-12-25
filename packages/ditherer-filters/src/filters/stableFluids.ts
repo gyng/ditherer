@@ -21,8 +21,9 @@ import {
   type Program,
 } from "../gl/index";
 import { ensureFloatTex, fft2dAvailable } from "../gl/fft2d";
+import { chainSlot, createRestartCheck } from "../utils/simulation";
 
-// Stam-style stable fluids (Stam, SIGGRAPH 1999). Two RG32F state textures:
+// Stam-style stable fluids (Stam, SIGGRAPH 1999). Two state textures:
 //   density: R=density, G=unused
 //   velocity: RG=(vx, vy)
 // Per step: advect velocity by itself with viscous damping and image-gradient
@@ -36,6 +37,7 @@ import { ensureFloatTex, fft2dAvailable } from "../gl/fft2d";
 
 const SEED_FS = `#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec2 v_uv;
 out vec4 fragColor;
 
@@ -67,6 +69,7 @@ void main() {
 
 const STEP_FS = `#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec2 v_uv;
 out vec4 fragColor;
 
@@ -97,16 +100,15 @@ void main() {
   if (u_target == 0) {
     // Density: small dissipation + a touch of the source to keep the
     // "smoke trails" from vanishing.
-    float src = lum(texture(u_source, vec2(uv.x, 1.0 - uv.y)).rgb);
+    float src = lum(texture(u_source, uv).rgb);
     result = vec4(mix(advected.r, src, 0.02) * 0.997, 0.0, 0.0, 1.0);
   } else {
     // Velocity: advect + viscous damping + forcing from the image gradient.
     vec2 onePx = 1.0 / u_res;
-    vec2 suv = vec2(uv.x, 1.0 - uv.y);
-    float l = lum(texture(u_source, suv - vec2(onePx.x, 0.0)).rgb);
-    float r = lum(texture(u_source, suv + vec2(onePx.x, 0.0)).rgb);
-    float d = lum(texture(u_source, suv - vec2(0.0, onePx.y)).rgb);
-    float t = lum(texture(u_source, suv + vec2(0.0, onePx.y)).rgb);
+    float l = lum(texture(u_source, uv - vec2(onePx.x, 0.0)).rgb);
+    float r = lum(texture(u_source, uv + vec2(onePx.x, 0.0)).rgb);
+    float d = lum(texture(u_source, uv - vec2(0.0, onePx.y)).rgb);
+    float t = lum(texture(u_source, uv + vec2(0.0, onePx.y)).rgb);
     vec2 force = vec2(-(t - d), r - l) * u_forcing;
     vec2 vel = advected.rg * (1.0 - u_viscosity) + force * u_dt;
     // Clamp velocity to keep the CFL-ish condition reasonable.
@@ -121,6 +123,7 @@ void main() {
 // Mirrors fluidProjection.ts `divergence`.
 const DIV_FS = `#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec2 v_uv;
 out vec4 fragColor;
 uniform sampler2D u_vel;
@@ -143,6 +146,7 @@ void main() {
 // fluidProjection.ts `jacobiPressure`.
 const JACOBI_FS = `#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec2 v_uv;
 out vec4 fragColor;
 uniform sampler2D u_pressure;
@@ -167,6 +171,7 @@ void main() {
 // fluidProjection.ts `subtractGradient`.
 const GRAD_FS = `#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec2 v_uv;
 out vec4 fragColor;
 uniform sampler2D u_vel;
@@ -193,6 +198,7 @@ void main() {
 
 const RENDER_FS = `#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec2 v_uv;
 out vec4 fragColor;
 
@@ -207,11 +213,11 @@ uniform float u_levels;
 void main() {
   vec2 px = v_uv * u_res;
   float x = floor(px.x);
-  float y = u_res.y - 1.0 - floor(px.y);
   ivec2 P = ivec2(x, floor(px.y));
   float dens = texelFetch(u_density, P, 0).r;
   vec2 vel = texelFetch(u_vel, P, 0).rg;
-  vec3 src = texture(u_source, vec2((x + 0.5) / u_res.x, 1.0 - (y + 0.5) / u_res.y)).rgb;
+  vec4 source = texelFetch(u_source, P, 0);
+  vec3 src = source.rgb;
 
   vec3 rgb;
   if (u_mode == 0) {
@@ -229,7 +235,7 @@ void main() {
     float q = u_levels - 1.0;
     rgb = floor(rgb * q + 0.5) / q;
   }
-  fragColor = vec4(rgb, 1.0);
+  fragColor = vec4(rgb, source.a);
 }
 `;
 
@@ -353,11 +359,9 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
   return _cache;
 };
 
-let _stateW = 0,
-  _stateH = 0,
-  _seeded = false;
-let _densSlot: "A" | "B" = "A",
-  _velSlot: "A" | "B" = "A";
+const needsSeed = createRestartCheck();
+// Which texture of each pair holds the newest state, for each place in the chain.
+const _newest = new Map<number, { dens: "A" | "B"; vel: "A" | "B" }>();
 
 const stableFluids = (input: any, options: Partial<typeof defaults> = defaults) => {
   const mode = normalizeEnumOption(
@@ -395,19 +399,24 @@ const stableFluids = (input: any, options: Partial<typeof defaults> = defaults) 
       const sourceTex = ensureTexture(gl, "stableFluids:source", W, H);
       uploadSourceTexture(gl, sourceTex, input);
 
-      const densA = ensureFloatTex(gl, "stableFluids:densA", W, H);
-      const densB = ensureFloatTex(gl, "stableFluids:densB", W, H);
-      const velA = ensureFloatTex(gl, "stableFluids:velA", W, H);
-      const velB = ensureFloatTex(gl, "stableFluids:velB", W, H);
-      const divTex = ensureFloatTex(gl, "stableFluids:div", W, H);
-      const pressA = ensureFloatTex(gl, "stableFluids:pressA", W, H);
-      const pressB = ensureFloatTex(gl, "stableFluids:pressB", W, H);
+      // The advected fields are read between texels, so they need a filtered format.
+      const slot = chainSlot(options);
+      const densA = ensureFloatTex(gl, `stableFluids:densA:${slot}`, W, H, "rgba16f");
+      const densB = ensureFloatTex(gl, `stableFluids:densB:${slot}`, W, H, "rgba16f");
+      const velA = ensureFloatTex(gl, `stableFluids:velA:${slot}`, W, H, "rgba16f");
+      const velB = ensureFloatTex(gl, `stableFluids:velB:${slot}`, W, H, "rgba16f");
+      const divTex = ensureFloatTex(gl, "stableFluids:div", W, H, "rg32f");
+      const pressA = ensureFloatTex(gl, "stableFluids:pressA", W, H, "rg32f");
+      const pressB = ensureFloatTex(gl, "stableFluids:pressB", W, H, "rg32f");
       if (!densA || !densB || !velA || !velB || !divTex || !pressA || !pressB) {
         logFilterWasmStatus("Stable Fluids", false, "needs WebGL2 + EXT_color_buffer_float");
         return cloneCanvas(input, true);
       }
 
-      if (_stateW !== W || _stateH !== H || !_seeded) {
+      let newest = _newest.get(slot);
+      const readPixels = () => input.getContext("2d")?.getImageData(0, 0, W, H).data ?? null;
+      if (needsSeed(options, W, H, readPixels) || !newest) {
+        newest = { dens: "A", vel: "A" };
         drawPass(
           gl,
           densA,
@@ -438,18 +447,13 @@ const stableFluids = (input: any, options: Partial<typeof defaults> = defaults) 
           },
           vao,
         );
-        _stateW = W;
-        _stateH = H;
-        _seeded = true;
-        _densSlot = "A";
-        _velSlot = "A";
       }
 
       const iters = Math.max(1, Math.min(20, Math.round(steps)));
-      let dSrc = _densSlot === "A" ? densA : densB;
-      let dDst = _densSlot === "A" ? densB : densA;
-      let vSrc = _velSlot === "A" ? velA : velB;
-      let vDst = _velSlot === "A" ? velB : velA;
+      let dSrc = newest.dens === "A" ? densA : densB;
+      let dDst = newest.dens === "A" ? densB : densA;
+      let vSrc = newest.vel === "A" ? velA : velB;
+      let vDst = newest.vel === "A" ? velB : velA;
 
       for (let i = 0; i < iters; i++) {
         // Velocity update first so density reads the newest velocity.
@@ -577,8 +581,7 @@ const stableFluids = (input: any, options: Partial<typeof defaults> = defaults) 
         );
         [dSrc, dDst] = [dDst, dSrc];
       }
-      _densSlot = dSrc === densA ? "A" : "B";
-      _velSlot = vSrc === velA ? "A" : "B";
+      _newest.set(slot, { dens: dSrc === densA ? "A" : "B", vel: vSrc === velA ? "A" : "B" });
 
       drawPass(
         gl,

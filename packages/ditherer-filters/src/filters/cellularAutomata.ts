@@ -1,23 +1,20 @@
 import { ACTION, RANGE, ENUM, PALETTE } from "../constants/controlTypes";
 import { nearest } from "../palettes/index";
-import {
-  cloneCanvas,
-  fillBufferPixel,
-  getBufferIndex,
-  rgba,
-  paletteGetColor,
-} from "../utils/index";
+import { applyPaletteToBuffer } from "../palettes/backend";
+import { cloneCanvas, getBufferIndex } from "../utils/index";
+import { chainSlot, createRestartCheck } from "../utils/simulation";
 import { defineFilter } from "./types";
 
 const RULE = { CONWAY: "CONWAY", HIGHLIFE: "HIGHLIFE", SEEDS: "SEEDS" };
-let stateGrid: Uint8Array | null = null;
-let scratchGrid: Uint8Array | null = null;
-let stateWidth = 0;
-let stateHeight = 0;
-let stateRule = "";
-let stateThreshold = -1;
-let stateFreshInjectionEvery = -1;
-let lastFrameIndex = -Infinity;
+type State = {
+  grid: Uint8Array;
+  scratch: Uint8Array;
+  rule: string;
+  threshold: number;
+  freshInjectionEvery: number;
+};
+const states = new Map<number, State>();
+const mustRestart = createRestartCheck();
 
 export const optionTypes = {
   rule: {
@@ -70,44 +67,6 @@ export const defaults = {
   palette: { ...optionTypes.palette.default, options: { levels: 2 } },
 };
 
-const shouldResetState = (
-  width: number,
-  height: number,
-  rule: string,
-  threshold: number,
-  freshInjectionEvery: number,
-  frameIndex: number,
-) =>
-  !stateGrid ||
-  !scratchGrid ||
-  width !== stateWidth ||
-  height !== stateHeight ||
-  rule !== stateRule ||
-  threshold !== stateThreshold ||
-  freshInjectionEvery !== stateFreshInjectionEvery ||
-  frameIndex <= lastFrameIndex;
-
-const initializeState = (
-  buf: Uint8ClampedArray,
-  width: number,
-  height: number,
-  threshold: number,
-) => {
-  stateGrid = new Uint8Array(width * height);
-  scratchGrid = new Uint8Array(width * height);
-  stateWidth = width;
-  stateHeight = height;
-  stateThreshold = threshold;
-
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const i = getBufferIndex(x, y, width);
-      const lum = 0.2126 * buf[i] + 0.7152 * buf[i + 1] + 0.0722 * buf[i + 2];
-      stateGrid[y * width + x] = lum > threshold ? 1 : 0;
-    }
-  }
-};
-
 const injectSourceState = (
   buf: Uint8ClampedArray,
   width: number,
@@ -126,6 +85,51 @@ const injectSourceState = (
   }
 };
 
+// The next state for (alive << 4 | live neighbors).
+const getTransitions = (rule: string): Uint8Array => {
+  const next = new Uint8Array(32);
+  const [birth, survive] =
+    rule === RULE.HIGHLIFE
+      ? [
+          [3, 6],
+          [2, 3],
+        ]
+      : rule === RULE.SEEDS
+        ? [[2], []]
+        : [[3], [2, 3]];
+  for (const n of birth) next[n] = 1;
+  for (const n of survive) next[16 | n] = 1;
+  return next;
+};
+
+// One generation on a torus. Three columns of three cells are summed once each.
+const advance = (
+  grid: Uint8Array,
+  out: Uint8Array,
+  width: number,
+  height: number,
+  next: Uint8Array,
+) => {
+  const columns = new Uint8Array(width);
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    const above = ((y + height - 1) % height) * width;
+    const below = ((y + 1) % height) * width;
+    for (let x = 0; x < width; x += 1) {
+      columns[x] = grid[above + x] + grid[row + x] + grid[below + x];
+    }
+    let left = columns[width - 1];
+    let middle = columns[0];
+    for (let x = 0; x < width; x += 1) {
+      const right = columns[x + 1 === width ? 0 : x + 1];
+      const alive = grid[row + x];
+      out[row + x] = next[(alive << 4) | (left + middle + right - alive)];
+      left = middle;
+      middle = right;
+    }
+  }
+};
+
 const cellularAutomata = (input: any, options = defaults) => {
   const { rule, steps, threshold, freshInjectionEvery, palette } = options;
   const frameIndex = (options as { _frameIndex?: number })._frameIndex || 0;
@@ -137,70 +141,53 @@ const cellularAutomata = (input: any, options = defaults) => {
   const W = input.width,
     H = input.height;
   const buf = inputCtx.getImageData(0, 0, W, H).data;
-  if (shouldResetState(W, H, rule, threshold, freshInjectionEvery, frameIndex)) {
-    initializeState(buf, W, H, threshold);
-    stateRule = rule;
-    stateFreshInjectionEvery = freshInjectionEvery;
+  const slot = chainSlot(options);
+  let state = states.get(slot);
+  if (
+    mustRestart(options, W, H, () => buf) ||
+    !state ||
+    state.rule !== rule ||
+    state.threshold !== threshold ||
+    state.freshInjectionEvery !== freshInjectionEvery
+  ) {
+    state = {
+      grid: new Uint8Array(W * H),
+      scratch: new Uint8Array(W * H),
+      rule,
+      threshold,
+      freshInjectionEvery,
+    };
+    states.set(slot, state);
+    injectSourceState(buf, W, H, threshold, state.grid);
   } else if (freshInjectionEvery > 0 && frameIndex > 0 && frameIndex % freshInjectionEvery === 0) {
-    injectSourceState(buf, W, H, threshold, stateGrid!);
+    injectSourceState(buf, W, H, threshold, state.grid);
   }
 
-  // Birth/survival rules
-  const getBirthSurvive = () => {
-    switch (rule) {
-      case RULE.HIGHLIFE:
-        return { birth: [3, 6], survive: [2, 3] };
-      case RULE.SEEDS:
-        return { birth: [2], survive: [] as number[] };
-      default:
-        return { birth: [3], survive: [2, 3] };
-    }
-  };
-  const { birth, survive } = getBirthSurvive();
-
-  let grid = stateGrid!;
-  let next = scratchGrid!;
-
+  const next = getTransitions(rule);
   for (let step = 0; step < steps; step += 1) {
-    for (let y = 0; y < H; y++) {
-      for (let x = 0; x < W; x++) {
-        let neighbors = 0;
-        for (let dy = -1; dy <= 1; dy += 1) {
-          for (let dx = -1; dx <= 1; dx += 1) {
-            if (dx === 0 && dy === 0) continue;
-            const nx = (x + dx + W) % W;
-            const ny = (y + dy + H) % H;
-            neighbors += grid[ny * W + nx];
-          }
-        }
-        const alive = grid[y * W + x] === 1;
-        if (alive) next[y * W + x] = survive.includes(neighbors) ? 1 : 0;
-        else next[y * W + x] = birth.includes(neighbors) ? 1 : 0;
-      }
-    }
-    const swap = grid;
-    grid = next;
-    next = swap;
+    advance(state.grid, state.scratch, W, H, next);
+    [state.grid, state.scratch] = [state.scratch, state.grid];
   }
-  stateGrid = grid;
-  scratchGrid = next;
-  stateRule = rule;
-  stateFreshInjectionEvery = freshInjectionEvery;
-  lastFrameIndex = frameIndex;
+  const { grid } = state;
 
   // Render: alive cells use original color, dead cells are dark
   const outBuf = new Uint8ClampedArray(buf.length);
-  for (let y = 0; y < H; y += 1) {
-    for (let x = 0; x < W; x += 1) {
-      const i = getBufferIndex(x, y, W);
-      const alive = grid[y * W + x] === 1;
-      const r = alive ? buf[i] : 0;
-      const g = alive ? buf[i + 1] : 0;
-      const b = alive ? buf[i + 2] : 0;
-      const color = paletteGetColor(palette, rgba(r, g, b, 255), palette.options, false);
-      fillBufferPixel(outBuf, i, color[0], color[1], color[2], 255);
+  for (let p = 0, i = 0; p < grid.length; p += 1, i += 4) {
+    if (grid[p]) {
+      outBuf[i] = buf[i];
+      outBuf[i + 1] = buf[i + 1];
+      outBuf[i + 2] = buf[i + 2];
     }
+    outBuf[i + 3] = buf[i + 3];
   }
+  applyPaletteToBuffer(
+    outBuf,
+    outBuf,
+    W,
+    H,
+    palette,
+    (options as { _wasmAcceleration?: boolean })._wasmAcceleration !== false,
+  );
 
   outputCtx.putImageData(new ImageData(outBuf, W, H), 0, 0);
   return output;
