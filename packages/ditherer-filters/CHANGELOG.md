@@ -20,7 +20,8 @@ package follows semantic versioning.
 - **Color threshold** can fade out at the edge of the band, and mute the rest only in part.
 - **Anime Color Grade** has the looks cherry blossom, nineties cel and rainy day; **Anime Ink Lines**
   can take the color of what they surround; **Anime Rim Light** can light one side of a border.
-- Eight anime palettes of 16 colors.
+- Eight anime palettes of 16 colors, and 44 pixel art palettes from Lospec, among them **Sweetie 16**,
+  **PICO-8** with its hidden colors, Endesga, DawnBringer, Resurrect 64, Apollo and SLSO8.
 
 ### Removed
 
@@ -31,6 +32,7 @@ package follows semantic versioning.
 - **Watercolor bleed**: use Kuwahara and Paper Texture.
 - The named versions of Atkinson, Floyd-Steinberg, N-Candidate and Ordered, which only differed in
   their options. **Atkinson (Mac)** is now **Atkinson**. Chains saved with them still load.
+- The palette `TIC80`, which had wrong colors: use `SWEETIE_16`.
 - `renderFoliageSimplifierGL` and the version of Foliage Simplifier without WebGL.
 
 ### Changed

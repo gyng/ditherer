@@ -199,6 +199,42 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     category: "Dithering",
   },
   {
+    name: "Sweetie Sprites",
+    desc: "Soft pixels in the 16 colors of Sweetie 16",
+    filters: [
+      f("Pixelate", { scale: 0.33 }),
+      f("Ordered", { thresholdMap: "BAYER_4X4", palette: inColors(THEMES.SWEETIE_16) }),
+    ],
+    category: "Dithering",
+  },
+  {
+    name: "Endesga Quest",
+    desc: "Vivid pixels, as in an indie adventure game",
+    filters: [
+      f("Pixelate", { scale: 0.33 }),
+      f("Ordered", { thresholdMap: "BAYER_4X4", palette: inColors(THEMES.ENDESGA_32) }),
+    ],
+    category: "Dithering",
+  },
+  {
+    name: "Sunset Sea",
+    desc: "Eight colors from a dark sea to a peach sky",
+    filters: [
+      f("Pixelate", { scale: 0.33 }),
+      f("Ordered", { thresholdMap: "BAYER_4X4", palette: inColors(THEMES.SLSO8) }),
+    ],
+    category: "Dithering",
+  },
+  {
+    name: "Rose Handheld",
+    desc: "Plum, sea blue and lime on a tiny screen",
+    filters: [
+      f("Pixelate", { scale: 0.33 }),
+      f("Ordered", { thresholdMap: "BAYER_4X4", palette: inColors(THEMES.KIROKAZE_GAMEBOY) }),
+    ],
+    category: "Dithering",
+  },
+  {
     name: "Riemersma Mono",
     desc: "Black-and-white dots along a Hilbert curve, without rows",
     filters: [f("Grayscale"), f("Riemersma", { palette: BLACK_AND_WHITE })],
