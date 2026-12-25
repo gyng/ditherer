@@ -1,7 +1,7 @@
 {
   "name": "Ditherer",
   "short_name": "Ditherer",
-  "description": "Filter, paint and animate photos and videos, free in your browser. Over 300 filters, from dithering and glitch to CRT and VHS, with brushes, layers, frame-by-frame animation and visuals that follow music.",
+  "description": "Free online editor for photos and videos: over 350 filters for dithering, pixel art, glitch, CRT and print, plus brushes, layers and animation. Nothing is uploaded.",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#0c0c0c",
