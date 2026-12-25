@@ -3,6 +3,7 @@ import { defineFilter } from "./types";
 import { logFilterBackend } from "../utils/index";
 import {
   drawPass,
+  ensureFloatTexture,
   ensureTexture,
   getGLCtx,
   getQuadVAO,
@@ -81,14 +82,13 @@ export const defaults = {
   opticalBlur: optionTypes.opticalBlur.default,
 };
 
-const FS = `#version 300 es
+const RAW_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;
 uniform sampler2D u_source;
 uniform vec2 u_res;
 uniform int u_cfa;
-uniform int u_method;
 uniform float u_noise;
 uniform float u_readNoise;
 uniform float u_hotPixels;
@@ -118,13 +118,6 @@ vec3 srgbToLinear(vec3 c) {
   return mix(low, high, step(vec3(0.04045), c));
 }
 
-vec3 linearToSrgb(vec3 c) {
-  vec3 v = max(c, vec3(0.0));
-  vec3 low = v * 12.92;
-  vec3 high = 1.055 * pow(v, vec3(1.0 / 2.4)) - 0.055;
-  return mix(low, high, step(vec3(0.0031308), v));
-}
-
 int baseColor(int x, int y) {
   int cell = (y & 1) * 2 + (x & 1);
   if (u_cfa == 0) { int v[4] = int[4](0, 1, 1, 2); return v[cell]; }
@@ -144,9 +137,7 @@ vec3 sourceAt(vec2 p) {
 }
 
 float rawAt(vec2 p) {
-  // Mirrored at the borders: a clamped position would be a site of another color.
-  vec2 last = u_res - vec2(1.0);
-  vec2 q = clamp(last - abs(last - abs(floor(p))), vec2(0.0), last);
+  vec2 q = floor(p);
   vec3 c = sourceAt(q);
   int channel = baseColor(int(q.x), int(q.y));
   float raw = channel == 0 ? c.r : channel == 1 ? c.g : c.b;
@@ -158,6 +149,50 @@ float rawAt(vec2 p) {
   if (defect < u_hotPixels * 0.65) raw = 1.0;
   else if (defect < u_hotPixels) raw = 0.0;
   return clamp(raw, 0.0, 1.0);
+}
+
+void main() {
+  vec2 pixel = vec2(floor(v_uv.x * u_res.x), u_res.y - 1.0 - floor(v_uv.y * u_res.y));
+  fragColor = vec4(rawAt(pixel), 0.0, 0.0, 1.0);
+}
+`;
+
+// Rebuilds the colors from the mosaic that RAW_FS leaves in u_raw.
+const DEMOSAIC_FS = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 fragColor;
+uniform sampler2D u_source;
+uniform sampler2D u_raw;
+uniform vec2 u_res;
+uniform int u_cfa;
+uniform int u_method;
+
+vec2 uvAt(vec2 p) {
+  vec2 q = clamp(floor(p) + 0.5, vec2(0.5), u_res - vec2(0.5));
+  return vec2(q.x / u_res.x, 1.0 - q.y / u_res.y);
+}
+
+vec3 linearToSrgb(vec3 c) {
+  vec3 v = max(c, vec3(0.0));
+  vec3 low = v * 12.92;
+  vec3 high = 1.055 * pow(v, vec3(1.0 / 2.4)) - 0.055;
+  return mix(low, high, step(vec3(0.0031308), v));
+}
+
+int baseColor(int x, int y) {
+  int cell = (y & 1) * 2 + (x & 1);
+  if (u_cfa == 0) { int v[4] = int[4](0, 1, 1, 2); return v[cell]; }
+  if (u_cfa == 1) { int v[4] = int[4](2, 1, 1, 0); return v[cell]; }
+  if (u_cfa == 2) { int v[4] = int[4](1, 0, 2, 1); return v[cell]; }
+  int v[4] = int[4](1, 2, 0, 1); return v[cell];
+}
+
+float rawAt(vec2 p) {
+  // Mirrored at the borders: a clamped position would be a site of another color.
+  vec2 last = u_res - vec2(1.0);
+  vec2 q = clamp(last - abs(last - abs(floor(p))), vec2(0.0), last);
+  return texelFetch(u_raw, ivec2(q.x, last.y - q.y), 0).r;
 }
 
 float nearestChannel(vec2 p, int target) {
@@ -253,14 +288,21 @@ void main() {
 }
 `;
 
-let _prog: Program | null = null;
-const getProg = (gl: WebGL2RenderingContext): Program => {
-  if (_prog) return _prog;
-  _prog = linkProgram(gl, FS, [
+type Programs = { raw: Program; demosaic: Program };
+let _programs: Programs | null = null;
+const getPrograms = (gl: WebGL2RenderingContext): Programs => {
+  if (_programs) return _programs;
+  const demosaic = linkProgram(gl, DEMOSAIC_FS, [
     "u_source",
+    "u_raw",
     "u_res",
     "u_cfa",
     "u_method",
+  ] as const);
+  const raw = linkProgram(gl, RAW_FS, [
+    "u_source",
+    "u_res",
+    "u_cfa",
     "u_noise",
     "u_readNoise",
     "u_hotPixels",
@@ -268,7 +310,8 @@ const getProg = (gl: WebGL2RenderingContext): Program => {
     "u_opticalBlur",
     "u_frameSeed",
   ] as const);
-  return _prog;
+  _programs = { raw, demosaic };
+  return _programs;
 };
 
 const cfaId: Record<string, number> = { RGGB: 0, BGGR: 1, GRBG: 2, GBRG: 3 };
@@ -283,31 +326,51 @@ const bayerSensor = (input: any, options: BayerSensorOptions = defaults) => {
   const ctx = getGLCtx();
   if (!ctx) return glUnavailableStub(W, H);
   const { gl, canvas } = ctx;
-  const prog = getProg(gl);
+  const { raw, demosaic } = getPrograms(gl);
   const vao = getQuadVAO(gl);
   resizeGLCanvas(canvas, W, H);
   const sourceTex = ensureTexture(gl, "bayerSensor:source", W, H);
   uploadSourceTexture(gl, sourceTex, input);
+  const rawTex =
+    ensureFloatTexture(gl, "bayerSensor:raw", W, H) ?? ensureTexture(gl, "bayerSensor:raw8", W, H);
+  drawPass(
+    gl,
+    rawTex,
+    W,
+    H,
+    raw,
+    () => {
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
+      gl.uniform1i(raw.uniforms.u_source, 0);
+      gl.uniform2f(raw.uniforms.u_res, W, H);
+      gl.uniform1i(raw.uniforms.u_cfa, cfaId[resolved.cfa] ?? 0);
+      gl.uniform1f(raw.uniforms.u_noise, resolved.sensorNoise);
+      gl.uniform1f(raw.uniforms.u_readNoise, resolved.readNoise);
+      gl.uniform1f(raw.uniforms.u_hotPixels, resolved.hotPixels);
+      gl.uniform1f(raw.uniforms.u_colorBleed, resolved.colorBleed);
+      gl.uniform1f(raw.uniforms.u_opticalBlur, resolved.opticalBlur);
+      // Wrapped, as a large seed leaves the hash no precision and the noise stands still.
+      gl.uniform1f(raw.uniforms.u_frameSeed, Number(resolved._frameIndex ?? 0) % 256);
+    },
+    vao,
+  );
   drawPass(
     gl,
     null,
     W,
     H,
-    prog,
+    demosaic,
     () => {
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
-      gl.uniform1i(prog.uniforms.u_source, 0);
-      gl.uniform2f(prog.uniforms.u_res, W, H);
-      gl.uniform1i(prog.uniforms.u_cfa, cfaId[resolved.cfa] ?? 0);
-      gl.uniform1i(prog.uniforms.u_method, methodId[resolved.method] ?? 2);
-      gl.uniform1f(prog.uniforms.u_noise, resolved.sensorNoise);
-      gl.uniform1f(prog.uniforms.u_readNoise, resolved.readNoise);
-      gl.uniform1f(prog.uniforms.u_hotPixels, resolved.hotPixels);
-      gl.uniform1f(prog.uniforms.u_colorBleed, resolved.colorBleed);
-      gl.uniform1f(prog.uniforms.u_opticalBlur, resolved.opticalBlur);
-      // Wrapped, as a large seed leaves the hash no precision and the noise stands still.
-      gl.uniform1f(prog.uniforms.u_frameSeed, Number(resolved._frameIndex ?? 0) % 256);
+      gl.uniform1i(demosaic.uniforms.u_source, 0);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, rawTex.tex);
+      gl.uniform1i(demosaic.uniforms.u_raw, 1);
+      gl.uniform2f(demosaic.uniforms.u_res, W, H);
+      gl.uniform1i(demosaic.uniforms.u_cfa, cfaId[resolved.cfa] ?? 0);
+      gl.uniform1i(demosaic.uniforms.u_method, methodId[resolved.method] ?? 2);
     },
     vao,
   );
