@@ -12,8 +12,7 @@ import {
 } from "../gl/index";
 
 // Per-pixel source-coordinate remap: horizontal/vertical/both flip or
-// kaleidoscope slice fold. Nearest-neighbour sampling matches JS round(cx +
-// cos(angle)*dist). Optional nearest-palette quantisation.
+// kaleidoscope slice fold. Optional nearest-palette quantisation.
 const MIRROR_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
@@ -45,8 +44,8 @@ void main() {
     // Fold into first slice, then reflect upper half.
     angle = mod(mod(angle, sliceAngle) + sliceAngle, sliceAngle);
     if (angle > sliceAngle * 0.5) angle = sliceAngle - angle;
-    sx = floor(u_cx + cos(angle) * dist + 0.5);
-    sy = floor(u_cy + sin(angle) * dist + 0.5);
+    sx = u_cx + cos(angle) * dist;
+    sy = u_cy + sin(angle) * dist;
   } else {
     if ((u_mode == 0 || u_mode == 2) && x > u_cx) sx = floor(2.0 * u_cx - x + 0.5);
     if ((u_mode == 1 || u_mode == 2) && y > u_cy) sy = floor(2.0 * u_cy - y + 0.5);
@@ -113,8 +112,8 @@ export const renderMirrorGL = (
   const cache = initCache(gl);
   const vao = getQuadVAO(gl);
 
-  const cx = width * (0.5 + offsetX * 0.5);
-  const cy = height * (0.5 + offsetY * 0.5);
+  const cx = width * (0.5 + offsetX * 0.5) - 0.5;
+  const cy = height * (0.5 + offsetY * 0.5) - 0.5;
 
   resizeGLCanvas(canvas, width, height);
   const sourceTex = ensureTexture(gl, "mirror:source", width, height);
@@ -129,6 +128,8 @@ export const renderMirrorGL = (
     () => {
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.uniform1i(cache.prog.uniforms.u_source, 0);
       gl.uniform2f(cache.prog.uniforms.u_res, width, height);
       gl.uniform1i(cache.prog.uniforms.u_mode, modeId);
