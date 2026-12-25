@@ -52,6 +52,9 @@ type SourceMediaInputs = {
   restoreAtStart: () => Promise<boolean>;
   /** Another drawing begins. */
   startAnother: () => void;
+  /** Whether a file becomes another picture of the open project. */
+  joins: () => boolean;
+  addPictures: (files: File[], keepsScale?: boolean) => Promise<{ added: number }>;
   openingRef: RefObject<Opening>;
   inputFilename: string | null;
   setInputFilename: Dispatch<SetStateAction<string | null>>;
@@ -81,6 +84,8 @@ export const useSourceMedia = ({
   notePicture,
   restoreAtStart,
   startAnother,
+  joins,
+  addPictures,
   openingRef,
   inputFilename,
   setInputFilename,
@@ -210,8 +215,15 @@ export const useSourceMedia = ({
   );
 
   const loadUserFile = useCallback(
-    (file?: File | null) => {
+    async (file?: File | null) => {
       if (!file) return;
+      if (joins()) {
+        const { turn } = openingRef.current;
+        // Kept first, so that it is not lost if another is chosen before it is there.
+        const { added } = await addPictures([file], preserveInputWidthOnNewMedia);
+        // One without room there still opens, and one that is broken says so.
+        if (added > 0 || openingRef.current.turn !== turn) return;
+      }
       const label = file.type.startsWith("video/") ? "LOADING VIDEO" : "LOADING IMAGE";
       pendingLoadedMediaFilterRef.current = true;
       currentInputIsRandomTestVideoRef.current = false;
@@ -233,6 +245,9 @@ export const useSourceMedia = ({
       actions,
       latestRef,
       startAnother,
+      joins,
+      addPictures,
+      openingRef,
       preserveInputWidthOnNewMedia,
       state.videoPlaybackRate,
       state.videoVolume,
@@ -287,15 +302,21 @@ export const useSourceMedia = ({
       currentInputIsRandomTestVideoRef.current = false;
       const { videoVolume, videoPlaybackRate } = latestRef.current.state;
       let isOpen = false;
-      await withInputLoading("LOADING DRAWING", async () => {
-        await actions.loadMediaAsync(file, videoVolume, videoPlaybackRate, { hold: true });
-        setInputFilename(file.name);
-        // A link names the picture that is open, and not the one from before.
-        const shared = parseSharedTestMedia(new URL(href).search);
-        if (shared) syncSharedTestMediaUrl(shared.kind, testAssetUrl(shared.kind, shared.file));
-        else syncSharedTestMediaUrl(null);
-        isOpen = true;
-      });
+      // Whoever brings the drawing back has taken the turn for it.
+      await withInputLoading(
+        "LOADING DRAWING",
+        async () => {
+          await actions.loadMediaAsync(file, videoVolume, videoPlaybackRate, { hold: true });
+          setInputFilename(file.name);
+          // A link names the picture that is open, and not the one from before.
+          const shared = parseSharedTestMedia(new URL(href).search);
+          if (shared) syncSharedTestMediaUrl(shared.kind, testAssetUrl(shared.kind, shared.file));
+          else syncSharedTestMediaUrl(null);
+          isOpen = true;
+        },
+        undefined,
+        false,
+      );
       // Or the drawing would be put on the picture from before.
       if (!isOpen) throw new Error("The picture under the drawing did not open");
     },

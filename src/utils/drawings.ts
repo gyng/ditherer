@@ -18,6 +18,8 @@ export type Drawing = {
   order?: number;
   /** Only a frame of a video, which was too large to keep. */
   isFrame?: boolean;
+  /** Added with others, and not looked at yet. Its thumbnail has no filters. */
+  isNew?: boolean;
   /** The address then. Another one opens something else, which comes first. */
   href: string;
   /** Layers, filters and settings, as an undo step has them. */
@@ -191,7 +193,17 @@ export const orderPictures = (ids: string[]) =>
 export const takeOut = (id: string) =>
   changeAll(
     (drawing) => drawing.id === id,
-    ({ title: _title, set: _set, order: _order, file: _file, ...rest }) => rest,
+    // As of now, or the next that is kept would push it out.
+    ({ title: _title, set: _set, order: _order, file: _file, ...rest }) => ({
+      ...rest,
+      saved: Date.now(),
+    }),
+  );
+/** Another tab need not know, so when it was saved stays the same. */
+export const noteThumbnail = (id: string, thumbnail: Blob) =>
+  changeAll(
+    (drawing) => drawing.id === id,
+    ({ isNew: _isNew, ...rest }) => ({ ...rest, thumbnail }),
   );
 
 /** The one that goes with a file as it is now, or null. */

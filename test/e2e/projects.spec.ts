@@ -2,6 +2,7 @@ import { expect, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { strToU8, unzipSync, zipSync } from "fflate";
 import {
+  choose,
   exitFullscreen,
   expectAccessible,
   expectNoSidewaysScroll,
@@ -27,6 +28,14 @@ const save = async (page: Page, name: string) => {
   await projects(page).getByRole("textbox", { name: "Name of the project" }).fill(name);
   await projects(page).getByRole("button", { name: "Save", exact: true }).click();
   await expect(projects(page).getByRole("status")).toHaveText(`Saved “${name}”.`);
+};
+
+const openKept = async (page: Page, name: string) => {
+  await runCommand(page, "Projects");
+  await projects(page)
+    .getByRole("button", { name: new RegExp(`^Open ${name},`) })
+    .click();
+  await expect(projects(page)).toHaveCount(0);
 };
 
 test("a project keeps its name, saves by itself, and opens again after something else", async ({
@@ -304,20 +313,113 @@ test("a project holds several pictures, each with its own filters and drawing", 
   await expectNoSidewaysScroll(page, "a project on a phone");
 });
 
-test("a slideshow leaves the open project as it was kept", async ({ page }) => {
+for (const [media, show] of [
+  ["image:pepper.png", null],
+  ["video:akiyo.mp4", "Random videos"],
+] as const)
+  test(`a slideshow of ${show ?? "one picture"} leaves the open project as it was kept`, async ({
+    page,
+  }) => {
+    const name = media.split(":")[1];
+    await openApp(page, media);
+    await loadLook(page, "Amber Terminal");
+    await save(page, "Night");
+    await page.keyboard.press("Escape");
+    await runCommand(page, "Slideshow");
+    const dialog = page.getByRole("dialog", { name: "Slideshow" });
+    await dialog.getByRole("textbox", { name: "New look every" }).fill("0.25");
+    if (show) await choose(dialog, "Show", show);
+    await dialog.getByRole("button", { name: "Start" }).click();
+    await expectResultFullscreen(page);
+    await expect.poll(() => stepNames(page)).not.toEqual(AMBER);
+    await exitFullscreen(page);
+    await expect(source(page)).toHaveText(name);
+    await expect(pictures(page)).toHaveText([name]);
+    // Going away saves whatever counts as a change.
+    await runCommand(page, "Close project");
+    await openKept(page, "Night");
+    await expectSteps(page, AMBER);
+  });
+
+type Kept = { id: string; name: string; saved: number; title?: string; source: Blob };
+/** The records of the browser, without what is large. */
+const records = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<{ name: string; saved: number; size: number; isLoose: boolean }[]>((resolve) => {
+        const request = indexedDB.open("ditherer");
+        request.onsuccess = () => {
+          const all = request.result.transaction("drawings").objectStore("drawings").getAll();
+          all.onsuccess = () => {
+            request.result.close();
+            resolve(
+              (all.result as Kept[]).map(({ name, saved, title, source }) => ({
+                name,
+                saved,
+                size: source.size,
+                isLoose: title === undefined,
+              })),
+            );
+          };
+        };
+      }),
+  );
+
+test("looking through a project changes nothing in it", async ({ page }) => {
   await openApp(page);
-  await loadLook(page, "Amber Terminal");
   await save(page, "Night");
   await page.keyboard.press("Escape");
-  await runCommand(page, "Slideshow");
-  const dialog = page.getByRole("dialog", { name: "Slideshow" });
-  await dialog.getByRole("textbox", { name: "New look every" }).fill("0.25");
-  await dialog.getByRole("button", { name: "Start" }).click();
-  await expectResultFullscreen(page);
-  await expect.poll(() => stepNames(page)).not.toEqual(AMBER);
-  await exitFullscreen(page);
+  await page
+    .getByLabel("Pictures for the project")
+    .setInputFiles(["public/test-assets/image/airplane.png", "public/test-assets/image/lenna.png"]);
+  await expect(source(page)).toHaveText("airplane.png");
+  const before = await records(page);
+  for (const name of ["lenna.png", "pepper.png", "airplane.png"]) {
+    await pictures(page).filter({ hasText: name }).click();
+    await expect(source(page)).toHaveText(name);
+    // Its thumbnail comes from the result, so by then it was looked at.
+    await expect(page.getByRole("button", { name: "Export", exact: true })).toBeEnabled();
+  }
+  await runCommand(page, "Close project");
+  await expect(pictures(page)).toHaveCount(0);
+  expect(await records(page)).toEqual(before);
+});
+
+test("a picture that is taken out stays, however many drawings there are", async ({ page }) => {
+  await openApp(page);
+  await save(page, "Night");
+  await page.keyboard.press("Escape");
+  await page
+    .getByLabel("Pictures for the project")
+    .setInputFiles("public/test-assets/image/lenna.png");
+  await expect(source(page)).toHaveText("lenna.png");
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        const request = indexedDB.open("ditherer");
+        request.onsuccess = () => {
+          const transaction = request.result.transaction("drawings", "readwrite");
+          const drawings = transaction.objectStore("drawings");
+          const all = drawings.getAll();
+          all.onsuccess = () => {
+            const one = { ...all.result[0], title: undefined, set: undefined };
+            for (let index = 0; index < 12; index += 1)
+              drawings.put({ ...one, id: `old-${index}`, name: "old", saved: Date.now() + index });
+          };
+          transaction.oncomplete = () => {
+            request.result.close();
+            resolve();
+          };
+        };
+      }),
+  );
+  await pictures(page).filter({ hasText: "lenna.png" }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Take out of project" }).click();
   await expect(pictures(page)).toHaveText(["pepper.png"]);
-  await page.reload();
-  await expect(source(page)).toHaveText("pepper.png");
-  await expectSteps(page, AMBER);
+  // Something that is saved, which lets go of the oldest.
+  await page.getByRole("button", { name: "Remove Floyd-Steinberg" }).click();
+  await expect.poll(async () => (await records(page)).length).toBe(1 + 12);
+  expect((await records(page)).filter(({ name }) => name === "lenna.png")).toMatchObject([
+    { isLoose: true },
+  ]);
 });

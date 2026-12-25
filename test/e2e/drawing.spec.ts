@@ -589,11 +589,11 @@ test("a brush is kept, smudges, and is there after a reload", async ({ page }) =
   await page.keyboard.press("b");
   await page.getByRole("button", { name: "Brush settings" }).click();
   const shapes = page.getByRole("group", { name: "Brush shape" });
-  await setSlider(page.getByRole("slider", { name: "Brush size" }), 20, 0.2);
+  await setSlider(page.getByRole("slider", { name: "Brush size" }), 8, 0.2);
   await shapes.getByRole("button", { name: "Smudge" }).click();
   await page.getByRole("button", { name: "Save to my brushes" }).click();
   const mine = page.getByRole("group", { name: "My brushes" }).getByRole("button");
-  await expect(mine).toHaveText(["Smudge 20"]);
+  await expect(mine).toHaveText(["Smudge 8"]);
   await shapes.getByRole("button", { name: "Round" }).click();
   await page.keyboard.press("Escape");
   await draw(page, [0.3, 0.2], [0.3, 0.8]);

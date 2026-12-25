@@ -293,7 +293,7 @@ const App = () => {
             );
           },
           save: async (name) => (await autosaveRef.current.saveProject(name)) !== "failed",
-          open: (id) => autosaveRef.current.open(id),
+          open: async (id) => (await autosaveRef.current.open(id)) === true,
           close: () => autosaveRef.current.closeProject(),
         },
         holdQuality,
@@ -473,6 +473,8 @@ const App = () => {
     forgetLayers,
     restoreAtStart: autosave.restoreAtStart,
     startAnother: autosave.startAnother,
+    joins: autosave.joins,
+    addPictures: autosave.addPictures,
     openingRef,
     inputFilename: filename,
     setInputFilename: setFilename,

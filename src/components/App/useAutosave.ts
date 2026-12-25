@@ -9,6 +9,7 @@ import {
   keepDrawing,
   linkProject,
   listDrawings,
+  noteThumbnail,
   noteUnsaved,
   orderPictures,
   picturesOf,
@@ -88,13 +89,15 @@ type AutosaveInputs = {
   openingRef: RefObject<Opening>;
 };
 
+const isSameProject = (one: string, other: string) =>
+  one === other || JSON.stringify(JSON.parse(one)) === JSON.stringify(JSON.parse(other));
 /** Whether two of them would open as the same. */
 const isSamePicture = (one: Drawing, other: Drawing) =>
   one.scale === other.scale &&
   one.outputScale === other.outputScale &&
   one.source.size === other.source.size &&
   Object.keys(one.images).length === Object.keys(other.images).length &&
-  JSON.stringify(JSON.parse(one.project)) === JSON.stringify(JSON.parse(other.project));
+  isSameProject(one.project, other.project);
 const isSameWork = (some: Drawing[], others: Drawing[]) =>
   some.length === others.length && some.every((one, index) => isSamePicture(one, others[index]));
 
@@ -150,7 +153,18 @@ export const useAutosave = ({
   }, []);
   /** When what this tab knows of the drawing was saved. */
   const knownRef = useRef<number | null>(null);
-  const restoringRef = useRef(false);
+  /** How many are being brought back, as a second can be chosen before the first is there. */
+  const restoringRef = useRef(0);
+  /** How many are putting files into the project, which open only after that. */
+  const addingRef = useRef(0);
+  /** Counts what is asked for, as the last of several has to win. */
+  const wantRef = useRef(0);
+  /** What was brought back, until something is changed. Only looking at it saves nothing. */
+  const cleanRef = useRef<Drawing | null>(null);
+  /** What a slideshow left on the screen, which is no work on the drawing. */
+  const lookRef = useRef<Pick<FilterState, "chain" | "layers"> | null>(null);
+  /** Another picture begins, and until it is there the one before is still shown. */
+  const leftRef = useRef(false);
   const latestRef = useRef({ state, filename });
   latestRef.current = { state, filename };
   /** The result that was shown as this picture came, which is of the one before. */
@@ -159,11 +173,18 @@ export const useAutosave = ({
     result: null,
   });
   const shownPicture = state.video ?? state.inputImage;
-  if (lastResultRef.current.picture !== shownPicture)
-    lastResultRef.current = { picture: shownPicture, result: state.outputImage };
-  const isDrawn = state.outputImage !== lastResultRef.current.result;
   /** What the last file was made from, as making one again takes long. */
   const sourceRef = useRef<{ from: unknown; blob: Promise<Blob | null> } | null>(null);
+  /** The file that is being brought back, which the next picture is made from. */
+  const comingRef = useRef<Blob | null>(null);
+  if (lastResultRef.current.picture !== shownPicture) {
+    lastResultRef.current = { picture: shownPicture, result: state.outputImage };
+    leftRef.current = false;
+    if (comingRef.current)
+      sourceRef.current = { from: shownPicture, blob: Promise.resolve(comingRef.current) };
+    comingRef.current = null;
+  }
+  const isDrawn = state.outputImage !== lastResultRef.current.result;
   /** Counts the changes, and how many of them are saved. */
   const changesRef = useRef(0);
   const savedRef = useRef(0);
@@ -230,7 +251,8 @@ export const useAutosave = ({
   );
 
   const save = useCallback(() => {
-    const isOff = restoringRef.current || pausedRef.current;
+    const isBetween = leftRef.current && openingRef.current.busy > 0;
+    const isOff = restoringRef.current > 0 || pausedRef.current || isBetween;
     const at = isOff ? null : snapshot();
     const changes = changesRef.current;
     const run = async () => {
@@ -258,7 +280,7 @@ export const useAutosave = ({
       },
     );
     return savingRef.current;
-  }, [collect, snapshot, pausedRef, isPending, link, refreshPictures]);
+  }, [collect, snapshot, pausedRef, openingRef, isPending, link, refreshPictures]);
 
   const { layers, layersDraft, chain, scale, outputScale, inputImage, video } = state;
   // A playing video has a new picture with each frame.
@@ -269,7 +291,32 @@ export const useAutosave = ({
   // Also once the last layer is removed, or it would come back with a reload.
   const isWorth = isDrawing || title !== null || (hadLayersRef.current && idRef.current !== null);
   useEffect(() => {
+    if (pausedRef.current) lookRef.current = { chain, layers };
     if (!isWorth || layersDraft || restoringRef.current || pausedRef.current) return;
+    if (lookRef.current?.chain === chain && lookRef.current.layers === layers) return;
+    lookRef.current = null;
+    const clean = cleanRef.current;
+    if (
+      clean &&
+      clean.scale === scale &&
+      clean.outputScale === outputScale &&
+      isSameProject(
+        clean.project,
+        actionsRef.current.exportState(latestRef.current.state, { forUndo: true }),
+      )
+    ) {
+      const output = outputCanvasRef.current;
+      // Now that it is seen with its filters for the first time.
+      if (clean.isNew && isDrawn && output?.width) {
+        cleanRef.current = { ...clean, isNew: false };
+        void toBlob(copyOf(output, THUMB), "image/webp", 0.8)
+          .then((thumbnail) => thumbnail && noteThumbnail(clean.id, thumbnail))
+          .then(refreshPictures)
+          .catch(() => {});
+      }
+      return;
+    }
+    cleanRef.current = null;
     changesRef.current += 1;
     // Until it is kept once there is nothing that a quick reload could add to.
     const saveSoon = () => {
@@ -297,6 +344,9 @@ export const useAutosave = ({
     save,
     pausedRef,
     openingRef,
+    actionsRef,
+    outputCanvasRef,
+    refreshPictures,
   ]);
   useEffect(() => {
     // The last chance on a phone, where a page is not told that it closes.
@@ -319,8 +369,9 @@ export const useAutosave = ({
   }, [save, actionsRef, pausedRef, isPending]);
 
   const restore = useCallback(
-    async (drawing: Drawing, turn: number) => {
-      restoringRef.current = true;
+    async (drawing: Drawing, turn: number, isAsKept = true) => {
+      const isWanted = () => openingRef.current.turn === turn;
+      restoringRef.current += 1;
       const set = drawing.title === undefined ? null : setOf(drawing);
       if (set === null || set !== setRef.current) sessionRef.current += 1;
       setOffer(null);
@@ -331,11 +382,24 @@ export const useAutosave = ({
           Object.entries(drawing.images).map(([id, blob]) => keepLayerImage(id, blob)),
         );
         // Something else was chosen meanwhile.
-        if (openingRef.current.turn !== turn) return;
-        await openFile(
-          new File([drawing.source], drawing.name, { type: drawing.source.type }),
-          drawing.href,
-        );
+        if (!isWanted()) return;
+        comingRef.current = drawing.source;
+        try {
+          await openFile(
+            new File([drawing.source], drawing.name, { type: drawing.source.type }),
+            drawing.href,
+          );
+        } catch (error) {
+          if (!isWanted()) return;
+          comingRef.current = null;
+          throw error;
+        }
+        if (!isWanted()) return;
+        // What was not saved by now is of the one before.
+        savedRef.current = changesRef.current;
+        leftRef.current = false;
+        lookRef.current = null;
+        cleanRef.current = isAsKept ? drawing : null;
         idRef.current = drawing.id;
         knownRef.current = drawing.saved;
         setRef.current = set;
@@ -350,7 +414,7 @@ export const useAutosave = ({
         forgetHistory();
         actions.importState(drawing.project);
       } finally {
-        restoringRef.current = false;
+        restoringRef.current -= 1;
       }
     },
     [actionsRef, forgetHistory, openFile, nameProject, link, openingRef, refreshPictures],
@@ -363,7 +427,8 @@ export const useAutosave = ({
     const drawing = id ? await readDrawing(id) : null;
     // Settings that are in the address may have changed since.
     if (drawing && (drawing.href === START_HREF || isReload())) {
-      await restore(withUnsaved(drawing), turn);
+      const now = withUnsaved(drawing);
+      await restore(now, turn, now === drawing);
       return true;
     }
     // This is another page now, and reloading it must not bring the drawing over it.
@@ -405,6 +470,9 @@ export const useAutosave = ({
     if (slideshowRunsRef.current) return;
     const joins = setRef.current !== null;
     letGo(joins);
+    leftRef.current = true;
+    cleanRef.current = null;
+    comingRef.current = null;
     if (!joins) return;
     // It starts with the same filters, and nothing drawn on it.
     forgetLayers();
@@ -417,10 +485,13 @@ export const useAutosave = ({
     await savingRef.current;
   }, [letGo, openingRef]);
 
+  /** Null if something else was chosen before it was there, and false if it cannot open. */
   const open = useCallback(
-    async (id: string) => {
+    async (id: string): Promise<boolean | null> => {
       const opening = openingRef.current;
       const before = opening.turn;
+      wantRef.current += 1;
+      const want = wantRef.current;
       // It may be the one that is open.
       if (isPending()) await save();
       else await savingRef.current;
@@ -432,10 +503,10 @@ export const useAutosave = ({
         return false;
       }
       // Something else was chosen meanwhile.
-      if (opening.turn !== before) return true;
+      if (opening.turn !== before || wantRef.current !== want) return null;
       opening.turn += 1;
       await restore(drawing, opening.turn);
-      return true;
+      return idRef.current === id ? true : null;
     },
     [restore, save, isPending, openingRef],
   );
@@ -529,6 +600,9 @@ export const useAutosave = ({
     async (file: File, handle: FileSystemFileHandle | null = null, asSaved = false) => {
       const opening = openingRef.current;
       const before = opening.turn;
+      wantRef.current += 1;
+      const want = wantRef.current;
+      const isWanted = () => opening.turn === before && wantRef.current === want;
       const { drawings, open: first } = await readProjectFile(file);
       // Before anything that is open is let go of.
       for (const drawing of drawings) {
@@ -541,11 +615,11 @@ export const useAutosave = ({
         });
         Object.assign(drawing, fitScales(size, drawing));
       }
-      if (opening.turn !== before) return;
+      if (!isWanted()) return;
       // This browser has the project of that file, maybe with changes since it was saved there.
       const known = handle && !asSaved ? await drawingOfFile(handle, file.lastModified) : null;
       const kept = known ? await readProject(setOf(known)) : [];
-      if (opening.turn !== before) return;
+      if (!isWanted()) return;
       // It keeps only a frame of a video that is too long for it.
       const hasAll =
         kept.length > 0 &&
@@ -553,7 +627,9 @@ export const useAutosave = ({
           (one) =>
             !one.isFrame || !drawings.some((other) => other.name === one.name && !other.isFrame),
         );
-      if (known && hasAll && (await open(known.id))) {
+      const opened = known && hasAll ? await open(known.id) : false;
+      if (opened === null) return;
+      if (known && opened) {
         // Read again, as opening it saves what was changed last.
         const now = await readProject(setOf(known));
         if (idRef.current === known.id && !isSameWork(now, drawings))
@@ -561,6 +637,7 @@ export const useAutosave = ({
         return;
       }
       if (opening.turn !== before) return;
+      wantRef.current = want;
       if (handle)
         for (const drawing of drawings) drawing.file = { handle, modified: file.lastModified };
       let isKept = true;
@@ -573,7 +650,7 @@ export const useAutosave = ({
           throw new Error("This browser has no room to keep the pictures of that project");
         isKept = false;
       }
-      if (opening.turn !== before) return;
+      if (!isWanted()) return;
       opening.turn += 1;
       const { turn } = opening;
       letGo(false);
@@ -605,9 +682,13 @@ export const useAutosave = ({
   );
 
   /** Adds files to the open project, and opens the first of them. */
-  const addPictures = useCallback(
-    async (files: File[]) => {
+  const add = useCallback(
+    async (files: File[], keepsScale = false) => {
       const set = setRef.current;
+      const opening = openingRef.current;
+      const before = opening.turn;
+      wantRef.current += 1;
+      const want = wantRef.current;
       const { state: now } = latestRef.current;
       if (set === null) return { added: 0, failed: files.length };
       if (isPending()) await save();
@@ -640,7 +721,8 @@ export const useAutosave = ({
               ...(fileRef.current ? { file: fileRef.current } : {}),
               href: `${window.location.origin}${window.location.pathname}`,
               project,
-              scale: getAutoScale(width, height),
+              scale: keepsScale ? now.scale : getAutoScale(width, height),
+              isNew: true,
               outputScale: now.outputScale,
               source: file,
               images: {},
@@ -660,11 +742,24 @@ export const useAutosave = ({
       }
       if (setRef.current === set) {
         await refreshPictures();
-        if (added.length > 0) await open(added[0]);
+        // Something else may have been chosen meanwhile. Then they are only added.
+        if (added.length > 0 && opening.turn === before && wantRef.current === want)
+          await open(added[0]);
       }
       return { added: added.length, failed };
     },
-    [actionsRef, isPending, open, refreshPictures, save],
+    [actionsRef, isPending, open, openingRef, refreshPictures, save],
+  );
+  const addPictures = useCallback(
+    async (files: File[], keepsScale = false) => {
+      addingRef.current += 1;
+      try {
+        return await add(files, keepsScale);
+      } finally {
+        addingRef.current -= 1;
+      }
+    },
+    [add],
   );
   /** Puts it one place earlier or later. */
   const movePicture = useCallback(
@@ -724,6 +819,13 @@ export const useAutosave = ({
     /** Those of the open project, in their order. */
     pictures,
     openId,
+    /** At once, and not as of the last render. */
+    isShown: useCallback((id: string) => idRef.current === id, []),
+    /** Whether what is opened now becomes a picture of a project. */
+    joins: useCallback(
+      () => setRef.current !== null && !slideshowRunsRef.current,
+      [slideshowRunsRef],
+    ),
     addPictures,
     movePicture,
     removePicture,
@@ -738,7 +840,11 @@ export const useAutosave = ({
     isPaused: useCallback(() => slideshowRunsRef.current, [slideshowRunsRef]),
     /** Until then what is on the screen and what it is called may not go together. */
     isOpening: useCallback(
-      () => restoringRef.current || pausedRef.current || openingRef.current.busy > 0,
+      () =>
+        restoringRef.current > 0 ||
+        pausedRef.current ||
+        addingRef.current > 0 ||
+        openingRef.current.busy > 0,
       [openingRef, pausedRef],
     ),
     olderFile,

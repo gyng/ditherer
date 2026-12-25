@@ -13,6 +13,8 @@ const nameFor = (file: string, taken: Set<string>) => {
   return name;
 };
 
+const GONE = "Something else was opened, so nothing was exported";
+
 /** Saves every picture of the open project with its own filters, by opening one after another. */
 export const useProjectExport = (app: ShellApp, say: (message: string) => void) => {
   const { drawings } = app.media;
@@ -31,12 +33,15 @@ export const useProjectExport = (app: ShellApp, say: (message: string) => void) 
     try {
       for (const [index, { id, name }] of pictures.entries()) {
         if (stopRef.current || isGone()) break;
-        const blob = await app.exporting.imageAfter(() => drawings.open(id)).catch(() => null);
-        if (isGone()) break;
+        const blob = await app.exporting
+          .imageAfter(async () => (await drawings.open(id)) === true)
+          .catch(() => null);
+        // Files can still be dropped on the page, and the picture must be the one of the name.
+        if (isGone() || (blob && !drawings.isShown(id))) return say(GONE);
         if (blob) images.push({ name: nameFor(name, taken), blob });
         setProgress({ done: index + 1, total: pictures.length });
       }
-      if (isGone()) return say("Something else was opened, so nothing was exported");
+      if (isGone()) return say(GONE);
       if (openId) await drawings.open(openId);
       if (images.length === 0) return say("Nothing was exported");
       downloadBlob(await zipImages(images), `${title ?? "project"}.zip`);

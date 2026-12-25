@@ -294,6 +294,13 @@ test("an agent repeats, cuts, marks a filter area and crops", async ({ page }) =
   expect(await run(page, "draw", { strokes: [{ tool: "cut", points: [[1, 1]] }] })).toMatchObject({
     error: expect.stringContaining("three corners"),
   });
+  // Repetitions count as well.
+  expect(
+    await run(page, "draw", {
+      strokes: Array.from({ length: 50 }, () => dot(5, 5)),
+      symmetry: { turns: 12 },
+    }),
+  ).toMatchObject({ error: expect.stringContaining("600 strokes") });
   expect(errors).toEqual([]);
 });
 

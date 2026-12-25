@@ -373,3 +373,38 @@ test("what is still loading gives way to what is chosen after it, unless that ca
   await expect(source(page)).toHaveText("lenna.png");
   await expect(page.getByText("Loading…")).toHaveCount(0);
 });
+
+test("in a project nothing is lost to a click on another picture, and the last click wins", async ({
+  page,
+}) => {
+  await openApp(page);
+  await runCommand(page, "Projects");
+  const projects = page.getByRole("dialog", { name: "Projects" });
+  await projects.getByRole("textbox", { name: "Name of the project" }).fill("Night");
+  await projects.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(projects.getByRole("status")).toHaveText("Saved “Night”.");
+  await page.keyboard.press("Escape");
+  await fileInput(page).setInputFiles("public/test-assets/image/lenna.png");
+  await expect(source(page)).toHaveText("lenna.png");
+  const pictures = page.getByRole("group", { name: "Pictures" }).getByRole("button");
+  const go = (name: string) => pictures.filter({ hasText: name }).click();
+
+  // What is drawn has to stay on its own picture.
+  await page.getByRole("button", { name: "Remove Floyd-Steinberg" }).click();
+  await holdPictures(page);
+  await fileInput(page).setInputFiles("public/test-assets/image/airplane.png");
+  await expect.poll(() => heldPictures(page)).toBeGreaterThan(0);
+  await go("pepper.png");
+  await letPicturesGo(page);
+  await expect(source(page)).toHaveText("pepper.png");
+  await expect(pictures).toHaveText(["pepper.png", "lenna.png", "airplane.png"]);
+  await expectSteps(page, ["Floyd-Steinberg"]);
+
+  await holdPictures(page);
+  await go("lenna.png");
+  await expect.poll(() => heldPictures(page)).toBeGreaterThan(0);
+  await go("airplane.png");
+  await letPicturesGo(page);
+  await expect(source(page)).toHaveText("airplane.png");
+  await expect(pictures).toHaveCount(3);
+});

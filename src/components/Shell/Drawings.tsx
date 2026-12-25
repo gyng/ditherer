@@ -122,7 +122,7 @@ const Entry = ({
         onClick={() =>
           void drawings
             .open(id)
-            .then((opened) => (opened ? onClose() : say("That one could not be opened.")))
+            .then((opened) => (opened === false ? say("That one could not be opened.") : onClose()))
         }
       >
         <Picture blob={thumbnail} />

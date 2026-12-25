@@ -385,6 +385,10 @@ export const drawingTools = (bindings: WebMCPBindings, prefix: string): WebMCPTo
         const added = checked.strokes.flatMap((stroke) =>
           stroke.kind === "frame" ? [stroke] : repeated(stroke, home, symmetry, width / height),
         );
+        if (added.length > MOST_STROKES)
+          throw new Error(
+            `With symmetry that makes ${added.length} strokes, and ${MOST_STROKES} is the most in one call`,
+          );
         // The ones before stay the same objects, as those are painted already.
         const next = { ...home, strokes: [...home.strokes, ...added] };
         return apply(

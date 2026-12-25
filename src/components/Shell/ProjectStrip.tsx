@@ -65,7 +65,9 @@ export const ProjectStrip = ({
             onContextMenu={(event) => menu.open(event, id)}
             onClick={() => {
               if (id === openId) return;
-              void drawings.open(id).then((opened) => opened || say(`${name} could not be opened`));
+              void drawings
+                .open(id)
+                .then((opened) => opened === false && say(`${name} could not be opened`));
             }}
           >
             <Picture blob={thumbnail} />
