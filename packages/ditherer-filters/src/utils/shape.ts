@@ -10,11 +10,12 @@ import {
 
 // Guesses how near each place of a flat picture is. No model is involved, only what usually
 // holds: outlines enclose things that bulge toward us, what runs along the top and sides is
-// the background, lower things are nearer, and so are brighter ones, a little.
+// the background, lower things are nearer, and so are brighter ones, a little. Where much
+// of the top is bright and not warm, and the bottom is not, what connects to it is sky.
 //
-// Three numbers spread over a small copy until they settle, but hardly across outlines:
-// how far a shape bulges, how much a place belongs to the background, and its light without
-// texture. A coarse copy settles first and starts the next finer one.
+// Four numbers spread over a small copy until they settle, but hardly across outlines:
+// how far a shape bulges, how much a place belongs to the background, its light without
+// texture, and how much it is sky. A coarse copy settles first and starts the next finer one.
 
 /** The longer side of each copy. */
 const SIDES = [16, 32, 64, 128, 256];
@@ -44,17 +45,26 @@ uniform sampler2D u_copy;
 uniform sampler2D u_state;
 uniform vec2 u_size;
 uniform float u_isFirst;
+float skyColor(vec3 c) { return smoothstep(0.42, 0.66, dot(c, vec3(0.2126, 0.7152, 0.0722))) * smoothstep(-0.09, -0.02, c.b - c.r); }
+/** How much of a row has the color of sky. */
+float skyAcross(int row, int last) {
+  float sum = 0.0;
+  for (int i = 0; i < 16; i++) sum += skyColor(texelFetch(u_copy, ivec2((i * 2 + 1) * (last + 1) / 32, row), 0).rgb);
+  return sum / 16.0;
+}
 const ivec2 STEPS[4] = ivec2[4](ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1));
 void main() {
   ivec2 at = ivec2(gl_FragCoord.xy), last = ivec2(u_size) - 1;
   vec4 here = texelFetch(u_copy, at, 0);
   float light = dot(here.rgb, vec3(0.2126, 0.7152, 0.0722));
   float cell = 1.0 / min(u_size.x, u_size.y);
-  float bulge = 0.0, behind = 0.0, plain = light * 0.06, all_ = 0.0;
+  float bulge = 0.0, behind = 0.0, plain = light * 0.06, all_ = 0.0, sky = 0.0;
+  float skyLike = skyColor(here.rgb) * smoothstep(0.25, 0.6, v_uv.y);
   for (int i = 0; i < 4; i++) {
     ivec2 to = at + STEPS[i];
     bool outside = any(lessThan(to, ivec2(0))) || any(greaterThan(to, last));
     if (outside) {
+      if (to.y > last.y) sky = smoothstep(0.24, 0.36, skyAcross(last.y, last.x)) * (1.0 - smoothstep(0.45, 0.7, skyAcross(0, last.x)));
       // What is above and beside is far away. Below, the picture may go on either way.
       float up = to.y < 0 ? 0.55 : smoothstep(-0.1, 0.45, v_uv.y) * 0.45 + 0.55;
       float weight = to.y < 0 ? 0.4 : 1.0;
@@ -66,15 +76,18 @@ void main() {
     vec4 there = texelFetch(u_copy, to, 0);
     vec3 d = here.rgb - there.rgb;
     float open = exp(-dot(d, d) * 90.0) * (1.0 - min(abs(here.a - there.a) * 2.0, 1.0));
-    vec4 state = u_isFirst > 0.5 ? vec4(0.0, 0.5, light, 1.0) : textureLod(u_state, (vec2(to) + 0.5) / u_size, 0.0);
+    vec4 state = u_isFirst > 0.5 ? vec4(0.0, 0.5, light, 0.0) : textureLod(u_state, (vec2(to) + 0.5) / u_size, 0.0);
     bulge += open * state.r;
+    sky = max(sky, state.a * smoothstep(0.2, 0.7, open));
     behind += (open + 0.004) * state.g;
     plain += open * state.b + (1.0 - open) * light;
     all_ += open + 0.004;
   }
   bulge = (bulge * 0.25 + cell * cell) / (1.0 + 14.0 * cell * cell);
   behind = behind / all_ / (1.0 + 2.0 * cell * cell);
-  fragColor = vec4(bulge, here.a < 0.5 ? 1.0 : behind, plain / 4.06, 1.0);
+  sky *= skyLike;
+  behind = mix(behind, 1.0, sky);
+  fragColor = vec4(bulge * (1.0 - sky), here.a < 0.5 ? 1.0 : behind, plain / 4.06, sky);
 }`;
 
 const SHARPEN_FS = `${HEAD}

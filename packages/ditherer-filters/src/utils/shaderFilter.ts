@@ -189,6 +189,11 @@ void main() {
       _frameIndex?: number;
     };
     const { width, height } = input;
+    const surfaces = (types.surface as { options?: EnumOption[] } | undefined)?.options;
+    const surface = surfaces?.some(({ value }) => value === options.surface)
+      ? options.surface
+      : types.surface?.default;
+    const guesses = shape && surface !== SURFACE.BRIGHTNESS;
     const rendered = renderGLSinglePass({
       source: input,
       width,
@@ -198,9 +203,9 @@ void main() {
       flowShader,
       table: table?.(input, options),
       fill: true,
-      shape: shape && options.surface !== SURFACE.BRIGHTNESS,
+      shape: guesses,
       finishShader,
-      smooth: flow || shape || !!finish,
+      smooth: flow || guesses || !!finish,
       uniformNames: ["u_time", ...uniforms.map(([key]) => `u_${key}`)],
       setUniforms: (gl, at) => {
         const speed = numberOr(options.speed, types.speed?.default);

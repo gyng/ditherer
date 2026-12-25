@@ -1,4 +1,4 @@
-import { createContext, useContext, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import type { FilterDefinition, FilterOptionValues } from "@gyng/ditherer-filters";
@@ -13,6 +13,9 @@ export const HandleLayerContext = createContext<HTMLElement | null>(null);
 
 type Range = { range?: number[]; step?: number; label?: string };
 type Pair = { x: string; y: string; ranges: [Range, Range]; color: string; label: string };
+
+/** Less is a press, in pixels. */
+const DRAG_DISTANCE = 4;
 
 /** From one side of the picture to the other, or a little further. Offsets and sizes are not. */
 const isPlace = (option: Range | undefined): option is Range => {
@@ -32,7 +35,9 @@ export const placesOf = (filter: FilterDefinition, options: FilterOptionValues):
     const name = x === "x" ? "" : x.slice(0, -1);
     const tint = options[`${name}Color`];
     const [r, g, b] = Array.isArray(tint) ? (tint as number[]) : [255, 255, 255];
-    const label = name ? `${name[0].toUpperCase()}${name.slice(1)} position` : "Position";
+    const word = `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+    const label =
+      !name || name === "position" ? "Position" : name === "center" ? word : `${word} position`;
     return [{ x, y, ranges: [ranges[0], ranges[1]], color: `rgb(${r} ${g} ${b})`, label }];
   });
 };
@@ -47,8 +52,28 @@ const clampTo = ({ range = [0, 1], step = 0.01 }: Range, value: number) => {
 export const PictureHandles = ({ entry }: { entry: ChainEntry }) => {
   const layer = useContext(HandleLayerContext);
   const { state, actions } = useFilter();
-  const [held, setHeld] = useState<string | null>(null);
-  const holdRef = useRef({ dx: 0, dy: 0, time: 0 });
+  /** Where the pointer has it, which its settings only reach in steps. */
+  const [held, setHeld] = useState<{ x: string; at: number[] } | null>(null);
+  const holdRef = useRef({
+    dx: 0,
+    dy: 0,
+    time: 0,
+    x: 0,
+    y: 0,
+    from: [0, 0] as [number, number],
+    moved: false,
+  });
+  const cancelRef = useRef(() => {});
+  const isHolding = held !== null;
+  // A second finger makes it a pinch, which must leave everything where it was.
+  useEffect(() => {
+    if (!isHolding) return;
+    const onSecond = (event: globalThis.PointerEvent) => {
+      if (!event.isPrimary) cancelRef.current();
+    };
+    window.addEventListener("pointerdown", onSecond, true);
+    return () => window.removeEventListener("pointerdown", onSecond, true);
+  }, [isHolding]);
   if (!layer) return null;
 
   const { filter, keys, id } = entry;
@@ -74,13 +99,20 @@ export const PictureHandles = ({ entry }: { entry: ChainEntry }) => {
       };
       const drop = () => setHeld(null);
       // What lies beside the picture is reached from its edge.
-      const shownAt = at.map((value) => Math.min(1, Math.max(0, value)));
+      const isHeld = held?.x === pair.x;
+      if (isHeld)
+        cancelRef.current = () => {
+          const { from, time, moved } = holdRef.current;
+          if (moved) move(pair, from, time);
+          drop();
+        };
+      const shownAt = (isHeld ? held.at : at).map((value) => Math.min(1, Math.max(0, value)));
       return (
         <button
           key={pair.x}
           type="button"
           className={s.handle}
-          data-held={held === pair.x}
+          data-held={isHeld}
           data-beside={at.some((value) => value < 0 || value > 1)}
           style={
             {
@@ -94,17 +126,38 @@ export const PictureHandles = ({ entry }: { entry: ChainEntry }) => {
           onPointerDown={(event) => {
             if (event.button !== 0) return;
             const [x, y] = placeOf(event);
-            holdRef.current = { dx: shownAt[0] - x, dy: shownAt[1] - y, time: now() };
+            holdRef.current = {
+              dx: shownAt[0] - x,
+              dy: shownAt[1] - y,
+              time: now(),
+              x: event.clientX,
+              y: event.clientY,
+              from: at,
+              moved: false,
+            };
             event.currentTarget.setPointerCapture(event.pointerId);
-            setHeld(pair.x);
+            setHeld({ x: pair.x, at: shownAt });
           }}
           onPointerMove={(event) => {
-            if (held !== pair.x) return;
+            if (!isHeld) return;
+            const hold = holdRef.current;
+            const far = Math.hypot(event.clientX - hold.x, event.clientY - hold.y);
+            if (!hold.moved && far < DRAG_DISTANCE) return;
+            hold.moved = true;
             const [x, y] = placeOf(event);
-            const { dx, dy, time } = holdRef.current;
+            const { dx, dy, time } = hold;
+            setHeld({ x: pair.x, at: [x + dx, y + dy] });
             move(pair, [x + dx, y + dy], time);
           }}
           onPointerUp={drop}
+          onClick={(event) => {
+            // A press that moves nothing is one on the picture, such as to pause a video.
+            if (event.detail === 0 || holdRef.current.moved) return;
+            const { clientX, clientY } = event;
+            layer.parentElement
+              ?.querySelector("canvas")
+              ?.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX, clientY }));
+          }}
           onPointerCancel={drop}
           onLostPointerCapture={drop}
           onKeyDown={(event: KeyboardEvent) => {
