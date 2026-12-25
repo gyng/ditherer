@@ -116,7 +116,7 @@ test("an empty chain offers favorites first, and one click uses them", async ({ 
     localStorage.setItem("ditherer-filter-favorites", '["Invert"]');
   });
   await openApp(page);
-  await runCommand(page, "Clear");
+  await runCommand(page, "Clear chain");
   const starters = page
     .getByRole("complementary", { name: "Filters" })
     .locator('button:has([data-loaded="true"])');
