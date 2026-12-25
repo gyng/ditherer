@@ -68,7 +68,9 @@ void main() {
 
   vec4 source = texture(u_source, refracted);
   vec3 base = source.rgb;
-  float focus = clamp(-div * 8.0, -1.0, 1.0);
+  // Levels off, so that strong edges do not all turn into flat white.
+  float focus = -div * 5.0;
+  focus /= 1.0 + abs(focus);
   // Shimmer: a tiny time-driven offset in highlight colour
   float shimmer = 0.5 + 0.5 * sin(u_time + (suv.x + suv.y) * 20.0);
 
