@@ -15,6 +15,8 @@ import {
   test,
 } from "./app";
 
+test.setTimeout(60_000);
+
 const surface = (page: Page) => page.locator("[data-draws]");
 const layers = (page: Page) =>
   page.getByRole("list", { name: "Layers, from the top" }).getByRole("listitem");

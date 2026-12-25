@@ -161,6 +161,10 @@ export const useAutosave = ({
   const wantRef = useRef(0);
   /** What was brought back, until something is changed. Only looking at it saves nothing. */
   const cleanRef = useRef<Drawing | null>(null);
+  /** The picture it came with, as cropping one changes nothing else. */
+  const cleanPictureRef = useRef<unknown>(null);
+  /** Counts what begins to replace the picture that is shown. */
+  const begunRef = useRef(0);
   /** What a slideshow left on the screen, which is no work on the drawing. */
   const lookRef = useRef<Pick<FilterState, "chain" | "layers"> | null>(null);
   /** Another picture begins, and until it is there the one before is still shown. */
@@ -180,8 +184,10 @@ export const useAutosave = ({
   if (lastResultRef.current.picture !== shownPicture) {
     lastResultRef.current = { picture: shownPicture, result: state.outputImage };
     leftRef.current = false;
-    if (comingRef.current)
+    if (comingRef.current) {
       sourceRef.current = { from: shownPicture, blob: Promise.resolve(comingRef.current) };
+      cleanPictureRef.current = shownPicture;
+    }
     comingRef.current = null;
   }
   const isDrawn = state.outputImage !== lastResultRef.current.result;
@@ -298,6 +304,7 @@ export const useAutosave = ({
     const clean = cleanRef.current;
     if (
       clean &&
+      cleanPictureRef.current === picture &&
       clean.scale === scale &&
       clean.outputScale === outputScale &&
       isSameProject(
@@ -383,6 +390,10 @@ export const useAutosave = ({
         );
         // Something else was chosen meanwhile.
         if (!isWanted()) return;
+        begunRef.current += 1;
+        const begun = begunRef.current;
+        // What was chosen since may still fail to open, and then this one stays on the screen.
+        const isReplaced = () => begunRef.current !== begun;
         comingRef.current = drawing.source;
         try {
           await openFile(
@@ -390,11 +401,12 @@ export const useAutosave = ({
             drawing.href,
           );
         } catch (error) {
-          if (!isWanted()) return;
+          if (isReplaced()) return;
           comingRef.current = null;
+          if (!isWanted()) return;
           throw error;
         }
-        if (!isWanted()) return;
+        if (isReplaced()) return;
         // What was not saved by now is of the one before.
         savedRef.current = changesRef.current;
         leftRef.current = false;
@@ -467,6 +479,7 @@ export const useAutosave = ({
   );
   /** For what is opened next: another picture of the open project, or something on its own. */
   const startAnother = useCallback(() => {
+    begunRef.current += 1;
     if (slideshowRunsRef.current) return;
     const joins = setRef.current !== null;
     letGo(joins);

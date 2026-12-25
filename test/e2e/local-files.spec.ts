@@ -408,3 +408,49 @@ test("in a project nothing is lost to a click on another picture, and the last c
   await expect(source(page)).toHaveText("airplane.png");
   await expect(pictures).toHaveCount(3);
 });
+
+test("a damaged file dropped while a picture opens mixes up no pictures", async ({ page }) => {
+  await openApp(page);
+  await runCommand(page, "Projects");
+  const projects = page.getByRole("dialog", { name: "Projects" });
+  await projects.getByRole("textbox", { name: "Name of the project" }).fill("Night");
+  await projects.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(projects.getByRole("status")).toHaveText("Saved “Night”.");
+  await page.keyboard.press("Escape");
+  await fileInput(page).setInputFiles("public/test-assets/image/lenna.png");
+  await expect(source(page)).toHaveText("lenna.png");
+  const pictures = page.getByRole("group", { name: "Pictures" }).getByRole("button");
+  const go = (name: string) => pictures.filter({ hasText: name }).click();
+
+  await holdPictures(page);
+  // Finding out whether a file is a picture goes on. Only opening it waits.
+  await page.evaluate(() => {
+    const own = HTMLImageElement.prototype;
+    const { heldPictures: held } = window as unknown as { heldPictures: (() => void)[] };
+    own.decode = async function look(this: HTMLImageElement) {
+      held.pop()?.();
+      await new Promise<void>((resolve, reject) => {
+        this.addEventListener("load", () => resolve());
+        this.addEventListener("error", () => reject(new Error("no picture")));
+      });
+    };
+  });
+  await go("pepper.png");
+  await expect.poll(() => heldPictures(page)).toBe(1);
+  await fileInput(page).setInputFiles({
+    name: "broken.png",
+    mimeType: "image/png",
+    buffer: Buffer.from("no picture"),
+  });
+  await expect(page.getByText("Could not open that file")).toBeVisible();
+  await letPicturesGo(page);
+  await expect(source(page)).toHaveText("pepper.png");
+  await expect(pictures.and(page.locator('[aria-pressed="true"]'))).toHaveText("pepper.png");
+  await page.getByRole("button", { name: "Remove Floyd-Steinberg" }).click();
+  await go("lenna.png");
+  await expectSteps(page, ["Floyd-Steinberg"]);
+  await go("pepper.png");
+  await expect(source(page)).toHaveText("pepper.png");
+  await expectSteps(page, []);
+  await expect(pictures).toHaveText(["pepper.png", "lenna.png"]);
+});

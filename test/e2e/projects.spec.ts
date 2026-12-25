@@ -12,6 +12,7 @@ import {
   loadLook,
   openApp,
   PHONE,
+  result,
   runCommand,
   source,
   stepNames,
@@ -422,4 +423,27 @@ test("a picture that is taken out stays, however many drawings there are", async
   expect((await records(page)).filter(({ name }) => name === "lenna.png")).toMatchObject([
     { isLoose: true },
   ]);
+});
+
+test("a picture of a project that is only cropped stays cropped", async ({ page }) => {
+  await openApp(page);
+  await save(page, "Night");
+  await page.keyboard.press("Escape");
+  await page
+    .getByLabel("Pictures for the project")
+    .setInputFiles("public/test-assets/image/lenna.png");
+  await expect(source(page)).toHaveText("lenna.png");
+  const width = () => result(page).evaluate((canvas: HTMLCanvasElement) => canvas.width);
+  await expect.poll(width).toBe(512);
+  await runCommand(page, "Crop or resize");
+  const dialog = page.getByRole("dialog", { name: "Crop or resize" });
+  await dialog.getByRole("textbox", { name: "Width" }).fill("200");
+  await dialog.getByRole("button", { name: /^(Crop|Resize)$/ }).click();
+  await expect.poll(width).toBe(200);
+  await pictures(page).filter({ hasText: "pepper.png" }).click();
+  await expect(source(page)).toHaveText("pepper.png");
+  await expect.poll(width).toBe(256);
+  await pictures(page).filter({ hasText: "lenna.png" }).click();
+  await expect(source(page)).toHaveText("lenna.png");
+  await expect.poll(width).toBe(200);
 });
