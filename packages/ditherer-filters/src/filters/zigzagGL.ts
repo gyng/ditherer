@@ -12,8 +12,8 @@ import {
 } from "../gl/index";
 
 // Zigzag line pattern: luminance drives line thickness, sawtooth
-// displaces the ridge along its tangent direction. Output is binary
-// black/white.
+// displaces the ridge along its tangent direction. Output is black/white with
+// smooth edges.
 const FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
@@ -48,10 +48,11 @@ void main() {
   float dist = abs(perpDist - zigzagCentre + sawValue - u_amplitude * 0.5);
 
   float thickness = darkness * u_lineSpacing * 0.8;
-  bool isInk = dist < thickness * 0.5;
-
-  float v = isInk ? 0.0 : 1.0;
-  fragColor = vec4(v, v, v, 1.0);
+  // dist is measured straight across the base line; a slanted stroke is closer.
+  float slope = u_amplitude / u_lineSpacing;
+  float ink = clamp((thickness * 0.5 - dist) / sqrt(1.0 + slope * slope) + 0.5, 0.0, 1.0)
+    * min(1.0, thickness);
+  fragColor = vec4(vec3(1.0 - ink), texture(u_source, v_uv).a);
 }
 `;
 

@@ -139,8 +139,8 @@ void main() {
   vec2 px = v_uv * u_res;
   float x = floor(px.x), y = floor(px.y);
   float acc = 0.0;
-  for (int k = -${MAX_KERNEL}; k <= ${MAX_KERNEL}; k++) {
-    if (k < -u_radius || k > u_radius) continue;
+  for (int k = -u_radius; k <= ${MAX_KERNEL}; k++) {
+    if (k > u_radius) break;
     float nx = clamp(x + float(k) * u_axis.x, 0.0, u_res.x - 1.0);
     float ny = clamp(y + float(k) * u_axis.y, 0.0, u_res.y - 1.0);
     acc += texture(u_input, vec2((nx + 0.5) / u_res.x, (ny + 0.5) / u_res.y)).r * u_weights[k + ${MAX_KERNEL}];
@@ -276,8 +276,8 @@ void main() {
   float wide = u_sigma * u_k;
   int radius = int(min(${MAX_KERNEL}.0, ceil(wide * 3.0)));
   float narrowSum = 0.0, narrowW = 0.0, wideSum = 0.0, wideW = 0.0;
-  for (int i = -${MAX_KERNEL}; i <= ${MAX_KERNEL}; i++) {
-    if (i < -radius || i > radius) continue;
+  for (int i = -radius; i <= ${MAX_KERNEL}; i++) {
+    if (i > radius) break;
     float d = float(i);
     vec2 pos = clamp(px + n * d, vec2(0.0), u_res - vec2(1.0));
     float l = texture(u_input, (pos + 0.5) / u_res).r;
@@ -363,6 +363,7 @@ precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;
 uniform sampler2D u_edges;
+uniform sampler2D u_source;
 uniform vec2  u_res;
 uniform int   u_cleanupR;
 uniform vec3  u_lineColor;
@@ -389,7 +390,7 @@ void main() {
     }
     isLine = nb >= 2;
   }
-  fragColor = vec4(isLine ? u_lineColor : u_bgColor, 1.0);
+  fragColor = vec4(isLine ? u_lineColor : u_bgColor, texture(u_source, v_uv).a);
 }
 `;
 
@@ -440,6 +441,7 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
     dilate: linkProgram(gl, DILATE_FS, ["u_input", "u_res", "u_ceilR", "u_reach"] as const),
     render: linkProgram(gl, RENDER_FS, [
       "u_edges",
+      "u_source",
       "u_res",
       "u_cleanupR",
       "u_lineColor",
@@ -721,6 +723,9 @@ const lineArt = (input: any, options = defaults) => {
           gl.activeTexture(gl.TEXTURE0);
           gl.bindTexture(gl.TEXTURE_2D, finalEdge.tex);
           gl.uniform1i(cache.render.uniforms.u_edges, 0);
+          gl.activeTexture(gl.TEXTURE1);
+          gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
+          gl.uniform1i(cache.render.uniforms.u_source, 1);
           gl.uniform2f(cache.render.uniforms.u_res, W, H);
           gl.uniform1i(
             cache.render.uniforms.u_cleanupR,
@@ -805,9 +810,11 @@ const lineArt = (input: any, options = defaults) => {
     edgeMask = new Float32Array(W * H);
     for (let y = 0; y < H; y++)
       for (let x = 0; x < W; x++) {
-        const gx = (lumF[y * W + Math.min(W - 1, x + 1)] - lumF[y * W + Math.max(0, x - 1)]) * 255;
-        const gy = (lumF[Math.min(H - 1, y + 1) * W + x] - lumF[Math.max(0, y - 1) * W + x]) * 255;
-        const mag = Math.sqrt(gx * gx + gy * gy);
+        const at = (dx: number, dy: number) =>
+          lumF[Math.max(0, Math.min(H - 1, y + dy)) * W + Math.max(0, Math.min(W - 1, x + dx))];
+        const gx = at(1, -1) + 2 * at(1, 0) + at(1, 1) - at(-1, -1) - 2 * at(-1, 0) - at(-1, 1);
+        const gy = at(-1, 1) + 2 * at(0, 1) + at(1, 1) - at(-1, -1) - 2 * at(0, -1) - at(1, -1);
+        const mag = Math.sqrt(gx * gx + gy * gy) * 255;
         edgeMask[y * W + x] = mag > sobelThresh ? 0 : 1;
       }
   } else {
@@ -874,7 +881,7 @@ const lineArt = (input: any, options = defaults) => {
       const isEdge = finalEdges[y * W + x] < 0.5;
       const c = isEdge ? lineColor : bgColor;
       const color = paletteGetColor(palette, rgba(c[0], c[1], c[2], 255), palette.options, false);
-      fillBufferPixel(outBuf, i, color[0], color[1], color[2], 255);
+      fillBufferPixel(outBuf, i, color[0], color[1], color[2], buf[i + 3]);
     }
 
   outputCtx.putImageData(new ImageData(outBuf, W, H), 0, 0);
