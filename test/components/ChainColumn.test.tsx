@@ -220,12 +220,12 @@ describe("useChainEditor", () => {
     act(() => {
       favoriteLooks.toggle("saved:Gone");
       favoriteLooks.toggle("preset:Noir");
-      favoriteFilters.toggle("Invert");
+      favoriteFilters.toggle("Floyd-Steinberg");
     });
-    expect(offered().slice(0, 2)).toEqual(["Noir", "Invert"]);
+    expect(offered().slice(0, 2)).toEqual(["Noir", "Floyd-Steinberg"]);
     expect(new Set(offered()).size).toBe(12);
 
     act(() => starters()[1].click());
-    expect(names()).toEqual(["Invert"]);
+    expect(names()).toEqual(["Floyd-Steinberg"]);
   });
 });
