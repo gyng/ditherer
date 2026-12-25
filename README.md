@@ -4,35 +4,29 @@
 
 ### [Open Ditherer →](https://gyng.github.io/ditherer/)
 
-![One photo of a butterfly in eleven looks, among them blue noise dithering, Gameboy green, risograph, pen and wash, stained glass and snow](docs/screenshots/styles.jpg)
+![The app turns one photo into one look after another: dithered, risograph, watercolor with ink lines, Gameboy green, neon and stained glass, with the filters of each beside it](docs/screenshots/hero.gif)
 
-Your pictures are never uploaded. All the work happens on your own device.
-
-## Try it in a minute
-
-1. **Drop in a picture or video.** You can also paste one, use your camera, share your screen, or start with an empty canvas.
-2. **Press Looks** and pick one of nearly 200 ready-made styles. Not sure? The dice pick for you.
-3. **Make it your own.** Change the settings beside the picture, add more filters, or drag them into another order.
-4. **Press Export** to save it, or **Share** to copy a link that opens your look.
-
-![The looks window, where each look is shown on the open picture](docs/screenshots/looks.jpg)
+Drop in a picture or video, pick a look, change what you like, and export it. Nothing is uploaded: all the work happens on your own device.
 
 ## What you can make
 
 ### Pictures with a style of their own
 
-Choose from more than 350 filters: dithering and halftones, old computer palettes, film, CRT and VHS, glitches, painting and printmaking, weather, light, glass and 3D.
+![One photo of a butterfly in eleven looks, among them blue noise dithering, Gameboy green, risograph, pen and wash, stained glass and snow](docs/screenshots/styles.jpg)
 
-- **Stack filters** and see what each one does by pinning its preview.
-- **Branch the line** to run filters side by side, then blend the results. Below, ink lines are laid over a watercolor.
-- **Filter only a part** by painting it with the filter brush, or by masking the lights, the darks or a color.
-- **Copy and paste** filters and their settings between pictures, and save what you like as a look.
+Nearly 200 ready-made looks and more than 350 filters: dithering, old computer palettes, print, film, CRT and VHS, glitches, paint, weather, light and 3D. Stack them, blend them on branching lines, or paint one onto just a part of the picture.
 
 ![A photo as watercolor with ink lines, and the two filters on branching lines beside it](docs/screenshots/editor.jpg)
 
 ### Drawings and pixel art
 
-Paint with pencil, ink, watercolor, gouache, oil, chalk and more, on layers. Add text, stickers and glitter, mirror your strokes, or draw an animation frame by frame.
+![A boat at sunset is painted stroke by stroke, and then shown in Gameboy green, as a risograph and as stained glass](docs/screenshots/painting.gif)
+
+Pencil, ink, watercolor, gouache, oil, chalk and more. Filters work on what you paint, too. Mirror your strokes, or draw an animation frame by frame.
+
+![A photo with layers: text and paint blended into it, an area with a filter of its own, and stickers above the filters](docs/screenshots/layers.jpg)
+
+Layers hold paint, text, pictures and stickers. Blend them, keep some above the filters, or cover everything in glitter.
 
 ![A picture decorated with stickers and a glitter frame, with its layers beside it](docs/screenshots/draw.jpg)
 
@@ -40,18 +34,19 @@ Paint with pencil, ink, watercolor, gouache, oil, chalk and more, on layers. Add
 
 ![Moving looks: skaters as neon trails, skaters followed by their echoes, a butterfly over flames, and a lake with rolling waves](docs/screenshots/motion.gif)
 
-Some looks follow what moves in a video. Others bring a still photo to life.
-
-- Change a filter's settings over the length of a video, and export only the part you mark.
+- Change settings over the length of a video, and export only the part you mark.
 - Save as PNG, JPEG, WebP, GIF, animated PNG, WebM or, in browsers that can, MP4. Every frame is kept, even if the filters are too slow to play live.
-- Run the same filters on many pictures at once.
-- Split a picture into one plate for each ink, for screen printing or risograph.
+- Run the same filters on many pictures at once, or split one into a plate for each ink.
 
 ### Visuals that follow music
 
-Connect sound to any setting. It can come from a microphone, a browser tab, a music file, the video itself or a steady beat, and MIDI knobs work too. For a party or a stage, run a full-screen slideshow of random looks in time with the music.
+![A photo bulges and its colors split on every beat, with the mixer beside it](docs/screenshots/beat.gif)
 
-![The mixer, where sounds are connected to the settings of filters](docs/screenshots/mixer.jpg)
+Connect any setting to a microphone, a browser tab, a music file, the video's own sound, a steady beat or MIDI knobs.
+
+![A full-screen slideshow in which one random look dissolves into the next](docs/screenshots/slideshow.gif)
+
+For a party or a stage, run a full-screen slideshow of random looks in time with the music.
 
 ## Make yourself at home
 
