@@ -182,6 +182,17 @@ describe("FilterProvider processing reset", () => {
   const inputPixel = () =>
     Object.assign(document.createElement("canvas"), { width: 1, height: 1 }) as HTMLCanvasElement;
 
+  it("tells the worker whether the picture is a video", async () => {
+    const root = await mountProvider();
+    const input = inputPixel();
+    resourceMocks.workerRPC.mockReturnValue(new Promise(() => {}));
+    await act(async () => latest.actions.loadImage(input, 0, document.createElement("video")));
+    await act(async () => latest.actions.filterImageAsync(input));
+
+    expect(resourceMocks.workerRPC.mock.lastCall?.[0]).toMatchObject({ hasVideoInput: true });
+    await act(async () => root.unmount());
+  });
+
   it("does not reuse steps drawn with a setting that changed during the run", async () => {
     const root = await mountProvider();
     const input = inputPixel();

@@ -93,7 +93,7 @@ void main() {
 }`;
 
 /** Saved links may hold anything. */
-const numberOr = (value: unknown, usual: unknown) => {
+export const numberOr = (value: unknown, usual: unknown) => {
   const number =
     ["number", "string", "boolean"].includes(typeof value) && value !== "" ? Number(value) : NaN;
   return Number.isFinite(number) ? number : Number(usual) || 0;
