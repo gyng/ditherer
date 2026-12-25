@@ -62,7 +62,7 @@ export const optionTypes = {
     type: RANGE,
     range: [0, 1],
     step: 0.05,
-    default: 0.35,
+    default: 0.5,
     desc: "How much a color has to change before a dot does. More is calmer, and leaves fainter traces behind",
   },
   palette: { type: PALETTE, default: nearest, desc: "The colors to dither with" },
