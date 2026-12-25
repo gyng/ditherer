@@ -14,12 +14,12 @@ const SHAPE = { CIRCLE: "CIRCLE", BOX: "BOX", DIAMOND: "DIAMOND", CAPSULE: "CAPS
 
 const FS = `#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec2 v_uv;
 out vec4 fragColor;
 uniform sampler2D u_source;
 uniform sampler2D u_sdf;
 uniform vec2 u_res;
-uniform float u_threshold;
 uniform int u_operation;
 uniform int u_shape;
 uniform vec2 u_center;
@@ -70,7 +70,7 @@ float smoothMinimum(float a, float b, float radius) {
 
 void main() {
   ivec2 p = ivec2(floor(v_uv * u_res));
-  float sourceDistance = signedDistanceAt(u_sdf, u_source, p, u_res, u_threshold);
+  float sourceDistance = signedDistanceAt(u_sdf, p, u_res);
   float primitive = primitiveDistance(vec2(p) + 0.5);
   float field;
   if (u_operation == 0) field = min(sourceDistance, primitive);
@@ -231,7 +231,7 @@ const sdfBooleanSculpt = (input: HTMLCanvasElement | OffscreenCanvas, options = 
     setUniforms: (gl, uniforms) => {
       gl.uniform1i(uniforms.u_operation, OPERATION_ID[options.operation] ?? 0);
       gl.uniform1i(uniforms.u_shape, SHAPE_ID[options.shape] ?? 0);
-      gl.uniform2f(uniforms.u_center, options.centerX, options.centerY);
+      gl.uniform2f(uniforms.u_center, options.centerX, 1 - options.centerY);
       gl.uniform1f(uniforms.u_size, options.size);
       gl.uniform1f(uniforms.u_aspect, options.aspect);
       gl.uniform1f(uniforms.u_angle, (options.angle * Math.PI) / 180);

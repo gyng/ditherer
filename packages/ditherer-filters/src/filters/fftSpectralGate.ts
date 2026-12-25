@@ -2,7 +2,7 @@ import { RANGE, PALETTE } from "../constants/controlTypes";
 import { nearest } from "../palettes/index";
 import { defineFilter } from "./types";
 import { cloneCanvas, logFilterBackend, logFilterWasmStatus } from "../utils/index";
-import { applyPalettePassToCanvas } from "../palettes/backend";
+import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
 import {
   drawPass,
   ensureTexture,
@@ -30,13 +30,13 @@ import {
 
 const GATE_FS = `#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec2 v_uv;
 out vec4 fragColor;
 
 uniform sampler2D u_input;
 uniform vec2  u_padRes;
 uniform float u_threshold;
-uniform float u_dcMag;
 uniform float u_softness;
 
 void main() {
@@ -45,13 +45,14 @@ void main() {
   float y = floor(px.y);
   vec4 c = texelFetch(u_input, ivec2(x, y), 0);
   float mag = length(c.rg);
-  float rel = mag / max(u_dcMag, 1e-6);
+  float rel = mag / max(length(texelFetch(u_input, ivec2(0), 0).rg), 1e-6);
   // Always keep DC exactly (bin at 0,0) so global brightness is preserved.
   if (x < 0.5 && y < 0.5) {
     fragColor = vec4(c.rg, 0.0, 1.0);
     return;
   }
-  float keep = smoothstep(u_threshold - u_softness * 0.5, u_threshold + u_softness * 0.5, rel);
+  float soft = max(u_softness, 1e-5);
+  float keep = smoothstep(u_threshold - soft * 0.5, u_threshold + soft * 0.5, rel);
   fragColor = vec4(c.rg * keep, 0.0, 1.0);
 }
 `;
@@ -60,15 +61,15 @@ export const optionTypes = {
   threshold: {
     type: RANGE,
     range: [0, 0.2],
-    step: 0.001,
-    default: 0.02,
+    step: 0.0005,
+    default: 0.003,
     desc: "Minimum magnitude (relative to DC) to keep",
   },
   softness: {
     type: RANGE,
     range: [0, 0.2],
-    step: 0.001,
-    default: 0.005,
+    step: 0.0005,
+    default: 0.001,
     desc: "Smoothstep rolloff around the gate",
   },
   palette: { type: PALETTE, default: nearest },
@@ -85,13 +86,7 @@ let _cache: Cache | null = null;
 const initCache = (gl: WebGL2RenderingContext): Cache => {
   if (_cache) return _cache;
   _cache = {
-    gate: linkProgram(gl, GATE_FS, [
-      "u_input",
-      "u_padRes",
-      "u_threshold",
-      "u_dcMag",
-      "u_softness",
-    ] as const),
+    gate: linkProgram(gl, GATE_FS, ["u_input", "u_padRes", "u_threshold", "u_softness"] as const),
   };
   return _cache;
 };
@@ -116,13 +111,13 @@ const fftSpectralGate = (input: any, options = defaults) => {
       uploadSourceTexture(gl, sourceTex, input);
       const fwd = forwardFFT2D(gl, sourceTex, W, H);
       if (fwd) {
-        // Read the DC bin so the shader can normalise relative to it.
-        // texelFetch in JS: bind FBO, readPixels at (0, 0).
-        const dcPixel = new Float32Array(4);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, fwd.fbo);
-        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, dcPixel);
-        const dcMag = Math.hypot(dcPixel[0], dcPixel[1]);
-        const masked = ensureFloatTex(gl, "fftSpectralGate:masked", fwd.paddedW, fwd.paddedH);
+        const masked = ensureFloatTex(
+          gl,
+          "fftSpectralGate:masked",
+          fwd.paddedW,
+          fwd.paddedH,
+          "rg32f",
+        );
         if (masked) {
           drawPass(
             gl,
@@ -136,23 +131,22 @@ const fftSpectralGate = (input: any, options = defaults) => {
               gl.uniform1i(cache.gate.uniforms.u_input, 0);
               gl.uniform2f(cache.gate.uniforms.u_padRes, fwd.paddedW, fwd.paddedH);
               gl.uniform1f(cache.gate.uniforms.u_threshold, threshold);
-              gl.uniform1f(cache.gate.uniforms.u_dcMag, dcMag);
               gl.uniform1f(cache.gate.uniforms.u_softness, softness);
             },
             vao,
           );
-          const inv = inverseFFT2D(gl, masked, fwd.paddedW, fwd.paddedH, fwd.logW, fwd.logH);
+          const inv = inverseFFT2D(gl, masked, fwd.paddedW, fwd.paddedH, W, H);
           if (inv) {
             finaliseIFFT(gl, inv, sourceTex, W, H, fwd.paddedW, fwd.paddedH, W, H);
             const rendered = readoutToCanvas(canvas, W, H);
             if (rendered) {
-              const isNearest = (palette as { name?: string }).name === "nearest";
-              const out = isNearest ? rendered : applyPalettePassToCanvas(rendered, W, H, palette);
+              const identity = paletteIsIdentity(palette);
+              const out = identity ? rendered : applyPalettePassToCanvas(rendered, W, H, palette);
               if (out) {
                 logFilterBackend(
                   "FFT Spectral Gate",
                   "WebGL2",
-                  `threshold=${threshold}${isNearest ? "" : "+palettePass"}`,
+                  `threshold=${threshold}${identity ? "" : "+palettePass"}`,
                 );
                 return out;
               }

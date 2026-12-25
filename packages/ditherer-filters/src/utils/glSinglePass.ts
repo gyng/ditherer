@@ -24,6 +24,8 @@ type SinglePassOptions = {
   fragmentShader: string;
   uniformNames: readonly string[];
   setUniforms?: UniformSetter;
+  /** Read between the pixels of the source, for effects that bend or project it. */
+  smooth?: boolean;
 };
 
 const programs = new Map<string, Program>();
@@ -41,6 +43,7 @@ export const renderGLSinglePass = ({
   fragmentShader,
   uniformNames,
   setUniforms,
+  smooth = false,
 }: SinglePassOptions): FilterCanvas | null => {
   const context = getGLCtx();
   if (!context) return null;
@@ -53,6 +56,10 @@ export const renderGLSinglePass = ({
 
   const sourceTexture = ensureTexture(gl, `${key}:source`, width, height);
   uploadSourceTexture(gl, sourceTexture, source);
+  if (smooth) {
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  }
   resizeGLCanvas(canvas, width, height);
   const vao = getQuadVAO(gl);
   drawPass(

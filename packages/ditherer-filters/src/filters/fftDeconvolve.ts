@@ -35,6 +35,7 @@ const KERNEL = { GAUSSIAN: "GAUSSIAN", MOTION: "MOTION" };
 
 const WIENER_FS = `#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec2 v_uv;
 out vec4 fragColor;
 
@@ -176,7 +177,13 @@ const fftDeconvolve = (input: any, options = defaults) => {
       uploadSourceTexture(gl, sourceTex, input);
       const fwd = forwardFFT2D(gl, sourceTex, W, H);
       if (fwd) {
-        const modified = ensureFloatTex(gl, "fftDeconvolve:modified", fwd.paddedW, fwd.paddedH);
+        const modified = ensureFloatTex(
+          gl,
+          "fftDeconvolve:modified",
+          fwd.paddedW,
+          fwd.paddedH,
+          "rg32f",
+        );
         if (modified) {
           drawPass(
             gl,
@@ -198,7 +205,7 @@ const fftDeconvolve = (input: any, options = defaults) => {
             },
             vao,
           );
-          const inv = inverseFFT2D(gl, modified, fwd.paddedW, fwd.paddedH, fwd.logW, fwd.logH);
+          const inv = inverseFFT2D(gl, modified, fwd.paddedW, fwd.paddedH, W, H);
           if (inv) {
             finaliseIFFT(gl, inv, sourceTex, W, H, fwd.paddedW, fwd.paddedH, W, H);
             const rendered = readoutToCanvas(canvas, W, H);

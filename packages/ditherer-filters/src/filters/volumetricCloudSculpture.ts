@@ -12,12 +12,19 @@ uniform float u_detail;uniform float u_scatter;uniform float u_lightAngle;unifor
 float hash(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}float noise(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);
   return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
              mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);}
-float sampleDensity(vec3 p,out vec3 color){vec2 uv=clamp(p.xy*0.5+0.5,0.0,1.0);vec3 src=texture(u_source,vec2(uv.x,1.0-uv.y)).rgb;float image=dot(src,vec3(0.2126,0.7152,0.0722));
-  float volume=max(0.0,1.0-dot(p,p)/max(u_depth*u_depth,0.01));float n=noise(p*u_detail+vec3(0.0,u_time*0.3,u_time));color=src;return max(0.0,image+n*0.55-0.48)*volume*u_density;}
-void main(){vec2 screen=v_uv*2.0-1.0;screen.x*=u_res.x/max(u_res.y,1.0);float orbit=u_time*0.18;vec3 ro=vec3(sin(orbit)*2.4,0.15,cos(orbit)*2.4);vec3 forward=normalize(-ro);vec3 right=normalize(cross(forward,vec3(0,1,0)));vec3 up=cross(right,forward);
-  vec3 rd=normalize(forward+right*screen.x*0.65+up*screen.y*0.65);vec3 accum=vec3(0.0);float alpha=0.0;float count=clamp(u_steps,24.0,96.0);float a=radians(u_lightAngle);vec3 light=normalize(vec3(cos(a),0.65,sin(a)));
-  for(int i=0;i<96;i++){if(float(i)>=count||alpha>0.985)break;float t=float(i)/count*4.8;vec3 p=ro+rd*t;vec3 material;float d=sampleDensity(p,material);if(d<=0.001)continue;
-    vec3 lc;float shadow=sampleDensity(p+light*0.16,lc)+sampleDensity(p+light*0.32,lc);float lighting=0.22+u_scatter*exp(-shadow*0.8);float stepAlpha=1.0-exp(-d*0.085);accum+=(1.0-alpha)*material*lighting*stepAlpha;alpha+=(1.0-alpha)*stepAlpha;}
+vec2 halfSize(){return vec2(u_res.x,u_res.y)/max(u_res.y,u_res.x*0.6)*0.95;}
+// The picture upright in the volume, thicker where it is brighter.
+float sampleDensity(vec3 p,out vec3 color){vec2 at=p.xy/halfSize();vec3 src=texture(u_source,clamp(at*0.5+0.5,0.0,1.0)).rgb;color=src;
+  float image=dot(src,vec3(0.2126,0.7152,0.0722));vec2 rim=1.0-smoothstep(0.8,1.0,abs(at));float thick=u_depth*(0.12+0.45*image);
+  float volume=max(0.0,1.0-p.z*p.z/(thick*thick))*rim.x*rim.y;if(volume<=0.0)return 0.0;
+  float n=noise(p*u_detail+vec3(0.0,u_time*0.3,u_time));return max(0.0,image+n*0.55-0.42)*volume*u_density;}
+void main(){vec2 screen=v_uv*2.0-1.0;screen.x*=u_res.x/max(u_res.y,1.0);float orbit=sin(u_time*0.18)*0.9;vec3 ro=vec3(sin(orbit)*2.4,0.15,cos(orbit)*2.4);vec3 forward=normalize(-ro);vec3 right=normalize(cross(forward,vec3(0,1,0)));vec3 up=cross(right,forward);
+  vec3 rd=normalize(forward+right*screen.x*0.65+up*screen.y*0.65);rd+=vec3(lessThan(abs(rd),vec3(1e-5)))*1e-5;vec3 accum=vec3(0.0);float alpha=0.0;float count=clamp(u_steps,24.0,96.0);float a=radians(u_lightAngle);vec3 light=normalize(vec3(cos(a),0.65,sin(a)));
+  // Only the box around the volume, starting at a random part of a step against bands.
+  vec3 box=vec3(halfSize(),u_depth*0.57);vec3 t0=(-box-ro)/rd,t1=(box-ro)/rd;vec3 near=min(t0,t1),far=max(t0,t1);float start=max(max(near.x,near.y),max(near.z,0.0));float span=max(0.0,min(far.x,min(far.y,far.z))-start);
+  float stepSize=span/count;float offset=hash(vec3(floor(v_uv*u_res),1.0));
+  if(span>0.0)for(int i=0;i<96;i++){if(float(i)>=count||alpha>0.985)break;vec3 p=ro+rd*(start+(float(i)+offset)*stepSize);vec3 material;float d=sampleDensity(p,material);if(d<=0.001)continue;
+    vec3 lc;float shadow=sampleDensity(p+light*0.16,lc)+sampleDensity(p+light*0.32,lc);float lighting=0.22+u_scatter*exp(-shadow*0.8);float stepAlpha=1.0-exp(-d*stepSize*3.0);accum+=(1.0-alpha)*material*lighting*stepAlpha;alpha+=(1.0-alpha)*stepAlpha;}
   vec3 bg=u_background/255.0;fragColor=vec4(clamp(accum+bg*(1.0-alpha),0.0,1.0),1.0);}`;
 export const optionTypes = {
   density: {
@@ -32,7 +39,7 @@ export const optionTypes = {
     range: [0.5, 2],
     step: 0.05,
     default: 1.1,
-    desc: "Depth of the sculpted volume",
+    desc: "Depth of the sculpted volume, which is thickest where the picture is bright",
   },
   detail: {
     type: RANGE,
@@ -97,6 +104,7 @@ const volumetricCloudSculpture = (
     height: H,
     key: "volumetricCloudSculpture",
     fragmentShader: FS,
+    smooth: true,
     uniformNames: [
       "u_density",
       "u_depth",

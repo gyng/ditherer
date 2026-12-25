@@ -21,6 +21,7 @@ const MODE = { ISOLINES: "ISOLINES", OFFSET: "OFFSET", BEVEL: "BEVEL" };
 
 const RENDER_FS = `#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec2 v_uv;
 out vec4 fragColor;
 
@@ -32,14 +33,13 @@ uniform float u_spacing;
 uniform float u_thickness;
 uniform vec3 u_lineColor;
 uniform vec3 u_fillColor;
-uniform float u_threshold;
 uniform float u_levels;
 
 ${SDF_GLSL}
 
 void main() {
   ivec2 p = ivec2(floor(v_uv * u_res));
-  float sd = signedDistanceAt(u_sdf, u_source, p, u_res, u_threshold);
+  float sd = signedDistanceAt(u_sdf, p, u_res);
   vec3 rgb;
   if (u_mode == 0) {
     float loop = mod(abs(sd), u_spacing);
@@ -64,7 +64,7 @@ void main() {
     float quantizer = u_levels - 1.0;
     rgb = floor(rgb * quantizer + 0.5) / quantizer;
   }
-  fragColor = vec4(rgb, texture(u_source, v_uv).a);
+  fragColor = vec4(rgb, texelFetch(u_source, p, 0).a);
 }
 `;
 
@@ -80,7 +80,6 @@ const getRenderProgram = (gl: WebGL2RenderingContext): Program => {
     "u_thickness",
     "u_lineColor",
     "u_fillColor",
-    "u_threshold",
     "u_levels",
   ]);
   return renderProgram;
@@ -193,7 +192,6 @@ const sdfStylize = (input: HTMLCanvasElement | OffscreenCanvas, options = defaul
               options.fillColor[1],
               options.fillColor[2],
             );
-            gl.uniform1f(program.uniforms.u_threshold, options.threshold);
             const paletteOptions = options.palette as { options?: { levels?: number } };
             gl.uniform1f(
               program.uniforms.u_levels,

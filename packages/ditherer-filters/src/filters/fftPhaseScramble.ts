@@ -2,7 +2,7 @@ import { RANGE, ACTION, PALETTE } from "../constants/controlTypes";
 import { nearest } from "../palettes/index";
 import { defineFilter } from "./types";
 import { cloneCanvas, logFilterBackend, logFilterWasmStatus } from "../utils/index";
-import { applyPalettePassToCanvas } from "../palettes/backend";
+import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
 import {
   drawPass,
   ensureTexture,
@@ -29,30 +29,37 @@ import {
 
 const SCRAMBLE_FS = `#version 300 es
 precision highp float;
+precision highp int;
+precision highp sampler2D;
 in vec2 v_uv;
 out vec4 fragColor;
 
 uniform sampler2D u_input;
 uniform vec2  u_padRes;
 uniform float u_amount;     // 0 = keep phase, 1 = fully random
-uniform float u_seed;
+uniform uint  u_seed;
 
-float hash1(vec2 p, float seed) {
-  return fract(sin(dot(p, vec2(12.9898, 78.233)) + seed) * 43758.5453);
+uint pcg(uint v) {
+  uint state = v * 747796405u + 2891336453u;
+  uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+  return (word >> 22u) ^ word;
 }
 
 void main() {
-  vec2 px = v_uv * u_padRes;
-  float x = floor(px.x);
-  float y = floor(px.y);
-  vec4 c = texelFetch(u_input, ivec2(x, y), 0);
-  float re = c.r;
-  float im = c.g;
-  float mag = sqrt(re * re + im * im);
-  float phase = atan(im, re);
-  float rand = hash1(vec2(x, y), u_seed) * 6.28318530718;
-  float newPhase = mix(phase, rand, u_amount);
-  fragColor = vec4(mag * cos(newPhase), mag * sin(newPhase), 0.0, 1.0);
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  vec2 c = texelFetch(u_input, p, 0).rg;
+  // Bins k and -k of a real picture are conjugate, so they turn by opposite
+  // angles. Otherwise half of the result is imaginary and lost. DC is its own
+  // partner and stays, which keeps the brightness.
+  ivec2 res = ivec2(u_padRes);
+  ivec2 partner = (res - p) % res;
+  int id = p.y * res.x + p.x;
+  int partnerId = partner.y * res.x + partner.x;
+  float side = sign(float(id - partnerId));
+  float rand = float(pcg(uint(min(id, partnerId)) ^ pcg(u_seed)) >> 8u) / 16777216.0;
+  float angle = side * (rand * 2.0 - 1.0) * 3.14159265 * u_amount;
+  vec2 turn = vec2(cos(angle), sin(angle));
+  fragColor = vec4(c.x * turn.x - c.y * turn.y, c.x * turn.y + c.y * turn.x, 0.0, 1.0);
 }
 `;
 
@@ -124,7 +131,13 @@ const fftPhaseScramble = (input: any, options = defaults) => {
 
       const fwd = forwardFFT2D(gl, sourceTex, W, H);
       if (fwd) {
-        const scrambled = ensureFloatTex(gl, "fftPhaseScramble:masked", fwd.paddedW, fwd.paddedH);
+        const scrambled = ensureFloatTex(
+          gl,
+          "fftPhaseScramble:masked",
+          fwd.paddedW,
+          fwd.paddedH,
+          "rg32f",
+        );
         if (scrambled) {
           drawPass(
             gl,
@@ -138,23 +151,23 @@ const fftPhaseScramble = (input: any, options = defaults) => {
               gl.uniform1i(cache.scramble.uniforms.u_input, 0);
               gl.uniform2f(cache.scramble.uniforms.u_padRes, fwd.paddedW, fwd.paddedH);
               gl.uniform1f(cache.scramble.uniforms.u_amount, amount);
-              gl.uniform1f(cache.scramble.uniforms.u_seed, frameIndex * 7919 + 31337);
+              gl.uniform1ui(cache.scramble.uniforms.u_seed, frameIndex);
             },
             vao,
           );
 
-          const inv = inverseFFT2D(gl, scrambled, fwd.paddedW, fwd.paddedH, fwd.logW, fwd.logH);
+          const inv = inverseFFT2D(gl, scrambled, fwd.paddedW, fwd.paddedH, W, H);
           if (inv) {
             finaliseIFFT(gl, inv, sourceTex, W, H, fwd.paddedW, fwd.paddedH, W, H);
             const rendered = readoutToCanvas(canvas, W, H);
             if (rendered) {
-              const isNearest = (palette as { name?: string }).name === "nearest";
-              const out = isNearest ? rendered : applyPalettePassToCanvas(rendered, W, H, palette);
+              const identity = paletteIsIdentity(palette);
+              const out = identity ? rendered : applyPalettePassToCanvas(rendered, W, H, palette);
               if (out) {
                 logFilterBackend(
                   "FFT Phase Scramble",
                   "WebGL2",
-                  `amount=${amount}${isNearest ? "" : "+palettePass"}`,
+                  `amount=${amount}${identity ? "" : "+palettePass"}`,
                 );
                 return out;
               }

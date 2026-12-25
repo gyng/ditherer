@@ -22,7 +22,8 @@ uniform vec3 u_lightColor;
 float lum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 vec2 wallUv(vec3 p) {
   float angle = atan(p.y, p.x) / 6.283185 + 0.5 + p.z * u_twist * 0.03;
-  return fract(vec2(angle, p.z * 0.08 + u_time * 0.03));
+  // Mirrored, so that the picture meets itself without a seam.
+  return abs(fract(vec2(angle, p.z * 0.04 + u_time * 0.015)) * 2.0 - 1.0);
 }
 float tunnelRadius(vec3 p) {
   float imageHeight = lum(texture(u_source, wallUv(p)).rgb);
@@ -38,12 +39,14 @@ void main() {
   float travel = 0.0;
   vec3 p = ro;
   bool hit = false;
+  float before = 0.0;
   float maxSteps = clamp(u_steps, 24.0, 96.0);
   for (int i = 0; i < 96; i++) {
     if (float(i) >= maxSteps) break;
     p = ro + rd * travel;
     float d = tunnelRadius(p) - length(p.xy);
     if (d < 0.002) { hit = true; break; }
+    before = travel;
     travel += max(0.008, d * 0.55);
     if (travel > 14.0) break;
   }
@@ -51,7 +54,14 @@ void main() {
     fragColor = vec4(vec3(0.005, 0.008, 0.015), 1.0);
     return;
   }
-  float e = 0.003;
+  // The last step may have gone through the rock; close in on its surface.
+  float inside = travel;
+  for (int i = 0; i < 5; i++) {
+    travel = 0.5 * (before + inside);
+    p = ro + rd * travel;
+    if (tunnelRadius(p) - length(p.xy) < 0.0) inside = travel; else before = travel;
+  }
+  float e = 0.006;
   vec3 n = normalize(vec3(
     (tunnelRadius(p + vec3(e,0,0)) - length((p + vec3(e,0,0)).xy)) - (tunnelRadius(p - vec3(e,0,0)) - length((p - vec3(e,0,0)).xy)),
     (tunnelRadius(p + vec3(0,e,0)) - length((p + vec3(0,e,0)).xy)) - (tunnelRadius(p - vec3(0,e,0)) - length((p - vec3(0,e,0)).xy)),
@@ -139,6 +149,7 @@ const luminanceCaverns = (input: HTMLCanvasElement | OffscreenCanvas, options = 
     height: H,
     key: "luminanceCaverns",
     fragmentShader: FS,
+    smooth: true,
     uniformNames: [
       "u_radius",
       "u_relief",

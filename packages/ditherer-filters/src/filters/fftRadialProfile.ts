@@ -24,6 +24,7 @@ import { fft2dAvailable, forwardFFT2D } from "../gl/fft2d";
 
 const PLOT_FS = `#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec2 v_uv;
 out vec4 fragColor;
 
@@ -41,21 +42,19 @@ uniform float u_levels;
 void main() {
   vec2 px = v_uv * u_outRes;
   float ox = floor(px.x);
-  float oy = u_outRes.y - 1.0 - floor(px.y);
+  float oy = floor(px.y);  // up from the bottom of the graph
 
-  // Output-x → radial fraction 0..1 (where 1 = sqrt(2) × Nyquist).
-  float rFrac = ox / u_outRes.x;
-  // Sample the FFT along a horizontal line at radius rFrac by stepping
+  // Output-x → frequency, up to Nyquist (half a cycle per pixel).
+  float freq = 0.5 * ox / u_outRes.x;
+  // Sample the FFT on the circle of that frequency by stepping
   // angle. Averaging a few angles keeps the profile smooth.
   float sum = 0.0;
   float weight = 0.0;
-  float kMax = u_padRes.x * 0.5 * sqrt(2.0);
-  float k = rFrac * kMax;
   for (int i = 0; i < 64; i++) {
     if (i >= u_numSamples) break;
     float theta = 6.28318530718 * float(i) / float(u_numSamples);
-    float kx = k * cos(theta);
-    float ky = k * sin(theta);
+    float kx = freq * u_padRes.x * cos(theta);
+    float ky = freq * u_padRes.y * sin(theta);
     // FFT indexing wraps: negative freq → add padRes.
     float fx = kx < 0.0 ? kx + u_padRes.x : kx;
     float fy = ky < 0.0 ? ky + u_padRes.y : ky;
@@ -65,14 +64,16 @@ void main() {
     sum += c.r * c.r + c.g * c.g;
     weight += 1.0;
   }
-  float power = sum / max(weight, 1.0);
+  // Per pixel of the picture, so that the graph is the same at every size.
+  float pixels = u_padRes.x * u_padRes.y;
+  float power = sum / max(weight, 1.0) / pixels / pixels;
 
   // Convert to [0, 1] y coordinate.
   float y01;
   if (u_logScale > 0.5) {
-    y01 = clamp(log(1.0 + power) / log(1.0 + 1e5), 0.0, 1.0);
+    y01 = clamp(1.0 + log(max(power, 1e-20)) / log(1e12), 0.0, 1.0);  // 12 decades
   } else {
-    y01 = clamp(power / 1e4, 0.0, 1.0);
+    y01 = clamp(power * 1e3, 0.0, 1.0);
   }
 
   // Draw: line thickness 2 px; under-line shade; grid every 10% of height.
@@ -105,7 +106,7 @@ export const optionTypes = {
   logScale: {
     type: BOOL,
     default: true,
-    desc: "Log y-axis — typical natural-image 1/f slope becomes a straight line",
+    desc: "Log y-axis over 12 decades, instead of a linear one that only shows the lowest frequencies",
   },
   samples: {
     type: RANGE,

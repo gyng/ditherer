@@ -31,6 +31,7 @@ import {
 
 const PHASE_ONLY_FS = `#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec2 v_uv;
 out vec4 fragColor;
 
@@ -53,7 +54,10 @@ void main() {
     return;
   }
 
-  float newMag = mix(mag, u_gain, u_amount);
+  // The contrast of the result is the magnitude over sqrt(N), so scale by that to
+  // look the same at every size.
+  float flatMag = u_gain * 0.01 * sqrt(u_padRes.x * u_padRes.y);
+  float newMag = mix(mag, flatMag, u_amount);
   fragColor = vec4(newMag * cos(phase), newMag * sin(phase), 0.0, 1.0);
 }
 `;
@@ -71,7 +75,7 @@ export const optionTypes = {
     range: [0.1, 50],
     step: 0.1,
     default: 10,
-    desc: "Target magnitude for all non-DC bins",
+    desc: "Contrast of the result: the magnitude given to every frequency",
   },
   palette: { type: PALETTE, default: nearest },
 };
@@ -117,7 +121,13 @@ const fftPhaseOnly = (input: any, options = defaults) => {
       uploadSourceTexture(gl, sourceTex, input);
       const fwd = forwardFFT2D(gl, sourceTex, W, H);
       if (fwd) {
-        const modified = ensureFloatTex(gl, "fftPhaseOnly:modified", fwd.paddedW, fwd.paddedH);
+        const modified = ensureFloatTex(
+          gl,
+          "fftPhaseOnly:modified",
+          fwd.paddedW,
+          fwd.paddedH,
+          "rg32f",
+        );
         if (modified) {
           drawPass(
             gl,
@@ -135,7 +145,7 @@ const fftPhaseOnly = (input: any, options = defaults) => {
             },
             vao,
           );
-          const inv = inverseFFT2D(gl, modified, fwd.paddedW, fwd.paddedH, fwd.logW, fwd.logH);
+          const inv = inverseFFT2D(gl, modified, fwd.paddedW, fwd.paddedH, W, H);
           if (inv) {
             finaliseIFFT(gl, inv, sourceTex, W, H, fwd.paddedW, fwd.paddedH, W, H);
             const rendered = readoutToCanvas(canvas, W, H);

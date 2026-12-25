@@ -27,7 +27,8 @@ float dropletField(vec2 uv) {
   vec2 center = vec2(hash(id), hash(id + 17.3)) * 0.55 - 0.275;
   center.y += sin(u_time * 0.7 + hash(id) * 6.283) * 0.08;
   float radius = mix(0.13, 0.38, hash(id + 9.1));
-  return smoothstep(radius, radius * 0.25, length(f - center));
+  float d = length(f - center) / radius;
+  return max(0.0, 1.0 - d * d);
 }
 float surface(vec2 uv) {
   vec3 c = texture(u_source, clamp(uv, 0.0, 1.0)).rgb;
@@ -134,6 +135,7 @@ const glassSurface = (input: HTMLCanvasElement | OffscreenCanvas, options = defa
     height: H,
     key: "glassSurface",
     fragmentShader: FS,
+    smooth: true,
     uniformNames: [
       "u_thickness",
       "u_ior",

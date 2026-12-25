@@ -48,10 +48,7 @@ vec2 grad(vec2 uv, vec2 px) {
 }
 
 void main() {
-  vec2 px = v_uv * u_res;
-  float x = floor(px.x);
-  float y = u_res.y - 1.0 - floor(px.y);
-  vec2 suv = vec2((x + 0.5) / u_res.x, 1.0 - (y + 0.5) / u_res.y);
+  vec2 suv = v_uv;
   vec2 onePx = 1.0 / u_res;
 
   // Refract along the two-octave gradient field. Second octave samples at
@@ -62,13 +59,18 @@ void main() {
   vec2 refracted = suv + warp * onePx;
 
   // Jacobian-of-warp magnitude → caustic brightness. High |dWarp/dpos|
-  // means rays are converging/diverging fast → bright or dark focusing.
-  vec2 gx = grad(suv + vec2(onePx.x, 0.0), onePx) - grad(suv - vec2(onePx.x, 0.0), onePx);
-  vec2 gy = grad(suv + vec2(0.0, onePx.y), onePx) - grad(suv - vec2(0.0, onePx.y), onePx);
+  // means rays are converging/diverging fast → bright or dark focusing. Taken
+  // over a few pixels, as a second derivative of single ones is mostly noise.
+  vec2 wide = onePx * 3.0;
+  vec2 gx = grad(suv + vec2(wide.x, 0.0), wide) - grad(suv - vec2(wide.x, 0.0), wide);
+  vec2 gy = grad(suv + vec2(0.0, wide.y), wide) - grad(suv - vec2(0.0, wide.y), wide);
   float div = (gx.x + gy.y) * u_ior;
 
-  vec3 base = texture(u_source, refracted).rgb;
-  float focus = clamp(-div * 80.0, -1.0, 1.0);
+  vec4 source = texture(u_source, refracted);
+  vec3 base = source.rgb;
+  // Levels off, so that strong edges do not all turn into flat white.
+  float focus = -div * 5.0;
+  focus /= 1.0 + abs(focus);
   // Shimmer: a tiny time-driven offset in highlight colour
   float shimmer = 0.5 + 0.5 * sin(u_time + (suv.x + suv.y) * 20.0);
 
@@ -84,7 +86,7 @@ void main() {
     float q = u_levels - 1.0;
     rgb = floor(rgb * q + 0.5) / q;
   }
-  fragColor = vec4(rgb, 1.0);
+  fragColor = vec4(rgb, source.a);
 }
 `;
 
@@ -140,6 +142,7 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
 
 const caustics = (input: any, options = defaults) => {
   const { scale, ior, intensity, shadow, tint, palette } = options;
+  const frame = (options as { _frameIndex?: number })._frameIndex ?? 0;
   const W = input.width,
     H = input.height;
 
@@ -152,6 +155,8 @@ const caustics = (input: any, options = defaults) => {
       resizeGLCanvas(canvas, W, H);
       const sourceTex = ensureTexture(gl, "caustics:source", W, H);
       uploadSourceTexture(gl, sourceTex, input);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
 
       drawPass(
         gl,
@@ -169,7 +174,7 @@ const caustics = (input: any, options = defaults) => {
           gl.uniform1f(cache.caustic.uniforms.u_intensity, intensity);
           gl.uniform1f(cache.caustic.uniforms.u_shadow, shadow);
           gl.uniform3f(cache.caustic.uniforms.u_tint, tint[0], tint[1], tint[2]);
-          gl.uniform1f(cache.caustic.uniforms.u_time, (performance.now() / 1000) % 1000);
+          gl.uniform1f(cache.caustic.uniforms.u_time, (frame * 0.05) % (Math.PI * 2));
           const identity = paletteIsIdentity(palette);
           const pOpts = (palette as { options?: { levels?: number } }).options;
           gl.uniform1f(cache.caustic.uniforms.u_levels, identity ? (pOpts?.levels ?? 256) : 256);

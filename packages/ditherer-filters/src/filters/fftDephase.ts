@@ -30,11 +30,13 @@ import {
 
 const DEPHASE_FS = `#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec2 v_uv;
 out vec4 fragColor;
 
 uniform sampler2D u_input;
 uniform vec2  u_padRes;
+uniform vec2  u_centre;    // where the zero shift of the autocorrelation goes
 uniform float u_amount;    // 0 = passthrough, 1 = fully dephased
 
 void main() {
@@ -44,7 +46,11 @@ void main() {
   vec4 c = texelFetch(u_input, ivec2(x, y), 0);
   float mag = length(c.rg);
   float phase = atan(c.g, c.r);
-  float newPhase = mix(phase, 0.0, u_amount);
+  vec2 k = vec2(x, y) - u_padRes * step(u_padRes * 0.5, vec2(x, y));
+  float target = -6.28318530718 * dot(k / u_padRes, u_centre);
+  float off = phase - target;
+  off -= 6.28318530718 * round(off / 6.28318530718);
+  float newPhase = target + off * (1.0 - u_amount);
   fragColor = vec4(mag * cos(newPhase), mag * sin(newPhase), 0.0, 1.0);
 }
 `;
@@ -70,7 +76,7 @@ let _cache: Cache | null = null;
 const initCache = (gl: WebGL2RenderingContext): Cache => {
   if (_cache) return _cache;
   _cache = {
-    dephase: linkProgram(gl, DEPHASE_FS, ["u_input", "u_padRes", "u_amount"] as const),
+    dephase: linkProgram(gl, DEPHASE_FS, ["u_input", "u_padRes", "u_centre", "u_amount"] as const),
   };
   return _cache;
 };
@@ -95,7 +101,13 @@ const fftDephase = (input: any, options = defaults) => {
       uploadSourceTexture(gl, sourceTex, input);
       const fwd = forwardFFT2D(gl, sourceTex, W, H);
       if (fwd) {
-        const modified = ensureFloatTex(gl, "fftDephase:modified", fwd.paddedW, fwd.paddedH);
+        const modified = ensureFloatTex(
+          gl,
+          "fftDephase:modified",
+          fwd.paddedW,
+          fwd.paddedH,
+          "rg32f",
+        );
         if (modified) {
           drawPass(
             gl,
@@ -108,11 +120,12 @@ const fftDephase = (input: any, options = defaults) => {
               gl.bindTexture(gl.TEXTURE_2D, fwd.tex);
               gl.uniform1i(cache.dephase.uniforms.u_input, 0);
               gl.uniform2f(cache.dephase.uniforms.u_padRes, fwd.paddedW, fwd.paddedH);
+              gl.uniform2f(cache.dephase.uniforms.u_centre, Math.floor(W / 2), Math.floor(H / 2));
               gl.uniform1f(cache.dephase.uniforms.u_amount, amount);
             },
             vao,
           );
-          const inv = inverseFFT2D(gl, modified, fwd.paddedW, fwd.paddedH, fwd.logW, fwd.logH);
+          const inv = inverseFFT2D(gl, modified, fwd.paddedW, fwd.paddedH, W, H);
           if (inv) {
             finaliseIFFT(gl, inv, sourceTex, W, H, fwd.paddedW, fwd.paddedH, W, H);
             const rendered = readoutToCanvas(canvas, W, H);

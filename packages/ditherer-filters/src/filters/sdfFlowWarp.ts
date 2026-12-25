@@ -7,12 +7,12 @@ const MODE = { NORMAL: "NORMAL", TANGENT: "TANGENT", VORTEX: "VORTEX" };
 
 const FS = `#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec2 v_uv;
 out vec4 fragColor;
 uniform sampler2D u_source;
 uniform sampler2D u_sdf;
 uniform vec2 u_res;
-uniform float u_threshold;
 uniform int u_mode;
 uniform float u_strength;
 uniform float u_frequency;
@@ -24,11 +24,11 @@ ${SDF_GLSL}
 
 void main() {
   ivec2 p = ivec2(floor(v_uv * u_res));
-  float center = signedDistanceAt(u_sdf, u_source, p, u_res, u_threshold);
-  float left = signedDistanceAt(u_sdf, u_source, p + ivec2(-1, 0), u_res, u_threshold);
-  float right = signedDistanceAt(u_sdf, u_source, p + ivec2(1, 0), u_res, u_threshold);
-  float down = signedDistanceAt(u_sdf, u_source, p + ivec2(0, -1), u_res, u_threshold);
-  float up = signedDistanceAt(u_sdf, u_source, p + ivec2(0, 1), u_res, u_threshold);
+  float center = signedDistanceAt(u_sdf, p, u_res);
+  float left = signedDistanceAt(u_sdf, p + ivec2(-1, 0), u_res);
+  float right = signedDistanceAt(u_sdf, p + ivec2(1, 0), u_res);
+  float down = signedDistanceAt(u_sdf, p + ivec2(0, -1), u_res);
+  float up = signedDistanceAt(u_sdf, p + ivec2(0, 1), u_res);
   vec2 normal = normalize(vec2(right - left, up - down) + vec2(1e-5, 0.0));
   vec2 tangent = vec2(-normal.y, normal.x);
 

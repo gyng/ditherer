@@ -15,14 +15,7 @@ import {
   uploadSourceTexture,
   type Program,
 } from "../gl/index";
-import {
-  ensureFloatTex,
-  fft2dAvailable,
-  forwardFFT2D,
-  inverseFFT2D,
-  nextPow2,
-  log2Int,
-} from "../gl/fft2d";
+import { ensureFloatTex, fft2dAvailable, forwardFFT2D, inverseFFT2D, nextPow2 } from "../gl/fft2d";
 
 // Cepstrum: inverse FFT of log |FFT(x)|. Periodicities / echoes in the
 // source show up as distinct peaks in the cepstrum — commonly used in
@@ -32,6 +25,7 @@ import {
 
 const LOG_MAG_FS = `#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec2 v_uv;
 out vec4 fragColor;
 
@@ -52,6 +46,7 @@ void main() {
 
 const PLOT_FS = `#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec2 v_uv;
 out vec4 fragColor;
 
@@ -97,11 +92,8 @@ void main() {
   // Suppress the DC / low-quefrency region so repeating-pattern peaks
   // stand out instead of the usual bright-centre glare.
   if (u_suppressDC == 1) {
-    float cxShift = u_padRes.x * 0.5;
-    float cyShift = u_padRes.y * 0.5;
-    float rx = fx - cxShift;
-    float ry = fy - cyShift;
-    float rad = sqrt(rx * rx + ry * ry);
+    // The origin is the bin (0, 0), and the far half are negative periods.
+    float rad = length(min(vec2(fx, fy), u_padRes - vec2(fx, fy)));
     float attn = smoothstep(2.0, 10.0, rad);
     cep *= attn;
   }
@@ -116,7 +108,7 @@ void main() {
 `;
 
 export const optionTypes = {
-  scale: { type: RANGE, range: [1, 10000], step: 10, default: 200, desc: "Brightness scale" },
+  scale: { type: RANGE, range: [1, 10000], step: 10, default: 3000, desc: "Brightness scale" },
   centred: {
     type: BOOL,
     default: true,
@@ -184,7 +176,7 @@ const fftCepstrum = (input: any, options = defaults) => {
         // Compute log|X| into a fresh float texture.
         const paddedW = nextPow2(W);
         const paddedH = nextPow2(H);
-        const logTex = ensureFloatTex(gl, "fftCepstrum:logMag", paddedW, paddedH);
+        const logTex = ensureFloatTex(gl, "fftCepstrum:logMag", paddedW, paddedH, "rg32f");
         if (logTex) {
           drawPass(
             gl,
@@ -202,9 +194,7 @@ const fftCepstrum = (input: any, options = defaults) => {
           );
 
           // IFFT of log|X| — the cepstrum.
-          const logW = log2Int(paddedW);
-          const logH = log2Int(paddedH);
-          const ceps = inverseFFT2D(gl, logTex, paddedW, paddedH, logW, logH);
+          const ceps = inverseFFT2D(gl, logTex, paddedW, paddedH);
           if (ceps) {
             const invN = 1 / (paddedW * paddedH);
             drawPass(

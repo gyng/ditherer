@@ -16,6 +16,7 @@ import {
   type Program,
 } from "../gl/index";
 import { ensureFloatTex, fft2dAvailable } from "../gl/fft2d";
+import { chainSlot, createRestartCheck } from "../utils/simulation";
 
 // Gray-Scott reaction-diffusion:
 //   ∂A/∂t = Da·∇²A − A·B² + F·(1 − A)
@@ -26,6 +27,7 @@ import { ensureFloatTex, fft2dAvailable } from "../gl/fft2d";
 
 const SEED_FS = `#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec2 v_uv;
 out vec4 fragColor;
 
@@ -49,6 +51,7 @@ void main() {
 
 const STEP_FS = `#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec2 v_uv;
 out vec4 fragColor;
 
@@ -81,6 +84,7 @@ void main() {
 
 const RENDER_FS = `#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec2 v_uv;
 out vec4 fragColor;
 
@@ -95,9 +99,9 @@ uniform float u_levels;
 void main() {
   vec2 px = v_uv * u_res;
   float x = floor(px.x);
-  float y = u_res.y - 1.0 - floor(px.y);
   vec2 ab = texelFetch(u_state, ivec2(x, floor(px.y)), 0).rg;
-  vec3 src = texture(u_source, vec2((x + 0.5) / u_res.x, 1.0 - (y + 0.5) / u_res.y)).rgb;
+  vec4 source = texelFetch(u_source, ivec2(px), 0);
+  vec3 src = source.rgb;
   vec3 lo = u_lo / 255.0;
   vec3 hi = u_hi / 255.0;
 
@@ -116,7 +120,7 @@ void main() {
     float q = u_levels - 1.0;
     rgb = floor(rgb * q + 0.5) / q;
   }
-  fragColor = vec4(rgb, 1.0);
+  fragColor = vec4(rgb, source.a);
 }
 `;
 
@@ -221,12 +225,10 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
   return _cache;
 };
 
-let _stateW = 0,
-  _stateH = 0,
-  _framesSinceSeed = -1;
-// Track which float-pool slot holds the newest state across calls, so each
+const mustRestart = createRestartCheck();
+// For each place in the chain: which texture holds the newest state, so each
 // frame picks up where the last ended rather than drifting one step behind.
-let _currentSlot: "A" | "B" = "A";
+const _states = new Map<number, { framesSinceSeed: number; newest: "A" | "B" }>();
 
 const reactionDiffusion = (input: any, options = defaults) => {
   const { preset, steps, mode, reseed, lo, hi, palette } = options;
@@ -247,19 +249,21 @@ const reactionDiffusion = (input: any, options = defaults) => {
       const sourceTex = ensureTexture(gl, "reactionDiffusion:source", W, H);
       uploadSourceTexture(gl, sourceTex, input);
 
-      const stateA = ensureFloatTex(gl, "reactionDiffusion:A", W, H);
-      const stateB = ensureFloatTex(gl, "reactionDiffusion:B", W, H);
+      const slot = chainSlot(options);
+      const stateA = ensureFloatTex(gl, `reactionDiffusion:A:${slot}`, W, H, "rg32f");
+      const stateB = ensureFloatTex(gl, `reactionDiffusion:B:${slot}`, W, H, "rg32f");
       if (!stateA || !stateB) {
         logFilterWasmStatus("Reaction-Diffusion", false, "needs WebGL2 + EXT_color_buffer_float");
         return cloneCanvas(input, true);
       }
 
-      const needsSeed =
-        _stateW !== W ||
-        _stateH !== H ||
-        _framesSinceSeed < 0 ||
-        (reseed > 0 && _framesSinceSeed >= reseed);
-      if (needsSeed) {
+      const readPixels = () => input.getContext("2d")?.getImageData(0, 0, W, H).data ?? null;
+      let state = _states.get(slot);
+      if (
+        mustRestart(options, W, H, readPixels) ||
+        !state ||
+        (reseed > 0 && state.framesSinceSeed >= reseed)
+      ) {
         drawPass(
           gl,
           stateA,
@@ -274,12 +278,10 @@ const reactionDiffusion = (input: any, options = defaults) => {
           },
           vao,
         );
-        _stateW = W;
-        _stateH = H;
-        _framesSinceSeed = 0;
-        _currentSlot = "A";
+        state = { framesSinceSeed: 0, newest: "A" };
+        _states.set(slot, state);
       } else {
-        _framesSinceSeed++;
+        state.framesSinceSeed++;
       }
 
       const [F, k] = PRESET_FK[preset] || PRESET_FK.CORAL;
@@ -287,8 +289,8 @@ const reactionDiffusion = (input: any, options = defaults) => {
       // Canonical Gray-Scott values that reliably produce each regime.
       const Da = 0.2,
         Db = 0.1;
-      let src = _currentSlot === "A" ? stateA : stateB;
-      let dst = _currentSlot === "A" ? stateB : stateA;
+      let src = state.newest === "A" ? stateA : stateB;
+      let dst = state.newest === "A" ? stateB : stateA;
       const iters = Math.max(1, Math.min(40, Math.round(steps)));
       for (let i = 0; i < iters; i++) {
         drawPass(
@@ -311,7 +313,7 @@ const reactionDiffusion = (input: any, options = defaults) => {
         );
         [src, dst] = [dst, src];
       }
-      _currentSlot = src === stateA ? "A" : "B";
+      state.newest = src === stateA ? "A" : "B";
 
       drawPass(
         gl,

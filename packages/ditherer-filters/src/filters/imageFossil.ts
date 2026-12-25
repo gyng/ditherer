@@ -14,9 +14,9 @@ float h(vec2 uv){vec3 c=texture(u_source,clamp(uv,0.0,1.0)).rgb;return dot(c,vec
 void main(){vec2 px=1.0/max(u_res,vec2(1.0));float center=h(v_uv);vec2 grad=vec2(h(v_uv+vec2(px.x,0))-h(v_uv-vec2(px.x,0)),h(v_uv+vec2(0,px.y))-h(v_uv-vec2(0,px.y)));
   vec3 n=normalize(vec3(-grad*u_depth,1.0));float a=radians(u_lightAngle);vec3 light=normalize(vec3(cos(a),sin(a),0.75));float diffuse=0.3+0.85*max(dot(n,light),0.0);
   float bands=0.5+0.5*sin((v_uv.y+center*0.09+noise(v_uv*7.0)*0.025)*u_strata*6.28318);bands=smoothstep(0.2,0.8,bands);
-  vec2 cell=floor(v_uv*u_cracks*12.0);vec2 f=fract(v_uv*u_cracks*12.0);float nearestEdge=1.0;
-  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 o=vec2(x,y);vec2 point=o+vec2(hash(cell+o),hash(cell+o+19.7));nearestEdge=min(nearestEdge,abs(length(f-point)-0.32));}
-  float crack=1.0-smoothstep(0.008,0.035,nearestEdge);float fossilEdge=smoothstep(0.02,0.0,length(grad));float imprint=smoothstep(0.18,0.78,center)*(0.55+fossilEdge*0.45);
+  vec2 rock=v_uv*vec2(u_res.x/u_res.y,1.0)*u_cracks*6.0;rock+=(vec2(noise(rock*2.0),noise(rock*2.0+31.7))-0.5)*0.5;vec2 cell=floor(rock);vec2 f=fract(rock);float first=9.0,second=9.0;
+  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 o=vec2(x,y);vec2 point=o+vec2(hash(cell+o),hash(cell+o+19.7));float d=length(f-point);if(d<first){second=first;first=d;}else second=min(second,d);}
+  float crack=1.0-smoothstep(0.015,0.06,second-first);float fossilEdge=1.0-smoothstep(0.0,0.02,length(grad));float imprint=smoothstep(0.18,0.78,center)*(0.55+fossilEdge*0.45);
   vec3 stone=(u_stoneColor/255.0)*mix(0.72,1.1,bands);vec3 fossil=(u_fossilColor/255.0)*(0.45+center*0.85);vec3 rgb=mix(stone,fossil,imprint);
   rgb*=diffuse;rgb=mix(rgb,vec3(0.05,0.035,0.025),crack);rgb+=vec3(0.18,0.42,0.52)*crack*u_mineral;fragColor=vec4(clamp(rgb,0.0,1.0),1.0);}`;
 export const optionTypes = {
@@ -82,6 +82,7 @@ const imageFossil = (input: HTMLCanvasElement | OffscreenCanvas, options = defau
     height: H,
     key: "imageFossil",
     fragmentShader: FS,
+    smooth: true,
     uniformNames: [
       "u_depth",
       "u_strata",

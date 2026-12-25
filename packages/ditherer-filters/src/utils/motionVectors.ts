@@ -453,6 +453,36 @@ export const averageBlockError = (
   return count > 0 ? error / count : Infinity;
 };
 
+// The same sum as averageBlockError over one channel that is already prepared,
+// or Infinity as soon as it goes past `limit`.
+const scalarBlockSum = (
+  current: Float32Array,
+  previous: Float32Array,
+  width: number,
+  height: number,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  dx: number,
+  dy: number,
+  limit: number,
+) => {
+  let sum = 0;
+  for (let y = y0; y < y1; y += 1) {
+    const row = y * width;
+    const sampleRow = clampCoord(0, height - 1, y + dy) * width;
+    for (let x = x0; x < x1; x += 1) {
+      const at = x + dx;
+      const sampleX = at < 0 ? 0 : at >= width ? width - 1 : at;
+      const difference = current[row + x] - previous[sampleRow + sampleX];
+      sum += difference < 0 ? -difference : difference;
+      if (sum > limit) return Infinity;
+    }
+  }
+  return sum;
+};
+
 export const estimateMotionVector = (
   current: Uint8ClampedArray,
   previous: Uint8ClampedArray,
@@ -500,9 +530,33 @@ export const estimateMotionVector = (
     fullBlockCount,
   );
 
-  for (let dy = -searchRadius; dy <= searchRadius; dy += 1) {
+  const plain = currentScalar && previousScalar && circularRange === 0 && fullBlockCount > 0;
+  // Nothing can beat a block that did not change at all.
+  for (let dy = -searchRadius; dy <= searchRadius && bestError > 0; dy += 1) {
     for (let dx = -searchRadius; dx <= searchRadius; dx += 1) {
       if (dx === 0 && dy === 0) continue;
+      if (plain) {
+        const error =
+          scalarBlockSum(
+            currentScalar,
+            previousScalar,
+            width,
+            height,
+            x,
+            y,
+            Math.min(width, x + cellSize),
+            Math.min(height, y + cellSize),
+            dx,
+            dy,
+            bestError * fullBlockCount,
+          ) / fullBlockCount;
+        if (error < bestError) {
+          bestError = error;
+          bestDx = dx;
+          bestDy = dy;
+        }
+        continue;
+      }
       const error = averageBlockError(
         current,
         previous,

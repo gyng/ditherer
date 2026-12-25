@@ -22,6 +22,7 @@ import { fft2dAvailable, forwardFFT2D } from "../gl/fft2d";
 
 const PLOT_FS = `#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec2 v_uv;
 out vec4 fragColor;
 
@@ -58,10 +59,8 @@ void main() {
 
   float val = 1.0;
   if (u_weighted == 1) {
-    float mag = length(c.rg);
-    // Log-compress magnitude to modulate value. Centre around ~0.5 so
-    // most bins are visible instead of washing out to white.
-    val = clamp(log(1.0 + mag * 100.0) / log(101.0), 0.0, 1.0);
+    float mag = length(c.rg) / (u_padRes.x * u_padRes.y);
+    val = log(1.0 + mag * 1e7) / log(1.0 + 1e7);
   }
 
   vec3 rgb = hsv2rgb(vec3(hue, 0.9, val));

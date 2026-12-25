@@ -20,56 +20,80 @@ uniform float u_sunAngle;
 uniform float u_waterLevel;
 uniform vec3 u_skyColor;
 
-float heightAt(vec2 xz) {
-  vec2 cells = max(vec2(2.0), u_res / u_cellSize);
-  vec2 uv = (floor(clamp(xz, 0.0, 0.9999) * cells) + 0.5) / cells;
-  vec3 c = texture(u_source, vec2(uv.x, 1.0 - uv.y)).rgb;
+vec2 cells;    // columns along each side
+vec2 ground;   // size of the landscape, in the shape of the picture
+
+float heightAt(vec2 cell) {
+  vec3 c = texture(u_source, vec2(cell.x + 0.5, cells.y - cell.y - 0.5) / cells).rgb;
   return max(u_waterLevel, dot(c, vec3(0.2126, 0.7152, 0.0722)) * u_heightScale);
 }
 
 void main() {
   vec2 screen = v_uv * 2.0 - 1.0;
   screen.x *= u_res.x / max(u_res.y, 1.0);
+  cells = max(vec2(2.0), floor(u_res / u_cellSize));
+  ground = u_res / max(u_res.x, u_res.y);
   float yaw = radians(u_yaw);
   float pitch = radians(u_pitch);
-  vec3 target = vec3(0.5, 0.25, 0.5);
-  vec3 ro = target + vec3(sin(yaw) * cos(pitch), sin(pitch), -cos(yaw) * cos(pitch)) * 1.45;
+  vec3 target = vec3(ground.x * 0.5, u_heightScale * 0.35, ground.y * 0.5);
+  vec3 ro = target + vec3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * 1.1;
   vec3 forward = normalize(target - ro);
   vec3 right = normalize(cross(forward, vec3(0.0, 1.0, 0.0)));
   vec3 up = cross(right, forward);
-  vec3 rd = normalize(forward + right * screen.x * 0.7 + up * screen.y * 0.7);
+  vec3 rd = normalize(forward + right * screen.x * 0.6 + up * screen.y * 0.6);
+  rd += vec3(lessThan(abs(rd), vec3(1e-5))) * 1e-5;
 
-  float hitT = -1.0;
-  vec3 hit = vec3(0.0);
-  for (int i = 0; i < 112; i++) {
-    float t = 0.03 + float(i) * 0.025;
-    vec3 p = ro + rd * t;
-    if (p.x < 0.0 || p.x > 1.0 || p.z < 0.0 || p.z > 1.0 || p.y < 0.0) continue;
-    if (p.y <= heightAt(p.xz)) { hitT = t; hit = p; break; }
+  // Into the box around the landscape, then from column to column. The faces hit
+  // are exact, whatever the size of the columns.
+  vec3 box = vec3(ground.x, max(u_heightScale, u_waterLevel), ground.y);
+  vec3 toLow = -ro / rd, toHigh = (box - ro) / rd;
+  vec3 enter = min(toLow, toHigh), leave = max(toLow, toHigh);
+  float t = max(max(enter.x, enter.y), max(enter.z, 0.0));
+  float tEnd = min(leave.x, min(leave.y, leave.z));
+  vec3 normal = t == enter.x ? vec3(-sign(rd.x), 0.0, 0.0)
+    : t == enter.z ? vec3(0.0, 0.0, -sign(rd.z)) : vec3(0.0, 1.0, 0.0);
+  vec2 size = ground / cells;
+  vec2 cell = clamp(floor((ro.xz + rd.xz * t) / size), vec2(0.0), cells - 1.0);
+  bool found = false;
+  float height = 0.0;
+  if (t < tEnd) {
+    for (int i = 0; i < 1024; i++) {
+      height = heightAt(cell);
+      if (ro.y + rd.y * t <= height) { found = true; break; }
+      vec2 next = ((cell + step(0.0, rd.xz)) * size - ro.xz) / rd.xz;
+      float tNext = min(next.x, next.y);
+      if (rd.y < 0.0) {
+        float tTop = (height - ro.y) / rd.y;
+        if (tTop <= tNext) { t = tTop; normal = vec3(0.0, 1.0, 0.0); found = true; break; }
+      }
+      if (tNext >= tEnd) break;
+      t = tNext;
+      if (next.x < next.y) { cell.x += sign(rd.x); normal = vec3(-sign(rd.x), 0.0, 0.0); }
+      else { cell.y += sign(rd.z); normal = vec3(0.0, 0.0, -sign(rd.z)); }
+      if (any(lessThan(cell, vec2(0.0))) || any(greaterThanEqual(cell, cells))) break;
+    }
   }
-  if (hitT < 0.0) {
+  if (!found) {
     float horizon = smoothstep(-0.5, 0.8, screen.y);
     fragColor = vec4((u_skyColor / 255.0) * mix(0.45, 1.25, horizon), 1.0);
     return;
   }
 
-  vec2 cells = max(vec2(2.0), u_res / u_cellSize);
-  vec2 cellUv = (floor(clamp(hit.xz, 0.0, 0.9999) * cells) + 0.5) / cells;
-  vec3 base = texture(u_source, vec2(cellUv.x, 1.0 - cellUv.y)).rgb;
-  vec2 eps = 1.0 / cells;
-  float hL = heightAt(hit.xz - vec2(eps.x, 0.0));
-  float hR = heightAt(hit.xz + vec2(eps.x, 0.0));
-  float hD = heightAt(hit.xz - vec2(0.0, eps.y));
-  float hU = heightAt(hit.xz + vec2(0.0, eps.y));
-  vec3 n = normalize(vec3(hL - hR, eps.x + eps.y, hD - hU));
+  vec3 hit = ro + rd * t;
+  vec3 base = texture(u_source, vec2(cell.x + 0.5, cells.y - cell.y - 0.5) / cells).rgb;
+  if (u_waterLevel > 0.0 && height <= u_waterLevel + 0.001) base = mix(base, vec3(0.08, 0.32, 0.48), 0.65);
   float sa = radians(u_sunAngle);
-  vec3 light = normalize(vec3(cos(sa), 0.9, sin(sa)));
-  float diffuse = 0.28 + 0.9 * max(dot(n, light), 0.0);
-  vec2 within = fract(hit.xz * cells);
-  float grid = smoothstep(0.02, 0.08, min(min(within.x, 1.0 - within.x), min(within.y, 1.0 - within.y)));
-  vec3 rgb = base * diffuse * mix(0.55, 1.0, grid);
-  if (heightAt(hit.xz) <= u_waterLevel + 0.001 && u_waterLevel > 0.0) rgb = mix(rgb, vec3(0.08, 0.32, 0.48), 0.65);
-  float fogMix = 1.0 - exp(-hitT * hitT * u_fog);
+  vec3 light = normalize(vec3(cos(sa), 1.3, -sin(sa)));
+  float diffuse = 0.42 + 0.75 * max(dot(normal, light), 0.0);
+  // Outlines of the faces, fading where columns get as small as pixels.
+  vec2 within = hit.xz / size - cell;
+  vec2 across = min(within, 1.0 - within);
+  float edge = normal.y > 0.5 ? min(across.x, across.y)
+    : min(normal.x != 0.0 ? across.y : across.x, (height - hit.y) / size.x);
+  float footprint = t * 1.2 / u_res.y / size.x;
+  float line = 1.0 - smoothstep(0.02, 0.05 + footprint * 1.5, edge);
+  vec3 rgb = base * diffuse * (1.0 - line * 0.4 * clamp(1.0 - footprint * 4.0, 0.0, 1.0));
+  float fogMix = 1.0 - exp(-t * t * u_fog * 0.4);
   rgb = mix(rgb, u_skyColor / 255.0, clamp(fogMix, 0.0, 0.9));
   fragColor = vec4(clamp(rgb, 0.0, 1.0), 1.0);
 }`;

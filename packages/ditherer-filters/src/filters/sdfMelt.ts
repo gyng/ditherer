@@ -3,63 +3,110 @@ import { defineFilter } from "./types";
 import { nearest } from "../palettes/index";
 import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
 import { logFilterBackend } from "../utils/index";
-import { renderGLSinglePass } from "../utils/glSinglePass";
+import {
+  drawPass,
+  ensureTexture,
+  getGLCtx,
+  getQuadVAO,
+  linkProgram,
+  readoutToCanvas,
+  resizeGLCanvas,
+  uploadSourceTexture,
+  type Program,
+} from "../gl/index";
+import { buildSdfField, SDF_GLSL } from "../utils/sdfJumpFlood";
 
-const FS = `#version 300 es
-precision highp float;
-in vec2 v_uv;
-out vec4 fragColor;
-uniform sampler2D u_source;
-uniform vec2 u_res;
-uniform float u_threshold;
-uniform float u_inflate;
+const MELT_GLSL = `
 uniform float u_melt;
-uniform float u_noiseScale;
-uniform float u_bevel;
-uniform float u_metallic;
 uniform float u_time;
-uniform vec3 u_background;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float noise(vec2 p) {
   vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash(i), hash(i + vec2(1,0)), f.x), mix(hash(i + vec2(0,1)), hash(i + vec2(1,1)), f.x), f.y);
 }
-float field(vec2 uv) {
-  vec4 c = texture(u_source, clamp(uv, 0.0, 1.0));
-  float lum = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
-  float wobble = (noise(uv * u_noiseScale + vec2(0.0, u_time)) - 0.5) * 0.22;
-  float drip = sin((uv.x * u_noiseScale + noise(vec2(uv.x * 8.0, u_time))) * 3.14159) * u_melt * 0.08;
-  return lum - u_threshold + wobble * u_melt + drip - uv.y * u_melt * 0.08;
-}
+`;
+
+// The melted silhouette in white, for the distance field.
+const SHAPE_FS = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 fragColor;
+uniform sampler2D u_source;
+uniform float u_threshold;
+uniform float u_noiseScale;
+${MELT_GLSL}
+void main() {
+  vec3 c = texture(u_source, v_uv).rgb;
+  float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  float wobble = (noise(v_uv * u_noiseScale + vec2(0.0, u_time)) - 0.5) * 0.22;
+  float drip = sin((v_uv.x * u_noiseScale + noise(vec2(v_uv.x * 8.0, u_time))) * 3.14159) * u_melt * 0.08;
+  float field = lum - u_threshold + wobble * u_melt + drip - v_uv.y * u_melt * 0.08;
+  fragColor = vec4(vec3(step(0.0, field)), 1.0);
+}`;
+
+const FS = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 v_uv;
+out vec4 fragColor;
+uniform sampler2D u_source;
+uniform sampler2D u_sdf;
+uniform vec2 u_res;
+uniform float u_inflate;
+uniform float u_bevel;
+uniform float u_metallic;
+uniform vec3 u_background;
+${MELT_GLSL}
+${SDF_GLSL}
+// Pixels inside the silhouette, negative outside.
+float depthAt(ivec2 p) { return u_inflate - signedDistanceAt(u_sdf, p, u_res); }
 
 void main() {
-  float signHere = field(v_uv) >= 0.0 ? 1.0 : -1.0;
-  float best = 48.0;
-  vec2 nearestUv = v_uv;
-  vec2 pixel = 1.0 / max(u_res, vec2(1.0));
-  for (int i = 0; i < 64; i++) {
-    float angle = float(i) * 2.399963;
-    float radius = 1.0 + floor(float(i) / 8.0) * 4.0;
-    vec2 probe = v_uv + vec2(cos(angle), sin(angle)) * pixel * radius;
-    if ((field(probe) >= 0.0 ? 1.0 : -1.0) != signHere && radius < best) {
-      best = radius;
-      nearestUv = probe;
-    }
-  }
-  float signedDistance = best * signHere - u_inflate;
-  float inside = 1.0 - smoothstep(-0.75, 0.75, -signedDistance);
-  if (inside <= 0.001) { fragColor = vec4(u_background / 255.0, 1.0); return; }
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  float depth = depthAt(p);
+  float inside = smoothstep(-0.75, 0.75, depth);
+  vec3 background = u_background / 255.0;
+  if (inside <= 0.001) { fragColor = vec4(background, 1.0); return; }
 
-  vec2 direction = normalize(v_uv - nearestUv + vec2(0.00001));
-  float dome = sqrt(max(0.0, 1.0 - pow(clamp(signedDistance / max(1.0, u_bevel * 12.0), -1.0, 1.0), 2.0)));
-  vec3 normal = normalize(vec3(direction * u_bevel, max(0.15, dome)));
+  // A quarter circle from the edge up to the flat top.
+  vec2 slope = vec2(depthAt(p + ivec2(2, 0)) - depthAt(p - ivec2(2, 0)), depthAt(p + ivec2(0, 2)) - depthAt(p - ivec2(0, 2)));
+  float tilt = 1.0 - clamp(depth / max(1.0, u_bevel * 12.0), 0.0, 1.0);
+  vec3 normal = vec3(-slope / max(length(slope), 0.001) * tilt, sqrt(max(0.02, 1.0 - tilt * tilt)));
+  normal = normalize(normal);
   vec3 light = normalize(vec3(-0.45, 0.65, 0.8));
   float diffuse = 0.28 + 0.85 * max(dot(normal, light), 0.0);
   float spec = pow(max(dot(reflect(-light, normal), vec3(0,0,1)), 0.0), mix(10.0, 72.0, u_metallic)) * u_metallic;
-  vec3 material = texture(u_source, clamp(v_uv - vec2(0.0, u_melt * noise(vec2(v_uv.x * 9.0, u_time)) * 0.04), 0.0, 1.0)).rgb;
-  fragColor = vec4(clamp(material * diffuse + spec, 0.0, 1.0), 1.0);
+  vec2 above = v_uv + vec2(0.0, u_melt * noise(vec2(v_uv.x * 9.0, u_time)) * 0.04);
+  vec3 material = texture(u_source, above).rgb;
+  fragColor = vec4(mix(background, clamp(material * diffuse + spec, 0.0, 1.0), inside), 1.0);
 }`;
+
+type Cache = { shape: Program; render: Program };
+let cache: Cache | null = null;
+const getPrograms = (gl: WebGL2RenderingContext): Cache => {
+  cache ??= {
+    shape: linkProgram(gl, SHAPE_FS, [
+      "u_source",
+      "u_threshold",
+      "u_noiseScale",
+      "u_melt",
+      "u_time",
+    ]),
+    render: linkProgram(gl, FS, [
+      "u_source",
+      "u_sdf",
+      "u_res",
+      "u_inflate",
+      "u_bevel",
+      "u_metallic",
+      "u_background",
+      "u_melt",
+      "u_time",
+    ]),
+  };
+  return cache;
+};
 
 export const optionTypes = {
   threshold: {
@@ -126,30 +173,64 @@ const sdfMelt = (input: HTMLCanvasElement | OffscreenCanvas, options = defaults)
   const runtime = options as typeof defaults & { _frameIndex?: number };
   const W = input.width,
     H = input.height;
-  const rendered = renderGLSinglePass({
-    source: input,
+  const context = getGLCtx();
+  if (!context) return input;
+  const { gl, canvas } = context;
+  const { shape, render } = getPrograms(gl);
+  const vao = getQuadVAO(gl);
+  const time = (runtime._frameIndex ?? 0) * options.animateSpeed * 0.035;
+  resizeGLCanvas(canvas, W, H);
+  const source = ensureTexture(gl, "sdfMelt:source", W, H);
+  uploadSourceTexture(gl, source, input);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  const silhouette = ensureTexture(gl, "sdfMelt:silhouette", W, H);
+  drawPass(
+    gl,
+    silhouette,
+    W,
+    H,
+    shape,
+    () => {
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, source.tex);
+      gl.uniform1i(shape.uniforms.u_source, 0);
+      gl.uniform1f(shape.uniforms.u_threshold, options.threshold);
+      gl.uniform1f(shape.uniforms.u_noiseScale, options.noiseScale);
+      gl.uniform1f(shape.uniforms.u_melt, options.melt);
+      gl.uniform1f(shape.uniforms.u_time, time);
+    },
+    vao,
+  );
+  const field = buildSdfField({
+    gl,
+    sourceTexture: silhouette,
     width: W,
     height: H,
+    threshold: 0.5,
     key: "sdfMelt",
-    fragmentShader: FS,
-    uniformNames: [
-      "u_threshold",
-      "u_inflate",
-      "u_melt",
-      "u_noiseScale",
-      "u_bevel",
-      "u_metallic",
-      "u_time",
-      "u_background",
-    ],
-    setUniforms: (gl, u) => {
-      gl.uniform1f(u.u_threshold, options.threshold);
+  });
+  if (!field) return input;
+  drawPass(
+    gl,
+    null,
+    W,
+    H,
+    render,
+    () => {
+      const u = render.uniforms;
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, source.tex);
+      gl.uniform1i(u.u_source, 0);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, field.tex);
+      gl.uniform1i(u.u_sdf, 1);
+      gl.uniform2f(u.u_res, W, H);
       gl.uniform1f(u.u_inflate, options.inflate);
       gl.uniform1f(u.u_melt, options.melt);
-      gl.uniform1f(u.u_noiseScale, options.noiseScale);
       gl.uniform1f(u.u_bevel, options.bevel);
       gl.uniform1f(u.u_metallic, options.metallic);
-      gl.uniform1f(u.u_time, (runtime._frameIndex ?? 0) * options.animateSpeed * 0.035);
+      gl.uniform1f(u.u_time, time);
       gl.uniform3f(
         u.u_background,
         options.background[0],
@@ -157,7 +238,9 @@ const sdfMelt = (input: HTMLCanvasElement | OffscreenCanvas, options = defaults)
         options.background[2],
       );
     },
-  });
+    vao,
+  );
+  const rendered = readoutToCanvas(canvas, W, H);
   if (!rendered) return input;
   const identity = paletteIsIdentity(options.palette);
   logFilterBackend(

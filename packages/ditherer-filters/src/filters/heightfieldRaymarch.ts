@@ -137,6 +137,7 @@ const heightfieldRaymarch = (input: HTMLCanvasElement | OffscreenCanvas, options
     height: H,
     key: "heightfieldRaymarch",
     fragmentShader: FS,
+    smooth: true,
     uniformNames: [
       "u_depth",
       "u_viewAngle",

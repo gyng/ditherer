@@ -22,7 +22,7 @@ uniform vec3 u_background;
 float maskAt(vec2 uv) {
   vec4 c = texture(u_source, clamp(uv, 0.0, 1.0));
   float lum = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
-  return step(u_threshold, max(lum, 1.0 - c.a));
+  return step(u_threshold, lum) * step(0.5, c.a);
 }
 
 void main() {
@@ -32,10 +32,9 @@ void main() {
   float hit = -1.0;
   vec2 hitUv = v_uv;
   for (int i = 0; i < 64; i++) {
-    float t = float(i) / 63.0;
-    if (t * 64.0 > u_depth) break;
-    vec2 uv = v_uv - dir * px * t * u_depth;
-    if (maskAt(uv) > 0.5) { hit = t; hitUv = uv; break; }
+    if (float(i) > u_depth) break;
+    vec2 uv = v_uv - dir * px * float(i);
+    if (maskAt(uv) > 0.5) { hit = float(i) / u_depth; hitUv = uv; break; }
   }
   if (hit < 0.0) {
     fragColor = vec4(u_background / 255.0, 1.0);
@@ -47,7 +46,6 @@ void main() {
     maskAt(hitUv + vec2(px.x, 0.0)) - maskAt(hitUv - vec2(px.x, 0.0)),
     maskAt(hitUv + vec2(0.0, px.y)) - maskAt(hitUv - vec2(0.0, px.y))
   );
-  float edge = clamp(length(grad) * (0.5 + u_bevel), 0.0, 1.0);
   vec3 normal = normalize(vec3(-grad * u_bevel, 1.0));
   vec3 light = normalize(vec3(-0.45, 0.55, 0.8));
   float diffuse = 0.3 + 0.8 * max(dot(normal, light), 0.0);
@@ -56,7 +54,7 @@ void main() {
   vec3 face = source.rgb * diffuse + spec * u_metallic;
   vec3 side = (u_sideColor / 255.0) * mix(0.35, 0.95, 1.0 - hit);
   float front = step(hit, 0.001) * center;
-  vec3 rgb = mix(side, face, max(front, edge * u_bevel));
+  vec3 rgb = mix(side, face, front);
   fragColor = vec4(clamp(rgb, 0.0, 1.0), 1.0);
 }`;
 
@@ -66,7 +64,7 @@ export const optionTypes = {
     range: [0, 1],
     step: 0.01,
     default: 0.45,
-    desc: "Luminance/alpha cutoff defining the extruded silhouette",
+    desc: "Luminance cutoff defining the extruded silhouette; transparent parts are never solid",
   },
   depth: { type: RANGE, range: [1, 64], step: 1, default: 24, desc: "Extrusion depth in pixels" },
   angle: {

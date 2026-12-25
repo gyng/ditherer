@@ -93,6 +93,7 @@ const chromaticPrismTracer = (input: HTMLCanvasElement | OffscreenCanvas, option
     height: H,
     key: "chromaticPrismTracer",
     fragmentShader: FS,
+    smooth: true,
     uniformNames: [
       "u_center",
       "u_size",

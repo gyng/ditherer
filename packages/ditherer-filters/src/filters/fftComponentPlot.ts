@@ -27,6 +27,7 @@ const COMPONENT = { REAL: "REAL", IMAGINARY: "IMAGINARY", BOTH: "BOTH" };
 
 const PLOT_FS = `#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec2 v_uv;
 out vec4 fragColor;
 
@@ -47,6 +48,12 @@ vec3 diverging(float v) {
   return t < 0.5 ? mix(neg, mid, t * 2.0) : mix(mid, pos, (t - 0.5) * 2.0);
 }
 
+// Magnitudes span many decades, so compress them and keep the sign.
+float signedLog(float v) {
+  float range = u_scale * 1000.0;
+  return sign(v) * log(1.0 + abs(v) / (u_padRes.x * u_padRes.y) * range) / log(1.0 + range);
+}
+
 void main() {
   vec2 px = v_uv * u_outRes;
   float ox = floor(px.x);
@@ -64,21 +71,12 @@ void main() {
   vec4 c = texelFetch(u_fft, ivec2(fx, fy), 0);
   vec3 rgb;
   if (u_mode == 2) {
-    // Both: log-compress |re| and |im|, route to R and G, centre-grey for
-    // small values (neither dominant).
-    float re = c.r * u_scale * 0.001;
-    float im = c.g * u_scale * 0.001;
-    float reMag = min(abs(re), 1.0);
-    float imMag = min(abs(im), 1.0);
-    rgb = vec3(
-      128.0 + sign(re) * reMag * 127.0,
-      128.0 + sign(im) * imMag * 127.0,
-      128.0
-    );
+    // Both: re in R and im in G, centre-grey for small values.
+    rgb = vec3(128.0 + signedLog(c.r) * 127.0, 128.0 + signedLog(c.g) * 127.0, 128.0);
   } else if (u_mode == 0) {
-    rgb = diverging(c.r * u_scale * 0.001);
+    rgb = diverging(signedLog(c.r));
   } else {
-    rgb = diverging(c.g * u_scale * 0.001);
+    rgb = diverging(signedLog(c.g));
   }
   rgb = clamp(rgb, 0.0, 255.0) / 255.0;
   if (u_levels > 1.5) {

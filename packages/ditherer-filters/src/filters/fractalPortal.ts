@@ -82,7 +82,8 @@ void main() {
   vec3 light = normalize(vec3(-0.5, 0.7, 0.8));
   float diffuse = 0.2 + 0.85 * max(dot(n, light), 0.0);
   float rim = pow(1.0 - max(dot(n, -rd), 0.0), 3.0);
-  vec2 sphereUv = vec2(atan(n.z, n.x) / 6.28318 + 0.5, acos(clamp(n.y, -1.0, 1.0)) / 3.14159);
+  // Upright, with the middle of the picture at the front.
+  vec2 sphereUv = vec2(atan(n.x, n.z) / 6.28318 + 0.5, asin(clamp(n.y, -1.0, 1.0)) / 3.14159 + 0.5);
   vec3 imageMaterial = texture(u_source, sphereUv).rgb;
   vec3 orbitColor = 0.5 + 0.5 * cos(vec3(0.0, 2.1, 4.2) + length(p) * 8.0 + float(u_mode));
   vec3 material = mix(orbitColor, imageMaterial, u_materialMix);
@@ -178,6 +179,7 @@ const fractalPortal = (input: HTMLCanvasElement | OffscreenCanvas, options = def
     height: H,
     key: "fractalPortal",
     fragmentShader: FS,
+    smooth: true,
     uniformNames: [
       "u_mode",
       "u_power",
