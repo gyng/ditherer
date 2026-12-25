@@ -12,9 +12,9 @@ const artifacts = (await readdir(path.join(root, ".browser-coverage"))).filter((
 const browserCoveragePaths = artifacts.map((file) => `.browser-coverage/${file}`);
 
 // Specs name their artifacts after themselves. These have none: nc-parity only
-// compares shader output, nc-bench and webmcp are opt-in, and library-package
-// runs against another app.
-const withoutCoverage = ["library-package", "nc-bench", "nc-parity", "webmcp"];
+// compares shader output, nc-bench and webmcp are opt-in, library-package runs
+// against another app, and pwa needs a build, which has no source files to count.
+const withoutCoverage = ["library-package", "nc-bench", "nc-parity", "pwa", "webmcp"];
 const specs = (await readdir(path.join(root, "test/e2e")))
   .filter((file) => file.endsWith(".spec.ts"))
   .map((file) => file.replace(".spec.ts", ""))

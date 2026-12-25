@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
-import { openApp } from "./app";
+import { expect } from "@playwright/test";
+import { openApp, test } from "./app";
 
 test("a crash shows a message, and starting fresh drops what is in the link", async ({ page }) => {
   await page.addInitScript(() => {

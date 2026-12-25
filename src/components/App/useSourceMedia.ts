@@ -680,10 +680,13 @@ export const useSourceMedia = ({
     if (outputCanvasRef.current) {
       void withInputLoading(
         "LOADING IMAGE",
-        () =>
+        (isLatest) =>
           new Promise<void>((resolve, reject) => {
             const image = new Image();
             image.onload = () => {
+              if (!isLatest()) return resolve();
+              // Or what is still opening would come over it.
+              actions.cancelLoading();
               syncSharedTestMediaUrl(null);
               // The drawing stays in the list with its layers.
               startAnother();

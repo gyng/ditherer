@@ -317,6 +317,8 @@ const Shell = ({ app }: { app: ShellApp }) => {
       );
       return;
     }
+    // The picture that comes brings its own layers.
+    if (media.drawings.isOpening()) return setNotice("Paste again once the picture is open");
     tools.addImage(blob).then(
       (added) => setNotice(added ? "Added as a layer" : "There is no room for more layers"),
       () => setNotice("Could not read that picture"),
