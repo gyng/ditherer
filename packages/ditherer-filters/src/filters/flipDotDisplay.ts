@@ -201,9 +201,8 @@ const flipDotDisplay = (input: any, options = defaults) => {
   state = stateOf(options);
   const cellSize = Math.max(1, Math.round(options.cellSize ?? defaults.cellSize));
   const threshold = Number(options.threshold ?? defaults.threshold);
-  // A still has no next frame to turn the rest of its dots in.
-  const runtime = options as { _isAnimating?: boolean; _hasVideoInput?: boolean };
-  const isStill = runtime._isAnimating === false && !runtime._hasVideoInput;
+  // A still, or a paused video, has no next frame to turn the rest of its dots in.
+  const isStill = (options as { _isAnimating?: boolean })._isAnimating === false;
   const hysteresis = isStill ? 0 : Math.max(0, Number(options.hysteresis ?? defaults.hysteresis));
   const maxFlipRate = isStill ? 1 : clamp01(Number(options.maxFlipRate ?? defaults.maxFlipRate));
   const invert = Boolean(options.invert ?? defaults.invert);

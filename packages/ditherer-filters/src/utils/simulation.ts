@@ -20,7 +20,6 @@ type RuntimeOptions = {
   _chainIndex?: number;
   _frameIndex?: number;
   _isAnimating?: boolean;
-  _hasVideoInput?: boolean;
 };
 
 /** Which place in the chain a call is for, so that two entries keep their own state. */
@@ -34,10 +33,11 @@ export const createRestartCheck = () => {
     height: number,
     readPixels: () => Uint8ClampedArray | null,
   ): boolean => {
-    const { _frameIndex = 0, _isAnimating, _hasVideoInput } = options as RuntimeOptions;
+    const { _frameIndex = 0, _isAnimating } = options as RuntimeOptions;
     const slot = chainSlot(options);
     const last = seen.get(slot);
-    const pixels = _isAnimating || _hasVideoInput ? null : readPixels();
+    // A paused video is a still, which is drawn once for each place it is moved to.
+    const pixels = _isAnimating ? null : readPixels();
     const marks = pixels ? takeMarks(pixels) : null;
     let drift = 0;
     if (marks && last?.marks) {

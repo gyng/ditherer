@@ -126,11 +126,14 @@ const table = (input: FilterCanvas, options: Record<string, unknown>) => {
   const key = [width, height, ...Object.values(plan)].join();
   const own = windowOf(options);
   own.age += 1;
-  const change = own.plan && own.key === key && isVideo ? changeOf(own.seen, rgba) : 1;
+  // Frames that start over are those of another run, such as an export.
+  const goesOn = own.key === key && isVideo && options._frameIndex !== 0;
+  const change = own.plan && goesOn ? changeOf(own.seen, rgba) : 1;
   // A new scene gets its window at once, and so does another place in a video that is paused.
   const isDue =
     change > 0.4 ||
-    (change > 0.04 && (own.age >= LEAST_FRAMES || !options._isAnimating)) ||
+    (change > 0.04 && own.age >= LEAST_FRAMES) ||
+    (change > SMALL_CHANGE.share && !options._isAnimating) ||
     (change > SMALL_CHANGE.share && own.age >= SMALL_CHANGE.frames);
   if (!own.plan || isDue) {
     own.age = 0;

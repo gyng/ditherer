@@ -14,11 +14,14 @@ describe("simulation restart check", () => {
     expect(check({ _frameIndex: 0 }, 32, 8, picture(200))).toBe(true);
   });
 
-  it("goes on while a video or an animation changes the picture", () => {
+  it("goes on while something plays, and starts anew for another place in a paused video", () => {
     const check = createRestartCheck();
-    check({ _frameIndex: 0, _hasVideoInput: true }, 16, 16, picture(10));
-    expect(check({ _frameIndex: 1, _hasVideoInput: true }, 16, 16, picture(200))).toBe(false);
-    expect(check({ _frameIndex: 2, _isAnimating: true }, 16, 16, picture(90))).toBe(false);
+    const playing = { _isAnimating: true, _hasVideoInput: true };
+    check({ ...playing, _frameIndex: 0 }, 16, 16, picture(10));
+    expect(check({ ...playing, _frameIndex: 1 }, 16, 16, picture(200))).toBe(false);
+    const paused = { _isAnimating: false, _hasVideoInput: true };
+    expect(check({ ...paused, _frameIndex: 2 }, 16, 16, picture(200))).toBe(false);
+    expect(check({ ...paused, _frameIndex: 3 }, 16, 16, picture(90))).toBe(true);
   });
 
   it("follows two entries of one chain separately", () => {
