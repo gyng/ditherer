@@ -1,7 +1,7 @@
 {
-  "version": "97aacce9",
+  "version": "c7092d80",
   "columns": 20,
-  "rows": 18,
+  "rows": 19,
   "filters": [
     "Atkinson",
     "Binarize",
@@ -358,6 +358,16 @@
     "Hologram",
     "Circuit Board",
     "Mirror Ball",
-    "Crayon"
+    "Crayon",
+    "Brush Strokes",
+    "Impasto",
+    "Starry Swirls",
+    "Watercolor",
+    "Pointillism",
+    "Soft Pastel",
+    "Cubist",
+    "Ukiyo-e",
+    "Gold Leaf",
+    "Fresco"
   ]
 }
