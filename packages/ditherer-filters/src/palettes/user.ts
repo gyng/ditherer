@@ -2896,6 +2896,7 @@ export const THEMES: Record<string, number[][]> = {
     rgba(112, 211, 139, 255),
     rgba(203, 255, 216, 255),
   ],
+  EMPTY: [],
 };
 
 export const THEME_CATEGORIES: Record<string, Array<{ key: string; desc: string }>> = {
