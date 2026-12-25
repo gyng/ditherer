@@ -12,8 +12,7 @@ import {
 } from "../gl/index";
 
 // Sinusoidal displacement: X offset driven by Y coord, Y offset by X
-// coord, or both by (X+Y) for a diagonal wobble. Nearest-neighbour
-// source sample with clamped integer offsets matches the JS reference.
+// coord, or both by (X+Y) for a diagonal wobble.
 const FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
@@ -35,8 +34,8 @@ void main() {
 
   float drivingX = u_diagonal == 1 ? (jsX + jsY) : jsY;
   float drivingY = u_diagonal == 1 ? (jsX + jsY) : jsX;
-  float offsetX = floor(sin(drivingX * u_frequencyX + u_phaseX) * u_amplitudeX + 0.5);
-  float offsetY = floor(sin(drivingY * u_frequencyY + u_phaseY) * u_amplitudeY + 0.5);
+  float offsetX = sin(drivingX * u_frequencyX + u_phaseX) * u_amplitudeX;
+  float offsetY = sin(drivingY * u_frequencyY + u_phaseY) * u_amplitudeY;
 
   float srcX = clamp(jsX + offsetX, 0.0, u_res.x - 1.0);
   float srcY = clamp(jsY + offsetY, 0.0, u_res.y - 1.0);
@@ -97,6 +96,8 @@ export const renderWaveGL = (
     () => {
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.uniform1i(cache.prog.uniforms.u_source, 0);
       gl.uniform2f(cache.prog.uniforms.u_res, width, height);
       gl.uniform1f(cache.prog.uniforms.u_amplitudeX, amplitudeX);

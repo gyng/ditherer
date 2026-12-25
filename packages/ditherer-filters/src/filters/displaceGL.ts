@@ -1,5 +1,6 @@
 import {
   drawPass,
+  ensureFloatTexture,
   ensureTexture,
   getGLCtx,
   getQuadVAO,
@@ -26,8 +27,9 @@ void main() {
   float y = floor(px.y);
   float sum = 0.0;
   float cnt = 0.0;
-  for (int k = -50; k <= 50; k++) {
-    if (k < -u_radius || k > u_radius) continue;
+  for (int i = 0; i <= 100; i++) {
+    int k = i - u_radius;
+    if (k > u_radius) break;
     float nx = clamp(floor(px.x) + float(k), 0.0, u_res.x - 1.0);
     vec3 c = texture(u_source, (vec2(nx, y) + 0.5) / u_res).rgb;
     sum += 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
@@ -52,8 +54,9 @@ void main() {
   float x = floor(px.x);
   float sum = 0.0;
   float cnt = 0.0;
-  for (int k = -50; k <= 50; k++) {
-    if (k < -u_radius || k > u_radius) continue;
+  for (int i = 0; i <= 100; i++) {
+    int k = i - u_radius;
+    if (k > u_radius) break;
     float ny = clamp(floor(px.y) + float(k), 0.0, u_res.y - 1.0);
     sum += texture(u_input, (vec2(x, ny) + 0.5) / u_res).r;
     cnt += 1.0;
@@ -97,8 +100,8 @@ void main() {
 
   float disp = (warpAt(x, y_js) - 0.5) * u_strength;
 
-  float sx = u_direction == 1 ? x : clamp(floor(x + disp + 0.5), 0.0, u_res.x - 1.0);
-  float sy = u_direction == 0 ? y_js : clamp(floor(y_js + disp + 0.5), 0.0, u_res.y - 1.0);
+  float sx = u_direction == 1 ? x : clamp(x + disp, 0.0, u_res.x - 1.0);
+  float sy = u_direction == 0 ? y_js : clamp(y_js + disp, 0.0, u_res.y - 1.0);
 
   vec4 sampled = texture(u_source, jsUV(sx, sy));
   vec3 rgb = sampled.rgb;
@@ -166,8 +169,11 @@ export const renderDisplaceGL = (
 
   let warpTex = sourceTex;
   if (useBlurred) {
-    const temp1 = ensureTexture(gl, "displace:lumH", width, height);
-    const temp2 = ensureTexture(gl, "displace:lumHV", width, height);
+    // Float where possible, as 8 bits would make steps in a smooth warp.
+    const target = (name: string) =>
+      ensureFloatTexture(gl, name, width, height) ?? ensureTexture(gl, `${name}8`, width, height);
+    const temp1 = target("displace:lumH");
+    const temp2 = target("displace:lumHV");
     drawPass(
       gl,
       temp1,
@@ -211,6 +217,8 @@ export const renderDisplaceGL = (
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
       gl.uniform1i(cache.final.uniforms.u_source, 0);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, warpTex.tex);
       gl.uniform1i(cache.final.uniforms.u_warp, 1);

@@ -18,7 +18,7 @@ export const optionTypes = {
     range: [0, 0.2],
     step: 0.001,
     default: 0.02,
-    desc: "Horizontal wave frequency (cycles per pixel)",
+    desc: "Horizontal wave frequency, in radians per pixel (0.02 is a wave every 314 px)",
   },
   amplitudeY: {
     type: RANGE,
@@ -32,7 +32,7 @@ export const optionTypes = {
     range: [0, 0.2],
     step: 0.001,
     default: 0.02,
-    desc: "Vertical wave frequency (cycles per pixel)",
+    desc: "Vertical wave frequency, in radians per pixel (0.02 is a wave every 314 px)",
   },
   phaseX: {
     type: RANGE,

@@ -12,8 +12,7 @@ import {
 } from "../gl/index";
 
 // Whole-frame affine wobble: translate + rotate + zoom, driven by
-// sinusoidal phases derived from frame index. Pulls from source via
-// nearest-neighbour (matching the JS reference's `Math.round`).
+// sinusoidal phases derived from frame index.
 const FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
@@ -35,8 +34,8 @@ void main() {
   float dx = (jsX - cx) / u_zoom;
   float dy = (jsY - cy) / u_zoom;
 
-  float srcX = clamp(floor(cx + dx * u_cosA - dy * u_sinA + u_offset.x + 0.5), 0.0, u_res.x - 1.0);
-  float srcY = clamp(floor(cy + dx * u_sinA + dy * u_cosA + u_offset.y + 0.5), 0.0, u_res.y - 1.0);
+  float srcX = clamp(cx + dx * u_cosA - dy * u_sinA + u_offset.x, 0.0, u_res.x - 1.0);
+  float srcY = clamp(cy + dx * u_sinA + dy * u_cosA + u_offset.y, 0.0, u_res.y - 1.0);
 
   fragColor = texture(u_source, vec2((srcX + 0.5) / u_res.x, 1.0 - (srcY + 0.5) / u_res.y));
 }
@@ -87,6 +86,8 @@ export const renderRhythmicWobbleGL = (
     () => {
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.uniform1i(cache.prog.uniforms.u_source, 0);
       gl.uniform2f(cache.prog.uniforms.u_res, width, height);
       gl.uniform2f(cache.prog.uniforms.u_offset, offsetX, offsetY);

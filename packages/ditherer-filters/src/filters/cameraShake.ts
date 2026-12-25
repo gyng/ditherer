@@ -242,7 +242,7 @@ const getStateKey = (width: number, height: number, options: CameraShakeOptions)
     options.tremor,
   ].join("|");
 
-// Reverse-map sample with NEAREST snapping + edge clamp, then optionally
+// Reverse-map sample, smoothly and with the edge clamped, then optionally
 // quantize via the shared `nearest` palette GLSL (no-op when levels >= 256).
 // Color-distance palettes are handled by the post-pass below.
 const FS = `#version 300 es
@@ -262,13 +262,12 @@ uniform int   u_paletteLevels;
 ${PALETTE_NEAREST_GLSL}
 
 void main() {
-  // Whole numbers at pixel centers, as the center and the rounding below expect.
+  // Whole numbers at pixel centers, as the center below expects.
   vec2 p = v_uv * u_resolution - 0.5;
   vec2 d = (p - u_centerPx) * u_invZoom;
   // [c -s; s c] * d  matches the JS: srcX = cx + dx*c - dy*s + offX
   vec2 samplePx = u_centerPx + vec2(d.x * u_cosA - d.y * u_sinA, d.x * u_sinA + d.y * u_cosA) + u_offsetPx;
-  vec2 snapped = clamp(floor(samplePx + 0.5) + 0.5, vec2(0.5), u_resolution - vec2(0.5));
-  vec4 c = texture(u_source, snapped / u_resolution);
+  vec4 c = texture(u_source, (samplePx + 0.5) / u_resolution);
   vec3 q = c.rgb * 255.0;
   if (u_paletteLevels >= 2 && u_paletteLevels < 256) {
     q = applyNearestLevelsRGB(q, u_paletteLevels);
@@ -338,6 +337,8 @@ const cameraShake = (input: any, options: CameraShakeOptions = defaults) => {
     () => {
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.uniform1i(prog.uniforms.u_source, 0);
       gl.uniform2f(prog.uniforms.u_resolution, W, H);
       gl.uniform2f(prog.uniforms.u_centerPx, (W - 1) * 0.5, (H - 1) * 0.5);
