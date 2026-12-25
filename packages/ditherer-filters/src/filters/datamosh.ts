@@ -1,19 +1,26 @@
 import { ACTION, RANGE, PALETTE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { nearest } from "../palettes/index";
-import {
-  cloneCanvas,
-  fillBufferPixel,
-  getBufferIndex,
-  rgba,
-  paletteGetColor,
-} from "../utils/index";
+import { applyPalettePassToCanvas, applyPaletteToBuffer } from "../palettes/backend";
+import { cloneCanvas, getBufferIndex, logFilterBackend } from "../utils/index";
 import { normalizePaletteOption, normalizeRangeOption } from "../utils/filterOptions";
 import {
-  estimateMotionVector,
-  prepareMotionAnalysisBuffers,
-  MOTION_SOURCE,
-} from "../utils/motionVectors";
+  drawPass,
+  getGLCtx,
+  getQuadVAO,
+  linkProgram,
+  readoutToCanvas,
+  resizeGLCanvas,
+  type Program,
+} from "../gl/index";
+import { ensureWholeTexture, uploadRows } from "../gl/motionSearch";
+import {
+  estimateMotionField,
+  motionFieldTexture,
+  motionScale,
+  type MotionFieldRequest,
+} from "../utils/motionField";
+import { MOTION_SOURCE } from "../utils/motionVectors";
 
 export const optionTypes = {
   blockSize: {
@@ -101,6 +108,8 @@ type DatamoshOptions = FilterOptionValues & {
   _prevInput?: Uint8ClampedArray | null;
   _prevOutput?: Uint8ClampedArray | null;
   _frameIndex?: number;
+  _wasmAcceleration?: boolean;
+  _webglAcceleration?: boolean;
 };
 
 // Deterministic per-frame PRNG for the corrupt-vector decisions.
@@ -112,6 +121,90 @@ const mulberry32 = (seed: number) => {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+};
+
+/** How each block is damaged: its corruption in x and y, and the shift of its red. */
+type Damage = { x: number; y: number; red: number };
+
+const MOSH_FS = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp isampler2D;
+uniform sampler2D u_held;
+uniform isampler2D u_field;
+/** Per block: the corruption, the shift of red, and the largest sum of a good match. */
+uniform isampler2D u_damage;
+uniform ivec2 u_size;
+uniform int u_cell;
+out vec4 fragColor;
+
+void main() {
+  ivec2 p = ivec2(int(gl_FragCoord.x), u_size.y - 1 - int(gl_FragCoord.y));
+  ivec4 vector = texelFetch(u_field, p / u_cell, 0);
+  ivec4 damage = texelFetch(u_damage, p / u_cell, 0);
+  ivec2 move = uint(vector.b) > uint(damage.a) ? ivec2(0) : vector.rg;
+  ivec2 from = clamp(p + move + damage.rg, ivec2(0), u_size - 1);
+  ivec2 red = ivec2(clamp(from.x + damage.b, 0, u_size.x - 1), from.y);
+  fragColor = vec4(texelFetch(u_held, red, 0).r, texelFetch(u_held, from, 0).gba);
+}
+`;
+
+let _mosh: Program | null = null;
+
+const renderMosh = (
+  request: MotionFieldRequest,
+  held: Uint8ClampedArray,
+  damage: Damage[],
+  threshold: number,
+) => {
+  const field = motionFieldTexture(request);
+  const context = field && getGLCtx();
+  if (!field || !context) return null;
+  const { gl, canvas } = context;
+  const { width, height, cellSize, mode } = request;
+  const { w: cols, h: rows } = field;
+  _mosh ??= linkProgram(gl, MOSH_FS, ["u_held", "u_field", "u_damage", "u_size", "u_cell"]);
+  const { uniforms } = _mosh;
+
+  const values = new Int32Array(damage.length * 4);
+  damage.forEach(({ x, y, red }, block) => {
+    const across = Math.min(cellSize, width - (block % cols) * cellSize);
+    const down = Math.min(cellSize, height - Math.floor(block / cols) * cellSize);
+    // The threshold as a sum. The addition makes up for thresholds that end just below
+    // a whole number. It is stored as the bits of a uint.
+    const limit = Math.floor(threshold * motionScale(mode) * across * down + 0.001);
+    values.set([x, y, red, limit], block * 4);
+  });
+  const damageTexture = ensureWholeTexture(gl, "datamosh:damage", cols, rows, "ivec4");
+  gl.bindTexture(gl.TEXTURE_2D, damageTexture.tex);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, cols, rows, gl.RGBA_INTEGER, gl.INT, values);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+  const heldTexture = uploadRows(gl, "datamosh:held", held, width, height);
+
+  resizeGLCanvas(canvas, width, height);
+  drawPass(
+    gl,
+    null,
+    width,
+    height,
+    _mosh,
+    () => {
+      [
+        [heldTexture, uniforms.u_held] as const,
+        [field, uniforms.u_field] as const,
+        [damageTexture, uniforms.u_damage] as const,
+      ].forEach(([texture, location], unit) => {
+        gl.activeTexture(gl.TEXTURE0 + unit);
+        gl.bindTexture(gl.TEXTURE_2D, texture.tex);
+        gl.uniform1i(location, unit);
+      });
+      gl.uniform2i(uniforms.u_size, width, height);
+      gl.uniform1i(uniforms.u_cell, cellSize);
+    },
+    getQuadVAO(gl),
+  );
+  return gl.isContextLost() ? null : readoutToCanvas(canvas, width, height);
 };
 
 // Datamoshing: when a codec's I-frames are dropped, the decoder keeps applying
@@ -158,120 +251,101 @@ const datamosh = (input: any, options: DatamoshOptions = defaults) => {
   const prevOutput = options._prevOutput ?? null;
   const frameIndex = Number(options._frameIndex ?? 0);
 
-  const output = cloneCanvas(input, false);
   const inputCtx = input.getContext("2d");
-  const outputCtx = output.getContext("2d");
-  if (!inputCtx || !outputCtx) return input;
+  if (!inputCtx) return input;
 
   const W = input.width;
   const H = input.height;
   const buf = inputCtx.getImageData(0, 0, W, H).data;
-  const outBuf = new Uint8ClampedArray(buf.length);
+  const wasm = options._wasmAcceleration !== false;
 
-  const haveRefs =
-    !!prevInput &&
-    !!prevOutput &&
-    prevInput.length === buf.length &&
-    prevOutput.length === buf.length;
-  const isKeyframe = !haveRefs || (keyframeInterval > 0 && frameIndex % keyframeInterval === 0);
-
-  // On a keyframe (or with no reference frames) emit the clean current frame.
-  if (isKeyframe) {
-    for (let i = 0; i < buf.length; i += 4) {
-      const color = paletteGetColor(
-        palette,
-        rgba(buf[i], buf[i + 1], buf[i + 2], buf[i + 3]),
-        palette.options,
-        false,
-      );
-      fillBufferPixel(outBuf, i, color[0], color[1], color[2], buf[i + 3]);
-    }
+  const finish = (pixels: Uint8ClampedArray) => {
+    const output = cloneCanvas(input, false);
+    const outputCtx = output.getContext("2d");
+    if (!outputCtx) return input;
+    const outBuf = new Uint8ClampedArray(pixels.length);
+    applyPaletteToBuffer(pixels, outBuf, W, H, palette, wasm);
     outputCtx.putImageData(new ImageData(outBuf, W, H), 0, 0);
     return output;
+  };
+
+  // On a keyframe (or with no reference frames) emit the clean current frame.
+  if (
+    !prevInput ||
+    !prevOutput ||
+    prevInput.length !== buf.length ||
+    prevOutput.length !== buf.length ||
+    (keyframeInterval > 0 && frameIndex % keyframeInterval === 0)
+  ) {
+    return finish(buf);
   }
 
-  const ref = prevOutput as Uint8ClampedArray;
-  const rng = mulberry32(frameIndex * 7919 + 31337);
-  // Bound the search so tiny blocks with a large displacement don't blow up the
-  // per-frame cost (a 4px block matched over ±30px is unreliable anyway);
-  // block sizes of ~15px and up still honour the full displacement.
-  const searchRadius = Math.min(displacement, blockSize * 2);
   const threshold = (motionThreshold / 100) * 255;
-  const buffers = prepareMotionAnalysisBuffers(
-    buf,
-    prevInput as Uint8ClampedArray,
-    W,
-    H,
-    MOTION_SOURCE.LUMA,
+  const request: MotionFieldRequest = {
+    current: buf,
+    previous: prevInput,
+    width: W,
+    height: H,
+    cellSize: blockSize,
+    // Bound the search so tiny blocks with a large displacement don't blow up the
+    // per-frame cost (a 4px block matched over ±30px is unreliable anyway);
+    // block sizes of ~15px and up still honour the full displacement.
+    searchRadius: Math.min(displacement, blockSize * 2),
+    mode: MOTION_SOURCE.LUMA,
+  };
+
+  const rng = mulberry32(frameIndex * 7919 + 31337);
+  const damage = Array.from(
+    { length: Math.ceil(W / blockSize) * Math.ceil(H / blockSize) },
+    (): Damage => {
+      // Corrupt path: perturb the vector so the held frame blooms / tears.
+      const jump = () => Math.round((rng() - 0.5) * (displacement + 4) * 2);
+      const corrupt = rng() < corruptChance;
+      const x = corrupt ? jump() : 0;
+      const y = corrupt ? jump() : 0;
+      const red = channelShift > 0 ? Math.round((rng() - 0.5) * channelShift * 2) : 0;
+      return { x, y, red };
+    },
   );
 
-  const blocksX = Math.ceil(W / blockSize);
-  const blocksY = Math.ceil(H / blockSize);
-
-  for (let by = 0; by < blocksY; by++) {
-    for (let bx = 0; bx < blocksX; bx++) {
-      const startX = bx * blockSize;
-      const startY = by * blockSize;
-      const endX = Math.min(startX + blockSize, W);
-      const endY = Math.min(startY + blockSize, H);
-
-      // Real block-matching motion vector (current vs previous input frame).
-      const vector = estimateMotionVector(
-        buf,
-        prevInput as Uint8ClampedArray,
-        W,
-        H,
-        startX,
-        startY,
-        blockSize,
-        searchRadius,
-        threshold,
-        MOTION_SOURCE.LUMA,
-        buffers,
-      );
-      let vx = vector.dx;
-      let vy = vector.dy;
-
-      // Reject an unreliable match: when the best block error exceeds the
-      // threshold there is no trustworthy motion, so hold the block in place
-      // (predict it unmoved from the reference) rather than apply a bogus
-      // vector. Lower motionThreshold freezes more; higher moshes more.
-      if (vector.error > threshold) {
-        vx = 0;
-        vy = 0;
-      }
-
-      // Corrupt path: perturb the vector so the held frame blooms / tears.
-      if (rng() < corruptChance) {
-        vx += Math.round((rng() - 0.5) * (displacement + 4) * 2);
-        vy += Math.round((rng() - 0.5) * (displacement + 4) * 2);
-      }
-      const chShiftX = channelShift > 0 ? Math.round((rng() - 0.5) * channelShift * 2) : 0;
-
-      // Predict the block from the previous OUTPUT frame at the
-      // motion-compensated position: ref(p + v) ≈ current(p).
-      for (let y = startY; y < endY; y++) {
-        for (let x = startX; x < endX; x++) {
-          const sx = Math.max(0, Math.min(W - 1, x + vx));
-          const sy = Math.max(0, Math.min(H - 1, y + vy));
-          const si = getBufferIndex(sx, sy, W);
-          const rx = Math.max(0, Math.min(W - 1, sx + chShiftX));
-          const ri = getBufferIndex(rx, sy, W);
-          const i = getBufferIndex(x, y, W);
-          const color = paletteGetColor(
-            palette,
-            rgba(ref[ri], ref[si + 1], ref[si + 2], ref[si + 3]),
-            palette.options,
-            false,
-          );
-          fillBufferPixel(outBuf, i, color[0], color[1], color[2], ref[si + 3]);
-        }
-      }
+  // Each block is predicted from the previous OUTPUT frame at the motion-compensated
+  // position: held(p + v) ≈ current(p). When the best block error exceeds the threshold
+  // there is no trustworthy motion, so the block is held in place rather than moved by a
+  // bogus vector. Lower motionThreshold freezes more; higher moshes more.
+  if (options._webglAcceleration !== false) {
+    const rendered = renderMosh(request, prevOutput, damage, threshold);
+    if (rendered) {
+      logFilterBackend("Datamosh", "WebGL2", `block=${blockSize} radius=${request.searchRadius}`);
+      return applyPalettePassToCanvas(rendered, W, H, palette, wasm) || rendered;
     }
   }
 
-  outputCtx.putImageData(new ImageData(outBuf, W, H), 0, 0);
-  return output;
+  const moshed = new Uint8ClampedArray(buf.length);
+  const { vectors } = estimateMotionField(request, threshold, false);
+  vectors.forEach((vector, block) => {
+    const { x: jumpX, y: jumpY, red } = damage[block];
+    const trusted = vector.error <= threshold;
+    const vx = (trusted ? vector.dx : 0) + jumpX;
+    const vy = (trusted ? vector.dy : 0) + jumpY;
+    const cols = Math.ceil(W / blockSize);
+    const startX = (block % cols) * blockSize;
+    const startY = Math.floor(block / cols) * blockSize;
+    for (let y = startY; y < Math.min(startY + blockSize, H); y++) {
+      for (let x = startX; x < Math.min(startX + blockSize, W); x++) {
+        const sx = Math.max(0, Math.min(W - 1, x + vx));
+        const sy = Math.max(0, Math.min(H - 1, y + vy));
+        const si = getBufferIndex(sx, sy, W);
+        const ri = getBufferIndex(Math.max(0, Math.min(W - 1, sx + red)), sy, W);
+        const i = getBufferIndex(x, y, W);
+        moshed[i] = prevOutput[ri];
+        moshed[i + 1] = prevOutput[si + 1];
+        moshed[i + 2] = prevOutput[si + 2];
+        moshed[i + 3] = prevOutput[si + 3];
+      }
+    }
+  });
+  logFilterBackend("Datamosh", "JS", `block=${blockSize} radius=${request.searchRadius}`);
+  return finish(moshed);
 };
 
 export default defineFilter({
@@ -283,6 +357,5 @@ export default defineFilter({
   defaults,
   noWASM:
     "Per-block full-search motion estimation plus a motion-compensated gather from the previous output frame; the heavy work is the SAD search, not vectorisable pixel math.",
-  noGL: "Per-block motion estimation is a reduction/search unfriendly to fragment shaders without compute.",
   temporal: true,
 });
