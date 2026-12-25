@@ -1,5 +1,5 @@
 {
-  "version": "910b3599",
+  "version": "97aacce9",
   "columns": 20,
   "rows": 18,
   "filters": [
@@ -347,6 +347,17 @@
     "Heat Haze",
     "Print Gallery",
     "Page Curl",
-    "Macroblock Smear"
+    "Macroblock Smear",
+    "Stencil Spray",
+    "Ferrofluid",
+    "Handheld LCD",
+    "Pinhole Camera",
+    "Linocut",
+    "Folded Poster",
+    "Broken Screen",
+    "Hologram",
+    "Circuit Board",
+    "Mirror Ball",
+    "Crayon"
   ]
 }

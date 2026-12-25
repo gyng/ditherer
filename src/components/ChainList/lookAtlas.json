@@ -1,7 +1,7 @@
 {
-  "version": "3f448a86",
+  "version": "4a428481",
   "columns": 20,
-  "rows": 9,
+  "rows": 10,
   "looks": {
     "evuy2wzvjuzm": [0, 0, 5],
     "s2x9ta1qh4rfc": [5, 0, 5],
@@ -167,6 +167,12 @@
     "16h0ct5197nbmr": [13, 8, 1],
     "1yf0t6v1jxc8ah": [14, 8, 1],
     "q578z91pznjwr": [15, 8, 1],
-    "13bnnw311trj8t": [16, 8, 1]
+    "13bnnw311trj8t": [16, 8, 1],
+    "1357t111xi8jrz": [17, 8, 1],
+    "1hmtyymxf8ffc": [18, 8, 1],
+    "a5aldb5n6mf1": [19, 8, 1],
+    "1idflxj1kzcsml": [0, 9, 1],
+    "1f6bdgp1hy8cp3": [1, 9, 1],
+    "g10qecjqe57m": [2, 9, 1]
   }
 }
