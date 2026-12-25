@@ -49,6 +49,22 @@ export const optionTypes = {
     default: COLOR_MODE.AVERAGE,
     desc: "How each pane's color is sampled",
   },
+  follow: {
+    type: RANGE,
+    range: [0, 1],
+    step: 0.05,
+    default: 0.5,
+    label: "Follow shapes",
+    desc: "How closely the lead keeps to the outlines in the picture",
+  },
+  shine: {
+    type: RANGE,
+    range: [0, 1],
+    step: 0.05,
+    default: 0.5,
+    label: "Light",
+    desc: "How strong and uneven the light is that shines through the glass",
+  },
   palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
@@ -59,6 +75,8 @@ export const defaults = {
   leadingWidth: optionTypes.leadingWidth.default,
   leadingColor: optionTypes.leadingColor.default,
   colorMode: optionTypes.colorMode.default,
+  follow: optionTypes.follow.default,
+  shine: optionTypes.shine.default,
   palette: { ...optionTypes.palette.default, options: { levels: 256 } },
 };
 
@@ -136,6 +154,8 @@ const stainedGlass = (input: any, options = defaults) => {
         leadingColor as [number, number, number],
         colorMode,
         (r, g, b) => paletteGetColor(palette, rgba(r, g, b, 255), palette.options, false),
+        Number(normalized.follow) || 0,
+        Number(normalized.shine) || 0,
       );
       if (rendered) {
         logFilterBackend(

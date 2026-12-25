@@ -107,7 +107,11 @@ void main() {
   // Hatching, which joins into a line along a contour.
   float lineCoverage = max(0.5 + 0.5 * cos(6.2831853 * proj), edgeFactor);
 
-  float strokeIntensity = darkness * mix(0.15, 0.3 + edgeFactor * 0.7, lineCoverage);
+  // Darker parts are gone over again across the first strokes.
+  float across = 0.5 + 0.5 * cos(6.2831853 * ((x * 0.94 - y * 0.34) / (u_strokeSpacing * 1.3) + bend * 0.5));
+  float again = clamp((darkness - 0.55) / 0.45, 0.0, 1.0);
+  float strokeIntensity = darkness * mix(0.15, 0.55 + edgeFactor * 0.45, lineCoverage);
+  strokeIntensity += (1.0 - strokeIntensity) * again * (0.28 + 0.3 * across);
 
   vec3 rgb = mix(u_paperColor, u_pencilColor, strokeIntensity);
   fragColor = vec4(clamp(rgb, 0.0, 1.0), source.a);
@@ -267,7 +271,12 @@ const pencilSketch = (
       const proj = ((x + y) * Math.SQRT1_2) / strokeSpacing + bend;
       const lineCoverage = Math.max(0.5 + 0.5 * Math.cos(2 * Math.PI * proj), edgeFactor);
 
-      const strokeIntensity = darkness * (0.15 + (0.15 + edgeFactor * 0.7) * lineCoverage);
+      const across =
+        0.5 +
+        0.5 * Math.cos(2 * Math.PI * ((x * 0.94 - y * 0.34) / (strokeSpacing * 1.3) + bend * 0.5));
+      const again = Math.max(0, Math.min(1, (darkness - 0.55) / 0.45));
+      let strokeIntensity = darkness * (0.15 + (0.4 + edgeFactor * 0.45) * lineCoverage);
+      strokeIntensity += (1 - strokeIntensity) * again * (0.28 + 0.3 * across);
 
       const r = Math.round(paperColor[0] + (pencilColor[0] - paperColor[0]) * strokeIntensity);
       const g = Math.round(paperColor[1] + (pencilColor[1] - paperColor[1]) * strokeIntensity);

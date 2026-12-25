@@ -10,7 +10,7 @@ export const optionTypes = {
     type: RANGE,
     range: [0.2, 1],
     step: 0.01,
-    default: 0.98,
+    default: 1,
     desc: "Ink-holding density of the fully rocked plate ground",
   },
   dotSize: {
@@ -24,7 +24,7 @@ export const optionTypes = {
     type: RANGE,
     range: [0.4, 2],
     step: 0.05,
-    default: 1.35,
+    default: 1.8,
     desc: "Tonal curve created by scraping and burnishing the dark ground toward paper",
   },
   burrStrength: {

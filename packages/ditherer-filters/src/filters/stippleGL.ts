@@ -18,7 +18,9 @@ import { PRINTMAKING_TONE_GLSL, stippleDotRadiusPx } from "./printmakingToneCont
 // so the fraction of inked cells — and thus the dot density — equals darkness.
 // Dot positions are jittered off the lattice so the result reads as irregular
 // stipple rather than a regular halftone screen. (The previous shader grew the
-// dot radius with darkness, which is amplitude-modulated halftone.)
+// dot radius with darkness, which is amplitude-modulated halftone.) Only in the deep shade do the
+// dots grow until they meet, as cells with one small dot each would never get darker than gray.
+// The thresholds are spread evenly, or the dots would form clumps that hide the picture.
 const FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
@@ -46,7 +48,7 @@ void main() {
 
   float myCellX = floor(x / u_cell);
   float myCellY = floor(y / u_cell);
-  int reach = int(ceil(u_dotRadius / u_cell)) + 1;
+  int reach = int(ceil(max(u_dotRadius / u_cell, 0.8))) + 1;
 
   float ink = 0.0;
   for (int dy = -6; dy <= 6; dy++) {
@@ -63,14 +65,14 @@ void main() {
 
       // Density modulation: the cell inks iff darkness beats its threshold,
       // so P(inked) = darkness. Constant radius throughout.
-      float threshold = hash(cell);
+      float threshold = mix(fract(52.9829189 * fract(dot(cell + 400.0, vec2(0.06711056, 0.00583715)))), hash(cell), 0.12);
       if (darkness <= threshold) continue;
 
-      float jx = hash(cell + vec2(19.3, 7.1));
-      float jy = hash(cell + vec2(3.7, 41.9));
+      float jx = 0.5 + (hash(cell + vec2(19.3, 7.1)) - 0.5) * 0.8;
+      float jy = 0.5 + (hash(cell + vec2(3.7, 41.9)) - 0.5) * 0.8;
       vec2 dotPos = vec2(cell.x * u_cell + jx * u_cell, cell.y * u_cell + jy * u_cell);
       float dist = length(vec2(x, y) - dotPos);
-      ink = max(ink, pm_lineCoverage(dist, u_dotRadius, 0.75));
+      ink = max(ink, pm_lineCoverage(dist, mix(u_dotRadius, max(u_dotRadius, u_cell * 0.8), smoothstep(0.55, 1.0, darkness)), 0.75));
     }
   }
 

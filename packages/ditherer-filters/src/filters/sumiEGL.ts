@@ -61,6 +61,8 @@ uniform float u_edgeStrength;
 uniform vec3  u_inkColor;
 uniform vec3  u_paperColor;
 uniform float u_grain;
+uniform float u_emptiness;
+uniform float u_dryness;
 
 float lum(vec3 c) { return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; }
 
@@ -116,7 +118,7 @@ void main() {
 
   // Wash from blurred luminance — inverted so dark source = more ink.
   float bl = lum(texture(u_blurred, v_uv).rgb);
-  float inverted = clamp(1.0 - bl, 0.0, 1.0);
+  float inverted = clamp((1.0 - bl - u_emptiness) / max(0.92 - u_emptiness, 0.05), 0.0, 1.0);
   // Posterize with smoothstep transitions between bands (softness 0 = hard
   // bands, 1 = continuous). We quantize inverted into washLevels buckets,
   // then soft-step across each bucket boundary.
@@ -126,7 +128,9 @@ void main() {
   float soft = max(u_washSoftness * 0.5, 0.001);
   float softEdge = smoothstep(0.5 - soft, 0.5 + soft, frac);
   float wash = band + softEdge / lvls;
-  wash *= u_washStrength;
+  // The darkest wash is black ink, and each pools a little unevenly.
+  wash = min(wash * lvls / (lvls - 0.6), 1.0);
+  wash *= u_washStrength * mix(0.78, 1.12, vnoise(px / 46.0 + 3.0) * 0.6 + vnoise(px / 13.0) * 0.4);
 
   // Sobel brush edges — normalized against a 0-442 range (max Sobel for
   // 8-bit). Only strong edges contribute to keep strokes sparse.
@@ -134,6 +138,8 @@ void main() {
   float strokeVariation = mix(0.78, 1.12, vnoise(vec2(px.x / 19.0, px.y / 4.5)));
   float edgeInk = smoothstep(u_edgeThreshold, min(1.0, u_edgeThreshold + 0.15), edgeRaw)
     * u_edgeStrength * strokeVariation;
+  // A brush that runs dry leaves streaks of paper.
+  edgeInk *= mix(1.0, smoothstep(0.25, 0.5, vnoise(vec2(px.x / 9.0, px.y / 1.6)) + 0.35 * vnoise(px / 60.0 + 9.0)), u_dryness);
 
   float ink = clamp(max(wash, edgeInk), 0.0, 1.0);
 
@@ -168,6 +174,8 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
       "u_inkColor",
       "u_paperColor",
       "u_grain",
+      "u_emptiness",
+      "u_dryness",
     ] as const),
   };
   return _cache;
@@ -188,6 +196,8 @@ export const renderSumiEGL = (
   inkColor: number[],
   paperColor: number[],
   grain: number,
+  emptiness: number,
+  dryness: number,
 ): HTMLCanvasElement | OffscreenCanvas | null => {
   const ctx = getGLCtx();
   if (!ctx) return null;
@@ -274,6 +284,8 @@ export const renderSumiEGL = (
         paperColor[2] / 255,
       );
       gl.uniform1f(cache.sumie.uniforms.u_grain, grain);
+      gl.uniform1f(cache.sumie.uniforms.u_emptiness, emptiness);
+      gl.uniform1f(cache.sumie.uniforms.u_dryness, dryness);
     },
     vao,
   );

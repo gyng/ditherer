@@ -24,7 +24,7 @@ export const optionTypes = {
     type: RANGE,
     range: [0, 1],
     step: 0.05,
-    default: 0.75,
+    default: 0.95,
     desc: "Overall ink density — 0 leaves the paper, 1 saturates darks fully",
   },
   washSoftness: {
@@ -61,6 +61,22 @@ export const optionTypes = {
     default: 0.12,
     desc: "Correlated long-fibre washi formation and ink resistance",
   },
+  emptiness: {
+    type: RANGE,
+    range: [0, 0.8],
+    step: 0.05,
+    default: 0.35,
+    label: "Empty paper",
+    desc: "How much of the lighter parts is left as bare paper",
+  },
+  dryness: {
+    type: RANGE,
+    range: [0, 1],
+    step: 0.05,
+    default: 0.6,
+    label: "Dry brush",
+    desc: "How much paper shows through the lines, as from a brush that runs dry",
+  },
   palette: {
     type: PALETTE,
     default: nearest,
@@ -78,6 +94,8 @@ export const defaults = {
   inkColor: optionTypes.inkColor.default,
   paperColor: optionTypes.paperColor.default,
   grain: optionTypes.grain.default,
+  emptiness: optionTypes.emptiness.default,
+  dryness: optionTypes.dryness.default,
   palette: { ...optionTypes.palette.default, options: { levels: 256 } },
 };
 
@@ -92,6 +110,8 @@ const sumiE = (input: any, options: Partial<typeof defaults> = defaults) => {
     inkColor,
     paperColor,
     grain,
+    emptiness,
+    dryness,
     palette,
   } = { ...defaults, ...options };
   const W = input.width,
@@ -110,6 +130,8 @@ const sumiE = (input: any, options: Partial<typeof defaults> = defaults) => {
     inkColor,
     paperColor,
     grain,
+    emptiness,
+    dryness,
   );
   if (!rendered) return input;
   const identity = paletteIsIdentity(palette);

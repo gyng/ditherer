@@ -60,7 +60,8 @@ void main() {
   structure += srgbToLinear(texture(u_source, clamp(v_uv - vec2(texel.x, 0.0), texel * 0.5, 1.0 - texel * 0.5)).rgb) * 0.15;
   structure += srgbToLinear(texture(u_source, clamp(v_uv + vec2(0.0, texel.y), texel * 0.5, 1.0 - texel * 0.5)).rgb) * 0.15;
   structure += srgbToLinear(texture(u_source, clamp(v_uv - vec2(0.0, texel.y), texel * 0.5, 1.0 - texel * 0.5)).rgb) * 0.15;
-  float luminance = dot(structure, vec3(0.2126, 0.7152, 0.0722));
+  // The plate prints a full black, and fully burnished places leave bare paper.
+  float luminance = clamp((dot(structure, vec3(0.2126, 0.7152, 0.0722)) - 0.004) / 0.72, 0.0, 1.0);
 
   float wear = clamp(u_plateWear, 0.0, 1.0);
   float inkCoverage = (1.0 - pow(clamp(luminance, 0.0, 1.0), max(0.05, u_burnish)))

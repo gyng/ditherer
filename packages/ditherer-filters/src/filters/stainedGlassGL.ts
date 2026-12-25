@@ -42,6 +42,15 @@ uniform vec2  u_res;
 uniform int   u_gridCols;      // cols + 1 (total seed columns)
 uniform int   u_gridRows;      // rows + 1 (total seed rows)
 uniform int   u_cellSize;
+uniform sampler2D u_source;
+uniform float u_follow;        // how much a pane keeps to one color of the picture
+
+vec3 around(vec2 at, float r) {
+  vec2 uv = vec2(at.x + 0.5, u_res.y - at.y - 0.5) / u_res, e = r / u_res;
+  return (texture(u_source, uv).rgb * 2.0 + texture(u_source, uv + vec2(e.x, 0.0)).rgb
+    + texture(u_source, uv - vec2(e.x, 0.0)).rgb + texture(u_source, uv + vec2(0.0, e.y)).rgb
+    + texture(u_source, uv - vec2(0.0, e.y)).rgb) / 6.0;
+}
 
 void main() {
   vec2 px = v_uv * u_res;
@@ -52,6 +61,7 @@ void main() {
   int gx = int(x) / u_cellSize;
   int gy = int(y) / u_cellSize;
 
+  vec3 own = u_follow > 0.0 ? around(vec2(x, y), 2.0) : vec3(0.0);
   float minDist = 1e30;
   float minDist2 = 1e30;
   int minIdx = 0;
@@ -66,6 +76,10 @@ void main() {
       float ddx = x - pos.x;
       float ddy = y - pos.y;
       float d = ddx * ddx + ddy * ddy;
+      if (u_follow > 0.0) {
+        vec3 off = own - around(pos, float(u_cellSize) * 0.15);
+        d += dot(off, off) * u_follow * 9.0 * float(u_cellSize * u_cellSize);
+      }
       if (d < minDist) {
         minDist2 = minDist;
         minDist = d;
@@ -100,6 +114,21 @@ uniform sampler2D u_source;
 uniform int   u_gridCols;
 uniform float u_leadingWidth;
 uniform vec3  u_leadingColor;
+uniform vec2  u_res;
+uniform float u_follow;
+uniform float u_shine;
+
+vec2 idAt(vec2 uv) { return texture(u_voronoi, clamp(uv, 0.5 / u_res, 1.0 - 0.5 / u_res)).rg; }
+float hash(vec2 p) {
+  vec3 q = fract(vec3(p.xyx) * 0.1031);
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.x + q.y) * q.z);
+}
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
 
 void main() {
   vec4 v = texture(u_voronoi, v_uv);
@@ -110,6 +139,23 @@ void main() {
 
   vec3 pane = texelFetch(u_cellColors, ivec2(cellId % u_gridCols, cellId / u_gridCols), 0).rgb;
   float leading = 1.0 - smoothstep(u_leadingWidth - 0.5, u_leadingWidth + 0.5, borderDist);
+  if (u_follow > 0.0) {
+    // The panes have uneven outlines here, so look around for another one.
+    float others = 0.0;
+    for (int i = 0; i < 24; i++) {
+      float a = float(i) * 0.5235988, far = i < 12 ? u_leadingWidth + 0.5 : u_leadingWidth * 0.5;
+      others += step(0.001, distance(idAt(v_uv + vec2(cos(a), sin(a)) * far / u_res), v.rg)) * (i < 12 ? 1.0 : 2.0);
+    }
+    leading = smoothstep(0.0, 5.0, others) * step(0.01, u_leadingWidth);
+  }
+  if (u_shine > 0.0) {
+    // Colored glass lets light through unevenly, and hardly any gray.
+    vec2 p = v_uv * u_res;
+    float own = hash(v.rg * 511.0 + 3.0), gray = dot(pane, vec3(0.2126, 0.7152, 0.0722));
+    float streak = noise(vec2(p.x * 0.05 + own * 90.0, p.y * 0.22)) * 0.6 + noise(p * 0.35) * 0.4;
+    pane = max(mix(vec3(gray), pane, 1.0 + 0.9 * u_shine), 0.0);
+    pane *= 1.0 + u_shine * (0.18 + 0.5 * (streak - 0.5) + 0.35 * (own - 0.5));
+  }
   vec3 rgb = mix(pane, u_leadingColor / 255.0, leading);
   fragColor = vec4(clamp(rgb, 0.0, 1.0), texture(u_source, v_uv).a);
 }
@@ -130,6 +176,8 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
       "u_gridCols",
       "u_gridRows",
       "u_cellSize",
+      "u_source",
+      "u_follow",
     ] as const),
     composite: linkProgram(gl, COMPOSITE_FS, [
       "u_voronoi",
@@ -138,12 +186,15 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
       "u_source",
       "u_leadingWidth",
       "u_leadingColor",
+      "u_res",
+      "u_follow",
+      "u_shine",
     ] as const),
   };
   return _cache;
 };
 
-// The cell of each pixel does not depend on the picture. Reading it back is most
+// The cell of each pixel does not depend on the picture, unless panes keep to its shapes. Reading it back is most
 // of the work, so keep it for the next frame of a video.
 let lastCells: { key: string; ids: Int32Array } | null = null;
 
@@ -218,6 +269,8 @@ export const renderStainedGlassGL = (
   leadingColor: [number, number, number],
   colorMode: StainedGlassColorMode,
   mapCellColor: (r: number, g: number, b: number) => readonly number[],
+  follow = 0,
+  shine = 0,
 ): HTMLCanvasElement | OffscreenCanvas | null => {
   const ctx = getGLCtx();
   if (!ctx) return null;
@@ -248,12 +301,17 @@ export const renderStainedGlassGL = (
       gl.uniform1i(cache.voronoi.uniforms.u_gridCols, gridCols);
       gl.uniform1i(cache.voronoi.uniforms.u_gridRows, gridRows);
       gl.uniform1i(cache.voronoi.uniforms.u_cellSize, cellSize);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
+      gl.uniform1i(cache.voronoi.uniforms.u_source, 1);
+      gl.uniform1f(cache.voronoi.uniforms.u_follow, follow);
     },
     vao,
   );
 
   const cellCount = gridCols * gridRows;
-  if (lastCells?.key !== seedsKey) {
+  // Panes that keep to the shapes are new ones with each picture.
+  if (follow > 0 || lastCells?.key !== seedsKey) {
     // Readback Pass A → resolve the requested per-cell statistic on CPU.
     // The readback is aligned to Pass A's FBO, which writes in GL-y orientation.
     const voronoiPixels = new Uint8Array(width * height * 4);
@@ -273,7 +331,7 @@ export const renderStainedGlassGL = (
         cellIds[py * width + px] = cellId < cellCount ? cellId : 0;
       }
     }
-    lastCells = { key: seedsKey, ids: cellIds };
+    lastCells = { key: follow > 0 ? "" : seedsKey, ids: cellIds };
   }
   const cellIds = lastCells.ids;
   const cellColors = resolveStainedGlassCellColors(cellIds, sourcePixels, cellCount, colorMode);
@@ -308,6 +366,9 @@ export const renderStainedGlassGL = (
       gl.uniform1i(cache.composite.uniforms.u_source, 2);
       gl.uniform1i(cache.composite.uniforms.u_gridCols, gridCols);
       gl.uniform1f(cache.composite.uniforms.u_leadingWidth, leadingWidth);
+      gl.uniform2f(cache.composite.uniforms.u_res, width, height);
+      gl.uniform1f(cache.composite.uniforms.u_follow, follow);
+      gl.uniform1f(cache.composite.uniforms.u_shine, shine);
       gl.uniform3f(
         cache.composite.uniforms.u_leadingColor,
         leadingColor[0],
