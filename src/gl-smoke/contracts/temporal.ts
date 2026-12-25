@@ -274,6 +274,57 @@ const CASES: Record<string, () => boolean> = {
     const input = gradient();
     return draw(filterIndex["Camera Shake"], input, options).join() === pixels(input).join();
   },
+  "Delay shows the frame from as long ago as it is set to": () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = SIZE;
+    const context = canvas.getContext("2d")!;
+    // What it shows is the gray of the frame it is from.
+    const seen = (steps: [gray: number, frame: number, frames: number, still?: boolean][]) =>
+      steps
+        .map(([gray, _frameIndex, frames, still = false]) => {
+          context.fillStyle = `rgb(${gray}, ${gray}, ${gray})`;
+          context.fillRect(0, 0, SIZE, SIZE);
+          return draw(filterIndex.Delay, canvas, { frames, _frameIndex, _isAnimating: !still })[0];
+        })
+        .join();
+    return (
+      // Until there are enough, the first one. A frame drawn twice counts once.
+      seen([
+        [10, 0, 2],
+        [11, 1, 2],
+        [12, 2, 2],
+        [13, 3, 2],
+        [14, 3, 2],
+      ]) === "10,10,10,11,11" &&
+      // The setting can change on the way.
+      seen([
+        [15, 4, 1],
+        [16, 5, 4],
+        [17, 6, 2],
+      ]) === "14,12,15" &&
+      // From the start again, as in a second export, and after it was off.
+      seen([
+        [20, 0, 2],
+        [21, 1, 2],
+        [30, 60, 2],
+      ]) === "20,20,30" &&
+      // A still has no earlier frames, and leaves none.
+      seen([
+        [90, 61, 2, true],
+        [91, 62, 2, true],
+        [50, 63, 2],
+      ]) === "90,91,50" &&
+      // A pause keeps the earlier ones, until the picture is another.
+      seen([
+        [51, 64, 2],
+        [52, 65, 2],
+        [52, 66, 2, true],
+        [52, 67, 1, true],
+        [90, 68, 2, true],
+        [52, 69, 2, true],
+      ]) === "50,50,50,51,90,52"
+    );
+  },
 };
 
 export const runTemporalBehavior = (): Result => {

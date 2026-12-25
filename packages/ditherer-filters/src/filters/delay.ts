@@ -16,13 +16,31 @@ export const optionTypes = {
 
 export const defaults = { frames: optionTypes.frames.default };
 
-type DelayOptions = FilterOptionValues & typeof defaults & { _frameIndex?: number };
+type DelayOptions = FilterOptionValues &
+  typeof defaults & { _frameIndex?: number; _isAnimating?: boolean };
 
 /** What all kept frames may take. Longer delays of large pictures are kept smaller. */
 const MOST_BYTES = 256 * 1024 * 1024;
+/** Further apart, it was off meanwhile. */
+const FRAMES_APART = 4;
 
-type State = { kept: FilterCanvas[]; newest: number; frame: number | null; size: string };
-const stateOf = createEntryState<State>(() => ({ kept: [], newest: -1, frame: null, size: "" }));
+type State = {
+  /** The latest first. They can differ in size, as the working resolution can change. */
+  kept: FilterCanvas[];
+  frame: number;
+  shape: number;
+  /** The longest delay so far, as one that changes can go back to it. */
+  most: number;
+  /** What a paused video looks like in small, to tell when it was edited or moved. */
+  paused: Uint8ClampedArray | null;
+};
+const stateOf = createEntryState<State>(() => ({
+  kept: [],
+  frame: 0,
+  shape: 0,
+  most: 0,
+  paused: null,
+}));
 
 const draw = (from: FilterCanvas, to: FilterCanvas) => {
   const context = to.getContext("2d") as CanvasRenderingContext2D | null;
@@ -31,31 +49,70 @@ const draw = (from: FilterCanvas, to: FilterCanvas) => {
   context.drawImage(from as CanvasImageSource, 0, 0, to.width, to.height);
 };
 
+const SMALL = 16;
+const small = (from: FilterCanvas) => {
+  const canvas = cloneCanvas(from, false) as FilterCanvas;
+  Object.assign(canvas, { width: SMALL, height: SMALL });
+  draw(from, canvas);
+  const context = canvas.getContext("2d") as CanvasRenderingContext2D | null;
+  return context?.getImageData(0, 0, SMALL, SMALL).data ?? new Uint8ClampedArray();
+};
+const apart = (a: Uint8ClampedArray, b: Uint8ClampedArray) =>
+  a.reduce((sum, value, index) => sum + Math.abs(value - b[index]!), 0) / Math.max(1, a.length);
+
 const delay = (input: FilterCanvas, options: DelayOptions = defaults) => {
   const wanted = Number(options.frames ?? defaults.frames);
   const frames = Math.max(1, Math.min(60, Math.round(Number.isFinite(wanted) ? wanted : 8)));
   const { width, height } = input;
-  const share = Math.min(1, Math.sqrt(MOST_BYTES / (width * height * 4 * (frames + 1))));
-  const size = [width, height, frames].join();
   const state = stateOf(options);
-  if (state.size !== size) Object.assign(state, { kept: [], newest: -1, frame: null, size });
   const frame = options._frameIndex ?? 0;
-  // Drawn again, as when a setting changes on a still, it is no later frame.
-  if (state.frame !== frame) state.newest = (state.newest + 1) % (frames + 1);
-  state.frame = frame;
-  if (!state.kept[state.newest]) {
-    const fresh = cloneCanvas(input, false) as FilterCanvas;
-    fresh.width = Math.max(1, Math.round(width * share));
-    fresh.height = Math.max(1, Math.round(height * share));
-    state.kept[state.newest] = fresh;
+  const passed = frame - state.frame;
+  const isSameShape = Math.abs(state.shape / (width / height) - 1) < 0.02;
+  if (!isSameShape || passed < 0 || (options._isAnimating && passed > FRAMES_APART))
+    Object.assign(state, { kept: [], most: 0 });
+  const { kept } = state;
+  const show = () => {
+    const output = cloneCanvas(input, false) as FilterCanvas;
+    // Until there are enough, the first one stands in.
+    draw(kept[Math.min(frames, kept.length - 1)]!, output);
+    return output;
+  };
+  if (!options._isAnimating) {
+    if (kept.length === 0) return input;
+    // Paused, it stays as it was. Edited or moved, it is a still, and nothing went before.
+    const now = small(input);
+    const isPaused = state.paused
+      ? apart(now, state.paused) < 0.5
+      : apart(now, small(kept[0]!)) < 12;
+    state.paused ??= now;
+    if (isPaused) return show();
+    state.kept = [];
+    return input;
   }
-  draw(input, state.kept[state.newest]);
-  // Until there are enough, the first one stands in.
-  const full = state.kept.length > frames;
-  const oldest = state.kept[full ? (state.newest + 1) % (frames + 1) : 0];
-  const output = cloneCanvas(input, false) as FilterCanvas;
-  draw(oldest, output);
-  return output;
+
+  Object.assign(state, {
+    frame,
+    shape: width / height,
+    most: Math.max(state.most, frames),
+    paused: null,
+  });
+  const { most } = state;
+  // Drawn again, as when a setting changes between two frames, it is the same one.
+  const again = passed === 0 ? kept.shift() : undefined;
+  const target =
+    again ??
+    (kept.length > most ? kept.pop() : undefined) ??
+    (cloneCanvas(input, false) as FilterCanvas);
+  const share = Math.min(1, Math.sqrt(MOST_BYTES / (width * height * 4 * (most + 1))));
+  const size = {
+    width: Math.max(1, Math.round(width * share)),
+    height: Math.max(1, Math.round(height * share)),
+  };
+  if (target.width !== size.width || target.height !== size.height) Object.assign(target, size);
+  draw(input, target);
+  kept.unshift(target);
+
+  return show();
 };
 
 export default defineFilter<DelayOptions>({
