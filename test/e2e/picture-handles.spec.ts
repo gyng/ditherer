@@ -1,5 +1,4 @@
-import { expect, test } from "@playwright/test";
-import { PHONE, addButton, openApp, pickFilter, playback, result } from "./app";
+import { PHONE, addButton, expect, openApp, pickFilter, playback, result, test } from "./app";
 
 test("a light is dragged over the picture, and moved with the arrow keys", async ({ page }) => {
   await openApp(page, "image:pepper.png");

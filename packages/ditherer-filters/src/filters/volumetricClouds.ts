@@ -40,7 +40,8 @@ vec3 shade(vec2 p) {
   vec3 back = src(p);
   float sky = skyAt(p) * (1.0 - u_behind * smoothstep(0.4, 0.7, nearAt(p)));
   if (sky < 0.01) return back;
-  float line = max(u_horizon, 0.05);
+  // Everywhere, there is no ground.
+  float line = u_where < 0.5 ? max(u_horizon, 1.05) : max(u_horizon, 0.05);
   float aspect = u_res.x / u_res.y;
   vec2 v = vec2((p.x / u_res.x - 0.5) * aspect, line - p.y / u_res.y);
   vec3 ray = normalize(vec3(v.x, max(v.y, 0.0) * 0.6 + 0.06, 0.95));
@@ -62,7 +63,7 @@ vec3 shade(vec2 p) {
     float d = cloudAt(q, true);
     if (d > 0.01) {
       float thick = 0.0;
-      for (int j = 1; j <= 3; j++) thick += cloudAt(q + toward * float(j) * 0.1, false);
+      for (int j = 0; j < 2; j++) thick += 1.5 * cloudAt(q + toward * (0.1 + 0.15 * float(j)), false);
       float light = exp(-thick * 1.1) * 0.75 + exp(-thick * 0.3) * 0.35;
       vec3 one = mix(shadow * (0.55 + 0.6 * clamp(q.y - 1.0, 0.0, 1.0)), u_lightColor * phase, clamp(light, 0.0, 1.0));
       float stop_ = 1.0 - exp(-d * min(len, 0.35) * u_density * 20.0);

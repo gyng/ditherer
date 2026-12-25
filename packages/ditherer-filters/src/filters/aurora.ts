@@ -33,7 +33,7 @@ vec3 shade(vec2 p) {
   }
   sum *= 0.36 * u_strength;
   vec2 cell = p / (u_res.y / 90.0), id = floor(cell);
-  vec2 at = (fract(cell) - 0.15 - 0.7 * hash2(id)) * u_res.y / 90.0;
+  vec2 at = (fract(cell) - 0.15 - 0.7 * hash2(id)) * u_res.y / 90.0 / max(1.0, u_res.y / 400.0);
   float star = step(0.86, hash(id + 5.0)) * exp(-dot(at, at) * 1.6) * (0.55 + 0.45 * sin(u_time * 3.0 + hash(id) * 50.0));
   base += star * u_stars * sky * (1.0 - smoothstep(0.15, 0.5, lum(base)));
   // The snow and the water below take on its color.

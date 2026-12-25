@@ -13,7 +13,7 @@ vec3 shade(vec2 p) {
   // Sheets at three distances. Each lies behind what is nearer than it.
   for (int i = 0; i < 3; i++) {
     float k = float(i), at = 0.2 + 0.3 * k;
-    vec2 q = p / size * vec2(1.0, 2.1) * (0.8 + 0.5 * k) + vec2(t * (1.3 - 0.35 * k), k * 11.0);
+    vec2 q = p / size * vec2(1.0, 2.1) * (0.8 + 0.5 * k) + vec2(-t * (1.3 - 0.35 * k), k * 11.0);
     vec2 roll = vec2(fbm(q * 0.8 + vec2(0.0, t * 0.5)), fbm(q * 0.8 + vec2(7.0, -t * 0.4))) - 0.5;
     float bank = smoothstep(0.3, 0.75, fbm(q + roll * 1.6));
     thick += mix(1.0, bank * 1.9, u_patches) * smoothstep(at - 0.2, at + 0.25, far + 0.12);

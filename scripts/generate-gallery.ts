@@ -12,6 +12,7 @@ import { filterList } from "@gyng/ditherer-filters";
 import { CHAIN_PRESETS, PRESET_CATEGORIES } from "../src/components/ChainList/presets";
 import {
   cloneCanvas,
+  mixWithInput,
   wasmReady,
   initWasmFromBinary,
   getFilterWasmStatuses,
@@ -373,7 +374,7 @@ const runPresetPreview = (
       if (!isCanvasElementLike(maybe)) {
         return null;
       }
-      pipeline = maybe;
+      pipeline = mixWithInput(pipeline, maybe, presetEntry.mix ?? null) as HTMLCanvasElement;
       if (needsTemporal && inPixels) {
         updateTemporalState(key, inPixels, pipeline, prevInputByKey, prevOutputByKey, emaByKey);
       }
@@ -430,7 +431,7 @@ const runAnimatedPresetPreview = (
       if (!isCanvasElementLike(maybe)) {
         return null;
       }
-      pipeline = maybe;
+      pipeline = mixWithInput(pipeline, maybe, presetEntry.mix ?? null) as HTMLCanvasElement;
       if (needsTemporal && inPixels) {
         updateTemporalState(key, inPixels, pipeline, prevInputByKey, prevOutputByKey, emaByKey);
       }
