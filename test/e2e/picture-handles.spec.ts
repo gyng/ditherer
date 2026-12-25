@@ -41,6 +41,9 @@ test("dragging over a video keeps it playing, and sets keyframes where there are
   await page.getByRole("button", { name: "Animate", exact: true }).click();
   const key = page.getByRole("button", { name: "Center x keyframe" });
   await expect(key).toHaveAttribute("aria-pressed", "true");
+  // While it is open, a click elsewhere only closes it.
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Animate", exact: true })).toHaveCount(0);
 
   const center = page.getByRole("button", { name: "Center", exact: true });
   const play = playback(page).getByRole("button", { name: "Play", exact: true });

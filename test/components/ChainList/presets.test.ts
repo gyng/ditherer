@@ -75,6 +75,12 @@ describe("ChainList presets", () => {
     expect(FEATURED_PRESETS.map((preset) => preset?.name)).not.toContain(undefined);
   });
 
+  it("features looks of many kinds that need no video", () => {
+    const kinds = FEATURED_PRESETS.map((preset) => preset.category);
+    expect(new Set(kinds).size).toBeGreaterThanOrEqual(7);
+    expect(kinds).not.toContain("Motion");
+  });
+
   it("has no duplicate built-in preset signatures", () => {
     expect(findDuplicatePresetGroups(CHAIN_PRESETS, resolveDefaults)).toEqual([]);
   });

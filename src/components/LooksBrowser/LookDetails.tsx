@@ -68,7 +68,7 @@ const LookDetails = ({
         ) : null}
       </div>
       <div className={s.actions}>
-        <Button disabled={item.blocked !== null} onClick={() => onApply(item)}>
+        <Button variant="solid" disabled={item.blocked !== null} onClick={() => onApply(item)}>
           {isFilter ? "Add to chain" : "Use look"}
         </Button>
         <Button className={s.quiet} aria-pressed={favorite} onClick={() => onToggleFavorite(item)}>
