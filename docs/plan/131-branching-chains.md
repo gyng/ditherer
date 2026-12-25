@@ -52,3 +52,11 @@ Painted areas are already branches: `state.chain` is flat, entries next to each 
 
 Branches within branches, more than two inputs to a join, and filters that take a second picture (such
 as displacement by another branch). The last is the most useful next step.
+
+## Since then
+
+- A press on the line between two stops inserts a filter there: `CHAIN_ADD` with `behind`, on the same
+  line, or with `branch: null` on the main one behind a branch. The menu of a filter does the same.
+- "Pin all previews" makes each stop the picture after its filter (`StepPreview` with `stop`), drawn four
+  times a second. Pictures of steps are used again, so only what was drawn from them may be kept.
+- Delay and Picture in Picture are made for branches.

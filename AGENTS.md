@@ -75,7 +75,7 @@ into controls, including palettes, colours, curves and threshold previews.
   runners lay the areas with `trackAreas` (package, `utils/area.ts`)
 - A branch (`docs/plan/131-branching-chains.md`) is a line of filters beside the main one. Its entries stay in the flat
   chain and each carry the same `branch`. Change it with `chainSetBranch`; rules and lanes are in
-  `src/reducers/branches.ts`, and `ChainColumn/BranchControls` sets how it joins
+  `src/reducers/branches.ts`, and `ChainColumn/BranchControls` sets how it joins. A press on the line inserts a filter there
 - `LayerTools` — paint, text and layers on the picture. They are drawn before the filters
   (`src/utils/layers.ts`), onto the input canvas and onto each frame of an export. Undo steps and
   project files have them, links and looks do not. Glitter, stickers and frames (`src/utils/bling.ts`)
