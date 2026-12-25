@@ -1,4 +1,5 @@
 import type { FilterArea } from "../utils/area";
+import type { FilterBranch } from "../utils/branch";
 import type { FilterMix } from "../utils/mix";
 
 export type SerializedOptionMap = Record<string, unknown>;
@@ -14,6 +15,7 @@ export interface WorkerChainEntry {
   resolution?: number;
   mix?: FilterMix;
   area?: FilterArea;
+  branch?: FilterBranch;
 }
 
 export interface WorkerFilterRequest {
