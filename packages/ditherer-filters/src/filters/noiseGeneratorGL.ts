@@ -24,7 +24,7 @@ uniform int   u_type;       // 0 gradient/perlin, 1 simplex, 2 worley
 uniform float u_scale;
 uniform int   u_octaves;
 uniform int   u_seed;
-uniform int   u_frame;
+uniform float u_turn;       // how far the field has evolved, in radians
 uniform int   u_colorize;
 uniform float u_mix;
 
@@ -38,6 +38,15 @@ float hashF(int x, int y, int seed) {
   return float(hashU(x, y, seed)) / 4294967296.0;
 }
 
+// A diagonal, which turns one way or the other while the field evolves.
+vec2 gradientAt(int x, int y, int seed) {
+  uint h = hashU(x, y, seed);
+  vec2 g = vec2((h & 1u) == 0u ? 1.0 : -1.0, (h & 2u) == 0u ? 1.0 : -1.0);
+  if (u_turn == 0.0) return g;
+  float a = (h & 4u) == 0u ? u_turn : -u_turn;
+  return vec2(g.x * cos(a) - g.y * sin(a), g.x * sin(a) + g.y * cos(a));
+}
+
 float gradientNoise(float px, float py, int seed) {
   int x0 = int(floor(px));
   int y0 = int(floor(py));
@@ -46,17 +55,14 @@ float gradientNoise(float px, float py, int seed) {
   float u = fx * fx * (3.0 - 2.0 * fx);
   float v = fy * fy * (3.0 - 2.0 * fy);
 
-  float gxs[4] = float[4]( 1.0, -1.0,  1.0, -1.0);
-  float gys[4] = float[4]( 1.0,  1.0, -1.0, -1.0);
-
-  int h00 = int(hashU(x0,     y0,     seed) & 3u);
-  int h10 = int(hashU(x0 + 1, y0,     seed) & 3u);
-  int h01 = int(hashU(x0,     y0 + 1, seed) & 3u);
-  int h11 = int(hashU(x0 + 1, y0 + 1, seed) & 3u);
-  float n00 = gxs[h00] * (px - float(x0))     + gys[h00] * (py - float(y0));
-  float n10 = gxs[h10] * (px - float(x0 + 1)) + gys[h10] * (py - float(y0));
-  float n01 = gxs[h01] * (px - float(x0))     + gys[h01] * (py - float(y0 + 1));
-  float n11 = gxs[h11] * (px - float(x0 + 1)) + gys[h11] * (py - float(y0 + 1));
+  vec2 g00 = gradientAt(x0,     y0,     seed);
+  vec2 g10 = gradientAt(x0 + 1, y0,     seed);
+  vec2 g01 = gradientAt(x0,     y0 + 1, seed);
+  vec2 g11 = gradientAt(x0 + 1, y0 + 1, seed);
+  float n00 = g00.x * (px - float(x0))     + g00.y * (py - float(y0));
+  float n10 = g10.x * (px - float(x0 + 1)) + g10.y * (py - float(y0));
+  float n01 = g01.x * (px - float(x0))     + g01.y * (py - float(y0 + 1));
+  float n11 = g11.x * (px - float(x0 + 1)) + g11.y * (py - float(y0 + 1));
   float nx0 = n00 + u * (n10 - n00);
   float nx1 = n01 + u * (n11 - n01);
   return nx0 + v * (nx1 - nx0);
@@ -78,9 +84,6 @@ float simplexNoise(float px, float py, int seed) {
   float x2 = x0 - 1.0 + 2.0 * G2;
   float y2 = y0 - 1.0 + 2.0 * G2;
 
-  float gxs[4] = float[4]( 1.0, -1.0,  1.0, -1.0);
-  float gys[4] = float[4]( 1.0,  1.0, -1.0, -1.0);
-
   float result = 0.0;
   int ii[3]; int jj[3]; float xx[3]; float yy[3];
   ii[0] = i;       jj[0] = j;       xx[0] = x0; yy[0] = y0;
@@ -89,8 +92,8 @@ float simplexNoise(float px, float py, int seed) {
   for (int k = 0; k < 3; k++) {
     float tval = 0.5 - xx[k] * xx[k] - yy[k] * yy[k];
     if (tval < 0.0) continue;
-    int h = int(hashU(ii[k], jj[k], seed) & 3u);
-    result += tval * tval * tval * tval * (gxs[h] * xx[k] + gys[h] * yy[k]);
+    vec2 g = gradientAt(ii[k], jj[k], seed);
+    result += tval * tval * tval * tval * (g.x * xx[k] + g.y * yy[k]);
   }
   return 70.0 * result;
 }
@@ -106,6 +109,11 @@ float worleyNoise(float px, float py, int seed) {
       uint h = hashU(cx, cy, seed);
       float fpx = float(cx) + float(h & 0xffffu) / 65536.0;
       float fpy = float(cy) + float((h >> 16) & 0xffffu) / 65536.0;
+      if (u_turn != 0.0) {
+        float phase = float(h & 255u) * 0.0245437;
+        fpx += 0.25 * (sin(phase + u_turn) - sin(phase));
+        fpy += 0.25 * (cos(phase + u_turn) - cos(phase));
+      }
       float ddx = px - fpx;
       float ddy = py - fpy;
       float d2 = ddx * ddx + ddy * ddy;
@@ -149,13 +157,15 @@ void main() {
     if (o >= u_octaves) break;
     float nx = (jsX / u_scale) * frequency;
     float ny = (jsY / u_scale) * frequency;
-    value += sampleNoise(nx, ny, u_seed + o * 1000 + u_frame * 7) * amplitude;
+    value += sampleNoise(nx, ny, u_seed + o * 1000) * amplitude;
     maxAmp += amplitude;
     amplitude *= 0.5;
     frequency *= 2.0;
   }
 
-  float n = clamp((value / max(1e-6, maxAmp) + 1.0) * 0.5, 0.0, 1.0);
+  // Worley noise is a distance, from 0 up; the others lie around 0.
+  value /= max(1e-6, maxAmp);
+  float n = clamp(u_type == 2 ? value : (value + 1.0) * 0.5, 0.0, 1.0);
 
   vec3 noiseRgb;
   if (u_colorize == 1) {
@@ -184,7 +194,7 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
       "u_scale",
       "u_octaves",
       "u_seed",
-      "u_frame",
+      "u_turn",
       "u_colorize",
       "u_mix",
     ] as const),
@@ -231,7 +241,7 @@ export const renderNoiseGeneratorGL = (
       gl.uniform1f(cache.prog.uniforms.u_scale, scale);
       gl.uniform1i(cache.prog.uniforms.u_octaves, Math.max(1, Math.min(8, Math.round(octaves))));
       gl.uniform1i(cache.prog.uniforms.u_seed, seed | 0);
-      gl.uniform1i(cache.prog.uniforms.u_frame, frame | 0);
+      gl.uniform1f(cache.prog.uniforms.u_turn, (frame * 0.1) % (Math.PI * 2));
       gl.uniform1i(cache.prog.uniforms.u_colorize, colorize ? 1 : 0);
       gl.uniform1f(cache.prog.uniforms.u_mix, mix);
     },

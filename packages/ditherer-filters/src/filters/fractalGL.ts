@@ -66,7 +66,8 @@ void main() {
   int iter = 0;
   for (int i = 0; i < 500; i++) {
     if (i >= u_iterations) break;
-    if (zr * zr + zi * zi >= 4.0) break;
+    // Far beyond 2, where the smooth count below no longer shows its steps.
+    if (zr * zr + zi * zi >= 65536.0) break;
     float tmp = zr * zr - zi * zi + cr;
     zi = 2.0 * zr * zi + ci;
     zr = tmp;

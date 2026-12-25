@@ -1,6 +1,7 @@
 import { ACTION, BOOL, ENUM, RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { cloneCanvas, getBufferIndex } from "../utils/index";
+import { chainSlot } from "../utils/simulation";
 import {
   MOTION_SOURCE,
   MotionSourceMode,
@@ -490,7 +491,7 @@ const motionVectors = (input: any, options: MotionVectorsOptions = defaults) => 
         ? HSL_SPLIT_COLORS
         : RGB_SPLIT_COLORS;
   const cacheMode = splitDisplay ? display : sourceMode;
-  const cacheKey = `${width}x${height}:${cellSize}:${searchRadius}:${cacheMode}`;
+  const cacheKey = `${chainSlot(options)}:${width}x${height}:${cellSize}:${searchRadius}:${cacheMode}`;
   const needsSourceColor = colorMode === COLOR.SOURCE && !splitDisplay;
 
   let vectorFields: MotionVector[][];
