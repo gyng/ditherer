@@ -47,8 +47,31 @@ package follows semantic versioning.
 - A palette of chosen colors is matched on the GPU, which takes about 6 ms at 720p instead of up to
   400 ms. All filters with a palette option gain from it, apart from those that diffuse errors.
 
+- **Pixelate** gives each block the mean of its pixels. It took one pixel of each, which flickered.
+- **Threshold map**, **Triangle**, **Random** and **Posterize dither** follow linear light, so that they are as bright as
+  the picture. They were too bright.
+- **Engraving**, **Pencil Sketch**, **Woodcut** and **Flow Crosshatch** draw real lines instead of specks.
+- The FFT filters show the spectrum in full, and take less than half the time. Bandpass, Spectral Gate and
+  Cepstrum have new defaults, and values stored for them look different.
+- **Path-Traced Diorama**, **Cloud Sculpture**, **Fractal Portal**, **SDF Melt**, **Black Hole Lens**, **Voxel
+  Landscape**, **Raymarched Maze**, **Portal Hall** and **Luminance Caverns** are drawn more exactly.
+- **Palette Index Drift** works with the real colors of the picture. **Vignette** follows its shape.
+- **Flip-Dot Display** lights the bright parts; `invert` gives the other side. **Pixel Art Upscale** has
+  `pixelSize` and `tolerance`, so that it works on photos.
+- **Film Grain**, **Sumi-e**, **Halftone Line**, **Liquify** and **Relief Reflections** show clearly at their
+  defaults.
+- Faster: Median, Quantize, Voronoi, K-means, Cellular Automata, Camera Shake, Matrix Rain, Line Art, Motion
+  Vectors, VHS and others, by half to a factor of ten.
+
 ### Fixed
 
+- About forty filters turned transparent parts black.
+- Filters that remember frames showed the picture before after another was opened, went black after a change
+  of size, or shared their memory with a second entry of the same filter in the chain.
+- Noise in glitch, camera and screen filters stopped, or went black, after some minutes of video.
+- Several pictures were upside down: Facet's colors, held frames of glitches, Polar transform, the FFT
+  Radial Profile, Stable Fluids and three of the worlds.
+- Wide glows of **Bloom**, **Halation** and **Orton** were cut off. **Matrix Rain** stopped at 512 columns.
 - **CGA** had dark yellow instead of its brown, and two of its modes the wrong white. **Atari ST** had the
   colors of a PC. **Amstrad CPC**, **Master System** and **NES** have all of their colors now, and 21 thin
   palettes got the shadow or the light they lacked.
