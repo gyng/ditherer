@@ -96,6 +96,7 @@ export const defaults = {
 type PxlOptions = FilterOptionValues &
   Partial<typeof defaults> & {
     _frameIndex?: number;
+    _isAnimating?: boolean;
     _prevOutput?: Uint8ClampedArray | null;
   };
 
@@ -206,7 +207,9 @@ const pxl2000 = (input: FilterCanvas, options: PxlOptions = defaults): FilterCan
   const history = ensureTexture(gl, "pxl-2000:history", input.width, input.height);
   uploadSourceTexture(gl, source, input);
   const previous = options._prevOutput ?? null;
-  const haveHistory = previous?.length === input.width * input.height * 4;
+  // A still always captures anew, or changed settings would not show in every other frame.
+  const haveHistory =
+    options._isAnimating !== false && previous?.length === input.width * input.height * 4;
   if (haveHistory) {
     gl.bindTexture(gl.TEXTURE_2D, history.tex);
     gl.texSubImage2D(
