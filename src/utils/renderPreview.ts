@@ -4,6 +4,7 @@ import {
   mixWithInput,
   trackAreas,
   type FilterArea,
+  type FilterBranch,
   type FilterMix,
 } from "@gyng/ditherer-filters";
 import type { FilterDefinition, FilterFunction, FilterOptionValues } from "@gyng/ditherer-filters";
@@ -20,6 +21,7 @@ export type PreviewRunStep = {
   options: FilterOptionValues;
   mix?: FilterMix | null;
   area?: FilterArea;
+  branch?: FilterBranch | undefined;
 };
 
 type StepHistory = {
@@ -131,13 +133,14 @@ const runInWorker = async ({
       imageData,
       width: input.width,
       height: input.height,
-      chain: steps.map(({ name, filter, options, mix, area }, index) => ({
+      chain: steps.map(({ name, filter, options, mix, area, branch }, index) => ({
         id: String(index),
         filterName: filter.name,
         displayName: name,
         options: serializeOptions(options),
         ...(mix && { mix }),
         ...(area && { area }),
+        ...(branch && { branch }),
       })),
       frameIndex,
       isAnimating,

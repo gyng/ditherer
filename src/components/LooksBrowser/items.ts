@@ -1,5 +1,10 @@
-import { ACTION, hasTemporalBehavior } from "@gyng/ditherer-filters";
-import type { FilterDefinition, FilterMix, FilterOptionValues } from "@gyng/ditherer-filters";
+import { ACTION, hasTemporalBehavior, withoutOff } from "@gyng/ditherer-filters";
+import type {
+  FilterDefinition,
+  FilterBranch,
+  FilterMix,
+  FilterOptionValues,
+} from "@gyng/ditherer-filters";
 import { CHAIN_PRESETS, PRESET_CATEGORIES, type ChainPreset } from "components/ChainList/presets";
 import type { ThumbChainStep } from "components/ChainList/Thumbnail";
 import { allFilters, canRun, filterByName, type FilterEntry } from "components/filterCatalog";
@@ -135,13 +140,12 @@ const savedFilters = (stateJson: string | undefined): ChainPreset["filters"] => 
       { ...initialState, chain: [] },
       { type: "LOAD_STATE", data: JSON.parse(stateJson) as SerializedFilterState },
     );
-    return chain
-      .filter((step) => step.enabled)
-      .map((step) => ({
-        name: step.displayName,
-        options: optionsAt(step, 0) ?? {},
-        mix: mixAt(step, 0),
-      }));
+    return withoutOff(chain, (step) => step.enabled).map((step) => ({
+      name: step.displayName,
+      options: optionsAt(step, 0) ?? {},
+      mix: mixAt(step, 0),
+      branch: step.branch,
+    }));
   } catch {
     return [];
   }
@@ -213,6 +217,7 @@ export type PreviewStep = {
   entry: FilterEntry;
   options: FilterOptionValues;
   mix?: FilterMix | undefined;
+  branch?: FilterBranch | undefined;
 };
 
 export const previewSteps = (item: Item, overrides?: FilterOptionValues): PreviewStep[] =>
@@ -221,6 +226,13 @@ export const previewSteps = (item: Item, overrides?: FilterOptionValues): Previe
     : item.preset.filters.flatMap((step) => {
         const entry = filterByName.get(step.name);
         return entry
-          ? [{ entry, options: resolveFilterOptions(entry.filter, step.options), mix: step.mix }]
+          ? [
+              {
+                entry,
+                options: resolveFilterOptions(entry.filter, step.options),
+                mix: step.mix,
+                branch: step.branch,
+              },
+            ]
           : [];
       });

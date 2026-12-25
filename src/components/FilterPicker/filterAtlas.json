@@ -1,5 +1,5 @@
 {
-  "version": "bf2b0793",
+  "version": "7f952454",
   "columns": 20,
   "rows": 19,
   "filters": [
@@ -128,6 +128,7 @@
     "Ripple",
     "SDF Flow Warp",
     "Refractive Glass",
+    "Picture in Picture",
     "Rotate",
     "Smudge",
     "Spherize",
@@ -224,6 +225,7 @@
     "Wavelet Codec",
     "ZX Spectrum",
     "Motion Analysis",
+    "Delay",
     "Long Exposure",
     "Phosphor decay",
     "Bilateral blur",

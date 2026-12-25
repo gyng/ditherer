@@ -12,6 +12,7 @@ import {
 import { ofSize, restoreFromFilter, shrinkForFilter, validResolution } from "./utils/resolution";
 import { mixWithInput, validMix, type FilterMix } from "./utils/mix";
 import { trackAreas, type FilterArea } from "./utils/area";
+import { withoutOff, type FilterBranch } from "./utils/branch";
 import { clearMotionVectorsState } from "./filters/motionVectors";
 import { releaseIdleEntries } from "./utils/entryState";
 import { releaseJpegArtifactFloatTextures } from "./filters/jpegArtifactGL";
@@ -31,6 +32,11 @@ export interface FilterChainEntry {
    * other. They start from the original picture, and the result is laid over what is below.
    */
   area?: FilterArea;
+  /**
+   * The branch it is on. The filters of a branch have to be next to each other. The result is
+   * laid over that of the main line.
+   */
+  branch?: FilterBranch;
 }
 
 export interface TemporalFilterState {
@@ -156,7 +162,7 @@ export const runFilterChain = async (
 ): Promise<FilterChainResult> => {
   const temporal = frame.temporalState ?? createTemporalState();
   const frameIndex = frame.frameIndex ?? temporal.frameIndex;
-  const enabled = chain.filter((entry) => entry.enabled !== false);
+  const enabled = withoutOff(chain, (entry) => entry.enabled !== false);
   const startIndex = Math.max(0, frame.startIndex ?? 0);
   const emaAlpha = Math.min(1, Math.max(0, runtime.emaAlpha ?? 0.1));
   const linearize = frame.linearize ?? runtime.linearize ?? true;
@@ -165,10 +171,15 @@ export const runFilterChain = async (
   const isAnimating = frame.isAnimating ?? false;
   const retainStepCanvases = frame.retainStepCanvases ?? true;
   const source = frame.source ?? input;
-  const areas = trackAreas(enabled, source);
+  const areas = trackAreas(enabled, source, webglAcceleration);
   /** Belongs to the caller, or is still needed. */
-  const isKept = (one: FilterCanvas) => one === input || one === source || one === areas.below();
+  const isKept = (one: FilterCanvas) =>
+    one === input || one === source || areas.waiting().includes(one);
   let canvas = input;
+  const releaseAll = () => {
+    for (const one of new Set([canvas, ...areas.waiting()]))
+      if (one !== input && one !== source) releasePooledCanvas(one);
+  };
   let totalTime = 0;
   const steps: FilterStepResult[] = [];
   let aborted = false;
@@ -315,9 +326,11 @@ export const runFilterChain = async (
       const left = areas.leave(index, output);
       if (left) {
         canvas = left.canvas;
-        // No step shows the area on its own.
+        // No step shows the area or the branch on its own.
         if (output !== previousCanvas) releasePooledCanvas(output);
-        if (!retainStepCanvases && !isKept(left.before)) releasePooledCanvas(left.before);
+        if (left.between) releasePooledCanvas(left.between);
+        if (!retainStepCanvases)
+          for (const one of left.spent) if (!isKept(one)) releasePooledCanvas(one);
       }
 
       const backend = getFilterWasmStatuses().get(filter.name)?.label;
@@ -338,9 +351,7 @@ export const runFilterChain = async (
     }
 
     if (aborted && !retainStepCanvases) {
-      const below = areas.below();
-      if (canvas !== input && canvas !== source) releasePooledCanvas(canvas);
-      if (below && below !== canvas && below !== input) releasePooledCanvas(below);
+      releaseAll();
       canvas = input;
     }
     if (!aborted) temporal.frameIndex = frameIndex + 1;
@@ -351,11 +362,7 @@ export const runFilterChain = async (
     if (uncommittedOutput && uncommittedOutput !== input) {
       releasePooledCanvas(uncommittedOutput);
     }
-    const below = areas.below();
-    if (!retainStepCanvases) {
-      if (canvas !== input && canvas !== source) releasePooledCanvas(canvas);
-      if (below && below !== canvas && below !== input) releasePooledCanvas(below);
-    }
+    if (!retainStepCanvases) releaseAll();
     throw cause;
   }
 };

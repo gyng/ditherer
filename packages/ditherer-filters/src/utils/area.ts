@@ -1,4 +1,5 @@
 import type { FilterCanvas } from "../filters/types";
+import { branchStart, joinBranch, sameTrack, type FilterBranch } from "./branch";
 import { releasePooledCanvas, takePooledCanvas } from "./index";
 
 /** A line drawn with a round brush. Widths are shares of the picture's width. */
@@ -94,33 +95,70 @@ export const layArea = (
   return result;
 };
 
+type Step = { area?: FilterArea | undefined; branch?: FilterBranch | undefined };
+
 /**
- * Follows a chain in and out of its areas. The filters of an area have to be next to each
- * other. They start from `source`, and the last one's result is laid over what was there.
+ * Follows a chain in and out of its areas and branches. The filters of one have to be next to
+ * each other. Those of an area start from `source`, and the last one's result is laid over what
+ * was there. A branch is a line beside the main one, and can lie inside an area.
  */
-export const trackAreas = (
-  chain: readonly { area?: FilterArea | undefined }[],
-  source: FilterCanvas,
-) => {
-  let below: FilterCanvas | null = null;
-  const areaAt = (index: number) => chain[index]?.area;
+export const trackAreas = (chain: readonly Step[], source: FilterCanvas, useGL = true) => {
+  let belowArea: FilterCanvas | null = null;
+  let belowBranch: FilterCanvas | null = null;
+  const sameArea = (one: number, other: number) => chain[one]?.area?.id === chain[other]?.area?.id;
+  const sameBranch = (one: number, other: number) => sameTrack(chain[one], chain[other]);
+  /** The last branch that starts from the picture of a place. */
+  const wanted = new Map<number, number>();
+  for (const [index, { branch }] of chain.entries()) {
+    if (!branch || branch.from === "source" || (index > 0 && sameBranch(index, index - 1)))
+      continue;
+    const from = branchStart(chain, index);
+    if (from !== index) wanted.set(from, index);
+  }
+  const held = new Map<number, FilterCanvas>();
   return {
     /** What the filter at this place works on. */
     enter: (index: number, canvas: FilterCanvas) => {
-      const area = areaAt(index);
-      if (!area || (below && areaAt(index - 1)?.id === area.id)) return canvas;
-      below = canvas;
-      return source;
+      const { area, branch } = chain[index] ?? {};
+      let start = canvas;
+      if (area && !(belowArea && sameArea(index, index - 1))) {
+        belowArea = canvas;
+        start = source;
+      }
+      const main = start;
+      if (branch && !(belowBranch && sameBranch(index, index - 1))) {
+        belowBranch = start;
+        const from = branchStart(chain, index);
+        if (branch.from === "source") start = source;
+        else start = held.get(from) ?? start;
+        if (wanted.get(from) === index) held.delete(from);
+      }
+      if (wanted.has(index)) held.set(index, main);
+      return start;
     },
-    /** Lays an area that ends here over what is below. Null anywhere else. */
+    /**
+     * Lays a branch or an area that ends here over what is below. Null anywhere else. `spent`
+     * is what waited below, and `between` a canvas that nobody has seen.
+     */
     leave: (index: number, canvas: FilterCanvas) => {
-      const area = areaAt(index);
-      if (!area || !below || areaAt(index + 1)?.id === area.id) return null;
-      const before = below;
-      below = null;
-      return { before, canvas: layArea(before, canvas, area) };
+      const { area, branch } = chain[index] ?? {};
+      let result = canvas;
+      const spent: FilterCanvas[] = [];
+      let between: FilterCanvas | null = null;
+      if (branch && belowBranch && !sameBranch(index, index + 1)) {
+        result = joinBranch(belowBranch, canvas, branch, useGL);
+        spent.push(belowBranch);
+        belowBranch = null;
+      }
+      if (area && belowArea && !sameArea(index, index + 1)) {
+        if (result !== canvas) between = result;
+        result = layArea(belowArea, result, area);
+        spent.push(belowArea);
+        belowArea = null;
+      }
+      return spent.length > 0 ? { spent, between, canvas: result } : null;
     },
-    /** What waits below the present area, which must not be given back to the pool yet. */
-    below: () => below,
+    /** What waits below the present area or branch, or for a later one, which must not be given back to the pool yet. */
+    waiting: () => [belowArea, belowBranch, ...held.values()].filter((one) => one !== null),
   };
 };

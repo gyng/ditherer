@@ -48,6 +48,8 @@ export interface SerializedChainEntry {
   k?: unknown;
   /** The id of the layer it is an area of. */
   a?: string;
+  /** The branch it is on: all about it at its first filter, and its id at the others. */
+  b?: unknown;
 }
 
 export interface ShareStateV1 {

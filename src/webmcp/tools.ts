@@ -1,12 +1,22 @@
 import { areasOf, layerName, type Layer } from "utils/layers";
-import { getFilterHistory, hasTemporalBehavior, validMix } from "@gyng/ditherer-filters";
+import {
+  BRANCH_BLENDS,
+  getFilterHistory,
+  hasTemporalBehavior,
+  validBranch,
+  validMix,
+  withoutOff,
+} from "@gyng/ditherer-filters";
 import type {
+  BranchBlend,
   FilterArea,
+  FilterBranch,
   FilterDefinition,
   FilterListEntry,
   FilterMix,
 } from "@gyng/ditherer-filters";
 import { CHAIN_PRESETS } from "components/ChainList/presets";
+import type { BranchChange } from "reducers/branches";
 import type { FilterActions, FilterState } from "context/filterContextValue";
 import { MAX_CHAIN_LENGTH } from "reducers/filters";
 import { mixAt, optionsAt, setKey, STRENGTH, videoTimeOf } from "utils/keyframes";
@@ -74,8 +84,17 @@ type Step = {
   enabled: boolean;
   mix: FilterMix | null;
   area?: FilterArea;
+  branch?: FilterBranch | undefined;
 };
 
+const BRANCH_PROPERTIES = {
+  from: {
+    enum: ["split", "original"],
+    description: "The picture it starts from: where it splits off (default), or the original.",
+  },
+  blend: { enum: ["normal", ...BRANCH_BLENDS], description: "How it is laid over the chain." },
+  strength: { type: "number", minimum: 0, maximum: 100, description: "Percent of it that shows." },
+};
 const STEPS_SCHEMA = {
   type: "array",
   maxItems: MAX_CHAIN_LENGTH,
@@ -95,6 +114,22 @@ const STEPS_SCHEMA = {
         minimum: 0,
         maximum: 100,
         description: "Percent. 100 if left out.",
+      },
+      branch: {
+        type: "object",
+        required: ["name"],
+        description:
+          "Puts the filter on a branch, whose result is laid over that of the chain. Give the next filters of the same branch only its name.",
+        properties: {
+          name: { type: "string" },
+          beside: {
+            type: "integer",
+            minimum: 0,
+            description:
+              "How many filters of the chain right before it run beside it. 0 if left out: it starts from their result.",
+          },
+          ...BRANCH_PROPERTIES,
+        },
       },
     },
   },
@@ -147,6 +182,19 @@ const findFilter = (list: FilterListEntry[], name: unknown) => {
   throw new Error(`No filter is named "${String(name ?? "")}". ${hint}`);
 };
 
+const readBranchChange = (given: Record<string, unknown>): BranchChange => {
+  const { from, blend, strength } = given;
+  if (from !== undefined && from !== "split" && from !== "original")
+    throw new Error('A branch starts from "split" or "original"');
+  if (blend !== undefined && blend !== "normal" && !BRANCH_BLENDS.includes(blend as BranchBlend))
+    throw new Error(`A branch blends as normal, ${BRANCH_BLENDS.join(", ")}`);
+  return {
+    ...(from !== undefined && { from: from === "original" ? "source" : undefined }),
+    ...(blend !== undefined && { blend: blend === "normal" ? undefined : (blend as BranchBlend) }),
+    ...(strength !== undefined && { mix: { strength: readStrength(strength) } }),
+  };
+};
+
 type ChainArgs = { preset?: unknown; filters?: unknown };
 
 const readSteps = (list: FilterListEntry[], { preset, filters }: ChainArgs): Step[] => {
@@ -161,6 +209,34 @@ const readSteps = (list: FilterListEntry[], { preset, filters }: ChainArgs): Ste
   }
   if (!Array.isArray(wanted) || wanted.length === 0 || wanted.length > MAX_CHAIN_LENGTH)
     throw new Error(`filters must list 1 to ${MAX_CHAIN_LENGTH} filters`);
+  const branches = new Map<string, FilterBranch>();
+  let open = "";
+  const branchOf = (value: unknown) => {
+    if (value === undefined) {
+      open = "";
+      return undefined;
+    }
+    const given = (value ?? {}) as Record<string, unknown>;
+    const name = typeof given.name === "string" ? given.name.trim() : "";
+    if (!name) throw new Error("A branch needs a name");
+    const known = branches.get(name);
+    if (known && open !== name)
+      throw new Error(`The filters of branch "${name}" must follow each other`);
+    open = name;
+    if (known) return known;
+    if (
+      given.beside !== undefined &&
+      !(Number.isInteger(given.beside) && Number(given.beside) >= 0)
+    )
+      throw new Error("beside must be a whole number from 0");
+    const branch = validBranch({
+      id: crypto.randomUUID(),
+      beside: given.beside,
+      ...readBranchChange(given),
+    })!;
+    branches.set(name, branch);
+    return branch;
+  };
   return wanted.map((raw) => {
     const step = (raw ?? {}) as Record<string, unknown>;
     const entry = findFilter(list, step.name);
@@ -177,6 +253,8 @@ const readSteps = (list: FilterListEntry[], { preset, filters }: ChainArgs): Ste
       mix: validMix(
         preset === undefined ? { strength: readStrength(step.strength) } : (step.mix ?? {}),
       ),
+      branch:
+        preset === undefined ? branchOf(step.branch) : (step.branch as FilterBranch | undefined),
     } as Step;
   });
 };
@@ -218,7 +296,7 @@ const drawPreview = async (source: CanvasImageSource, steps: Step[], size: numbe
   input
     .getContext("2d", { willReadFrequently: true })
     ?.drawImage(source, 0, 0, input.width, input.height);
-  const shown = steps.filter((step) => step.enabled);
+  const shown = withoutOff(steps, (step) => step.enabled);
   if (shown.length === 0) return input;
   const moves = shown.some(
     ({ filter }) =>
@@ -230,8 +308,9 @@ const drawPreview = async (source: CanvasImageSource, steps: Step[], size: numbe
   for (let frameIndex = 0; frameIndex < (moves ? PREVIEW_FRAMES : 1); frameIndex += 1) {
     output = await renderPreview({
       input,
-      steps: shown.map(({ name, filter, mix, area }) => ({
+      steps: shown.map(({ name, filter, mix, area, branch }) => ({
         ...(area && { area }),
+        branch,
         name,
         filter,
         options: (filter.options ?? {}) as never,
@@ -259,6 +338,15 @@ const describeChain = (state: FilterState) =>
       enabled: entry.enabled !== false,
       ...(area && { area: layerName(area, state.layers), areaId: area.id }),
       strength: Math.round((mix?.strength ?? 1) * 100),
+      ...(entry.branch && {
+        branch: {
+          id: entry.branch.id,
+          beside: entry.branch.beside ?? 0,
+          from: entry.branch.from ? "original" : "split",
+          blend: entry.branch.blend ?? "normal",
+          strength: Math.round((entry.branch.mix?.strength ?? 1) * 100),
+        },
+      }),
       ...(mix?.mask && { mask: mix.mask }),
       options: Object.fromEntries(
         Object.entries(optionsAt(entry, time) ?? {}).map(([name, value]) => [
@@ -431,6 +519,7 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
               } as FilterDefinition,
               enabled: entry.enabled !== false,
               mix: mixAt(entry, videoTimeOf(bindings.getState())) ?? null,
+              branch: entry.branch,
             }))
         : readSteps(bindings.getFilterList(), args);
       const source = bindings.getSource();
@@ -479,9 +568,9 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
         throw new Error(`There is room for ${room} filters here, as the others are used elsewhere`);
       const actions = bindings.getActions();
       if (at !== previous.activeIndex) actions.chainSetActive(at);
-      steps.forEach(({ name, filter, enabled, mix }, index) => {
+      steps.forEach(({ name, filter, enabled, mix, branch }, index) => {
         const add = index === 0 ? actions.selectFilter : actions.chainAdd;
-        add(name, filter, { enabled, mix });
+        add(name, filter, { enabled, mix, ...(branch && { branch }) });
       });
       const rendered = await bindings.waitForResult?.(previous);
       return { filters: steps.map((step) => step.name), rendered: rendered ?? false };
@@ -503,6 +592,11 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
         },
         enabled: { type: "boolean" },
         strength: { type: "number", minimum: 0, maximum: 100, description: "Percent." },
+        branch: {
+          type: "object",
+          description: "Changes the branch that the filter is on.",
+          properties: BRANCH_PROPERTIES,
+        },
       },
     },
     execute: async (rawArgs) => {
@@ -511,6 +605,7 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
         options?: unknown;
         enabled?: boolean;
         strength?: number;
+        branch?: Record<string, unknown>;
       };
       const previous = bindings.getState();
       const entry = previous.chain[args.index as number];
@@ -520,7 +615,14 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
         );
       const options = readOptions(entry, args.options);
       const strength = args.strength === undefined ? null : readStrength(args.strength);
+      if (args.branch && !entry.branch) throw new Error("This filter is not on a branch");
+      const change = args.branch && readBranchChange(args.branch);
       const actions = bindings.getActions();
+      if (change)
+        actions.chainSetBranch(entry.id, {
+          ...change,
+          ...(change.mix && { mix: { ...entry.branch?.mix, ...change.mix } }),
+        });
       // As the sliders do, one with keyframes gets a keyframe at the current time.
       const time = videoTimeOf(previous);
       let keys = entry.keys;

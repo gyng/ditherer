@@ -44,6 +44,15 @@ export {
   type MaskKind,
 } from "./utils/mix";
 export { trackAreas, type AreaStroke, type FilterArea } from "./utils/area";
+export {
+  BRANCH_BLENDS,
+  branchStart,
+  sameTrack,
+  validBranch,
+  withoutOff,
+  type BranchBlend,
+  type FilterBranch,
+} from "./utils/branch";
 export { clearMotionVectorsState } from "./filters/motionVectors";
 export { getOrderedThresholdMapPreview } from "./filters/ordered";
 export { vhsNtscGLUsingFloatPath } from "./filters/vhsNtscGL";

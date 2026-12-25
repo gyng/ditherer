@@ -1,10 +1,12 @@
 import { THEMES, nearest, user } from "@gyng/ditherer-filters";
-import type { FilterMix } from "@gyng/ditherer-filters";
+import type { FilterBranch, FilterMix } from "@gyng/ditherer-filters";
 
 export interface PresetFilterEntry {
   name: string;
   options?: Record<string, unknown>;
   mix?: FilterMix | undefined;
+  /** The same for each filter of a branch. */
+  branch?: FilterBranch | undefined;
 }
 
 export interface ChainPreset {
@@ -16,6 +18,12 @@ export interface ChainPreset {
 
 const f = (name: string, options?: Record<string, unknown>): PresetFilterEntry =>
   options ? { name, options } : { name };
+
+/** Filters on a branch, which is laid over the chain before them. */
+const branch = (
+  about: Omit<FilterBranch, "id"> & { id?: string },
+  ...filters: PresetFilterEntry[]
+): PresetFilterEntry[] => filters.map((step) => ({ ...step, branch: { id: "branch", ...about } }));
 
 /** A palette of these colors, matched the way the eye does. */
 const inColors = (colors: number[][]) => ({
@@ -69,6 +77,20 @@ const canonicalizeOptions = (
   return Object.keys(overrides).length > 0 ? overrides : null;
 };
 
+/** A branch without its id, which is another one each time. */
+const branchKey = (all: readonly { branch?: FilterBranch | undefined }[], branch?: FilterBranch) =>
+  branch
+    ? {
+        branch: {
+          from: branch.from,
+          beside: branch.beside,
+          blend: branch.blend,
+          mix: branch.mix,
+          at: all.findIndex((one) => one.branch?.id === branch.id),
+        },
+      }
+    : {};
+
 export const getPresetSignature = (
   filters: PresetFilterEntry[],
   resolveDefaults?: DefaultsResolver,
@@ -78,6 +100,7 @@ export const getPresetSignature = (
       name: entry.name,
       options: canonicalizeOptions(entry.name, entry.options, resolveDefaults),
       ...(entry.mix ? { mix: entry.mix } : {}),
+      ...branchKey(filters, entry.branch),
     })),
   );
 
@@ -87,6 +110,7 @@ export const getChainSignature = (
     filter: { options?: Record<string, unknown>; defaults?: Record<string, unknown> };
     mix?: unknown;
     keys?: unknown;
+    branch?: FilterBranch;
   }>,
   resolveDefaults?: DefaultsResolver,
 ) =>
@@ -100,6 +124,7 @@ export const getChainSignature = (
       ),
       ...(entry.mix ? { mix: entry.mix } : {}),
       ...(entry.keys ? { keys: entry.keys } : {}),
+      ...branchKey(chain, entry.branch),
     })),
   );
 
@@ -1641,6 +1666,126 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     desc: "Violent displacement — Perlin warping, sine waves, and shaky rows",
     filters: [f("Turbulence"), f("Wave"), f("Jitter")],
     category: "Glass & Warp",
+  },
+  {
+    name: "Pen and Wash",
+    desc: "Loose watercolor with the drawing in pen left on top",
+    filters: [f("Watercolor"), ...branch({ beside: 1, blend: "multiply" }, f("Line art"))],
+    category: "Paint & Craft",
+  },
+  {
+    name: "Shadows in Print",
+    desc: "Only the shadows are printed in dots, and the light stays a photo",
+    filters: [
+      f("Bloom"),
+      ...branch(
+        { from: "source", mix: { strength: 1, mask: { by: "dark", at: 0.5, soft: 0.08 } } },
+        f("Halftone Line"),
+      ),
+    ],
+    category: "Print & Ink",
+  },
+  {
+    name: "Double Exposure",
+    desc: "The picture and its mirror image on one piece of film",
+    filters: [
+      f("Grayscale"),
+      ...branch(
+        { beside: 1, from: "source", blend: "screen", mix: { strength: 0.6 } },
+        f("Flip"),
+        f("Duotone"),
+      ),
+      f("Film grain"),
+    ],
+    category: "Film & Photo",
+  },
+  {
+    name: "Neon Outlines",
+    desc: "The outlines glow over a dark version of the picture",
+    filters: [
+      f("Brightness/Contrast", { brightness: -60 }),
+      ...branch({ beside: 1, blend: "screen" }, f("Edge glow"), f("Bloom")),
+    ],
+    category: "Light & Depth",
+  },
+  {
+    name: "Proof Print",
+    desc: "The color photo lies on its own newspaper print",
+    filters: [
+      f("Newspaper"),
+      ...branch(
+        { from: "source" },
+        f("Picture in Picture", {
+          behind: false,
+          size: 0.45,
+          x: 0.7,
+          y: 0.68,
+          angle: -4,
+          corners: 0,
+          border: 0.02,
+        }),
+      ),
+    ],
+    category: "Print & Ink",
+  },
+  {
+    name: "Painted Relief",
+    desc: "The picture pressed into plaster and painted in oil",
+    filters: [f("Emboss"), ...branch({ beside: 1, blend: "color" }, f("Oil painting"))],
+    category: "Paint & Craft",
+  },
+  {
+    name: "Kaleidoscope Ghost",
+    desc: "A kaleidoscope of the picture shines through a gray print of it",
+    filters: [
+      f("Grayscale"),
+      ...branch({ from: "source", blend: "overlay" }, f("Mirror / Kaleidoscope")),
+    ],
+    category: "Glass & Warp",
+  },
+  {
+    name: "Echo Dance",
+    desc: "Two late copies follow whatever moves",
+    filters: [
+      ...branch({ mix: { strength: 0.45 } }, f("Delay", { frames: 6 })),
+      ...branch(
+        { id: "later", from: "source", mix: { strength: 0.3 } },
+        f("Delay", { frames: 14 }),
+      ),
+    ],
+    category: "Motion",
+  },
+  {
+    name: "Late Colors",
+    desc: "Colors trail behind the things they belong to",
+    filters: [
+      f("Grayscale"),
+      ...branch({ from: "source", blend: "color" }, f("Delay", { frames: 10 }), f("Gaussian blur")),
+    ],
+    category: "Motion",
+  },
+  {
+    name: "Only What Moves",
+    desc: "Black where nothing happens, and glowing where something moves",
+    filters: [
+      ...branch({ blend: "difference" }, f("Delay", { frames: 5 })),
+      f("Bloom", { threshold: 40 }),
+    ],
+    category: "Motion",
+  },
+  {
+    name: "Instant Replay",
+    desc: "A monitor in the corner shows what just happened",
+    filters: [
+      ...branch(
+        {},
+        f("Delay", { frames: 20 }),
+        f("Grayscale"),
+        f("Scanline"),
+        f("Picture in Picture", { behind: false, size: 0.38 }),
+      ),
+    ],
+    category: "Motion",
   },
   {
     name: "Open Sea",

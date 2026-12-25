@@ -11,6 +11,10 @@ package follows semantic versioning.
   light or one-colored parts of the picture.
 - **Areas**: a chain entry takes `area`, the painted part of the picture it is for. The filters of an
   area start from the original picture, and are laid over the result of the others.
+- **Branches**: a chain entry takes `branch`, a line of filters beside the main one whose result is laid
+  over it with a blend mode, a strength and a mask.
+- **Delay**, which shows the video as it was some frames ago, and **Picture in Picture**. Both are made
+  for branches.
 - Twenty filters that run in one shader each. Materials: **Toy Bricks**, **Knitted**, **Woven Cloth**,
   **Sequins**, **Pin Art**, **Perforated Metal**, **Layered Paper**, **Bubble Wrap**, **Kintsugi**,
   **Frost**, **Rain on Glass**, **Raked Sand**. Drawing: **Guilloché**, **Spiral Line**,

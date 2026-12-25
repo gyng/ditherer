@@ -1,3 +1,4 @@
+import { sameTrack } from "@gyng/ditherer-filters";
 import { deriveSelected, initialState, type ChainEntry } from "reducers/filters";
 import {
   getGlobalAudioVizModulation,
@@ -75,6 +76,7 @@ const serializeState = (
     chain[0].resolution === undefined &&
     !chain[0].mix &&
     !chain[0].keys &&
+    !chain[0].branch &&
     !singleEntryAudioMod &&
     !chainGlobal &&
     !screensaverGlobal
@@ -89,7 +91,7 @@ const serializeState = (
     return v1State;
   }
 
-  const serializedChain: SerializedChainEntry[] = chain.map((entry: ChainEntry) => {
+  const serializedChain: SerializedChainEntry[] = chain.map((entry: ChainEntry, index) => {
     const result: SerializedChainEntry = { n: entry.filter.name, i: entry.id };
     if (entry.displayName !== entry.filter.name) {
       result.d = entry.displayName;
@@ -133,6 +135,8 @@ const serializeState = (
     if (entry.mix) result.x = entry.mix;
     if (entry.keys) result.k = entry.keys;
     if (withLayers && entry.area) result.a = entry.area;
+    if (entry.branch)
+      result.b = index > 0 && sameTrack(chain[index - 1], entry) ? entry.branch.id : entry.branch;
     const audioMod = serializeAudioModulation(entry.audioMod);
     if (audioMod) result.m = audioMod;
     return result;

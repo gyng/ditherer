@@ -1,5 +1,6 @@
 import type { Animation } from "utils/frames";
 import type { Layer } from "utils/layers";
+import type { BranchChange } from "reducers/branches";
 import type { FilterMix } from "@gyng/ditherer-filters";
 import type { Keyframes } from "utils/keyframes";
 import type { Resolutions } from "utils/adaptiveResolution";
@@ -104,6 +105,8 @@ export interface FilterActions {
   deleteCurrentColorPalette: (name: string) => void;
   chainAdd: (displayName: string, filter: FilterDefinition, start?: EntryStart) => void;
   chainRemove: (id: string) => void;
+  /** Changes the branch that a filter is on. Null puts its filters on the main line. */
+  chainSetBranch: (id: string, change: BranchChange | null) => void;
   chainReorder: (fromIndex: number, toIndex: number) => void;
   chainSetActive: (index: number) => void;
   chainToggle: (id: string) => void;

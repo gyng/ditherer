@@ -8,6 +8,7 @@ import {
   colorDistance,
   user,
   type FilterArea,
+  type FilterBranch,
   type FilterMask,
 } from "@gyng/ditherer-filters";
 import { workerRPC } from "@gyng/ditherer-filters/client";
@@ -340,38 +341,30 @@ export const runMaskBackendAgreement = (): { ok: true } | { ok: false; reason: s
   return { ok: true };
 };
 
-/**
- * The page and the worker must lay areas the same, also when the filters before are not run again,
- * and must leave the rest of the picture alone.
- */
-export const runAreaAgreement = async (): Promise<{ ok: true } | { ok: false; reason: string }> => {
-  const size = 24;
-  const source = makeGradientCanvas(size, size);
-  const pixelsOf = (canvas: { getContext: unknown }) =>
-    (canvas as HTMLCanvasElement)
-      .getContext("2d", { willReadFrequently: true })!
-      .getImageData(0, 0, size, size).data;
-  const across = (y: number, more: Partial<FilterArea> = {}): FilterArea => ({
-    id: String(y),
-    strokes: [{ size: 0.25, points: [0, y, 1, y] }],
-    ...more,
-  });
-  const [low, high] = [across(0.75), across(0.25, { opacity: 0.5 })];
-  const steps = [
-    { id: "base", filter: "Grayscale" },
-    { id: "low-1", filter: "Invert", area: low },
-    { id: "low-2", filter: "Grayscale", area: low },
-    { id: "high", filter: "Invert", area: high },
-  ];
-  const optionsOf = (name: string) => {
-    const options: Record<string, unknown> = { ...filterIndex[name].defaults };
+const AGREE_SIZE = 24;
+const pixelsOf = (canvas: { getContext: unknown }) =>
+  (canvas as HTMLCanvasElement)
+    .getContext("2d", { willReadFrequently: true })!
+    .getImageData(0, 0, AGREE_SIZE, AGREE_SIZE).data;
+type AgreeStep = { id: string; filter: string; area?: FilterArea; branch?: FilterBranch };
+const PLAIN = { linearize: false, wasmAcceleration: false, webglAcceleration: false };
+const withPlainOptions = (steps: AgreeStep[]) =>
+  steps.map((step) => {
+    const options: Record<string, unknown> = { ...filterIndex[step.filter].defaults };
     delete options.palette;
-    return { ...options, _webglAcceleration: false };
-  };
-  const chain = steps.map((step) => ({ ...step, options: optionsOf(step.filter) }));
-  const flags = { linearize: false, wasmAcceleration: false, webglAcceleration: false };
+    return { ...step, options: { ...options, _webglAcceleration: false } };
+  });
+const findDifference = (name: string, pixels: Uint8ClampedArray, expected: Uint8ClampedArray) => {
+  const off = expected.findIndex((value, index) => Math.abs(value - pixels[index]) > 1);
+  return off < 0 ? null : `${name} differs at ${off}: ${pixels[off]}, not ${expected[off]}`;
+};
+
+/** Runs a chain on the page and in the worker, whole and from its second filter on. */
+const runEverywhere = async (source: HTMLCanvasElement, steps: AgreeStep[]) => {
+  const size = AGREE_SIZE;
+  const chain = withPlainOptions(steps);
   const run = (from: HTMLCanvasElement, startIndex: number, retainStepCanvases: boolean) =>
-    runFilterChain(from, chain, flags, { startIndex, source, retainStepCanvases });
+    runFilterChain(from, chain, PLAIN, { startIndex, source, retainStepCanvases });
   const inWorker = (from: Uint8ClampedArray, startIndex: number) =>
     workerRPC({
       imageData: from.slice().buffer,
@@ -385,7 +378,7 @@ export const runAreaAgreement = async (): Promise<{ ok: true } | { ok: false; re
       })),
       frameIndex: 0,
       isAnimating: false,
-      ...flags,
+      ...PLAIN,
       convertGrayscale: false,
       prevOutputs: {},
       prevInputs: {},
@@ -402,20 +395,111 @@ export const runAreaAgreement = async (): Promise<{ ok: true } | { ok: false; re
     ["worker", await inWorker(pixelsOf(source), 0)],
     ["worker, resumed", await inWorker(pixelsOf(base), 1)],
   ];
-  for (const [name, pixels] of others) {
-    const off = expected.findIndex((value, index) => Math.abs(value - pixels[index]) > 1);
-    if (off >= 0)
-      return {
-        ok: false,
-        reason: `${name} differs at ${off}: ${pixels[off]}, not ${expected[off]}`,
-      };
-  }
+  const differences = others.map(([name, pixels]) => findDifference(name, pixels, expected));
+  return { expected, base, difference: differences.find((one) => one !== null) ?? null };
+};
+
+/**
+ * The page and the worker must lay areas the same, also when the filters before are not run again,
+ * and must leave the rest of the picture alone.
+ */
+export const runAreaAgreement = async (): Promise<{ ok: true } | { ok: false; reason: string }> => {
+  const across = (y: number, more: Partial<FilterArea> = {}): FilterArea => ({
+    id: String(y),
+    strokes: [{ size: 0.25, points: [0, y, 1, y] }],
+    ...more,
+  });
+  const [low, high] = [across(0.75), across(0.25, { opacity: 0.5 })];
+  const { expected, base, difference } = await runEverywhere(
+    makeGradientCanvas(AGREE_SIZE, AGREE_SIZE),
+    [
+      { id: "base", filter: "Grayscale" },
+      { id: "low-1", filter: "Invert", area: low },
+      { id: "low-2", filter: "Grayscale", area: low },
+      { id: "high", filter: "Invert", area: high },
+    ],
+  );
+  if (difference) return { ok: false, reason: difference };
   // The middle row is in no area, and the lower one is.
   const row = (data: Uint8ClampedArray, y: number) =>
-    data.slice(y * size * 4, (y + 1) * size * 4).join();
+    data.slice(y * AGREE_SIZE * 4, (y + 1) * AGREE_SIZE * 4).join();
   const plain = pixelsOf(base);
   if (row(expected, 12) !== row(plain, 12)) return { ok: false, reason: "Changed outside an area" };
   if (row(expected, 18) === row(plain, 18)) return { ok: false, reason: "No change in an area" };
+  return { ok: true };
+};
+
+/** A branch must come out as if its two lines had been run apart and blended by hand. */
+export const runBranchAgreement = async (): Promise<
+  { ok: true } | { ok: false; reason: string }
+> => {
+  const source = makeGradientCanvas(AGREE_SIZE, AGREE_SIZE);
+  const apart = async (from: HTMLCanvasElement, ...names: string[]) =>
+    (
+      await runFilterChain(
+        from,
+        withPlainOptions(names.map((filter, index) => ({ id: String(index), filter }))),
+        PLAIN,
+      )
+    ).canvas as HTMLCanvasElement;
+  const blend = (before: HTMLCanvasElement, after: HTMLCanvasElement, how: string, alpha = 1) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = AGREE_SIZE;
+    const context = canvas.getContext("2d")!;
+    context.drawImage(before, 0, 0);
+    context.globalCompositeOperation = how as GlobalCompositeOperation;
+    context.globalAlpha = alpha;
+    context.drawImage(after, 0, 0);
+    return canvas;
+  };
+  const sepia = await apart(source, "Sepia");
+  const main = await apart(sepia, "Posterize");
+  const cases: [string, FilterBranch, HTMLCanvasElement][] = [
+    [
+      "beside one",
+      { id: "b", beside: 1, blend: "difference" },
+      blend(main, await apart(sepia, "Invert", "Grayscale"), "difference"),
+    ],
+    [
+      "in a row, at half strength",
+      { id: "b", mix: { strength: 0.5 } },
+      blend(main, await apart(main, "Invert", "Grayscale"), "source-over", 0.5),
+    ],
+    [
+      "from the original",
+      { id: "b", from: "source", blend: "screen" },
+      blend(main, await apart(source, "Invert", "Grayscale"), "screen"),
+    ],
+  ];
+  for (const [name, branch, joined] of cases) {
+    const last = pixelsOf(await apart(joined, "Invert"));
+    const { expected, difference } = await runEverywhere(source, [
+      { id: "0", filter: "Sepia" },
+      { id: "1", filter: "Posterize" },
+      { id: "2", filter: "Invert", branch },
+      { id: "3", filter: "Grayscale", branch },
+      { id: "4", filter: "Invert" },
+    ]);
+    const reason = difference ?? findDifference("the chain", expected, last);
+    if (reason) return { ok: false, reason: `${name}: ${reason}` };
+  }
+  // Two from one place start alike, also when what ran beside them is off.
+  const two = await runFilterChain(
+    source,
+    withPlainOptions([
+      { id: "0", filter: "Sepia" },
+      { id: "1", filter: "Posterize" },
+      { id: "2", filter: "Invert", branch: { id: "b", beside: 1 } },
+      { id: "3", filter: "Grayscale", branch: { id: "c", beside: 1 } },
+    ]).map((step) => ({ ...step, enabled: step.id !== "1" })),
+    PLAIN,
+  );
+  const reason = findDifference(
+    "the second branch",
+    pixelsOf(two.canvas),
+    pixelsOf(await apart(sepia, "Grayscale")),
+  );
+  if (reason) return { ok: false, reason };
   return { ok: true };
 };
 

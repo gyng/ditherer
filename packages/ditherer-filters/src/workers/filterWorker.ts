@@ -69,6 +69,8 @@ export const runWorkerFilterRequest = async (
   {
     imageData,
     sourceData,
+    sourceWidth,
+    sourceHeight,
     width,
     height,
     chain,
@@ -88,7 +90,7 @@ export const runWorkerFilterRequest = async (
   createCanvas: WorkerCanvasFactory = defaultCanvasFactory,
 ): Promise<WorkerFilterResult> => {
   let canvas = createCanvas(width, height);
-  /** What areas start from. It stays until the end. */
+  /** What areas and some branches start from. It stays until the end. */
   let source: WorkerCanvasLike | null = null;
   try {
     const initCtx = canvas.getContext("2d", { willReadFrequently: true }) as
@@ -116,31 +118,33 @@ export const runWorkerFilterRequest = async (
     const known = chain.filter(
       (entry) => typeof filterIndex[entry.filterName]?.func === "function",
     );
-    if (known.some((entry) => entry.area)) {
+    if (known.some(({ area, branch }) => area || branch?.from === "source")) {
       source = canvas;
       if (sourceData) {
-        source = createCanvas(width, height);
+        const [across, down] = [sourceWidth ?? width, sourceHeight ?? height];
+        source = createCanvas(across, down);
         source
           .getContext("2d")
-          ?.putImageData(new ImageData(new Uint8ClampedArray(sourceData), width, height), 0, 0);
+          ?.putImageData(new ImageData(new Uint8ClampedArray(sourceData), across, down), 0, 0);
       }
     }
     releaseIdleEntries();
-    const areas = trackAreas(known, source ?? canvas);
+    const areas = trackAreas(known, source ?? canvas, webglAcceleration);
     const release = (spent: WorkerCanvasLike) => {
-      if (spent !== source && spent !== areas.below()) releasePooledCanvas(spent);
+      if (spent !== source && !areas.waiting().includes(spent)) releasePooledCanvas(spent);
     };
     for (const [index, entry] of known.entries()) {
       const filter: FilterDefinition = filterIndex[entry.filterName];
       canvas = areas.enter(index, canvas) as WorkerCanvasLike;
-      /** Lays an area that ends here over what is below it. */
+      /** Lays an area or a branch that ends here over what is below it. */
       const leave = () => {
         const left = areas.leave(index, canvas);
         if (!left) return;
         const part = canvas;
         canvas = left.canvas as WorkerCanvasLike;
         release(part);
-        release(left.before as WorkerCanvasLike);
+        for (const one of new Set([left.between, ...left.spent]))
+          if (one) release(one as WorkerCanvasLike);
       };
 
       const history = getFilterHistory(filter);
@@ -231,7 +235,7 @@ export const runWorkerFilterRequest = async (
 
       let worked: ArrayBuffer | null = null;
       if (drawn && restored) {
-        if (history.prevOutput && (drawn !== restored || entry.area)) {
+        if (history.prevOutput && (drawn !== restored || entry.area || entry.branch)) {
           const pixels = drawn.getContext("2d")?.getImageData(0, 0, drawn.width, drawn.height);
           if (pixels) worked = pixels.data.buffer as ArrayBuffer;
         }
