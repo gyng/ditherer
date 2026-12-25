@@ -790,7 +790,7 @@ const runGLPipeline = (
       gl.uniform1i(cache.pre.uniforms.u_flash, flashOn ? 1 : 0);
       gl.uniform1f(cache.pre.uniforms.u_flashPower, flashPower);
       gl.uniform1f(cache.pre.uniforms.u_flashFalloff, flashFalloff);
-      gl.uniform2f(cache.pre.uniforms.u_flashCenter, flashCx, H - 1 - flashCy);
+      gl.uniform2f(cache.pre.uniforms.u_flashCenter, flashCx, flashCy);
       gl.uniform1f(cache.pre.uniforms.u_flashMaxR, flashMaxR);
       gl.uniform1i(cache.pre.uniforms.u_sceneMode, SCENE_MODE_ID[sceneMode] ?? 0);
       gl.uniform1i(cache.pre.uniforms.u_fx, FX_ID[pictureEffect] ?? 0);

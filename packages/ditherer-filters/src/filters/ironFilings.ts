@@ -6,9 +6,12 @@ const shader = `
 vec3 shade(vec2 p) {
   vec2 base = floor(p / u_size);
   float cover = 0.0, shadow = 0.0;
+  // The farthest a filing or its shadow reaches from its middle.
+  float reach = u_size * (u_length * 0.55 + 0.21) + 3.0;
   for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) {
     vec2 cell = base + vec2(x, y);
     vec2 m = (cell + 0.15 + 0.7 * hash2(cell)) * u_size;
+    if (length(p - m) > reach) continue;
     float s = u_smooth;
     vec2 slope = vec2(lum(area(m + vec2(s, 0), s * 2.0)) - lum(area(m - vec2(s, 0), s * 2.0)),
                       lum(area(m + vec2(0, s), s * 2.0)) - lum(area(m - vec2(0, s), s * 2.0)));

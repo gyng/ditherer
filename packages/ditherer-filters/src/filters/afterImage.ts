@@ -69,7 +69,7 @@ void main() {
   }
   vec3 inv = vec3(255.0) - e;
   vec3 rgb = clamp(c + (inv - c) * ghost, 0.0, 255.0) / 255.0;
-  fragColor = vec4(rgb, 1.0);
+  fragColor = vec4(rgb, cur.a);
 }
 `;
 
@@ -206,7 +206,7 @@ const afterImage = (input: any, options: AfterImageOptions = defaults) => {
     outBuf[i] = Math.min(255, Math.max(0, Math.round(r + (invR - r) * ghost)));
     outBuf[i + 1] = Math.min(255, Math.max(0, Math.round(g + (invG - g) * ghost)));
     outBuf[i + 2] = Math.min(255, Math.max(0, Math.round(b + (invB - b) * ghost)));
-    outBuf[i + 3] = 255;
+    outBuf[i + 3] = buf[i + 3];
   }
 
   outputCtx.putImageData(new ImageData(outBuf, W, H), 0, 0);

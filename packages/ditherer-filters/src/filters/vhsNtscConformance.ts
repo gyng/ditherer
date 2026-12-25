@@ -419,8 +419,31 @@ const fbm2d = (
 
 export type NoisePlane = { data: Float32Array; width: number; height: number };
 
-// RGBA = composite FBM, luma FBM, chroma-I FBM, chroma-Q FBM.
-// Streams use the same pass IDs and SplitMix64 mixing order as ntsc-rs.
+// Composite, luma, chroma-I and chroma-Q noise, with the pass IDs of ntsc-rs.
+const NOISE_STREAM_IDS = [0, 10, 1, 9] as const;
+
+/** The seed and offset of the four noise streams of each row, one RGBA texel per stream. */
+export const makeNoiseStreams = (
+  width: number,
+  height: number,
+  seed: number,
+  frame: number,
+): { seeds: Int32Array; offsets: Float32Array } => {
+  const seeds = new Int32Array(height * 4);
+  const offsets = new Float32Array(height * 4);
+  NOISE_STREAM_IDS.forEach((streamId, stream) => {
+    const field = new SplitMix64(seed).mix(streamId).mix(frame);
+    for (let y = 0; y < height; y++) {
+      const row = field.mix(y);
+      seeds[y * 4 + stream] = row.nextU32();
+      offsets[y * 4 + stream] = row.nextFloat() * width;
+    }
+  });
+  return { seeds, offsets };
+};
+
+// RGBA = composite FBM, luma FBM, chroma-I FBM, chroma-Q FBM. The reference for
+// the shader NOISE_FS, which draws the same plane.
 export const makeNoisePlane = (
   width: number,
   height: number,
@@ -428,18 +451,15 @@ export const makeNoisePlane = (
   frame: number,
 ): NoisePlane => {
   const data = new Float32Array(width * height * 4);
-  const streamIds = [0, 10, 1, 9] as const;
+  const { seeds, offsets } = makeNoiseStreams(width, height, seed, frame);
   for (let y = 0; y < height; y++) {
-    const streams = streamIds.map((streamId) => {
-      const row = new SplitMix64(seed).mix(streamId).mix(frame).mix(y);
-      return { seed: row.nextU32() | 0, offset: row.nextFloat() * width };
-    });
     for (let x = 0; x < width; x++) {
-      const index = (y * width + x) * 4;
-      data[index] = fbm1d(x + streams[0].offset, streams[0].seed, 1, 1, 0.5) * 0.25;
-      data[index + 1] = fbm1d(x + streams[1].offset, streams[1].seed, 1, 1, 0.5) * 0.25;
-      data[index + 2] = fbm1d(x + streams[2].offset, streams[2].seed, 2, 1, 0.05) * 0.25;
-      data[index + 3] = fbm1d(x + streams[3].offset, streams[3].seed, 2, 1, 0.05) * 0.25;
+      for (let stream = 0; stream < 4; stream++) {
+        const row = y * 4 + stream;
+        const [octaves, frequency] = stream < 2 ? [1, 0.5] : [2, 0.05];
+        data[(y * width + x) * 4 + stream] =
+          fbm1d(x + offsets[row], seeds[row], octaves, 1, frequency) * 0.25;
+      }
     }
   }
   return { data, width, height };

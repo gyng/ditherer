@@ -125,6 +125,7 @@ type MotionDetectOptions = FilterOptionValues & {
   colorMap?: string;
   accumRate?: number;
   coolRate?: number;
+  _frameIndex?: number;
   _ema?: Float32Array | null;
   _prevInput?: Uint8ClampedArray | null;
   _prevOutput?: Uint8ClampedArray | null;
@@ -145,6 +146,7 @@ uniform float u_accumRate;
 uniform float u_coolRate;
 uniform float u_haveRef;
 uniform float u_havePrev;
+uniform float u_seed;
 uniform int   u_renderMode;    // 0 MASK, 1 HEATMAP, 2 SOURCE, 3 DIFFERENCE, 4 ACCUM_HEAT
 uniform int   u_colorMap;      // 0 INFERNO, 1 VIRIDIS, 2 HOT
 
@@ -174,6 +176,25 @@ vec3 mapHeat(float t, int mode) {
   return inferno(t);
 }
 
+// The last picture holds the heat as a color, so take it back out of the map.
+float heatOf(vec3 color, int mode) {
+  vec3 c = color * 255.0;
+  float t;
+  if (mode == 1) {
+    t = c.g < 121.0 ? (c.g - 1.0) / 360.0
+      : c.g < 191.0 ? 0.33 + (c.g - 121.0) / 210.0
+      : 0.66 + (c.g - 191.0) / 120.0;
+  } else if (mode == 2) {
+    t = c.b > 0.0 ? 0.66 + c.b / 765.0 : c.g > 0.0 ? 0.33 + c.g / 765.0 : c.r / 765.0;
+  } else {
+    t = c.b > 0.0 && c.g >= 200.0 ? 0.75 + c.b / 800.0
+      : c.g >= 50.0 ? 0.5 + (c.g - 50.0) / 600.0
+      : c.r > 100.0 ? 0.25 + (c.r - 100.0) / 620.0
+      : c.r / 400.0;
+  }
+  return clamp(t, 0.0, 1.0);
+}
+
 void main() {
   vec4 c = texture(u_source, v_uv);
   vec3 cur = c.rgb;
@@ -187,9 +208,12 @@ void main() {
   float motion = clamp(((diff - u_threshold) / (80.0/255.0)) * u_sensitivity, 0.0, 1.0);
 
   if (u_renderMode == 4) {
-    float prevHeat = u_havePrev > 0.5 ? texture(u_prevOutput, v_uv).r : 0.0;
-    float heat = clamp(prevHeat * (1.0 - u_coolRate) + diff * u_accumRate, 0.0, 1.0);
-    fragColor = vec4(mapHeat(heat, u_colorMap), 1.0);
+    float prevHeat = u_havePrev > 0.5 ? heatOf(texture(u_prevOutput, v_uv).rgb, u_colorMap) : 0.0;
+    float gained = diff < u_threshold ? 0.0 : diff * u_accumRate;
+    float heat = clamp(prevHeat * (1.0 - u_coolRate) + gained, 0.0, 1.0);
+    // Changes are often smaller than one of 255 steps: round up or down by chance to keep them.
+    float chance = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233)) + u_seed) * 43758.5453) - 0.5;
+    fragColor = vec4(mapHeat(heat, u_colorMap) + chance * 0.98 / 255.0, 1.0);
     return;
   }
 
@@ -227,6 +251,7 @@ const getProg = (gl: WebGL2RenderingContext): Program => {
     "u_coolRate",
     "u_haveRef",
     "u_havePrev",
+    "u_seed",
     "u_renderMode",
     "u_colorMap",
   ] as const);
@@ -292,7 +317,8 @@ const motionAnalysis = (input: any, options: MotionDetectOptions = defaults) => 
   }
 
   const prevOutTex = ensureTexture(gl, "motionDetect:prevOutput", W, H);
-  const havePrev = !!prevOutput && prevOutput.length === W * H * 4;
+  const havePrev =
+    renderMode === RENDER.ACCUMULATED_HEAT && !!prevOutput && prevOutput.length === W * H * 4;
   if (havePrev) {
     gl.bindTexture(gl.TEXTURE_2D, prevOutTex.tex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
@@ -322,6 +348,7 @@ const motionAnalysis = (input: any, options: MotionDetectOptions = defaults) => 
       gl.uniform1f(prog.uniforms.u_coolRate, coolRate);
       gl.uniform1f(prog.uniforms.u_haveRef, haveRef ? 1 : 0);
       gl.uniform1f(prog.uniforms.u_havePrev, havePrev ? 1 : 0);
+      gl.uniform1f(prog.uniforms.u_seed, (Number(options._frameIndex ?? 0) % 256) * 7.31);
       gl.uniform1i(prog.uniforms.u_renderMode, renderModeId(renderMode));
       gl.uniform1i(prog.uniforms.u_colorMap, colorMapId(colorMap));
     },

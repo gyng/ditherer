@@ -17,7 +17,7 @@ import {
   makeCompositePreemphasisKernel,
   makeLowpassKernel,
   makeLumaSmearKernel,
-  makeNoisePlane,
+  makeNoiseStreams,
   makeNotchKernel,
   makeRestorationKernel,
   makeRingingKernel,
@@ -32,6 +32,45 @@ const SIGNAL_READ = `
 vec4 signalAt(sampler2D tex, float x, float y, vec2 res) {
   vec2 p = clamp(vec2(x, y), vec2(0.0), res - vec2(1.0));
   return texture(tex, vec2(p.x + 0.5, res.y - 0.5 - p.y) / res);
+}
+`;
+
+// makeNoisePlane on the GPU. Its first row is at the bottom, like the uploaded row data.
+const NOISE_FS = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp isampler2D;
+out vec4 fragColor;
+uniform isampler2D u_seeds;
+uniform sampler2D u_offsets;
+uvec4 hash1d(uvec4 value) {
+  value ^= 2747636419u;
+  value *= 2654435769u;
+  value = (value ^ (value >> 16u)) * 2654435769u;
+  return (value ^ (value >> 16u)) * 2654435769u;
+}
+vec4 gradient(ivec4 cell, ivec4 seed) {
+  uvec4 h = hash1d(uvec4(cell ^ seed)) >> 28u;
+  vec4 magnitude = vec4(h & 7u) + 1.0;
+  return mix(magnitude, -magnitude, notEqual(h & 8u, uvec4(0u)));
+}
+vec4 simplex1d(vec4 x, ivec4 seed) {
+  vec4 cell = floor(x);
+  vec4 near = x - cell;
+  vec4 far = near - 1.0;
+  vec4 a = 1.0 - near * near;
+  vec4 b = 1.0 - far * far;
+  return a * a * a * a * gradient(ivec4(cell), seed) * near
+    + b * b * b * b * gradient(ivec4(cell) + 1, seed) * far;
+}
+void main() {
+  ivec2 pixel = ivec2(gl_FragCoord.xy);
+  ivec4 seed = texelFetch(u_seeds, ivec2(0, pixel.y), 0);
+  vec4 x = (float(pixel.x) + texelFetch(u_offsets, ivec2(0, pixel.y), 0))
+    * vec4(0.5, 0.5, 0.05, 0.05);
+  vec4 value = simplex1d(x, seed);
+  value.ba += simplex1d(x * 2.0, seed).ba;
+  fragColor = value * 0.25;
 }
 `;
 
@@ -351,6 +390,8 @@ void main() {
 `;
 
 type Cache = {
+  noise: Program;
+  streams: WebGLTexture[];
   encode: Program;
   modulate: Program;
   compositeEffects: Program;
@@ -365,8 +406,21 @@ type Cache = {
 };
 let cache: Cache | null = null;
 
+/** One texel for each row of a field; made once and filled again for each field. */
+const makeStreamTexture = (gl: WebGL2RenderingContext): WebGLTexture => {
+  const texture = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  return texture;
+};
+
 const initCache = (gl: WebGL2RenderingContext): Cache =>
   (cache ??= {
+    noise: linkProgram(gl, NOISE_FS, ["u_seeds", "u_offsets"]),
+    streams: [makeStreamTexture(gl), makeStreamTexture(gl)],
     encode: linkProgram(gl, ENCODE_YIQ_FS, ["u_source", "u_res", "u_sourceRes", "u_parity"]),
     modulate: linkProgram(gl, MODULATE_FS, ["u_yiq", "u_res", "u_frame", "u_parity"]),
     compositeEffects: linkProgram(gl, COMPOSITE_EFFECTS_FS, [
@@ -530,9 +584,48 @@ export const renderVHSNTSCConformanceGL = (
       lastFloatStatus = `field-${key}-allocation-failed`;
       return null;
     }
-    const noisePlane = makeNoisePlane(width, fieldHeight, params.seed, fieldFrame);
+    const streams = makeNoiseStreams(width, fieldHeight, params.seed, fieldFrame);
     const rowPlane = makeRowNoisePlane(fieldHeight, params.seed, fieldFrame, params.chromaLoss);
-    uploadFloatTexture(gl, noise, width, fieldHeight, noisePlane.data);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    bindTexture(gl, programs.streams[0], 0);
+    gl.texImage2D(
+      gl.TEXTURE_2D,
+      0,
+      gl.RGBA32I,
+      1,
+      fieldHeight,
+      0,
+      gl.RGBA_INTEGER,
+      gl.INT,
+      streams.seeds,
+    );
+    bindTexture(gl, programs.streams[1], 1);
+    gl.texImage2D(
+      gl.TEXTURE_2D,
+      0,
+      gl.RGBA32F,
+      1,
+      fieldHeight,
+      0,
+      gl.RGBA,
+      gl.FLOAT,
+      streams.offsets,
+    );
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    drawPass(
+      gl,
+      noise,
+      width,
+      fieldHeight,
+      programs.noise,
+      () => {
+        bindTexture(gl, programs.streams[0], 0);
+        gl.uniform1i(programs.noise.uniforms.u_seeds, 0);
+        bindTexture(gl, programs.streams[1], 1);
+        gl.uniform1i(programs.noise.uniforms.u_offsets, 1);
+      },
+      vao,
+    );
     uploadFloatTexture(gl, rows, 1, fieldHeight, rowPlane.data);
 
     drawPass(

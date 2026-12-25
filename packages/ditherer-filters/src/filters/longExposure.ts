@@ -173,6 +173,13 @@ ${SRGB_GLSL}
 // running-average all combine in linear light (source and history are stored
 // sRGB-encoded) and re-encode once at output. The brightness gate stays in
 // sRGB so its 0-255 UI value keeps its perceptual meaning.
+// History is 8-bit: rounding would hold a slow fade still for ever, so what is
+// not yet at its goal moves by at least one level.
+vec3 settle(vec3 next, vec3 prev, vec3 goal) {
+  vec3 stuck = step(abs(next - prev), vec3(0.5 / 255.0)) * step(0.75 / 255.0, abs(goal - prev));
+  return mix(next, prev + sign(goal - prev) / 255.0, stuck);
+}
+
 void main() {
   vec4 curTex = texture(u_source, v_uv);
   vec3 curS = curTex.rgb;              // sRGB
@@ -182,28 +189,33 @@ void main() {
     return;
   }
   vec3 cur = oc_srgbToLinear(curS);
-  vec3 prev = oc_srgbToLinear(texture(u_prev, v_uv).rgb);
+  vec3 prevS = texture(u_prev, v_uv).rgb;
+  vec3 prev = oc_srgbToLinear(prevS);
   float retain = 1.0 - u_decay;
 
   if (u_mode == 0) {
     vec3 o = prev * u_blendFactor + cur * (1.0 - u_blendFactor);
-    fragColor = vec4(oc_linearToSrgb(o), a);
+    fragColor = vec4(settle(oc_linearToSrgb(o), prevS, curS), a);
     return;
   }
   if (u_mode == 1 || u_mode == 2) {
     float lum = (curS.r + curS.g + curS.b) / 3.0;
     bool above = lum >= u_brightThresh;
     if (u_mode == 1) {
-      vec3 dec = prev * retain;
-      fragColor = vec4(oc_linearToSrgb(above ? max(cur, dec) : dec), a);
+      vec3 dec = oc_linearToSrgb(prev * retain);
+      if (u_decay > 0.0) dec = settle(dec, prevS, vec3(0.0));
+      fragColor = vec4(above ? max(curS, dec) : dec, a);
     } else {
       float add = above ? 0.3 : 0.0;
-      fragColor = vec4(oc_linearToSrgb(clamp(prev * retain + cur * add, 0.0, 1.0)), a);
+      vec3 sum = oc_linearToSrgb(clamp(prev * retain + cur * add, 0.0, 1.0));
+      vec3 goal = oc_linearToSrgb(clamp(cur * add / max(u_decay, 1e-4), 0.0, 1.0));
+      fragColor = vec4(u_decay > 0.0 ? settle(sum, prevS, goal) : sum, a);
     }
     return;
   }
   // RUNNING_AVERAGE
-  fragColor = vec4(oc_linearToSrgb(prev * retain + cur * u_decay), a);
+  vec3 average = oc_linearToSrgb(prev * retain + cur * u_decay);
+  fragColor = vec4(u_decay > 0.0 ? settle(average, prevS, curS) : average, a);
 }
 `;
 

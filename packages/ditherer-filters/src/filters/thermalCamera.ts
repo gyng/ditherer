@@ -179,16 +179,9 @@ float hash21(vec2 point, float seed) {
   return fract(sin(dot(point, vec2(12.9898, 78.233)) + seed) * 43758.5453);
 }
 
-vec3 srgbToLinear(vec3 value) {
-  bvec3 cutoff = lessThanEqual(value, vec3(0.04045));
-  vec3 low = value / 12.92;
-  vec3 high = pow((value + 0.055) / 1.055, vec3(2.4));
-  return mix(high, low, cutoff);
-}
-
+// Encoded luma, so that level and span set a window over tones as they are seen.
 float visibleLuma(vec2 uv) {
-  vec3 linear = srgbToLinear(texture(u_source, clamp(uv, vec2(0.0), vec2(1.0))).rgb);
-  return dot(linear, vec3(0.2126, 0.7152, 0.0722));
+  return dot(texture(u_source, clamp(uv, vec2(0.0), vec2(1.0))).rgb, vec3(0.2126, 0.7152, 0.0722));
 }
 
 vec3 sampleGradient(float value) {
@@ -323,7 +316,8 @@ const thermalCamera = (input: any, options: ThermalOptions = defaults) => {
       gl.uniform1f(program.uniforms.u_sensorWidth, sensorWidth);
       gl.uniform1f(program.uniforms.u_noise, noiseAmount);
       gl.uniform1f(program.uniforms.u_fixedPatternNoise, fixedPatternNoise);
-      gl.uniform1f(program.uniforms.u_frameSeed, (options._frameIndex ?? 0) * 7919 + 31337);
+      // Wrapped, as a large seed leaves the hash no precision and the noise stands still.
+      gl.uniform1f(program.uniforms.u_frameSeed, ((options._frameIndex ?? 0) % 256) * 7919 + 31337);
       gl.uniform1i(program.uniforms.u_stopCount, stopCount);
       gl.uniform3fv(program.uniforms["u_stops[0]"], flatStops);
       gl.uniform1i(program.uniforms.u_crosshair, crosshair ? 1 : 0);

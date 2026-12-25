@@ -45,7 +45,8 @@ float coherentIntensity(vec2 p, float seed) {
     vec2 direction = vec2(cos(angle), sin(angle));
     float frequency = mix(0.45, 1.45, hash(seed * 5.91 + fi * 3.17));
     float phase = dot(p, direction) * frequency
-      + hash(seed * 31.7 + fi * 11.9) * 6.2831853;
+      + hash(seed * 31.7 + fi * 11.9) * 6.2831853
+      + u_time * (hash(seed * 7.3 + fi * 5.3) - 0.5) * 40.0;
     amplitude += vec2(cos(phase), sin(phase));
   }
   return dot(amplitude, amplitude) / 6.0;
@@ -55,7 +56,8 @@ float averagedSpeckle(vec2 p, float channelSeed) {
   float intensity = 0.0;
   for (int mode = 0; mode < 8; mode++) {
     if (mode >= u_diversity) break;
-    float seed = channelSeed + float(mode) * 19.37 + u_time * (0.7 + float(mode) * 0.09);
+    // Only the phases move: a seed that changes would draw another pattern in each frame.
+    float seed = channelSeed + float(mode) * 19.37;
     intensity += coherentIntensity(p + vec2(hash(seed), hash(seed + 2.0)) * 8.0, seed);
   }
   return intensity / float(max(u_diversity, 1));

@@ -53,9 +53,9 @@ const float ORDERED_4X4[16] = float[16](
 float lumaAtDown(float dx, float dy) {
   float cx = clamp(dx, 0.0, u_downRes.x - 1.0);
   float cy = clamp(dy, 0.0, u_downRes.y - 1.0);
-  // Map back to source via round(dx * origW / downW) — nearest-neighbour.
-  float sx = min(u_res.x - 1.0, floor(cx * u_res.x / u_downRes.x + 0.5));
-  float sy = min(u_res.y - 1.0, floor(cy * u_res.y / u_downRes.y + 0.5));
+  // The source pixel in the middle of the cell.
+  float sx = min(u_res.x - 1.0, floor((cx + 0.5) * u_res.x / u_downRes.x));
+  float sy = min(u_res.y - 1.0, floor((cy + 0.5) * u_res.y / u_downRes.y));
   vec3 rgb = texture(u_source, vec2((sx + 0.5) / u_res.x, 1.0 - (sy + 0.5) / u_res.y)).rgb * 255.0;
   return rgb.r * 0.2126 + rgb.g * 0.7152 + rgb.b * 0.0722;
 }
@@ -194,7 +194,8 @@ export const renderGameboyCameraGL = (
       gl.uniform3f(cache.prog.uniforms.u_kernel, options.kernelP, options.kernelM, options.kernelX);
       gl.uniform1f(cache.prog.uniforms.u_sensorNoise, options.sensorNoise);
       gl.uniform1f(cache.prog.uniforms.u_seed, options.randomSeed);
-      gl.uniform1f(cache.prog.uniforms.u_frame, options.frame);
+      // Wrapped, as a large seed leaves the hash no precision and the noise stands still.
+      gl.uniform1f(cache.prog.uniforms.u_frame, options.frame % 256);
       gl.uniform1f(cache.prog.uniforms.u_ditherStrength, options.ditherStrength);
     },
     vao,

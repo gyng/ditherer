@@ -88,6 +88,41 @@ const CASES: Record<string, () => boolean> = {
     });
     return near(r, mixLight(200, 100)) && near(g, mixLight(100, 50)) && near(b, mixLight(50, 0));
   },
+  "Time Median takes the middle of the newest frames": () => {
+    const levels = [10, 20, 30, 40, 50, 60, 70, 80, 90];
+    const out = play("Time Median", levels.map(grey), { windowSize: 5 });
+    return out[4][0] === 30 && out[6][0] === 50 && out[8][0] === 70;
+  },
+  "Long Exposure fades to the very end": () =>
+    play("Long Exposure", [grey(0)], {
+      mode: "MAX",
+      decay: 0.01,
+      _prevOutput: bytes([20, 20, 20, 255]),
+    })[0][0] === 19,
+  "Motion Analysis cools down where nothing moves": () => {
+    const [[r]] = play("Motion Analysis", [grey(100)], {
+      source: "PREVIOUS_FRAME",
+      renderMode: "ACCUMULATED_HEAT",
+      colorMap: "INFERNO",
+      coolRate: 0.05,
+      _prevInput: bytes([100, 100, 100, 255]),
+      _prevOutput: bytes([200, 32, 85, 255]),
+    });
+    return r > 170 && r < 200;
+  },
+  "Oscilloscope leaves its trail where the beam was": () => {
+    const last = bytes([0, 0, 0, 255]);
+    last.fill(200, 0, SIZE * 4);
+    const out = draw(filterIndex.Oscilloscope, solid([0, 0, 0, 255]), {
+      persistence: 0.9,
+      noiseFloor: 0,
+      graticule: false,
+      bloom: 0,
+      intensity: 0,
+      _prevOutput: last,
+    });
+    return out[0] > 150 && out[SIZE * (SIZE - 1) * 4] < 50;
+  },
   "Scene Separation keeps what moves": () => {
     const [[r, , , a]] = play("Scene Separation", [{ color: [200, 50, 50, 255] }], {
       mode: "FOREGROUND",

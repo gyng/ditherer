@@ -102,7 +102,8 @@ export const resolveTeletextGeometry = (
   // standards-accurate 24-row geometry.
   const standardPage = options.standardPage !== false && requestedColumns === 40;
   const columns = standardPage ? 40 : requestedColumns;
-  const cellW = Math.max(1, Math.floor(safeWidth / columns));
+  // Not rounded: 40 cells of whole pixels would leave a black strip at the right.
+  const cellW = Math.max(1, safeWidth / columns);
   const cellH = standardPage
     ? Math.max(1, Math.ceil(safeHeight / 24))
     : Math.max(1, Math.round(cellW * (10 / 12)));

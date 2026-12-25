@@ -138,12 +138,15 @@ vec3 linearToSrgb(vec3 linear) {
 
 void main() {
   vec4 source = texture(u_source, v_uv);
-  vec3 cur = srgbToLinear(source.rgb);
+  vec3 glow = source.rgb;
   if (u_haveHist > 0.5) {
-    vec3 hist = srgbToLinear(texture(u_history, v_uv).rgb) * u_retain;
-    cur = max(cur, hist);
+    vec3 last = texture(u_history, v_uv).rgb;
+    vec3 decayed = linearToSrgb(srgbToLinear(last) * u_retain);
+    // History is 8-bit: a slow decay must lose at least one level, or rounding holds it still.
+    vec3 fading = step(u_retain, vec3(0.99999));
+    glow = max(glow, mix(decayed, min(decayed, last - 1.0 / 255.0), fading));
   }
-  fragColor = vec4(clamp(linearToSrgb(cur), 0.0, 1.0), source.a);
+  fragColor = vec4(clamp(glow, 0.0, 1.0), source.a);
 }
 `;
 

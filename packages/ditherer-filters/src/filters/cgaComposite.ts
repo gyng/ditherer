@@ -130,8 +130,8 @@ vec3 rgbToYiq(vec3 rgb) {
   return vec3(dot(rgb, vec3(0.299, 0.587, 0.114)), dot(rgb, vec3(0.596, -0.274, -0.322)), dot(rgb, vec3(0.211, -0.523, 0.312)));
 }
 
-float encodedBit(float x, float y) {
-  float macroX = floor(x / 4.0);
+// The four dots of a cell that come closest to its color, as bits.
+int encodedCell(float macroX, float y) {
   vec3 source = sourceAt(macroX, y, 160.0);
   int bestPattern = 0;
   float bestError = 1e10;
@@ -151,17 +151,26 @@ float encodedBit(float x, float y) {
     float error = dot(source - candidate, source - candidate);
     if (error < bestError) { bestError = error; bestPattern = pattern; }
   }
-  int carrierPhase = int(mod(floor(x), 4.0));
-  return (bestPattern & (1 << carrierPhase)) != 0 ? 1.0 : 0.0;
+  return bestPattern;
 }
 
 vec3 decodeComposite(float x, float y) {
+  // The nine dots of the filter lie in three cells at most.
+  float firstCell = floor((x - 4.0) / 4.0);
+  int cells[3];
+  for (int cell = 0; cell < 3; cell++) cells[cell] = encodedCell(firstCell + float(cell), y);
+  float dots[9];
+  for (int tap = 0; tap < 9; tap++) {
+    float dotX = x + float(tap - 4);
+    int cell = int(floor(dotX / 4.0) - firstCell);
+    dots[tap] = (cells[cell] & (1 << int(mod(dotX, 4.0)))) != 0 ? 1.0 : 0.0;
+  }
   float luma = 0.0;
   float weight = 0.0;
   float radius = mix(4.0, 1.0, u_bandwidth);
   for (int tap = -4; tap <= 4; tap++) {
     float w = max(0.0, radius + 1.0 - abs(float(tap)));
-    luma += encodedBit(x + float(tap), y) * w;
+    luma += dots[tap + 4] * w;
     weight += w;
   }
   luma /= max(weight, 1.0);
@@ -171,7 +180,7 @@ vec3 decodeComposite(float x, float y) {
   for (int tap = -4; tap <= 4; tap++) {
     float w = max(0.0, 5.0 - abs(float(tap)));
     float phase = mod(floor(x + float(tap)), 4.0) * 1.5707963 + u_hue;
-    float centered = encodedBit(x + float(tap), y) - luma;
+    float centered = dots[tap + 4] - luma;
     i += centered * cos(phase) * w;
     q += centered * sin(phase) * w;
     chromaWeight += w;

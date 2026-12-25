@@ -642,6 +642,7 @@ const ensureTexture = (
   name: string,
   w: number,
   h: number,
+  precise = false,
 ): TexEntry => {
   let e = _texPool[name];
   if (e && e.w === w && e.h === h) return e;
@@ -653,7 +654,12 @@ const ensureTexture = (
   const fbo = gl.createFramebuffer();
   if (!tex || !fbo) throw new Error("createTexture/Framebuffer failed");
   gl.bindTexture(gl.TEXTURE_2D, tex);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  // Linear light in 8 bits has too few steps for the shadows.
+  if (precise && gl.getExtension("EXT_color_buffer_float")) {
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+  } else {
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  }
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -756,7 +762,7 @@ export const renderRgbStripeGL = (
   }
 
   // Pass 1: main → texA.
-  const texA = ensureTexture(gl, "A", W, H);
+  const texA = ensureTexture(gl, "A", W, H, true);
   drawTo(
     gl,
     texA,
@@ -806,7 +812,7 @@ export const renderRgbStripeGL = (
   // Pass 2: beam spread (optional) → texB. If skipped, just keep texA.
   let mainTex = texA;
   if (o.beamSpread > 0) {
-    const texB = ensureTexture(gl, "B", W, H);
+    const texB = ensureTexture(gl, "B", W, H, true);
     drawTo(
       gl,
       texB,
@@ -827,7 +833,7 @@ export const renderRgbStripeGL = (
 
   // Pass 3-5: bloom (optional). Bright extract → blurH → blurV → composite.
   if (o.bloom) {
-    const texBright = ensureTexture(gl, "bright", W, H);
+    const texBright = ensureTexture(gl, "bright", W, H, true);
     drawTo(
       gl,
       texBright,
@@ -843,7 +849,7 @@ export const renderRgbStripeGL = (
       cache.vao,
     );
 
-    const texBlurH = ensureTexture(gl, "blurH", W, H);
+    const texBlurH = ensureTexture(gl, "blurH", W, H, true);
     drawTo(
       gl,
       texBlurH,
@@ -861,7 +867,7 @@ export const renderRgbStripeGL = (
       cache.vao,
     );
 
-    const texBlurV = ensureTexture(gl, "blurV", W, H);
+    const texBlurV = ensureTexture(gl, "blurV", W, H, true);
     drawTo(
       gl,
       texBlurV,
@@ -879,7 +885,7 @@ export const renderRgbStripeGL = (
       cache.vao,
     );
 
-    const texBloomed = ensureTexture(gl, "bloomed", W, H);
+    const texBloomed = ensureTexture(gl, "bloomed", W, H, true);
     drawTo(
       gl,
       texBloomed,
@@ -903,7 +909,7 @@ export const renderRgbStripeGL = (
   // Interlace selects the current source-line field and carries the already
   // rendered opposite field from history. Static images remain fully woven.
   if (o.interlace && hasPrev) {
-    const texInterlaced = ensureTexture(gl, "interlaced", W, H);
+    const texInterlaced = ensureTexture(gl, "interlaced", W, H, true);
     drawTo(
       gl,
       texInterlaced,
@@ -928,7 +934,7 @@ export const renderRgbStripeGL = (
 
   // Pass N: persistence (optional), still in emitted-light space.
   if (o.persistence > 0 && hasPrev) {
-    const texPersist = ensureTexture(gl, "persisted", W, H);
+    const texPersist = ensureTexture(gl, "persisted", W, H, true);
     drawTo(
       gl,
       texPersist,

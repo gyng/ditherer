@@ -53,7 +53,7 @@ export const optionTypes = {
     type: RANGE,
     range: [0, 3],
     step: 0.05,
-    default: 1.5,
+    default: 2.5,
     desc: "B-mode receive gain after depth attenuation",
   },
   scanLines: { type: BOOL, default: true, desc: "Reveal subtle radial beam sampling lines" },
@@ -295,6 +295,8 @@ const ultrasound = (input: any, options: UltrasoundOptions = defaults) => {
       resizeGLCanvas(canvas, W, H);
       const sourceTex = ensureTexture(gl, "ultrasound:source", W, H);
       uploadSourceTexture(gl, sourceTex, input);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
 
       const markerArr = new Float32Array(6);
       for (let i = 0; i < 3; i++) {
