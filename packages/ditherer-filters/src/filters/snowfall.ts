@@ -19,13 +19,13 @@ vec3 shade(vec2 p) {
   vec2 q = p / u_res.y;
   // From far and small to near, large and out of focus.
   for (int i = 0; i < 7; i++) {
-    float k = float(i), cell = 0.022 * pow(1.42, k) * (0.6 + 0.4 * u_size);
+    float k = float(i), cell = 0.022 * pow(1.42, k) * (0.6 + 0.4 * min(u_size, 1.0)) * max(u_size, 1.0);
     float pace = 0.35 + 0.17 * k;
     vec2 w = q + vec2(-u_wind * u_time * pace * 0.22, -u_time * pace * 0.16);
     w.x += sin(q.y * (7.0 - 0.6 * k) + u_time * 0.8 + k * 2.0) * 0.012 * (1.0 + k * 0.3);
     vec2 g = w / cell + k * 13.7, id = floor(g);
     vec2 own = hash2(id + k * 7.0);
-    float r = (0.07 + 0.09 * hash(id + 3.0)) * u_size;
+    float r = (0.07 + 0.09 * hash(id + 3.0)) * min(u_size, 1.0);
     vec2 at = fract(g) - 0.25 - 0.5 * own;
     at += 0.07 * vec2(sin(u_time * 1.7 + own.x * 30.0), cos(u_time * 1.3 + own.y * 30.0));
     float soft = mix(0.35, 0.95, smoothstep(3.0, 6.0, k)), px = 0.7 / (cell * u_res.y);
