@@ -174,7 +174,9 @@ const readSteps = (list: FilterListEntry[], { preset, filters }: ChainArgs): Ste
       name: entry.displayName,
       filter: { ...filter, options: { ...(filter.defaults ?? filter.options), ...options } },
       enabled: step.enabled !== false,
-      mix: validMix({ strength: readStrength(step.strength) }),
+      mix: validMix(
+        preset === undefined ? { strength: readStrength(step.strength) } : (step.mix ?? {}),
+      ),
     } as Step;
   });
 };

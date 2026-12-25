@@ -291,8 +291,10 @@ export const useChainEditor = (): ChainEditor => {
     const [first, ...rest] = choices;
     if (!first) return;
     // selectFilter resets the chain to one entry.
-    actions.selectFilter(first.displayName, first.filter);
-    for (const choice of rest) actions.chainAdd(choice.displayName, choice.filter);
+    actions.selectFilter(first.displayName, first.filter, { mix: first.mix ?? null });
+    for (const { displayName, filter, mix } of rest) {
+      actions.chainAdd(displayName, filter, { mix: mix ?? null });
+    }
   };
 
   const loadPreset = (preset: ChainPreset) => {

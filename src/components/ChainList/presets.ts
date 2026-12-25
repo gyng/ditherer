@@ -77,6 +77,7 @@ export const getPresetSignature = (
     filters.map((entry) => ({
       name: entry.name,
       options: canonicalizeOptions(entry.name, entry.options, resolveDefaults),
+      ...(entry.mix ? { mix: entry.mix } : {}),
     })),
   );
 
@@ -1310,7 +1311,7 @@ export const CHAIN_PRESETS: ChainPreset[] = [
       f("Grayscale"),
       f("CLAHE", { clipLimit: 2 }),
       f("Gradient map", { color1: [0, 8, 2], color2: [10, 120, 40], color3: [190, 255, 190] }),
-      { ...f("Matrix rain", { density: 3, columnWidth: 7 }), mix: { strength: 0.55 } },
+      { ...f("Matrix rain", { density: 3, columnWidth: 7 }), mix: { strength: 0.5 } },
       f("Levels", { whitePoint: 150 }),
     ],
     category: "Screens & Cameras",
