@@ -43,10 +43,11 @@ type CameraShakeOptions = FilterOptionValues & {
     options?: FilterOptionValues;
   } & Record<string, unknown>;
   _frameIndex?: number;
+  _chainIndex?: number;
   _wasmAcceleration?: boolean;
 };
 
-let rigState: RigState = {
+const restingRig = (): RigState => ({
   x: 0,
   y: 0,
   rotation: 0,
@@ -55,9 +56,13 @@ let rigState: RigState = {
   vy: 0,
   vRotation: 0,
   vZoom: 0,
-};
-let stateKey = "";
-let lastFrameIndex = -Infinity;
+});
+
+/** How the camera moves, for each place in the chain. */
+const rigs = new Map<number, { rig: RigState; key: string; frame: number }>();
+
+/** Frames after which nothing is left of where the camera started. */
+const WARM_UP = 300;
 
 export const optionTypes = {
   amountX: {
@@ -153,19 +158,7 @@ const layeredNoise = (t: number, seed: number) =>
   smoothNoise(t * 2.07, seed + 11) * 0.28 +
   smoothNoise(t * 4.61, seed + 23) * 0.12;
 
-const resetRigState = () => {
-  rigState = {
-    x: 0,
-    y: 0,
-    rotation: 0,
-    zoom: 1,
-    vx: 0,
-    vy: 0,
-    vRotation: 0,
-    vZoom: 0,
-  };
-  lastFrameIndex = -1;
-};
+const resetRigState = () => rigs.clear();
 
 const updateAxis = (
   position: number,
@@ -181,7 +174,7 @@ const updateAxis = (
   };
 };
 
-const stepRig = (frameIndex: number, options: CameraShakeOptions) => {
+const stepRig = (rigState: RigState, frameIndex: number, options: CameraShakeOptions) => {
   const {
     amountX = defaults.amountX,
     amountY = defaults.amountY,
@@ -302,12 +295,24 @@ const cameraShake = (input: any, options: CameraShakeOptions = defaults) => {
   const { gl, canvas } = ctx;
 
   const currentStateKey = getStateKey(W, H, options);
-  if (currentStateKey !== stateKey || frameIndex <= lastFrameIndex) {
-    stateKey = currentStateKey;
-    resetRigState();
+  const place = options._chainIndex ?? 0;
+  let state = rigs.get(place);
+  if (
+    !state ||
+    currentStateKey !== state.key ||
+    frameIndex <= state.frame ||
+    frameIndex > state.frame + WARM_UP
+  ) {
+    state = {
+      rig: restingRig(),
+      key: currentStateKey,
+      frame: Math.max(-1, Math.floor(frameIndex) - WARM_UP),
+    };
+    rigs.set(place, state);
   }
-  for (let i = lastFrameIndex + 1; i <= frameIndex; i++) stepRig(i, options);
-  lastFrameIndex = frameIndex;
+  const rigState = state.rig;
+  for (let i = state.frame + 1; i <= frameIndex; i++) stepRig(rigState, i, options);
+  state.frame = frameIndex;
 
   const palette = options.palette ?? defaults.palette;
   const pOpts = (palette as { options?: { levels?: number } }).options;
