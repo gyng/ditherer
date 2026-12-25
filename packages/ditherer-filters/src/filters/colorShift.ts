@@ -90,7 +90,9 @@ void main() {
   vec4 c = texture(u_source, v_uv);
   vec3 hsv = rgb2hsv(c.rgb);
   float h = hsv.x + u_hue;
-  float s = clamp(hsv.y + u_saturation, 0.0, 1.0);
+  // Gray has no hue to strengthen: adding saturation to it would turn it red.
+  float boost = u_saturation > 0.0 ? smoothstep(0.0, 0.15, hsv.y) : 1.0;
+  float s = clamp(hsv.y + u_saturation * boost, 0.0, 1.0);
   float v = clamp(hsv.z + u_value, 0.0, 1.0);
   vec3 rgb = hsv2rgb(h, s, v);
   if (u_levels > 1.5) {

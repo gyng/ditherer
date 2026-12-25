@@ -30,12 +30,12 @@ uniform float u_highlightCurve;
 void main() {
   vec4 c = texture(u_source, v_uv);
   float lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
-  float density = 1.0 - lum;
+  float density = max(0.0, 1.0 - lum);
   // Shadow ink density: full in the deep tones, clearing to paper in highlights.
   float dShadow = clamp(pow(density, max(0.25, u_shadowCurve)), 0.0, 1.0);
   // Second ink density: a midtone bump that clears at both black and white, so it
   // overprints the shadow ink through the midtones instead of tracking it linearly.
-  float bump = 4.0 * lum * (1.0 - lum);
+  float bump = 4.0 * lum * density;
   float dHighlight = clamp(0.72 * pow(bump, max(0.25, u_highlightCurve)), 0.0, 1.0);
   // Subtractive composite over paper, density-ordered like a duplex print:
   // paper base -> second ink -> shadow ink on top.

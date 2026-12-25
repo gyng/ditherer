@@ -88,14 +88,11 @@ void main() {
   vec2 suv = vec2((x + 0.5) / u_res.x, 1.0 - (y + 0.5) / u_res.y);
   vec4 c = texture(u_source, suv);
 
-  float dx = (x / u_res.x - 0.5) * 2.0;
-  float dy = (y / u_res.y - 0.5) * 2.0;
-  if (u_shape == 1) {
-    float aspect = u_res.x / u_res.y;
-    if (aspect > 1.0) dx /= aspect;
-    else dy *= aspect;
-  }
-  float dist = sqrt(dx * dx + dy * dy);
+  // Both shapes have a distance of sqrt(2) in the corners.
+  vec2 fromCenter = vec2(x, y) + 0.5 - u_res * 0.5;
+  float dist = u_shape == 1
+    ? length(fromCenter / u_res) * 2.0
+    : length(fromCenter) / length(u_res) * 2.8284271;
   float vign = smoothstep(u_radius - u_softness, u_radius + u_softness, dist);
   float factor = 1.0 - vign * u_strength;
 
@@ -197,16 +194,12 @@ const vignetteFilter = (input: any, options = defaults) => {
     for (let x = 0; x < W; x++) {
       const i = getBufferIndex(x, y, W);
 
-      let dx = (x / W - 0.5) * 2;
-      let dy = (y / H - 0.5) * 2;
-
-      if (shape === SHAPE.ELLIPSE) {
-        const aspect = W / H;
-        if (aspect > 1) dx /= aspect;
-        else dy *= aspect;
-      }
-
-      const dist = Math.sqrt(dx * dx + dy * dy);
+      const dx = x + 0.5 - W / 2;
+      const dy = y + 0.5 - H / 2;
+      const dist =
+        shape === SHAPE.ELLIPSE
+          ? Math.hypot(dx / W, dy / H) * 2
+          : (Math.hypot(dx, dy) / Math.hypot(W, H)) * 2 * Math.SQRT2;
       const vign = smoothstep(radius - softness, radius + softness, dist);
       const factor = 1 - vign * strength;
 
