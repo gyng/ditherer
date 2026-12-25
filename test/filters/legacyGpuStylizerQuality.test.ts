@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { defaults as facetDefaults, optionTypes as facetOptionTypes } from "filters/facet";
+import { hexToCenter, pixelToHex } from "filters/hexPixelate";
 import {
   defaults as lensFlareDefaults,
   lensFlareGhostPosition,
@@ -11,6 +12,31 @@ import {
   optionTypes as popArtOptionTypes,
   popArtSpotGeometry,
 } from "filters/popArt";
+
+describe("Hex Pixelate cells", () => {
+  it("gives every pixel to the nearest center, so that cells are hexagons", () => {
+    const size = 8;
+    for (let y = 0; y < 60; y++) {
+      for (let x = 0; x < 60; x++) {
+        const [q, r] = pixelToHex(x, y, size);
+        const distance = (dq: number, dr: number) => {
+          const [cx, cy] = hexToCenter(q + dq, r + dr, size);
+          return Math.hypot(x - cx, y - cy);
+        };
+        for (const [dq, dr] of [
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1],
+          [1, -1],
+          [-1, 1],
+        ]) {
+          expect(distance(0, 0)).toBeLessThanOrEqual(distance(dq, dr) + 1e-9);
+        }
+      }
+    }
+  });
+});
 
 describe("Pop Art spot geometry", () => {
   it("maps light and mid tones to circular area rather than linear radius", () => {
