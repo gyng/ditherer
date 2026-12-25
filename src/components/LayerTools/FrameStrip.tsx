@@ -69,7 +69,8 @@ export const FrameStrip = ({
       chosen.animate?.([{ scale: 0.7 }, { scale: 1 }], POP);
     knownRef.current = count;
   }, [frame, count, isPlaying]);
-  // A right click chooses its frame first, so both menus are about the chosen one.
+  // A right click chooses its frame first, and playing stops at the one that shows, so both menus
+  // are about the chosen one.
   const contextMenu = useContextMenu<null>();
   if (!animation) return null;
   const actions = (
@@ -110,7 +111,7 @@ export const FrameStrip = ({
             onClick={() => frames.go(index)}
             onContextMenu={(event) => {
               contextMenu.open(event, null);
-              if (index !== frame) frames.go(index);
+              if (index !== frame || isPlaying) frames.go(index);
             }}
           >
             <Thumb picture={picture} layers={layersAt(tools.layers, index)} />
@@ -158,7 +159,11 @@ export const FrameStrip = ({
           </Field>
         </div>
       </Popover>
-      <Menu label="Frame actions" trigger={<IconButton icon="more" label="Frame actions" tip="" />}>
+      <Menu
+        label="Frame actions"
+        trigger={<IconButton icon="more" label="Frame actions" tip="" />}
+        onOpen={() => isPlaying && frames.toggle()}
+      >
         {actions}
       </Menu>
     </div>

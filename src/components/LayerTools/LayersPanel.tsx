@@ -98,17 +98,31 @@ export const LayersPanel = ({
   );
   const [renaming, setRenaming] = useState<string | null>(null);
   const rowOf = (id: string) => listRef.current?.querySelector<HTMLElement>(`[data-layer="${id}"]`);
+  // Elsewhere is where a click or Tab went, and the focus stays there.
+  const endedByKeyRef = useRef(false);
   const rename = (id: string, text: string | null) => {
     if (text !== null) tools.rename(id, text);
     setRenaming(null);
+    const endedByKey = endedByKeyRef.current;
+    endedByKeyRef.current = false;
     requestAnimationFrame(() => {
       const row = rowOf(id);
-      row?.focus();
+      if (endedByKey) row?.focus();
       const title = row?.querySelector(`.${s.title}`);
       if (text !== null && title && hasMotion(title))
         title.animate?.([{ scale: 1.18 }, { scale: 1 }], POP);
     });
   };
+  // The name is kept before a press does anything else: a stroke ends when the layers change.
+  useEffect(() => {
+    if (!renaming) return;
+    const leave = ({ target }: PointerEvent) => {
+      const field = document.activeElement;
+      if (field instanceof HTMLInputElement && field !== target) field.blur();
+    };
+    window.addEventListener("pointerdown", leave, true);
+    return () => window.removeEventListener("pointerdown", leave, true);
+  }, [renaming]);
   const remove = (id: string) => {
     setPointedId(null);
     withViewTransition(() => tools.remove(id), { parts: [rowOf(id)?.closest("li")] });
@@ -193,10 +207,12 @@ export const LayersPanel = ({
                   }
                   onKeyDown={(event) => {
                     if (event.nativeEvent.isComposing) return;
-                    if (event.key === "Enter") event.currentTarget.blur();
-                    if (event.key !== "Escape") return;
-                    event.stopPropagation();
-                    event.currentTarget.value = name;
+                    if (event.key !== "Enter" && event.key !== "Escape") return;
+                    endedByKeyRef.current = true;
+                    if (event.key === "Escape") {
+                      event.stopPropagation();
+                      event.currentTarget.value = name;
+                    }
                     event.currentTarget.blur();
                   }}
                 />

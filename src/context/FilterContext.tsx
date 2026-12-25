@@ -1879,7 +1879,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       );
       clearMotionVectorsState();
       dispatch({ type: "CHAIN_PASTE", entries, behind, ...(place && { place }) });
-      const animated = entries.find(({ filter }) => filter.autoAnimate);
+      const animated = entries.find(({ enabled, filter }) => enabled && filter.autoAnimate);
       if (animated) startAutoAnimation(animated.filter);
     },
     chainPasteSettings: (id, from) => {

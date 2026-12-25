@@ -25,6 +25,7 @@ describe("the name of an undo step", () => {
     ["ASCII: grid size", { chain: [ascii] }, { chain: [{ ...ascii, o: { gridSize: 4 } }] }],
     ["Brush stroke", { y: [] }, { y: [paint(1)] }],
     ["Brush stroke", { y: [paint(1)] }, { y: [paint(2)] }],
+    ["Add Paint 2", { y: [paint(1)] }, { y: [paint(1), paint(1, { id: "q", x: 0.02 })] }],
     ["Move Paint 1", { y: [paint(1)] }, { y: [paint(1, { x: 0.2 })] }],
     ["Hide Paint 1", { y: [paint(1)] }, { y: [paint(1, { hidden: true })] }],
     ["Remove Paint 1", { y: [paint(1)] }, { y: [] }],

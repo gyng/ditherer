@@ -730,6 +730,16 @@ test("a drawing is animated frame by frame, and exported as it loops", async ({ 
   // A press on the picture stops them.
   await page.locator("[data-stops]").click();
   await expect(strip.getByRole("button", { name: "Play frames" })).toBeVisible();
+  // So do both menus, as what they offer is for one frame.
+  await strip.getByRole("button", { name: "Play frames" }).click();
+  await strip.getByRole("button", { name: "Frame 1" }).click({ button: "right" });
+  await expect(page.getByRole("menu", { name: "Frame 1 actions" })).toBeVisible();
+  await expect(strip.getByRole("button", { name: "Play frames" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await strip.getByRole("button", { name: "Play frames" }).click();
+  await strip.getByRole("button", { name: "Frame actions" }).click();
+  await expect(strip.getByRole("button", { name: "Play frames" })).toBeVisible();
+  await page.keyboard.press("Escape");
 
   await page.getByRole("button", { name: "Export", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Export" });

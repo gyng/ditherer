@@ -14,15 +14,16 @@ export type MenuProps = {
   children: ReactNode;
   align?: "start" | "center" | "end" | undefined;
   label: string;
+  onOpen?: () => void;
 };
 
-export const Menu = ({ trigger, children, align = "end", label }: MenuProps) => {
+export const Menu = ({ trigger, children, align = "end", label, onOpen }: MenuProps) => {
   const container = usePortalContainer();
   const triggerRef = useRef<HTMLButtonElement>(null);
   return (
     <TriggerContext value={triggerRef}>
       {/* Non-modal, so an item can open a dialog without the two fighting over the page. */}
-      <DropdownMenu.Root modal={false}>
+      <DropdownMenu.Root modal={false} onOpenChange={(open) => open && onOpen?.()}>
         <DropdownMenu.Trigger asChild ref={triggerRef}>
           {trigger}
         </DropdownMenu.Trigger>

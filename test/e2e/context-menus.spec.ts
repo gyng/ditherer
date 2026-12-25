@@ -212,7 +212,30 @@ test("a layer is copied, named and removed by its menu", async ({ page }) => {
   await page.keyboard.press("Escape");
   await expect.poll(names).toEqual(["Sky", "Paint 1"]);
 
+  // A stroke right after typing a name is kept, and so is the name.
+  await page.keyboard.press("b");
+  await expect(page.locator("[data-draws]")).toBeVisible();
+  await pick("Paint 1", "Rename");
+  await layers.getByRole("textbox").fill("Ground");
+  const before = await canvasPixels(result(page));
+  const picture = (await page.locator("[data-draws]").boundingBox())!;
+  await page.mouse.move(picture.x + picture.width / 3, picture.y + picture.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(picture.x + picture.width / 2, picture.y + picture.height / 2, {
+    steps: 5,
+  });
+  await page.mouse.up();
+  await expect.poll(names).toEqual(["Sky", "Ground"]);
+  await expect(layer("Ground")).not.toBeFocused();
+  await expect(layers.getByRole("textbox")).toHaveCount(0);
+  await expect.poll(() => canvasPixels(result(page))).not.toEqual(before);
+  await pick("Ground", "Rename");
+  await layers.getByRole("textbox").fill("");
+  await layers.getByRole("textbox").press("Enter");
+  await expect.poll(names).toEqual(["Sky", "Paint 1"]);
+
   // The dots of the chosen one have the same.
+  await layer("Sky").click();
   await page.getByRole("button", { name: "More actions for Sky" }).click();
   await page.getByRole("menuitem", { name: "Move down" }).click();
   // Those without a name are counted from below.

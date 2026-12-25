@@ -75,7 +75,11 @@ const describeLayers = (from: Layer[], to: Layer[]) => {
   if (added) {
     // A first stroke makes its layer.
     const strokes = strokesOf(added);
-    if (added.kind === "paint" && strokes.length === 1) return STROKES[strokes[0].kind] ?? "Paint";
+    const isCopy = from.some((layer) =>
+      strokesOf(layer).some((stroke) => same(stroke, strokes[0])),
+    );
+    if (added.kind === "paint" && strokes.length === 1 && !isCopy)
+      return STROKES[strokes[0].kind] ?? "Paint";
     return `Add ${layerName(added, to)}`;
   }
   if (removed.length > 0)
