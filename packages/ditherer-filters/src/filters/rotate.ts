@@ -10,6 +10,7 @@ import {
   logFilterBackend,
   logFilterWasmStatus,
 } from "../utils/index";
+import { sampleBilinear } from "../utils/sampling";
 import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
 import {
   drawPass,
@@ -98,20 +99,18 @@ void main() {
   vec2 px = v_uv * u_res;
   float x = floor(px.x);
   float y = u_res.y - 1.0 - floor(px.y);
-  float cx = u_res.x * 0.5;
-  float cy = u_res.y * 0.5;
+  float cx = (u_res.x - 1.0) * 0.5;
+  float cy = (u_res.y - 1.0) * 0.5;
   float dx = x - cx;
   float dy = y - cy;
   float sx = cx + dx * u_cos - dy * u_sin;
   float sy = cy + dx * u_sin + dy * u_cos;
 
-  if (sx < 0.0 || sx >= u_res.x - 1.0 || sy < 0.0 || sy >= u_res.y - 1.0) {
-    fragColor = vec4(u_bg, 1.0);
-    return;
-  }
+  // How much of the pixel lies on the picture, for a smooth edge.
+  float inside = clamp(min(min(sx, u_res.x - 1.0 - sx), min(sy, u_res.y - 1.0 - sy)) + 1.0, 0.0, 1.0);
   // Bilinear via GL_LINEAR (set on the source texture before the draw).
   vec2 uv = vec2((sx + 0.5) / u_res.x, 1.0 - (sy + 0.5) / u_res.y);
-  vec4 c = texture(u_source, uv);
+  vec4 c = mix(vec4(u_bg, 1.0), texture(u_source, uv), inside);
   vec3 rgb = c.rgb;
   if (u_levels > 1.5) {
     float q = u_levels - 1.0;
@@ -218,8 +217,9 @@ const rotateFilter = (input: any, options: RotateOptions = defaults) => {
 
   const buf = inputCtx.getImageData(0, 0, W, H).data;
   const outBuf = new Uint8ClampedArray(buf.length);
-  const cx = W / 2,
-    cy = H / 2;
+  const cx = (W - 1) / 2,
+    cy = (H - 1) / 2;
+  const picked = [0, 0, 0, 0];
 
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
@@ -229,37 +229,19 @@ const rotateFilter = (input: any, options: RotateOptions = defaults) => {
       const sy = cy + dx * sinA + dy * cosA;
       const di = getBufferIndex(x, y, W);
 
-      if (sx < 0 || sx >= W - 1 || sy < 0 || sy >= H - 1) {
-        fillBufferPixel(outBuf, di, bgColor[0], bgColor[1], bgColor[2], 255);
-        continue;
-      }
+      const inside = Math.max(0, Math.min(1, Math.min(sx, W - 1 - sx, sy, H - 1 - sy) + 1));
+      sampleBilinear(buf, W, H, sx, sy, picked);
+      const at = (ch: number) =>
+        Math.round((bgColor[ch] ?? 255) * (1 - inside) + picked[ch] * inside);
 
-      const sx0 = Math.floor(sx),
-        sy0 = Math.floor(sy);
-      const fx = sx - sx0,
-        fy = sy - sy0;
-      const sample = (ch: number) => {
-        const g = (px: number, py: number) => buf[getBufferIndex(px, py, W) + ch];
-        return (
-          g(sx0, sy0) * (1 - fx) * (1 - fy) +
-          g(sx0 + 1, sy0) * fx * (1 - fy) +
-          g(sx0, sy0 + 1) * (1 - fx) * fy +
-          g(sx0 + 1, sy0 + 1) * fx * fy
-        );
-      };
-
+      const alpha = Math.round(255 * (1 - inside) + picked[3] * inside);
       const color = paletteGetColor(
         palette,
-        rgba(
-          Math.round(sample(0)),
-          Math.round(sample(1)),
-          Math.round(sample(2)),
-          Math.round(sample(3)),
-        ),
+        rgba(at(0), at(1), at(2), alpha),
         palette.options,
         false,
       );
-      fillBufferPixel(outBuf, di, color[0], color[1], color[2], Math.round(sample(3)));
+      fillBufferPixel(outBuf, di, color[0], color[1], color[2], alpha);
     }
   }
 

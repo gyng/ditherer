@@ -9,6 +9,7 @@ import {
   paletteGetColor,
   logFilterBackend,
 } from "../utils/index";
+import { sampleBilinear } from "../utils/sampling";
 import { applyPalettePassToCanvas } from "../palettes/backend";
 import { mirrorGLAvailable, renderMirrorGL } from "./mirrorGL";
 
@@ -92,8 +93,9 @@ const mirror = (input: any, options = defaults) => {
   const buf = inputCtx.getImageData(0, 0, W, H).data;
   const outBuf = new Uint8ClampedArray(buf.length);
 
-  const cx = W * (0.5 + offsetX * 0.5);
-  const cy = H * (0.5 + offsetY * 0.5);
+  const cx = W * (0.5 + offsetX * 0.5) - 0.5;
+  const cy = H * (0.5 + offsetY * 0.5) - 0.5;
+  const picked = [0, 0, 0, 0];
 
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
@@ -114,8 +116,8 @@ const mirror = (input: any, options = defaults) => {
           angle = sliceAngle - angle;
         }
 
-        sx = Math.round(cx + Math.cos(angle) * dist);
-        sy = Math.round(cy + Math.sin(angle) * dist);
+        sx = cx + Math.cos(angle) * dist;
+        sy = cy + Math.sin(angle) * dist;
       } else {
         if (mode === MODE.HORIZONTAL || mode === MODE.BOTH) {
           if (x > cx) sx = Math.round(2 * cx - x);
@@ -125,16 +127,8 @@ const mirror = (input: any, options = defaults) => {
         }
       }
 
-      // Clamp to image bounds
-      sx = Math.max(0, Math.min(W - 1, sx));
-      sy = Math.max(0, Math.min(H - 1, sy));
-
-      const srcIdx = getBufferIndex(sx, sy, W);
       const dstIdx = getBufferIndex(x, y, W);
-      const r = buf[srcIdx],
-        g = buf[srcIdx + 1],
-        b = buf[srcIdx + 2],
-        a = buf[srcIdx + 3];
+      const [r, g, b, a] = sampleBilinear(buf, W, H, sx, sy, picked);
 
       const color = paletteGetColor(palette, rgba(r, g, b, a), palette.options, false);
       fillBufferPixel(outBuf, dstIdx, color[0], color[1], color[2], a);

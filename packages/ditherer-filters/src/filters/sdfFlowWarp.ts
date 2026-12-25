@@ -41,7 +41,7 @@ void main() {
   float envelope = exp(-abs(center) / max(1.0, u_edgeRange));
   vec2 samplePixel = vec2(p) + 0.5 + direction * u_strength * envelope;
   vec2 sampleUv = clamp(samplePixel / u_res, vec2(0.0), vec2(1.0));
-  fragColor = vec4(texture(u_source, sampleUv).rgb, 1.0);
+  fragColor = texture(u_source, sampleUv);
 }
 `;
 
@@ -118,6 +118,10 @@ const sdfFlowWarp = (input: HTMLCanvasElement | OffscreenCanvas, options = defau
     fragmentShader: FS,
     uniformNames: ["u_mode", "u_strength", "u_frequency", "u_edgeRange", "u_twist", "u_phase"],
     setUniforms: (gl, uniforms) => {
+      // The source is in unit 0.
+      gl.activeTexture(gl.TEXTURE0);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.uniform1i(uniforms.u_mode, MODE_ID[options.mode] ?? 0);
       gl.uniform1f(uniforms.u_strength, options.strength);
       gl.uniform1f(uniforms.u_frequency, options.frequency);

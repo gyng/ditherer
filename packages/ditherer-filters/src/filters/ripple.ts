@@ -139,6 +139,8 @@ const rippleFilter = (input: any, options = defaults) => {
         () => {
           gl.activeTexture(gl.TEXTURE0);
           gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
           gl.uniform1i(cache.ripple.uniforms.u_source, 0);
           gl.uniform2f(cache.ripple.uniforms.u_res, W, H);
           gl.uniform1f(cache.ripple.uniforms.u_amplitude, amplitude);

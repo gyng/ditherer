@@ -1,5 +1,6 @@
 import {
   drawPass,
+  ensureFloatTexture,
   ensureTexture,
   getGLCtx,
   getQuadVAO,
@@ -27,8 +28,9 @@ void main() {
   float cnt = 0.0;
   vec2 px = v_uv * u_res;
   float y = floor(px.y);
-  for (int k = -20; k <= 20; k++) {
-    if (k < -u_radius || k > u_radius) continue;
+  for (int i = 0; i <= 40; i++) {
+    int k = i - u_radius;
+    if (k > u_radius) break;
     float nx = clamp(floor(px.x) + float(k), 0.0, u_res.x - 1.0);
     vec3 c = texture(u_source, (vec2(nx, y) + 0.5) / u_res).rgb;
     sum += 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
@@ -53,8 +55,9 @@ void main() {
   float cnt = 0.0;
   vec2 px = v_uv * u_res;
   float x = floor(px.x);
-  for (int k = -20; k <= 20; k++) {
-    if (k < -u_radius || k > u_radius) continue;
+  for (int i = 0; i <= 40; i++) {
+    int k = i - u_radius;
+    if (k > u_radius) break;
     float ny = clamp(floor(px.y) + float(k), 0.0, u_res.y - 1.0);
     sum += texture(u_input, (vec2(x, ny) + 0.5) / u_res).r;
     cnt += 1.0;
@@ -170,8 +173,11 @@ export const renderLiquifyGL = (
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
 
-  const temp1 = ensureTexture(gl, "liquify:temp1", width, height);
-  const temp2 = ensureTexture(gl, "liquify:temp2", width, height);
+  // Float where possible, as the slope of an 8-bit blur is mostly 0 or 1 step.
+  const target = (name: string) =>
+    ensureFloatTexture(gl, name, width, height) ?? ensureTexture(gl, `${name}8`, width, height);
+  const temp1 = target("liquify:temp1");
+  const temp2 = target("liquify:temp2");
 
   drawPass(
     gl,

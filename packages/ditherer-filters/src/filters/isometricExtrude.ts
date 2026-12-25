@@ -48,7 +48,7 @@ export const optionTypes = {
     range: [0, 1],
     step: 0.05,
     default: 0.65,
-    desc: "How quickly the side wall fades with depth",
+    desc: "How far the side wall keeps its color. Lower values darken it sooner.",
   },
   palette: { type: PALETTE, default: nearest },
 };

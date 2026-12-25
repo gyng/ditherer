@@ -9,6 +9,7 @@ import {
   logFilterBackend,
   logFilterWasmStatus,
 } from "../utils/index";
+import { sampleBilinear } from "../utils/sampling";
 import { defineFilter } from "./types";
 import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
 import {
@@ -128,12 +129,8 @@ uniform vec2  u_gOffset;
 uniform vec2  u_bOffset;
 uniform float u_levels;
 
-// Nearest-pixel sampler matching the CPU path's Math.round + clamp.
 vec3 samplePx(float sx, float sy) {
-  float cx = clamp(floor(sx + 0.5), 0.0, u_res.x - 1.0);
-  float cy = clamp(floor(sy + 0.5), 0.0, u_res.y - 1.0);
-  vec2 uv = vec2((cx + 0.5) / u_res.x, 1.0 - (cy + 0.5) / u_res.y);
-  return texture(u_source, uv).rgb;
+  return texture(u_source, vec2((sx + 0.5) / u_res.x, 1.0 - (sy + 0.5) / u_res.y)).rgb;
 }
 
 void main() {
@@ -199,8 +196,6 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
   return _cache;
 };
 
-const clampCoord = (v: number, max: number) => Math.max(0, Math.min(max - 1, Math.round(v)));
-
 const chromaticAberration = (input: any, options = defaults) => {
   const {
     mode,
@@ -240,6 +235,8 @@ const chromaticAberration = (input: any, options = defaults) => {
         () => {
           gl.activeTexture(gl.TEXTURE0);
           gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
           gl.uniform1i(cache.ca.uniforms.u_source, 0);
           gl.uniform2f(cache.ca.uniforms.u_res, W, H);
           gl.uniform1i(cache.ca.uniforms.u_mode, mode === MODE_INDEPENDENT ? 1 : 0);
@@ -284,6 +281,7 @@ const chromaticAberration = (input: any, options = defaults) => {
   const cy = H / 2;
   const maxDist = Math.sqrt(cx * cx + cy * cy);
   const outBuf = new Uint8ClampedArray(buf.length);
+  const picked = [0, 0, 0, 0];
 
   for (let x = 0; x < W; x += 1) {
     for (let y = 0; y < H; y += 1) {
@@ -292,12 +290,12 @@ const chromaticAberration = (input: any, options = defaults) => {
       let rX: number, rY: number, gX: number, gY: number, bX: number, bY: number;
 
       if (mode === MODE_INDEPENDENT) {
-        rX = clampCoord(x + rOffsetX, W);
-        rY = clampCoord(y + rOffsetY, H);
-        gX = clampCoord(x + gOffsetX, W);
-        gY = clampCoord(y + gOffsetY, H);
-        bX = clampCoord(x + bOffsetX, W);
-        bY = clampCoord(y + bOffsetY, H);
+        rX = x + rOffsetX;
+        rY = y + rOffsetY;
+        gX = x + gOffsetX;
+        gY = y + gOffsetY;
+        bX = x + bOffsetX;
+        bY = y + bOffsetY;
       } else {
         let distFactor = 1;
         if (radial) {
@@ -306,23 +304,19 @@ const chromaticAberration = (input: any, options = defaults) => {
           distFactor = Math.sqrt(distX * distX + distY * distY) / maxDist;
         }
         const offset = strength * distFactor;
-        rX = clampCoord(x - dx * offset, W);
-        rY = clampCoord(y - dy * offset, H);
+        rX = x - dx * offset;
+        rY = y - dy * offset;
         gX = x;
         gY = y;
-        bX = clampCoord(x + dx * offset, W);
-        bY = clampCoord(y + dy * offset, H);
+        bX = x + dx * offset;
+        bY = y + dy * offset;
       }
 
-      const rI = getBufferIndex(rX, rY, W);
-      const gI = getBufferIndex(gX, gY, W);
-      const bI = getBufferIndex(bX, bY, W);
+      const r = sampleBilinear(buf, W, H, rX, rY, picked)[0];
+      const g = sampleBilinear(buf, W, H, gX, gY, picked)[1];
+      const b = sampleBilinear(buf, W, H, bX, bY, picked)[2];
 
-      const col = srgbPaletteGetColor(
-        palette,
-        rgba(buf[rI], buf[gI + 1], buf[bI + 2], buf[i + 3]),
-        palette.options,
-      );
+      const col = srgbPaletteGetColor(palette, rgba(r, g, b, buf[i + 3]), palette.options);
       fillBufferPixel(outBuf, i, col[0], col[1], col[2], col[3]);
     }
   }

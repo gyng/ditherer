@@ -153,9 +153,9 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
 };
 
 const hash = (x: number, y: number, seed: number) => {
-  let h = seed + x * 374761393 + y * 668265263;
-  h = (h ^ (h >> 13)) * 1274126177;
-  return ((h ^ (h >> 16)) >>> 0) / 4294967296;
+  const mixed = (seed + Math.imul(x, 374761393) + Math.imul(y, 668265263)) >>> 0;
+  const h = Math.imul(mixed ^ (mixed >>> 13), 1274126177) >>> 0;
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
 };
 
 const noise2d = (px: number, py: number, seed: number) => {
@@ -210,6 +210,8 @@ const turbulence = (input: any, options = defaults) => {
         () => {
           gl.activeTexture(gl.TEXTURE0);
           gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
           gl.uniform1i(cache.turb.uniforms.u_source, 0);
           gl.uniform2f(cache.turb.uniforms.u_res, W, H);
           gl.uniform1f(cache.turb.uniforms.u_scale, scale);

@@ -43,10 +43,11 @@ type CameraShakeOptions = FilterOptionValues & {
     options?: FilterOptionValues;
   } & Record<string, unknown>;
   _frameIndex?: number;
+  _chainIndex?: number;
   _wasmAcceleration?: boolean;
 };
 
-let rigState: RigState = {
+const restingRig = (): RigState => ({
   x: 0,
   y: 0,
   rotation: 0,
@@ -55,9 +56,13 @@ let rigState: RigState = {
   vy: 0,
   vRotation: 0,
   vZoom: 0,
-};
-let stateKey = "";
-let lastFrameIndex = -Infinity;
+});
+
+/** How the camera moves, for each place in the chain. */
+const rigs = new Map<number, { rig: RigState; key: string; frame: number }>();
+
+/** Frames after which nothing is left of where the camera started. */
+const WARM_UP = 300;
 
 export const optionTypes = {
   amountX: {
@@ -153,19 +158,7 @@ const layeredNoise = (t: number, seed: number) =>
   smoothNoise(t * 2.07, seed + 11) * 0.28 +
   smoothNoise(t * 4.61, seed + 23) * 0.12;
 
-const resetRigState = () => {
-  rigState = {
-    x: 0,
-    y: 0,
-    rotation: 0,
-    zoom: 1,
-    vx: 0,
-    vy: 0,
-    vRotation: 0,
-    vZoom: 0,
-  };
-  lastFrameIndex = -1;
-};
+const resetRigState = () => rigs.clear();
 
 const updateAxis = (
   position: number,
@@ -181,7 +174,7 @@ const updateAxis = (
   };
 };
 
-const stepRig = (frameIndex: number, options: CameraShakeOptions) => {
+const stepRig = (rigState: RigState, frameIndex: number, options: CameraShakeOptions) => {
   const {
     amountX = defaults.amountX,
     amountY = defaults.amountY,
@@ -242,7 +235,7 @@ const getStateKey = (width: number, height: number, options: CameraShakeOptions)
     options.tremor,
   ].join("|");
 
-// Reverse-map sample with NEAREST snapping + edge clamp, then optionally
+// Reverse-map sample, smoothly and with the edge clamped, then optionally
 // quantize via the shared `nearest` palette GLSL (no-op when levels >= 256).
 // Color-distance palettes are handled by the post-pass below.
 const FS = `#version 300 es
@@ -262,13 +255,12 @@ uniform int   u_paletteLevels;
 ${PALETTE_NEAREST_GLSL}
 
 void main() {
-  // Whole numbers at pixel centers, as the center and the rounding below expect.
+  // Whole numbers at pixel centers, as the center below expects.
   vec2 p = v_uv * u_resolution - 0.5;
   vec2 d = (p - u_centerPx) * u_invZoom;
   // [c -s; s c] * d  matches the JS: srcX = cx + dx*c - dy*s + offX
   vec2 samplePx = u_centerPx + vec2(d.x * u_cosA - d.y * u_sinA, d.x * u_sinA + d.y * u_cosA) + u_offsetPx;
-  vec2 snapped = clamp(floor(samplePx + 0.5) + 0.5, vec2(0.5), u_resolution - vec2(0.5));
-  vec4 c = texture(u_source, snapped / u_resolution);
+  vec4 c = texture(u_source, (samplePx + 0.5) / u_resolution);
   vec3 q = c.rgb * 255.0;
   if (u_paletteLevels >= 2 && u_paletteLevels < 256) {
     q = applyNearestLevelsRGB(q, u_paletteLevels);
@@ -303,12 +295,24 @@ const cameraShake = (input: any, options: CameraShakeOptions = defaults) => {
   const { gl, canvas } = ctx;
 
   const currentStateKey = getStateKey(W, H, options);
-  if (currentStateKey !== stateKey || frameIndex <= lastFrameIndex) {
-    stateKey = currentStateKey;
-    resetRigState();
+  const place = options._chainIndex ?? 0;
+  let state = rigs.get(place);
+  if (
+    !state ||
+    currentStateKey !== state.key ||
+    frameIndex <= state.frame ||
+    frameIndex > state.frame + WARM_UP
+  ) {
+    state = {
+      rig: restingRig(),
+      key: currentStateKey,
+      frame: Math.max(-1, Math.floor(frameIndex) - WARM_UP),
+    };
+    rigs.set(place, state);
   }
-  for (let i = lastFrameIndex + 1; i <= frameIndex; i++) stepRig(i, options);
-  lastFrameIndex = frameIndex;
+  const rigState = state.rig;
+  for (let i = state.frame + 1; i <= frameIndex; i++) stepRig(rigState, i, options);
+  state.frame = frameIndex;
 
   const palette = options.palette ?? defaults.palette;
   const pOpts = (palette as { options?: { levels?: number } }).options;
@@ -338,6 +342,8 @@ const cameraShake = (input: any, options: CameraShakeOptions = defaults) => {
     () => {
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.uniform1i(prog.uniforms.u_source, 0);
       gl.uniform2f(prog.uniforms.u_resolution, W, H);
       gl.uniform2f(prog.uniforms.u_centerPx, (W - 1) * 0.5, (H - 1) * 0.5);

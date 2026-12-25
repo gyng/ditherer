@@ -17,7 +17,7 @@ export const optionTypes = {
     range: [0, 50],
     step: 1,
     default: 15,
-    desc: "Maximum drift displacement in pixels",
+    desc: "How much drift each dark pixel adds, in pixels. It builds up along a dark run.",
   },
   direction: {
     type: ENUM,
@@ -35,7 +35,7 @@ export const optionTypes = {
     range: [0, 255],
     step: 1,
     default: 128,
-    desc: "Luminance threshold — darker pixels drift more",
+    desc: "Pixels darker than this build up drift. Brighter ones slow it down.",
   },
   animSpeed: {
     type: RANGE,

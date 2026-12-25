@@ -115,7 +115,10 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
 };
 
 const droste = (input: any, options = defaults) => {
-  const { twist, rInner, rOuter, angle, palette } = options;
+  const { twist, angle, palette } = options;
+  // One full period lies between the two, so they must not meet or cross.
+  const rInner = Math.max(1, Math.min(options.rInner, options.rOuter));
+  const rOuter = Math.max(rInner * 1.1, options.rInner, options.rOuter);
   const W = input.width,
     H = input.height;
   if (glAvailable() && (options as { _webglAcceleration?: boolean })._webglAcceleration !== false) {

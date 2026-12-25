@@ -71,7 +71,7 @@ void main() {
     out3 = (f > 0.5 && u_hasPrev == 1) ? prev.rgb : src.rgb;
   }
 
-  fragColor = vec4(out3, 1.0);
+  fragColor = vec4(out3, src.a);
 }
 `;
 
@@ -105,12 +105,12 @@ const uploadFreezeGrid = (
   blocksY: number,
   channelIndependent: boolean,
 ): WebGLTexture | null => {
-  const tex = gl.createTexture();
-  if (!tex) return null;
   // Pack row-major: blocksX*3 if channelIndependent, blocksX otherwise.
   const w = channelIndependent ? blocksX * 3 : blocksX;
   const h = blocksY;
   if (grid.length < w * h) return null;
+  const tex = gl.createTexture();
+  if (!tex) return null;
   gl.bindTexture(gl.TEXTURE_2D, tex);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -129,6 +129,7 @@ const uploadFreezeGrid = (
   return tex;
 };
 
+/** The previous frame, the same way up as the source. */
 const uploadPrevOutput = (
   gl: WebGL2RenderingContext,
   data: Uint8ClampedArray,
@@ -136,26 +137,10 @@ const uploadPrevOutput = (
   h: number,
 ): WebGLTexture | null => {
   if (data.byteLength !== w * h * 4) return null;
-  const tex = gl.createTexture();
-  if (!tex) return null;
+  const { tex } = ensureTexture(gl, "freezeFrameGlitch:prev", w, h);
   gl.bindTexture(gl.TEXTURE_2D, tex);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-  gl.texImage2D(
-    gl.TEXTURE_2D,
-    0,
-    gl.RGBA8,
-    w,
-    h,
-    0,
-    gl.RGBA,
-    gl.UNSIGNED_BYTE,
-    new Uint8Array(data.buffer, data.byteOffset, data.byteLength),
-  );
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, data);
   return tex;
 };
 
@@ -212,6 +197,5 @@ export const renderFreezeFrameGlitchGL = (
 
   const out = readoutToCanvas(canvas, width, height);
   gl.deleteTexture(gridTex);
-  if (prevTex) gl.deleteTexture(prevTex);
   return out;
 };

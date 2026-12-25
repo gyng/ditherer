@@ -25,11 +25,10 @@ const DIRECTION = {
 
 const SOURCE_ID: Record<string, number> = { LUMINANCE: 0, X: 1, Y: 2 };
 
-let ringBuf: Uint8ClampedArray[] = [];
-let ringHead = 0;
-let ringW = 0;
-let ringH = 0;
-let ringDepth = 0;
+const MAX_BYTES = 256 * 1024 * 1024; // cap on the array texture, 30 frames of 1080p
+
+/** The recent frames, for each place in the chain. */
+const ringBufs = new Map<number, { frames: Uint8ClampedArray[]; head: number; size: string }>();
 
 export const optionTypes = {
   depth: {
@@ -98,16 +97,15 @@ void main() {
 
   int offset = int(min(float(u_filled - 1), floor(t * float(u_filled - 1) + 0.5)));
   int layer = ((u_head - 1 - offset) % u_depth + u_depth) % u_depth;
-  fragColor = vec4(texture(u_frames, vec3(v_uv, float(layer))).rgb, 1.0);
+  fragColor = texture(u_frames, vec3(v_uv, float(layer)));
 }
 `;
 
-type GLCache = { prog: Program; tex: WebGLTexture | null; w: number; h: number; depth: number };
-let _glCache: GLCache | null = null;
+let _prog: Program | null = null;
 
-const initGLCache = (gl: WebGL2RenderingContext): GLCache => {
-  if (_glCache) return _glCache;
-  const prog = linkProgram(gl, TW_FS, [
+const getProg = (gl: WebGL2RenderingContext): Program => {
+  if (_prog) return _prog;
+  _prog = linkProgram(gl, TW_FS, [
     "u_frames",
     "u_res",
     "u_filled",
@@ -116,19 +114,42 @@ const initGLCache = (gl: WebGL2RenderingContext): GLCache => {
     "u_source",
     "u_invert",
   ] as const);
-  _glCache = { prog, tex: null, w: 0, h: 0, depth: 0 };
-  return _glCache;
+  return _prog;
 };
 
-const ensureArrayTex = (
+type Ring = {
+  tex: WebGLTexture;
+  /** Width, height and depth that the texture was made with. */
+  size: string;
+  head: number;
+  filled: number;
+  lastFrame: number;
+};
+const rings = new Map<number, Ring>();
+
+const ringFor = (
   gl: WebGL2RenderingContext,
-  cache: GLCache,
+  place: number,
+  frame: number,
   w: number,
   h: number,
   depth: number,
-) => {
-  if (cache.tex && cache.w === w && cache.h === h && cache.depth === depth) return cache.tex;
-  if (cache.tex) gl.deleteTexture(cache.tex);
+): Ring | null => {
+  // A ring is large, so let go of those of filters that have left the chain.
+  for (const [at, { tex, lastFrame }] of rings)
+    if (at !== place && Math.abs(frame - lastFrame) > 1) {
+      gl.deleteTexture(tex);
+      rings.delete(at);
+    }
+  const size = `${w}x${h}x${depth}`;
+  const kept = rings.get(place);
+  if (kept && kept.size === size) {
+    if (frame === 0) kept.head = kept.filled = 0;
+    kept.lastFrame = frame;
+    return kept;
+  }
+  if (kept) gl.deleteTexture(kept.tex);
+  rings.delete(place);
   const tex = gl.createTexture();
   if (!tex) return null;
   gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
@@ -137,44 +158,33 @@ const ensureArrayTex = (
   gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, w, h, depth, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-  cache.tex = tex;
-  cache.w = w;
-  cache.h = h;
-  cache.depth = depth;
-  return tex;
+  const ring = { tex, size, head: 0, filled: 0, lastFrame: frame };
+  rings.set(place, ring);
+  return ring;
 };
 
-let glRingHead = 0;
-let glRingFilled = 0;
-let glRingW = 0;
-let glRingH = 0;
-let glRingDepth = 0;
-
 const timeWarpDisplacement = (input: any, options = defaults) => {
-  const { depth, source, direction } = options;
+  const { source, direction } = options;
+  const { _frameIndex: frameIndex = 0, _chainIndex: place = 0 } = options as {
+    _frameIndex?: number;
+    _chainIndex?: number;
+  };
   const W = input.width,
     H = input.height;
+  const depth = Math.min(options.depth, Math.max(2, Math.floor(MAX_BYTES / (W * H * 4))));
   const invert = direction === DIRECTION.BRIGHT_OLDEST;
 
   if (glAvailable() && (options as { _webglAcceleration?: boolean })._webglAcceleration !== false) {
     const ctx = getGLCtx();
     if (ctx) {
       const { gl, canvas } = ctx;
-      const cache = initGLCache(gl);
+      const prog = getProg(gl);
       const vao = getQuadVAO(gl);
       resizeGLCanvas(canvas, W, H);
-      const arrTex = ensureArrayTex(gl, cache, W, H, depth);
-      if (arrTex) {
-        if (glRingW !== W || glRingH !== H || glRingDepth !== depth) {
-          glRingW = W;
-          glRingH = H;
-          glRingDepth = depth;
-          glRingHead = 0;
-          glRingFilled = 0;
-        }
-
-        const layer = glRingHead % depth;
-        gl.bindTexture(gl.TEXTURE_2D_ARRAY, arrTex);
+      const ring = ringFor(gl, place, frameIndex, W, H, depth);
+      if (ring) {
+        const layer = ring.head % depth;
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, ring.tex);
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
         gl.texSubImage3D(
           gl.TEXTURE_2D_ARRAY,
@@ -189,25 +199,25 @@ const timeWarpDisplacement = (input: any, options = defaults) => {
           gl.UNSIGNED_BYTE,
           input as TexImageSource,
         );
-        glRingHead++;
-        glRingFilled = Math.min(glRingFilled + 1, depth);
+        ring.head++;
+        ring.filled = Math.min(ring.filled + 1, depth);
 
         drawPass(
           gl,
           null,
           W,
           H,
-          cache.prog,
+          prog,
           () => {
             gl.activeTexture(gl.TEXTURE0);
-            gl.bindTexture(gl.TEXTURE_2D_ARRAY, arrTex);
-            gl.uniform1i(cache.prog.uniforms.u_frames, 0);
-            gl.uniform2f(cache.prog.uniforms.u_res, W, H);
-            gl.uniform1i(cache.prog.uniforms.u_filled, glRingFilled);
-            gl.uniform1i(cache.prog.uniforms.u_head, glRingHead);
-            gl.uniform1i(cache.prog.uniforms.u_depth, depth);
-            gl.uniform1i(cache.prog.uniforms.u_source, SOURCE_ID[source] ?? 0);
-            gl.uniform1i(cache.prog.uniforms.u_invert, invert ? 1 : 0);
+            gl.bindTexture(gl.TEXTURE_2D_ARRAY, ring.tex);
+            gl.uniform1i(prog.uniforms.u_frames, 0);
+            gl.uniform2f(prog.uniforms.u_res, W, H);
+            gl.uniform1i(prog.uniforms.u_filled, ring.filled);
+            gl.uniform1i(prog.uniforms.u_head, ring.head);
+            gl.uniform1i(prog.uniforms.u_depth, depth);
+            gl.uniform1i(prog.uniforms.u_source, SOURCE_ID[source] ?? 0);
+            gl.uniform1i(prog.uniforms.u_invert, invert ? 1 : 0);
           },
           vao,
         );
@@ -217,7 +227,7 @@ const timeWarpDisplacement = (input: any, options = defaults) => {
           logFilterBackend(
             "Time-warp Displacement",
             "WebGL2",
-            `${source} depth=${depth} filled=${glRingFilled}`,
+            `${source} depth=${depth} filled=${ring.filled}`,
           );
           return rendered;
         }
@@ -233,17 +243,17 @@ const timeWarpDisplacement = (input: any, options = defaults) => {
 
   const buf = inputCtx.getImageData(0, 0, W, H).data;
 
-  if (ringW !== W || ringH !== H || ringDepth !== depth) {
-    ringBuf = [];
-    ringHead = 0;
-    ringW = W;
-    ringH = H;
-    ringDepth = depth;
+  const size = `${W}x${H}x${depth}`;
+  let ring = ringBufs.get(place);
+  if (!ring || ring.size !== size || frameIndex === 0) {
+    ring = { frames: [], head: 0, size };
+    ringBufs.set(place, ring);
   }
-
-  ringBuf[ringHead % depth] = new Uint8ClampedArray(buf);
-  ringHead++;
-  const filled = Math.min(ringHead, depth);
+  const { frames } = ring;
+  frames[ring.head % depth] = new Uint8ClampedArray(buf);
+  ring.head++;
+  const { head } = ring;
+  const filled = Math.min(head, depth);
   const outBuf = new Uint8ClampedArray(buf.length);
 
   for (let y = 0; y < H; y++) {
@@ -259,11 +269,11 @@ const timeWarpDisplacement = (input: any, options = defaults) => {
       if (invert) t = 1 - t;
 
       const frameOffset = Math.min(filled - 1, Math.round(t * (filled - 1)));
-      const frame = ringBuf[(((ringHead - 1 - frameOffset) % depth) + depth) % depth] || buf;
+      const frame = frames[(((head - 1 - frameOffset) % depth) + depth) % depth] || buf;
       outBuf[i] = frame[i];
       outBuf[i + 1] = frame[i + 1];
       outBuf[i + 2] = frame[i + 2];
-      outBuf[i + 3] = 255;
+      outBuf[i + 3] = frame[i + 3];
     }
   }
 

@@ -99,7 +99,7 @@ vec4 samplePx(float sx, float sy) {
   if (u_nearest == 1) {
     float cx = clamp(floor(sx + 0.5), 0.0, u_res.x - 1.0);
     float cy = clamp(floor(sy + 0.5), 0.0, u_res.y - 1.0);
-    return texelFetch(u_source, ivec2(int(cx), int(cy)), 0);
+    return texelFetch(u_source, ivec2(int(cx), int(u_res.y - 1.0 - cy)), 0);
   }
   // Bilinear via texture() with GL_LINEAR — matches utils.sampleBilinear
   // semantics to within sub-pixel rounding.

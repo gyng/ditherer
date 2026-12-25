@@ -9,8 +9,8 @@ const MODE = {
   FLIP: "FLIP",
 };
 
-let burstFramesRemaining = 0;
-let activeMask = 0;
+/** The burst that is running, for each place in the chain. */
+const bursts = new Map<number, { framesLeft: number; mask: number }>();
 
 const mulberry32 = (seed: number) => {
   let s = seed | 0;
@@ -110,6 +110,9 @@ type BitplaneDropoutOptions = FilterOptionValues & {
     options?: FilterOptionValues;
   } & Record<string, unknown>;
   _frameIndex?: number;
+  _chainIndex?: number;
+  _isAnimating?: boolean;
+  _hasVideoInput?: boolean;
   _prevOutput?: Uint8ClampedArray | null;
 };
 
@@ -136,20 +139,30 @@ const bitplaneDropout = (input: any, options: BitplaneDropoutOptions = defaults)
 
   const rng = mulberry32(frameIndex * 3571 + 9001);
 
-  if (burstFramesRemaining <= 0 && rng() < burstChance) {
-    burstFramesRemaining = Math.max(1, Math.round(burstLength));
+  const place = options._chainIndex ?? 0;
+  let burst = bursts.get(place);
+  if (!burst || frameIndex === 0) {
+    burst = { framesLeft: 0, mask: 0 };
+    bursts.set(place, burst);
+  }
+
+  // A still picture has no other frame to wait for, so it always shows a burst.
+  const still = !options._isAnimating && !options._hasVideoInput && burstChance > 0;
+  const starts = rng() < burstChance;
+  if ((starts && burst.framesLeft <= 0) || still) {
+    burst.framesLeft = Math.max(1, Math.round(burstLength));
     const rotate = Math.floor(rng() * 8);
-    activeMask = ((targetBits << rotate) | (targetBits >>> (8 - rotate))) & 0xff;
-    if (activeMask === 0) activeMask = targetBits;
+    burst.mask = ((targetBits << rotate) | (targetBits >>> (8 - rotate))) & 0xff;
+    if (burst.mask === 0) burst.mask = targetBits;
   }
 
-  const burstActive = burstFramesRemaining > 0;
+  const burstActive = burst.framesLeft > 0;
   if (burstActive) {
-    burstFramesRemaining -= 1;
-    if (rng() < recoverRate) burstFramesRemaining = Math.max(0, burstFramesRemaining - 1);
+    burst.framesLeft -= 1;
+    if (rng() < recoverRate) burst.framesLeft = Math.max(0, burst.framesLeft - 1);
   }
 
-  const baseMask = burstActive ? activeMask : 0;
+  const baseMask = burstActive ? burst.mask : 0;
 
   for (let i = 0; i < src.length; i += 4) {
     let r = src[i];

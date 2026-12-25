@@ -11,7 +11,7 @@ export const optionTypes = {
     range: [-2, 2],
     step: 0.01,
     default: 0.3,
-    desc: "Primary distortion (+barrel, -pincushion)",
+    desc: "Primary distortion (+pincushion, -barrel)",
   },
   k2: {
     type: RANGE,

@@ -5,6 +5,7 @@ import { normalizeRangeOption } from "../utils/filterOptions";
 import { TURBULENCE_GLSL } from "./turbulenceField";
 import {
   drawPass,
+  ensureFloatTexture,
   ensureTexture,
   getGLCtx,
   getQuadVAO,
@@ -46,10 +47,11 @@ type WakeTurbulenceOptions = FilterOptionValues & {
   settleSpeed?: number;
   _ema?: Float32Array | null;
   _frameIndex?: number;
+  _chainIndex?: number;
 };
 
-// Pass 1: update per-pixel motion energy. Energy lives in R channel of an
-// RGBA8 ping-pong texture.
+// Pass 1: update per-pixel motion energy. Energy lives in the R channel of a
+// ping-pong texture.
 const ENERGY_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
@@ -100,15 +102,27 @@ void main() {
 
   // Local flow direction from the motion-energy gradient; the wake trails along
   // it (downstream), so advect the noise field in that direction over time.
-  float eR = texture(u_energy, v_uv + vec2(u_texel.x, 0.0)).r;
-  float eL = texture(u_energy, v_uv - vec2(u_texel.x, 0.0)).r;
-  float eU = texture(u_energy, v_uv + vec2(0.0, u_texel.y)).r;
-  float eD = texture(u_energy, v_uv - vec2(0.0, u_texel.y)).r;
+  // A wide step finds the slope of the wake rather than the grain in it, and
+  // where there is hardly a slope the noise stays where it is.
+  vec2 reach = 6.0 * u_texel;
+  float eR = texture(u_energy, v_uv + vec2(reach.x, 0.0)).r;
+  float eL = texture(u_energy, v_uv - vec2(reach.x, 0.0)).r;
+  float eU = texture(u_energy, v_uv + vec2(0.0, reach.y)).r;
+  float eD = texture(u_energy, v_uv - vec2(0.0, reach.y)).r;
   vec2 grad = vec2(eR - eL, eU - eD);
-  vec2 flow = length(grad) > 1e-4 ? normalize(grad) : vec2(0.0);
+  vec2 flow = grad / (length(grad) + 0.02);
 
-  vec2 np = px * (u_turbulence * 0.03) - flow * u_t * 2.0 + vec2(0.0, u_t * 0.15);
-  vec2 disp = e * u_intensity * tf_curlNoise(np, 1.0);
+  // Neighbors flow in other directions, so one field carried along for good
+  // would be torn to grain. Two take turns, each starting anew while unseen.
+  float cycle = u_t / 2.0;
+  vec2 phase = fract(vec2(cycle, cycle + 0.5));
+  vec2 weight = 1.0 - abs(2.0 * phase - 1.0);
+  vec2 np = px * (u_turbulence * 0.03) + vec2(0.0, mod(u_t * 0.15, 1024.0));
+  vec2 noise =
+    weight.x * tf_curlNoise(np - flow * (phase.x - 0.5) * 4.0, 1.0) +
+    weight.y * tf_curlNoise(np + vec2(37.0, 91.0) - flow * (phase.y - 0.5) * 4.0, 1.0);
+  // Two unlike fields weaken each other. Keep the strength of one.
+  vec2 disp = e * u_intensity * noise / length(weight);
   vec2 sampleUv = clamp(v_uv + disp * u_texel, vec2(0.0), vec2(1.0));
   fragColor = texture(u_source, sampleUv);
 }
@@ -117,6 +131,9 @@ void main() {
 let _energyProg: Program | null = null;
 let _warpProg: Program | null = null;
 let _emaScratch: Uint8ClampedArray | null = null;
+
+/** Which of its two energy textures each place in the chain wrote last, and at what size. */
+const written = new Map<number, { size: string; last: "A" | "B" }>();
 
 const getEnergyProg = (gl: WebGL2RenderingContext): Program => {
   if (_energyProg) return _energyProg;
@@ -165,6 +182,9 @@ const wakeTurbulence = (input: any, options: WakeTurbulenceOptions = defaults) =
 
   const sourceTex = ensureTexture(gl, "wakeTurbulence:source", W, H);
   uploadSourceTexture(gl, sourceTex, input);
+  gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
 
   const emaTex = ensureTexture(gl, "wakeTurbulence:ema", W, H);
   let haveEma = false;
@@ -172,18 +192,30 @@ const wakeTurbulence = (input: any, options: WakeTurbulenceOptions = defaults) =
     if (!_emaScratch || _emaScratch.length !== ema.length) {
       _emaScratch = new Uint8ClampedArray(ema.length);
     }
-    for (let i = 0; i < ema.length; i++) _emaScratch[i] = ema[i];
+    _emaScratch.set(ema);
     gl.bindTexture(gl.TEXTURE_2D, emaTex.tex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, _emaScratch);
     haveEma = true;
   }
 
-  const energyA = ensureTexture(gl, "wakeTurbulence:energyA", W, H);
-  const energyB = ensureTexture(gl, "wakeTurbulence:energyB", W, H);
-  const writeEnergy = frameIndex % 2 === 0 ? energyA : energyB;
-  const readEnergy = frameIndex % 2 === 0 ? energyB : energyA;
-  const havePrev = frameIndex > 0;
+  const place = options._chainIndex ?? 0;
+  const size = `${W}x${H}`;
+  const before = written.get(place);
+  const havePrev = frameIndex > 0 && before?.size === size;
+  const next = before?.last === "A" ? "B" : "A";
+  written.set(place, { size, last: next });
+  // Float where possible, as the slow fade stops short in 8 bits.
+  const energy = (name: "A" | "B") => {
+    const key = `wakeTurbulence:energy${name}${place}`;
+    const entry = ensureFloatTexture(gl, key, W, H) ?? ensureTexture(gl, `${key}:8bit`, W, H);
+    gl.bindTexture(gl.TEXTURE_2D, entry.tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    return entry;
+  };
+  const writeEnergy = energy(next);
+  const readEnergy = energy(next === "A" ? "B" : "A");
 
   drawPass(
     gl,

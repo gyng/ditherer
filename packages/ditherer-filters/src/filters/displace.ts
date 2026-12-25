@@ -8,6 +8,7 @@ import {
   srgbPaletteGetColor,
   logFilterBackend,
 } from "../utils/index";
+import { sampleBilinear } from "../utils/sampling";
 import { applyPaletteToBuffer, paletteIsIdentity as isIdentityPalette } from "../palettes/backend";
 import { defineFilter } from "./types";
 import { displaceGLAvailable, renderDisplaceGL } from "./displaceGL";
@@ -169,22 +170,17 @@ const displace = (input: any, options = defaults) => {
   const warpMap = warpSource === WARP_BLURRED ? blurLuminance(rawLum, W, H, blurRadius) : rawLum;
 
   const outBuf = new Uint8ClampedArray(buf.length);
+  const picked = [0, 0, 0, 0];
   for (let x = 0; x < W; x += 1) {
     for (let y = 0; y < H; y += 1) {
       const i = getBufferIndex(x, y, W);
       const disp = (warpMap[y * W + x] - 0.5) * strength;
 
-      const srcX =
-        direction !== DIRECTION_Y ? Math.max(0, Math.min(W - 1, Math.round(x + disp))) : x;
-      const srcY =
-        direction !== DIRECTION_X ? Math.max(0, Math.min(H - 1, Math.round(y + disp))) : y;
+      const srcX = direction !== DIRECTION_Y ? x + disp : x;
+      const srcY = direction !== DIRECTION_X ? y + disp : y;
 
-      const srcI = getBufferIndex(srcX, srcY, W);
-      const col = srgbPaletteGetColor(
-        palette,
-        rgba(buf[srcI], buf[srcI + 1], buf[srcI + 2], buf[srcI + 3]),
-        palette.options,
-      );
+      const [r, g, b, a] = sampleBilinear(buf, W, H, srcX, srcY, picked);
+      const col = srgbPaletteGetColor(palette, rgba(r, g, b, a), palette.options);
       fillBufferPixel(outBuf, i, col[0], col[1], col[2], col[3]);
     }
   }
