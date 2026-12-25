@@ -11,78 +11,58 @@ import {
   type Program,
 } from "../gl/index";
 
-// Per-channel median over a circular neighbourhood (radius ≤ 8 in the
-// JS reference). We build a 256-bucket histogram per channel in-shader
-// and scan for the bucket containing the median. That sidesteps
-// sorting and scales cleanly up to the max radius.
-const FS = `#version 300 es
+// Per-channel median over a circular neighbourhood (radius ≤ 8), found bit by bit:
+// the largest value that at most half of the samples lie below. Sorting would cost
+// more, and so would clearing a histogram of 256 counts per channel for each pixel.
+//
+// Each radius has its own program. Up to radius 3 the samples are kept in an array of
+// exactly their number. A larger array no longer fits the registers of a GPU, and
+// reading the texels again for each bit is faster.
+const LARGEST_KEPT = 3;
+
+const buildFS = (radius: number): string => {
+  const texels: string[] = [];
+  for (let y = -radius; y <= radius; y++)
+    for (let x = -radius; x <= radius; x++)
+      if (x * x + y * y <= radius * radius) texels.push(`ivec2(${x}, ${y})`);
+  const keep = radius <= LARGEST_KEPT;
+  return `#version 300 es
 precision highp float;
-in vec2 v_uv;
+precision highp int;
 out vec4 fragColor;
 uniform sampler2D u_source;
-uniform vec2  u_res;
-uniform int   u_radius;
+const int COUNT = ${texels.length};
+const ivec2 TEXELS[COUNT] = ivec2[COUNT](${texels.join(", ")});
 
-uint histR[256];
-uint histG[256];
-uint histB[256];
-
-vec3 fetch(float jsX, float jsY) {
-  float sx = clamp(jsX, 0.0, u_res.x - 1.0);
-  float sy = clamp(jsY, 0.0, u_res.y - 1.0);
-  return texture(u_source, vec2((sx + 0.5) / u_res.x, 1.0 - (sy + 0.5) / u_res.y)).rgb * 255.0;
-}
-
-int medianBucket(uint hist[256], int mid) {
-  int acc = 0;
-  for (int i = 0; i < 256; i++) {
-    acc += int(hist[i]);
-    if (acc > mid) return i;
-  }
-  return 255;
+vec3 read(int i) {
+  ivec2 last = textureSize(u_source, 0) - 1;
+  ivec2 texel = clamp(ivec2(gl_FragCoord.xy) + TEXELS[i], ivec2(0), last);
+  return floor(texelFetch(u_source, texel, 0).rgb * 255.0 + 0.5);
 }
 
 void main() {
-  vec2 px = v_uv * u_res;
-  float jsX = floor(px.x);
-  float jsY = u_res.y - 1.0 - floor(px.y);
-
-  for (int i = 0; i < 256; i++) { histR[i] = 0u; histG[i] = 0u; histB[i] = 0u; }
-
-  int r = u_radius;
-  int r2 = r * r;
-  int count = 0;
-  for (int ky = -8; ky <= 8; ky++) {
-    if (ky < -r || ky > r) continue;
-    for (int kx = -8; kx <= 8; kx++) {
-      if (kx < -r || kx > r) continue;
-      if (kx * kx + ky * ky > r2) continue;
-      vec3 c = fetch(jsX + float(kx), jsY + float(ky));
-      int rr = int(floor(c.r + 0.5));
-      int gg = int(floor(c.g + 0.5));
-      int bb = int(floor(c.b + 0.5));
-      histR[clamp(rr, 0, 255)]++;
-      histG[clamp(gg, 0, 255)]++;
-      histB[clamp(bb, 0, 255)]++;
-      count++;
-    }
+  ${keep ? "vec3 kept[COUNT];\n  for (int i = 0; i < COUNT; i++) kept[i] = read(i);" : ""}
+  float middle = float(COUNT / 2);
+  vec3 median = vec3(0.0);
+  for (float bit = 128.0; bit >= 1.0; bit *= 0.5) {
+    vec3 candidate = median + bit;
+    vec3 below = vec3(0.0);
+    for (int i = 0; i < COUNT; i++) below += vec3(lessThan(${keep ? "kept[i]" : "read(i)"}, candidate));
+    median += bit * vec3(lessThanEqual(below, vec3(middle)));
   }
-
-  int mid = count / 2;
-  float mr = float(medianBucket(histR, mid));
-  float mg = float(medianBucket(histG, mid));
-  float mb = float(medianBucket(histB, mid));
-  vec4 srcC = texture(u_source, v_uv);
-  fragColor = vec4(vec3(mr, mg, mb) / 255.0, srcC.a);
+  fragColor = vec4(median / 255.0, texelFetch(u_source, ivec2(gl_FragCoord.xy), 0).a);
 }
 `;
+};
 
-type Cache = { prog: Program };
-let _cache: Cache | null = null;
-const initCache = (gl: WebGL2RenderingContext): Cache => {
-  if (_cache) return _cache;
-  _cache = { prog: linkProgram(gl, FS, ["u_source", "u_res", "u_radius"] as const) };
-  return _cache;
+const programs = new Map<number, Program>();
+const programFor = (gl: WebGL2RenderingContext, radius: number): Program => {
+  let program = programs.get(radius);
+  if (!program) {
+    program = linkProgram(gl, buildFS(radius), ["u_source"] as const);
+    programs.set(radius, program);
+  }
+  return program;
 };
 
 export const medianFilterGLAvailable = (): boolean => glAvailable();
@@ -97,7 +77,7 @@ export const renderMedianFilterGL = (
   const ctx = getGLCtx();
   if (!ctx) return null;
   const { gl, canvas } = ctx;
-  const cache = initCache(gl);
+  const prog = programFor(gl, Math.max(1, Math.min(8, Math.round(radius))));
   const vao = getQuadVAO(gl);
   resizeGLCanvas(canvas, width, height);
   const sourceTex = ensureTexture(gl, "medianFilter:source", width, height);
@@ -107,13 +87,11 @@ export const renderMedianFilterGL = (
     null,
     width,
     height,
-    cache.prog,
+    prog,
     () => {
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
-      gl.uniform1i(cache.prog.uniforms.u_source, 0);
-      gl.uniform2f(cache.prog.uniforms.u_res, width, height);
-      gl.uniform1i(cache.prog.uniforms.u_radius, Math.max(1, Math.min(8, Math.round(radius))));
+      gl.uniform1i(prog.uniforms.u_source, 0);
     },
     vao,
   );
