@@ -80,8 +80,10 @@ export const defaults = {
 
 const MAX_BLOCKS = 50;
 
-// For each pixel, find the last block of the precomputed list that covers it,
-// as later blocks overwrite earlier ones, and sample accordingly.
+// For each pixel, walk the precomputed block list in order. Each block
+// entry is (dstX, dstY, bw, bh, srcDX, srcDY, chOffX); we track the last
+// block that covers the current pixel and sample accordingly. This
+// preserves the CPU path's "later blocks overwrite earlier" semantics.
 const GLITCH_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
@@ -111,17 +113,33 @@ void main() {
   vec3 rgb = base.rgb;
   float a = base.a;
 
-  // From the last block back, as the first one found lies on top.
-  for (int b = u_blockCount - 1; b >= 0; b--) {
+  int lastHit = -1;
+  for (int b = 0; b < 50; b++) {
+    if (b >= u_blockCount) break;
     vec4 A = u_blockA[b];
-    vec2 at = vec2(x, y) - A.xy;
-    if (at.x < 0.0 || at.x >= A.z || at.y < 0.0 || at.y >= A.w) continue;
-    vec4 B = u_blockB[b];
-    vec2 from = B.xy + at;
-    vec4 src = samplePx(from.x, from.y);
-    rgb = vec3(samplePx(from.x + B.z, from.y).r, src.gb);
+    float dxB = A.x, dyB = A.y, bw = A.z, bh = A.w;
+    if (x >= dxB && x < dxB + bw && y >= dyB && y < dyB + bh) {
+      lastHit = b;
+    }
+  }
+  if (lastHit >= 0) {
+    // GLSL ES 3.00 disallows non-const indexing into uniform arrays in some
+    // drivers — walk again to the matching index to read its values.
+    vec4 A = vec4(0.0);
+    vec4 B = vec4(0.0);
+    for (int b = 0; b < 50; b++) {
+      if (b == lastHit) { A = u_blockA[b]; B = u_blockB[b]; }
+    }
+    float dxB = A.x, dyB = A.y;
+    float srcDX = B.x, srcDY = B.y, chOff = B.z;
+    float lx = x - dxB;
+    float ly = y - dyB;
+    float sx = srcDX + lx;
+    float sy = srcDY + ly;
+    vec4 src = samplePx(sx, sy);
+    vec4 srcR = samplePx(sx + chOff, sy);
+    rgb = vec3(srcR.r, src.g, src.b);
     a = src.a;
-    break;
   }
   if (u_levels > 1.5) {
     float q = u_levels - 1.0;
