@@ -55,8 +55,8 @@ const bucketAxis = (bucket: AdaptiveBucket): { axis: number; range: number } => 
     let max = -Infinity;
     for (const pixel of bucket) {
       const value = pixel.space[axis];
-      min = Math.min(min, value);
-      max = Math.max(max, value);
+      if (value < min) min = value;
+      if (value > max) max = value;
     }
     const range = max - min;
     if (range > bestRange) {
@@ -67,10 +67,29 @@ const bucketAxis = (bucket: AdaptiveBucket): { axis: number; range: number } => 
   return { axis: bestAxis, range: Math.max(0, bestRange) };
 };
 
+/** Sorts by one axis, then by first appearance. */
+const sortAlong = (bucket: AdaptiveBucket, axis: number): AdaptiveBucket => {
+  // Whole numbers, as in RGB, sort much faster as plain numbers: the value
+  // followed by the order of appearance.
+  if (bucket.every((p) => p.space[axis] >= 0 && Number.isInteger(p.space[axis]))) {
+    const keys = new Float64Array(bucket.length);
+    let limit = 0;
+    for (const pixel of bucket) limit = Math.max(limit, pixel.order + 1);
+    const place = new Uint32Array(limit);
+    bucket.forEach((pixel, index) => {
+      keys[index] = pixel.space[axis] * limit + pixel.order;
+      place[pixel.order] = index;
+    });
+    keys.sort();
+    return Array.from(keys, (key) => bucket[place[key % limit]]);
+  }
+  return [...bucket].sort((a, b) => a.space[axis] - b.space[axis] || a.order - b.order);
+};
+
 const splitBucket = (bucket: AdaptiveBucket): [AdaptiveBucket, AdaptiveBucket] | null => {
   if (bucket.length < 2) return null;
   const { axis } = bucketAxis(bucket);
-  const sorted = [...bucket].sort((a, b) => a.space[axis] - b.space[axis] || a.order - b.order);
+  const sorted = sortAlong(bucket, axis);
   const totalWeight = sorted.reduce((sum, pixel) => sum + pixel.weight, 0);
   let accumulated = 0;
   let splitAt = 1;
@@ -91,7 +110,7 @@ const bucketRepresentative = (
   if (adaptMode === "FIRST") return [...(bucket[0]?.rgb ?? [0, 0, 0, 255])];
   if (adaptMode === "MID") {
     const { axis } = bucketAxis(bucket);
-    const sorted = [...bucket].sort((a, b) => a.space[axis] - b.space[axis] || a.order - b.order);
+    const sorted = sortAlong(bucket, axis);
     const totalWeight = sorted.reduce((sum, pixel) => sum + pixel.weight, 0);
     let accumulated = 0;
     for (const pixel of sorted) {
@@ -133,7 +152,7 @@ export const buildMedianCutPalette = (
       ? requestedAdaptMode
       : defaults.adaptMode;
   const colorMode = requestedColorMode === "LAB" ? "LAB" : "RGB";
-  const unique = new Map<string, AdaptivePixel>();
+  const unique = new Map<number, AdaptivePixel>();
   let order = 0;
   for (let offset = 0; offset + 3 < buf.length; offset += 4) {
     const alpha = buf[offset + 3] ?? 0;
@@ -144,7 +163,7 @@ export const buildMedianCutPalette = (
       buf[offset + 2] ?? 0,
       255,
     ];
-    const key = `${rgb[0]},${rgb[1]},${rgb[2]}`;
+    const key = (rgb[0] << 16) | (rgb[1] << 8) | rgb[2];
     const existing = unique.get(key);
     if (existing) {
       existing.weight += alpha / 255;
@@ -161,14 +180,16 @@ export const buildMedianCutPalette = (
   if (unique.size === 0) return [];
 
   const buckets: AdaptiveBucket[] = [[...unique.values()]];
+  // Only a split changes a score, so each bucket is measured once.
+  const scoreOf = (bucket: AdaptiveBucket) =>
+    bucketAxis(bucket).range * bucket.reduce((sum, pixel) => sum + pixel.weight, 0);
+  const scores = [scoreOf(buckets[0])];
   while (buckets.length < maxColors) {
     let candidate = -1;
     let candidateScore = -1;
     for (let index = 0; index < buckets.length; index++) {
-      const bucket = buckets[index];
-      if (bucket.length < 2) continue;
-      const weight = bucket.reduce((sum, pixel) => sum + pixel.weight, 0);
-      const score = bucketAxis(bucket).range * weight;
+      if (buckets[index].length < 2) continue;
+      const score = scores[index];
       if (score > candidateScore) {
         candidate = index;
         candidateScore = score;
@@ -178,6 +199,7 @@ export const buildMedianCutPalette = (
     const split = splitBucket(buckets[candidate]);
     if (!split) break;
     buckets.splice(candidate, 1, split[0], split[1]);
+    scores.splice(candidate, 1, scoreOf(split[0]), scoreOf(split[1]));
   }
   return buckets.map((bucket) => bucketRepresentative(bucket, adaptMode, colorMode));
 };
