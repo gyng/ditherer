@@ -15,7 +15,7 @@ import {
   runWorkerCrt,
   runWorkerSpecFilters,
 } from "./contracts/core";
-import { runTemporalBehavior } from "./contracts/temporal";
+import { runEntriesApart, runTemporalBehavior } from "./contracts/temporal";
 import {
   runAnaglyphCpuGlParity,
   runAlphaStatisticsHiddenRgb,
@@ -151,6 +151,7 @@ export const numericalContractSuites = (): ContractSuite[] => [
       contract("Invert", "area-agreement", runAreaAgreement),
       contract("adjustments", "keep-levels", runDefaultPalettesKeepLevels),
       contract("temporal filters", "known-frames", runTemporalBehavior),
+      contract("temporal filters", "entries-apart", runEntriesApart),
       contract("Median Cut", "backend-agreement", runMedianCutBackendAgreement),
       contract("Triangle dither", "seeded-noise", runTriangleDitherSeed),
       contract("Halftone", "backend-liveness", runHalftoneBackends),

@@ -1489,7 +1489,8 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       const exportState = {
         ...stateRef.current,
         time,
-        video,
+        // Some filters settle on a still, and must not do so on the frames of a video.
+        video: video ?? (isOther ? null : openVideo),
       };
 
       if (exportState.convertGrayscale) {

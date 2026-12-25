@@ -20,7 +20,8 @@ import {
   uploadSourceTexture,
   type Program,
 } from "../gl/index";
-import { ensureFloatTex, fft2dAvailable } from "../gl/fft2d";
+import { ensureFloatTex, fft2dAvailable, releaseFloatTex } from "../gl/fft2d";
+import { createEntryState } from "../utils/entryState";
 import { chainSlot, createRestartCheck } from "../utils/simulation";
 
 // Stam-style stable fluids (Stam, SIGGRAPH 1999). Two state textures:
@@ -361,7 +362,15 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
 
 const needsSeed = createRestartCheck();
 // Which texture of each pair holds the newest state, for each place in the chain.
-const _newest = new Map<number, { dens: "A" | "B"; vel: "A" | "B" }>();
+type Newest = { dens: "A" | "B"; vel: "A" | "B" };
+const newestOf = createEntryState<{ now: Newest | null; in: object | null }>(
+  () => ({ now: null, in: null }),
+  (_, slot) => {
+    for (const name of ["densA", "densB", "velA", "velB"]) {
+      releaseFloatTex(`stableFluids:${name}:${slot}`);
+    }
+  },
+);
 
 const stableFluids = (input: any, options: Partial<typeof defaults> = defaults) => {
   const mode = normalizeEnumOption(
@@ -413,7 +422,10 @@ const stableFluids = (input: any, options: Partial<typeof defaults> = defaults) 
         return cloneCanvas(input, true);
       }
 
-      let newest = _newest.get(slot);
+      const kept = newestOf(options);
+      // A texture that was freed meanwhile comes back empty.
+      let newest = kept.in === densA ? kept.now : null;
+      kept.in = densA;
       const readPixels = () => input.getContext("2d")?.getImageData(0, 0, W, H).data ?? null;
       if (needsSeed(options, W, H, readPixels) || !newest) {
         newest = { dens: "A", vel: "A" };
@@ -581,7 +593,7 @@ const stableFluids = (input: any, options: Partial<typeof defaults> = defaults) 
         );
         [dSrc, dDst] = [dDst, dSrc];
       }
-      _newest.set(slot, { dens: dSrc === densA ? "A" : "B", vel: vSrc === velA ? "A" : "B" });
+      kept.now = { dens: dSrc === densA ? "A" : "B", vel: vSrc === velA ? "A" : "B" };
 
       drawPass(
         gl,

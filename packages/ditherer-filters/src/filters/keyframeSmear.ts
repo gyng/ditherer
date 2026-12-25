@@ -1,3 +1,5 @@
+import { createEntryState } from "../utils/entryState";
+import { chainSlot } from "../utils/simulation";
 import { RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { logFilterBackend } from "../utils/index";
@@ -9,6 +11,7 @@ import {
   glUnavailableStub,
   linkProgram,
   readoutToCanvas,
+  releasePooledTexture,
   resizeGLCanvas,
   uploadSourceTexture,
   type Program,
@@ -57,9 +60,21 @@ void main() {
 `;
 
 let _prog: Program | null = null;
-let _intervalCache = 0;
-let _framesSinceCapture = 0;
-let _lastKey: TexEntry | null = null;
+type State = {
+  intervalCache: number;
+  framesSinceCapture: number;
+  lastKey: TexEntry | null;
+};
+const createState = (): State => ({
+  intervalCache: 0,
+  framesSinceCapture: 0,
+  lastKey: null,
+});
+const stateOf = createEntryState(createState, (_, slot) => {
+  releasePooledTexture(`keyframeSmear:keyframe:${slot}`);
+});
+// That of the entry which is drawn now.
+let state = createState();
 
 const getProg = (gl: WebGL2RenderingContext): Program => {
   if (_prog) return _prog;
@@ -68,6 +83,7 @@ const getProg = (gl: WebGL2RenderingContext): Program => {
 };
 
 const keyframeSmear = (input: any, options: KeyframeSmearOptions = defaults) => {
+  state = stateOf(options);
   const keyframeInterval = Math.max(
     2,
     Math.round(Number(options.keyframeInterval ?? defaults.keyframeInterval)),
@@ -88,21 +104,21 @@ const keyframeSmear = (input: any, options: KeyframeSmearOptions = defaults) => 
   const sourceTex = ensureTexture(gl, "keyframeSmear:source", W, H);
   uploadSourceTexture(gl, sourceTex, input);
 
-  const keyTex = ensureTexture(gl, "keyframeSmear:keyframe", W, H);
+  const keyTex = ensureTexture(gl, `keyframeSmear:keyframe:${chainSlot(options)}`, W, H);
   // A new texture is black, and an old one may be from another video.
-  if (_intervalCache !== keyframeInterval || _lastKey !== keyTex || frameIndex === 0) {
-    _intervalCache = keyframeInterval;
-    _lastKey = keyTex;
-    _framesSinceCapture = keyframeInterval; // force capture this frame
+  if (state.intervalCache !== keyframeInterval || state.lastKey !== keyTex || frameIndex === 0) {
+    state.intervalCache = keyframeInterval;
+    state.lastKey = keyTex;
+    state.framesSinceCapture = keyframeInterval; // force capture this frame
   }
-  if (_framesSinceCapture >= keyframeInterval) {
+  if (state.framesSinceCapture >= keyframeInterval) {
     gl.bindTexture(gl.TEXTURE_2D, keyTex.tex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, input as TexImageSource);
-    _framesSinceCapture = 0;
+    state.framesSinceCapture = 0;
   }
 
-  const phase = Math.min(1, _framesSinceCapture / Math.max(1, keyframeInterval));
+  const phase = Math.min(1, state.framesSinceCapture / Math.max(1, keyframeInterval));
   const smearMix = smear * (1 - phase * 0.45);
 
   drawPass(
@@ -123,7 +139,7 @@ const keyframeSmear = (input: any, options: KeyframeSmearOptions = defaults) => 
     vao,
   );
 
-  _framesSinceCapture++;
+  state.framesSinceCapture++;
 
   const rendered = readoutToCanvas(canvas, W, H);
   if (rendered) {

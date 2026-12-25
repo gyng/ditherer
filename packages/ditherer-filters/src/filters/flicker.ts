@@ -1,3 +1,5 @@
+import { createEntryState } from "../utils/entryState";
+import { chainSlot } from "../utils/simulation";
 import { ACTION, ENUM, RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { cloneCanvas, logFilterBackend } from "../utils/index";
@@ -9,6 +11,7 @@ import {
   glUnavailableStub,
   linkProgram,
   readoutToCanvas,
+  releasePooledTexture,
   resizeGLCanvas,
   uploadSourceTexture,
   type Program,
@@ -115,7 +118,17 @@ void main() {
 `;
 
 let _prog: Program | null = null;
-let _lastHeld: TexEntry | null = null;
+type State = {
+  lastHeld: TexEntry | null;
+};
+const createState = (): State => ({
+  lastHeld: null,
+});
+const stateOf = createEntryState(createState, (_, slot) =>
+  releasePooledTexture(`flicker:held:${slot}`),
+);
+// That of the entry which is drawn now.
+let state = createState();
 const getProg = (gl: WebGL2RenderingContext): Program => {
   if (_prog) return _prog;
   _prog = linkProgram(gl, FS, ["u_source", "u_held", "u_amount", "u_flash", "u_mode"] as const);
@@ -125,6 +138,7 @@ const getProg = (gl: WebGL2RenderingContext): Program => {
 const modeId = (m: string) => (m === MODE.STROBE ? 1 : m === MODE.HOLD_FLASH ? 2 : 0);
 
 const flicker = (input: any, options: FlickerOptions = defaults) => {
+  state = stateOf(options);
   const mode = options.mode || defaults.mode;
   const amount = Math.max(0, Math.min(1, Number(options.amount ?? defaults.amount)));
   const flash = Math.max(0, Number(options.flash ?? defaults.flash));
@@ -137,14 +151,14 @@ const flicker = (input: any, options: FlickerOptions = defaults) => {
   if (!ctx) return glUnavailableStub(W, H);
 
   const { gl, canvas } = ctx;
-  const heldTex = ensureTexture(gl, "flicker:held", W, H);
+  const heldTex = ensureTexture(gl, `flicker:held:${chainSlot(options)}`, W, H);
 
   // Phase 0 captures the source as the new "held A" frame and returns
   // input unchanged. Phase 1 returns input unchanged. Phase 2 renders the
   // flicker using held+source.
   // A new texture is black, so it gets the first frame, whatever the phase.
-  if (phase === 0 || _lastHeld !== heldTex) {
-    _lastHeld = heldTex;
+  if (phase === 0 || state.lastHeld !== heldTex) {
+    state.lastHeld = heldTex;
     gl.bindTexture(gl.TEXTURE_2D, heldTex.tex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, input as TexImageSource);

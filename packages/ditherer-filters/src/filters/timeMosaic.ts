@@ -1,3 +1,4 @@
+import { createEntryState } from "../utils/entryState";
 import { RANGE, ENUM } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { cloneCanvas, getBufferIndex } from "../utils/index";
@@ -11,17 +12,35 @@ const PATTERN = {
 const BEHAVIOR = { DELAY_MAP: "DELAY_MAP", STABILIZER: "STABILIZER" };
 
 // Module-level ring buffer of full frames
-let ringBuf: Uint8ClampedArray[] = [];
-let ringHead = 0;
-let ringW = 0;
-let ringH = 0;
-let ringDepth = 0;
-let stabilizerFrame: Uint8ClampedArray | null = null;
-let stabilizerAges: Uint16Array | null = null;
-let stabilizerBlocksX = 0;
-let stabilizerBlocksY = 0;
-let stabilizerTileSize = 0;
-let stabilizerBehavior = "";
+type State = {
+  ringBuf: Uint8ClampedArray[];
+  ringHead: number;
+  ringW: number;
+  ringH: number;
+  ringDepth: number;
+  stabilizerFrame: Uint8ClampedArray | null;
+  stabilizerAges: Uint16Array | null;
+  stabilizerBlocksX: number;
+  stabilizerBlocksY: number;
+  stabilizerTileSize: number;
+  stabilizerBehavior: string;
+};
+const createState = (): State => ({
+  ringBuf: [],
+  ringHead: 0,
+  ringW: 0,
+  ringH: 0,
+  ringDepth: 0,
+  stabilizerFrame: null,
+  stabilizerAges: null,
+  stabilizerBlocksX: 0,
+  stabilizerBlocksY: 0,
+  stabilizerTileSize: 0,
+  stabilizerBehavior: "",
+});
+const stateOf = createEntryState(createState);
+// That of the entry which is drawn now.
+let state = createState();
 
 const resetStabilizerState = (
   width: number,
@@ -29,12 +48,12 @@ const resetStabilizerState = (
   tileSize: number,
   behavior: string,
 ) => {
-  stabilizerFrame = null;
-  stabilizerBlocksX = Math.ceil(width / tileSize);
-  stabilizerBlocksY = Math.ceil(height / tileSize);
-  stabilizerAges = new Uint16Array(stabilizerBlocksX * stabilizerBlocksY);
-  stabilizerTileSize = tileSize;
-  stabilizerBehavior = behavior;
+  state.stabilizerFrame = null;
+  state.stabilizerBlocksX = Math.ceil(width / tileSize);
+  state.stabilizerBlocksY = Math.ceil(height / tileSize);
+  state.stabilizerAges = new Uint16Array(state.stabilizerBlocksX * state.stabilizerBlocksY);
+  state.stabilizerTileSize = tileSize;
+  state.stabilizerBehavior = behavior;
 };
 
 export const optionTypes = {
@@ -128,6 +147,7 @@ type TimeMosaicOptions = FilterOptionValues & {
 };
 
 const timeMosaic = (input: any, options: TimeMosaicOptions = defaults) => {
+  state = stateOf(options);
   const {
     behavior = defaults.behavior,
     tileSize = defaults.tileSize,
@@ -151,23 +171,23 @@ const timeMosaic = (input: any, options: TimeMosaicOptions = defaults) => {
 
   if (behavior === BEHAVIOR.STABILIZER) {
     if (
-      !stabilizerAges ||
-      stabilizerTileSize !== tileSize ||
-      stabilizerBlocksX !== Math.ceil(W / tileSize) ||
-      stabilizerBlocksY !== Math.ceil(H / tileSize) ||
-      stabilizerBehavior !== behavior ||
+      !state.stabilizerAges ||
+      state.stabilizerTileSize !== tileSize ||
+      state.stabilizerBlocksX !== Math.ceil(W / tileSize) ||
+      state.stabilizerBlocksY !== Math.ceil(H / tileSize) ||
+      state.stabilizerBehavior !== behavior ||
       restarted ||
-      ringW !== W ||
-      ringH !== H
+      state.ringW !== W ||
+      state.ringH !== H
     ) {
       resetStabilizerState(W, H, tileSize, behavior);
-      stabilizerFrame = new Uint8ClampedArray(buf);
-      ringW = W;
-      ringH = H;
+      state.stabilizerFrame = new Uint8ClampedArray(buf);
+      state.ringW = W;
+      state.ringH = H;
     }
 
-    const outBuf = stabilizerFrame
-      ? new Uint8ClampedArray(stabilizerFrame)
+    const outBuf = state.stabilizerFrame
+      ? new Uint8ClampedArray(state.stabilizerFrame)
       : new Uint8ClampedArray(buf);
     const blocksX = Math.ceil(W / tileSize);
     const blocksY = Math.ceil(H / tileSize);
@@ -198,9 +218,9 @@ const timeMosaic = (input: any, options: TimeMosaicOptions = defaults) => {
 
         const avgMotion = samples > 0 ? motion / samples : 255;
         const shouldRefresh =
-          !stabilizerFrame ||
+          !state.stabilizerFrame ||
           avgMotion > motionThreshold ||
-          stabilizerAges![blockIndex] >= holdFrames;
+          state.stabilizerAges![blockIndex] >= holdFrames;
 
         if (shouldRefresh) {
           for (let y = startY; y < endY; y++) {
@@ -212,30 +232,30 @@ const timeMosaic = (input: any, options: TimeMosaicOptions = defaults) => {
               outBuf[i + 3] = buf[i + 3];
             }
           }
-          stabilizerAges![blockIndex] = 0;
+          state.stabilizerAges![blockIndex] = 0;
         } else {
-          stabilizerAges![blockIndex] += 1;
+          state.stabilizerAges![blockIndex] += 1;
         }
       }
     }
 
-    stabilizerFrame = new Uint8ClampedArray(outBuf);
+    state.stabilizerFrame = new Uint8ClampedArray(outBuf);
     outputCtx.putImageData(new ImageData(outBuf, W, H), 0, 0);
     return output;
   }
 
-  if (restarted || ringW !== W || ringH !== H || ringDepth !== maxDelay) {
-    ringBuf = [];
-    ringHead = 0;
-    ringW = W;
-    ringH = H;
-    ringDepth = maxDelay;
+  if (restarted || state.ringW !== W || state.ringH !== H || state.ringDepth !== maxDelay) {
+    state.ringBuf = [];
+    state.ringHead = 0;
+    state.ringW = W;
+    state.ringH = H;
+    state.ringDepth = maxDelay;
   }
 
-  ringBuf[ringHead % maxDelay] = new Uint8ClampedArray(buf);
-  ringHead++;
+  state.ringBuf[state.ringHead % maxDelay] = new Uint8ClampedArray(buf);
+  state.ringHead++;
 
-  const filled = Math.min(ringHead, maxDelay);
+  const filled = Math.min(state.ringHead, maxDelay);
   const outBuf = new Uint8ClampedArray(buf.length);
   const blocksX = Math.ceil(W / tileSize);
   const blocksY = Math.ceil(H / tileSize);
@@ -258,7 +278,8 @@ const timeMosaic = (input: any, options: TimeMosaicOptions = defaults) => {
       }
       delay = Math.min(delay, filled - 1);
 
-      const frameData = ringBuf[(((ringHead - 1 - delay) % maxDelay) + maxDelay) % maxDelay];
+      const frameData =
+        state.ringBuf[(((state.ringHead - 1 - delay) % maxDelay) + maxDelay) % maxDelay];
       if (!frameData) continue;
 
       const startX = bx * tileSize,

@@ -28,7 +28,7 @@ package follows semantic versioning.
 - **Despeckle**: use Median filter with a threshold.
 - **FFT Log-Polar**, nearly the same as FFT Magnitude Plot.
 - **Woodcut (Ukiyo-e)**: use Woodcut with other ink and paper colors.
-- **Color Pop**: use Color threshold with some softness.
+- **Color Pop**: use Color threshold with some softness. The app loads saved chains with it that way.
 - **Watercolor bleed**: use Kuwahara and Paper Texture.
 - The named versions of Atkinson, Floyd-Steinberg, N-Candidate and Ordered, which only differed in
   their options. **Atkinson (Mac)** is now **Atkinson**. Chains saved with them still load.
@@ -59,6 +59,8 @@ package follows semantic versioning.
 - **Palette Index Drift** works with the real colors of the picture. **Vignette** follows its shape.
 - **Flip-Dot Display** lights the bright parts; `invert` gives the other side. **Pixel Art Upscale** has
   `pixelSize` and `tolerance`, so that it works on photos.
+- **LCD Display** and **Ultrasound** are brighter unless set, and **Gameboy Camera** no longer reduces its four
+  greens again.
 - **Film Grain**, **Sumi-e**, **Halftone Line**, **Liquify** and **Relief Reflections** show clearly at their
   defaults.
 - Faster: Median, Quantize, Voronoi, K-means, Cellular Automata, Camera Shake, Matrix Rain, Line Art, Motion
@@ -69,6 +71,7 @@ package follows semantic versioning.
 - About forty filters turned transparent parts black.
 - Filters that remember frames showed the picture before after another was opened, went black after a change
   of size, or shared their memory with a second entry of the same filter in the chain.
+- **Stable Fluids** and **Reaction-Diffusion** kept the textures of each place in the chain they had been in.
 - Noise in glitch, camera and screen filters stopped, or went black, after some minutes of video.
 - Several pictures were upside down: Facet's colors, held frames of glitches, Polar transform, the FFT
   Radial Profile, Stable Fluids and three of the worlds.

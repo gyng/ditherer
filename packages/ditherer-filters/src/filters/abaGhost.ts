@@ -1,3 +1,6 @@
+import { createEntryState } from "../utils/entryState";
+import { chainSlot } from "../utils/simulation";
+import { statePair } from "../utils/temporalTextures";
 import { ACTION, RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { logFilterBackend } from "../utils/index";
@@ -9,6 +12,7 @@ import {
   glUnavailableStub,
   linkProgram,
   readoutToCanvas,
+  releasePooledTexture,
   resizeGLCanvas,
   uploadSourceTexture,
   type Program,
@@ -118,7 +122,14 @@ void main() {
 
 let _ghostProg: Program | null = null;
 let _renderProg: Program | null = null;
-let _lastA: TexEntry | null = null;
+
+const keep = createEntryState<{ a: TexEntry | null }>(
+  () => ({ a: null }),
+  (_, slot) => {
+    releasePooledTexture(`abaGhost:A:${slot}`);
+    releasePooledTexture(`abaGhost:B:${slot}`);
+  },
+);
 
 const getGhostProg = (gl: WebGL2RenderingContext): Program => {
   if (_ghostProg) return _ghostProg;
@@ -171,15 +182,19 @@ const abaGhost = (input: any, options: AbaGhostOptions = defaults) => {
   if (!ctx) return glUnavailableStub(W, H);
 
   const { gl, canvas } = ctx;
-  const aTex = ensureTexture(gl, "abaGhost:A", W, H);
-  const bTex = ensureTexture(gl, "abaGhost:B", W, H);
-  const ghostA = ensureTexture(gl, "abaGhost:ghostA", W, H);
-  const ghostB = ensureTexture(gl, "abaGhost:ghostB", W, H);
+  const aTex = ensureTexture(gl, `abaGhost:A:${chainSlot(options)}`, W, H);
+  const bTex = ensureTexture(gl, `abaGhost:B:${chainSlot(options)}`, W, H);
   const phase = computeEffectivePhase(frameIndex, cadenceDrift);
 
   // New textures are black, and old ones may be from another video.
-  const isNew = _lastA !== aTex || frameIndex === 0;
-  _lastA = aTex;
+  const {
+    read: readGhost,
+    write: writeGhost,
+    fresh,
+  } = statePair(gl, "abaGhost:ghost", W, H, options);
+  const kept = keep(options);
+  const isNew = kept.a !== aTex || fresh;
+  kept.a = aTex;
   const capture = (target: TexEntry) => {
     gl.bindTexture(gl.TEXTURE_2D, target.tex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
@@ -196,9 +211,6 @@ const abaGhost = (input: any, options: AbaGhostOptions = defaults) => {
   const sourceTex = ensureTexture(gl, "abaGhost:source", W, H);
   uploadSourceTexture(gl, sourceTex, input);
 
-  // Ping-pong ghost on frame parity.
-  const writeGhost = frameIndex % 2 === 0 ? ghostA : ghostB;
-  const readGhost = frameIndex % 2 === 0 ? ghostB : ghostA;
   const ghostWrite = phase === 2 ? 1 : 0.18;
   // The first ghost is the picture, as bright as the ghost gets after a while.
   const settled = Math.min(

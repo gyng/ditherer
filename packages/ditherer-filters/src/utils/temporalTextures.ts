@@ -1,4 +1,11 @@
-import { ensureFloatTexture, ensureTexture, type TexEntry } from "../gl/index";
+import {
+  ensureFloatTexture,
+  ensureTexture,
+  releasePooledTexture,
+  type TexEntry,
+} from "../gl/index";
+import { createEntryState } from "./entryState";
+import { chainSlot } from "./simulation";
 
 /**
  * Uploads the running average of the input. As floats where the browser has them, so
@@ -30,8 +37,25 @@ export const uploadEma = (
   return { tex: entry.tex, scale: float ? 1 / 255 : 1 };
 };
 
-type Turn = { width: number; height: number; frame: number; front: 0 | 1; config: string };
-const turns = new Map<string, Turn>();
+type Turn = {
+  width: number;
+  height: number;
+  frame: number;
+  front: 0 | 1;
+  config: string;
+  fresh: boolean;
+  pair: [TexEntry, TexEntry] | null;
+};
+const turnsOf = new Map<string, (options: object) => Turn>();
+
+const createTurns = (name: string) =>
+  createEntryState<Turn>(
+    () => ({ width: 0, height: 0, frame: 0, front: 0, config: "", fresh: true, pair: null }),
+    (_, slot) => {
+      releasePooledTexture(`${name}:${slot}:0`);
+      releasePooledTexture(`${name}:${slot}:1`);
+    },
+  );
 
 /**
  * Two textures that hold what a filter remembers from frame to frame: read the last
@@ -47,22 +71,22 @@ export const statePair = (
   options: { _frameIndex?: unknown; _chainIndex?: unknown },
   config = "",
 ): { read: TexEntry; write: TexEntry; fresh: boolean } => {
-  const key = `${name}:${Number(options._chainIndex ?? 0)}`;
-  const frame = Number(options._frameIndex ?? 0);
-  const last = turns.get(key);
-  const fresh =
-    !last ||
-    frame === 0 ||
-    frame < last.frame ||
-    last.width !== width ||
-    last.height !== height ||
-    last.config !== config;
-  // The same frame drawn again starts from the same last state.
-  const front = !last || last.frame === frame ? (last?.front ?? 0) : last.front === 0 ? 1 : 0;
-  turns.set(key, { width, height, frame, front, config });
-  const pair = [
+  let turns = turnsOf.get(name);
+  if (!turns) turnsOf.set(name, (turns = createTurns(name)));
+  const last = turns(options);
+  const key = `${name}:${chainSlot(options)}`;
+  const pair: [TexEntry, TexEntry] = [
     ensureTexture(gl, `${key}:0`, width, height),
     ensureTexture(gl, `${key}:1`, width, height),
   ];
-  return { write: pair[front], read: pair[1 - front], fresh };
+  const frame = Number(options._frameIndex ?? 0);
+  // Textures that were freed meanwhile come back empty.
+  const isKept = last.pair?.[0] === pair[0] && last.pair[1] === pair[1];
+  const isSame = isKept && last.width === width && last.height === height && last.config === config;
+  // The same frame drawn again starts from the same last state, if it had one.
+  const isAgain = isSame && last.frame === frame;
+  const fresh = !isSame || frame === 0 || frame < last.frame || (isAgain && last.fresh);
+  const front = isAgain || !isKept ? last.front : last.front === 0 ? 1 : 0;
+  Object.assign(last, { width, height, frame, front, config, fresh, pair });
+  return { write: pair[front], read: pair[front === 0 ? 1 : 0], fresh };
 };

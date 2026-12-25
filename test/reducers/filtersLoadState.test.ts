@@ -230,6 +230,22 @@ describe("filters reducer — LOAD_STATE v2 (chain format)", () => {
     ]);
   });
 
+  it("loads the removed Color Pop as Color threshold with the same settings", () => {
+    const state = reducer(initialState, {
+      type: "LOAD_STATE",
+      data: { v: 2, chain: [{ n: "Color Pop", o: { targetHue: 200, desaturateOthers: 0.6 } }] },
+    });
+    expect(state.chain).toHaveLength(1);
+    expect(state.chain[0].filter.name).toBe("Color Threshold");
+    expect(state.chain[0].filter.options).toMatchObject({
+      hueCenter: 200,
+      hueRange: 25,
+      saturationMin: 0,
+      softness: 0.25,
+      mute: 0.6,
+    });
+  });
+
   it("migrates Bilateral Blur resolution keys without overriding new state", () => {
     const state = reducer(initialState, {
       type: "LOAD_STATE",

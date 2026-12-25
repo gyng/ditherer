@@ -15,7 +15,8 @@ import {
   uploadSourceTexture,
   type Program,
 } from "../gl/index";
-import { ensureFloatTex, fft2dAvailable } from "../gl/fft2d";
+import { ensureFloatTex, fft2dAvailable, releaseFloatTex } from "../gl/fft2d";
+import { createEntryState } from "../utils/entryState";
 import { chainSlot, createRestartCheck } from "../utils/simulation";
 
 // Gray-Scott reaction-diffusion:
@@ -228,7 +229,14 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
 const mustRestart = createRestartCheck();
 // For each place in the chain: which texture holds the newest state, so each
 // frame picks up where the last ended rather than drifting one step behind.
-const _states = new Map<number, { framesSinceSeed: number; newest: "A" | "B" }>();
+type Grown = { framesSinceSeed: number; newest: "A" | "B" };
+const grownOf = createEntryState<{ now: Grown | null; in: object | null }>(
+  () => ({ now: null, in: null }),
+  (_, slot) => {
+    releaseFloatTex(`reactionDiffusion:A:${slot}`);
+    releaseFloatTex(`reactionDiffusion:B:${slot}`);
+  },
+);
 
 const reactionDiffusion = (input: any, options = defaults) => {
   const { preset, steps, mode, reseed, lo, hi, palette } = options;
@@ -258,7 +266,10 @@ const reactionDiffusion = (input: any, options = defaults) => {
       }
 
       const readPixels = () => input.getContext("2d")?.getImageData(0, 0, W, H).data ?? null;
-      let state = _states.get(slot);
+      const kept = grownOf(options);
+      // A texture that was freed meanwhile comes back empty.
+      let state = kept.in === stateA ? kept.now : null;
+      kept.in = stateA;
       if (
         mustRestart(options, W, H, readPixels) ||
         !state ||
@@ -279,7 +290,7 @@ const reactionDiffusion = (input: any, options = defaults) => {
           vao,
         );
         state = { framesSinceSeed: 0, newest: "A" };
-        _states.set(slot, state);
+        kept.now = state;
       } else {
         state.framesSinceSeed++;
       }

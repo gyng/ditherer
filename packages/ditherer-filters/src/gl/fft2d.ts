@@ -347,6 +347,15 @@ const discardFloatTarget = (
 };
 
 // "rgba16f" is filtered linearly; the 32-bit formats cannot be without an extension.
+/** Frees one texture by its name. */
+export const releaseFloatTex = (name: string) => {
+  const entry = _floatPool[name];
+  const gl = getGLCtx()?.gl;
+  if (!entry || !gl) return;
+  delete _floatPool[name];
+  discardFloatTarget(gl, entry.tex, entry.fbo);
+};
+
 export const ensureFloatTex = (
   gl: WebGL2RenderingContext,
   name: string,

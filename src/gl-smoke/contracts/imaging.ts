@@ -945,8 +945,6 @@ export const runUpgradedAlphaPreservation = (): { ok: true } | { ok: false; reas
     ["Thermal camera", {}],
     ["Newspaper", {}],
     ["Thermal Printer", {}],
-    ["Watercolor Bleed", {}],
-    ["Watercolor Bleed", { iterations: 32, flow: 0.6, paperTexture: 1 }],
     ["Polaroid", {}],
     ["Film Grain", { amount: 1, size: 4 }],
     ["Light Leak", { intensity: 1, spread: 1 }],

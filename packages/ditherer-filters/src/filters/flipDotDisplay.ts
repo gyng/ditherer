@@ -1,20 +1,41 @@
+import { createEntryState } from "../utils/entryState";
 import { BOOL, COLOR, ENUM, RANGE } from "../constants/controlTypes";
 import { cloneCanvas, getBufferIndex } from "../utils/index";
 import { defineFilter } from "./types";
 
-let stateBits: Uint8Array | null = null;
-let flipFromBits: Uint8Array | null = null;
-let flipToBits: Uint8Array | null = null;
-let flipProgress: Float32Array | null = null;
-let stuckMask: Uint8Array | null = null;
-let jitterMap: Float32Array | null = null;
-let cachedCols = 0;
-let cachedRows = 0;
-let cachedW = 0;
-let cachedH = 0;
-let cachedCellSize = 0;
-let cachedStuckDotRate = -1;
-let lastFrameIndex = -1;
+type State = {
+  stateBits: Uint8Array | null;
+  flipFromBits: Uint8Array | null;
+  flipToBits: Uint8Array | null;
+  flipProgress: Float32Array | null;
+  stuckMask: Uint8Array | null;
+  jitterMap: Float32Array | null;
+  cachedCols: number;
+  cachedRows: number;
+  cachedW: number;
+  cachedH: number;
+  cachedCellSize: number;
+  cachedStuckDotRate: number;
+  lastFrameIndex: number;
+};
+const createState = (): State => ({
+  stateBits: null,
+  flipFromBits: null,
+  flipToBits: null,
+  flipProgress: null,
+  stuckMask: null,
+  jitterMap: null,
+  cachedCols: 0,
+  cachedRows: 0,
+  cachedW: 0,
+  cachedH: 0,
+  cachedCellSize: 0,
+  cachedStuckDotRate: -1,
+  lastFrameIndex: -1,
+});
+const stateOf = createEntryState(createState);
+// That of the entry which is drawn now.
+let state = createState();
 
 const BASE_SEED = 0x7f4a7c15;
 const DEFAULT_ON_COLOR: [number, number, number] = [242, 194, 48];
@@ -157,26 +178,27 @@ export const defaults = {
 
 const resetGridState = (cols: number, rows: number, stuckDotRate: number) => {
   const n = cols * rows;
-  stateBits = new Uint8Array(n);
-  flipFromBits = new Uint8Array(n);
-  flipToBits = new Uint8Array(n);
-  flipProgress = new Float32Array(n);
-  stuckMask = new Uint8Array(n);
-  jitterMap = new Float32Array(n);
+  state.stateBits = new Uint8Array(n);
+  state.flipFromBits = new Uint8Array(n);
+  state.flipToBits = new Uint8Array(n);
+  state.flipProgress = new Float32Array(n);
+  state.stuckMask = new Uint8Array(n);
+  state.jitterMap = new Float32Array(n);
 
   for (let i = 0; i < n; i++) {
     const r0 = hash01(BASE_SEED ^ (i * 0x9e3779b1));
     const r1 = hash01(BASE_SEED ^ (i * 0x85ebca6b));
-    stuckMask[i] = r0 < stuckDotRate ? 1 : 0;
-    jitterMap[i] = r1 * 2 - 1;
+    state.stuckMask[i] = r0 < stuckDotRate ? 1 : 0;
+    state.jitterMap[i] = r1 * 2 - 1;
   }
 
-  cachedCols = cols;
-  cachedRows = rows;
-  cachedStuckDotRate = stuckDotRate;
+  state.cachedCols = cols;
+  state.cachedRows = rows;
+  state.cachedStuckDotRate = stuckDotRate;
 };
 
 const flipDotDisplay = (input: any, options = defaults) => {
+  state = stateOf(options);
   const cellSize = Math.max(1, Math.round(options.cellSize ?? defaults.cellSize));
   const threshold = Number(options.threshold ?? defaults.threshold);
   // A still has no next frame to turn the rest of its dots in.
@@ -214,39 +236,39 @@ const flipDotDisplay = (input: any, options = defaults) => {
   const rows = Math.ceil(H / cellSize);
   const cellCount = cols * rows;
 
-  const newAnimationCycle = isStill || (frameIndex === 0 && lastFrameIndex > 0);
+  const newAnimationCycle = isStill || (frameIndex === 0 && state.lastFrameIndex > 0);
   const needsReset =
-    !stateBits ||
-    !stuckMask ||
-    !jitterMap ||
-    cachedW !== W ||
-    cachedH !== H ||
-    cachedCellSize !== cellSize ||
-    cachedCols !== cols ||
-    cachedRows !== rows ||
-    cachedStuckDotRate !== stuckDotRate ||
+    !state.stateBits ||
+    !state.stuckMask ||
+    !state.jitterMap ||
+    state.cachedW !== W ||
+    state.cachedH !== H ||
+    state.cachedCellSize !== cellSize ||
+    state.cachedCols !== cols ||
+    state.cachedRows !== rows ||
+    state.cachedStuckDotRate !== stuckDotRate ||
     newAnimationCycle;
 
   if (needsReset) {
     resetGridState(cols, rows, stuckDotRate);
-    cachedW = W;
-    cachedH = H;
-    cachedCellSize = cellSize;
+    state.cachedW = W;
+    state.cachedH = H;
+    state.cachedCellSize = cellSize;
   }
-  lastFrameIndex = frameIndex;
+  state.lastFrameIndex = frameIndex;
 
   const flipCandidates: Array<{ idx: number; score: number }> = [];
 
   const progressStep = 1 / responseFrames;
   for (let idx = 0; idx < cellCount; idx++) {
-    const p = flipProgress![idx];
+    const p = state.flipProgress![idx];
     if (p <= 0) continue;
     const next = p + progressStep;
     if (next >= 1) {
-      stateBits![idx] = flipToBits![idx];
-      flipProgress![idx] = 0;
+      state.stateBits![idx] = state.flipToBits![idx];
+      state.flipProgress![idx] = 0;
     } else {
-      flipProgress![idx] = next;
+      state.flipProgress![idx] = next;
     }
   }
 
@@ -270,7 +292,8 @@ const flipDotDisplay = (input: any, options = defaults) => {
 
       const mean = count > 0 ? lumSum / count : 0;
       const lum = invert ? 255 - mean : mean;
-      const currentOn = flipProgress![idx] > 0 ? flipToBits![idx] === 1 : stateBits![idx] === 1;
+      const currentOn =
+        state.flipProgress![idx] > 0 ? state.flipToBits![idx] === 1 : state.stateBits![idx] === 1;
       let targetOn = currentOn;
 
       if (currentOn) {
@@ -279,7 +302,7 @@ const flipDotDisplay = (input: any, options = defaults) => {
         targetOn = true;
       }
 
-      const isFlipping = flipProgress![idx] > 0;
+      const isFlipping = state.flipProgress![idx] > 0;
       if (!isFlipping && targetOn !== currentOn) {
         const score =
           flipPriority === "random"
@@ -302,10 +325,10 @@ const flipDotDisplay = (input: any, options = defaults) => {
 
     for (let i = 0; i < maxFlips; i++) {
       const idx = flipCandidates[i].idx;
-      if (stuckMask![idx] === 1) continue;
-      flipFromBits![idx] = stateBits![idx];
-      flipToBits![idx] = stateBits![idx] === 1 ? 0 : 1;
-      flipProgress![idx] = Math.min(0.999, progressStep);
+      if (state.stuckMask![idx] === 1) continue;
+      state.flipFromBits![idx] = state.stateBits![idx];
+      state.flipToBits![idx] = state.stateBits![idx] === 1 ? 0 : 1;
+      state.flipProgress![idx] = Math.min(0.999, progressStep);
     }
   }
 
@@ -325,18 +348,19 @@ const flipDotDisplay = (input: any, options = defaults) => {
       const idx = cx + cy * cols;
       const centerX = cx * cellSize + cellSize * 0.5;
       const centerY = cy * cellSize + cellSize * 0.5;
-      const p = flipProgress![idx];
-      let stateMix = stateBits![idx];
+      const p = state.flipProgress![idx];
+      let stateMix = state.stateBits![idx];
       let transitionDim = 1;
       if (p > 0) {
         const eased = p * p * (3 - 2 * p);
-        stateMix = flipFromBits![idx] + (flipToBits![idx] - flipFromBits![idx]) * eased;
+        stateMix =
+          state.flipFromBits![idx] + (state.flipToBits![idx] - state.flipFromBits![idx]) * eased;
         transitionDim = 1 - 0.35 * (1 - Math.abs(2 * p - 1));
       }
       const baseR = offColor[0] + (onColor[0] - offColor[0]) * stateMix;
       const baseG = offColor[1] + (onColor[1] - offColor[1]) * stateMix;
       const baseB = offColor[2] + (onColor[2] - offColor[2]) * stateMix;
-      const jitterScale = 1 + jitterMap![idx] * jitter * 0.25;
+      const jitterScale = 1 + state.jitterMap![idx] * jitter * 0.25;
 
       for (let oy = -squareRadius; oy <= squareRadius; oy++) {
         const py = Math.round(centerY + oy);

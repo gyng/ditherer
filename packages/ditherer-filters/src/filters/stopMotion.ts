@@ -1,12 +1,25 @@
+import { createEntryState } from "../utils/entryState";
 import { RANGE } from "../constants/controlTypes";
 import { cloneCanvas } from "../utils/index";
 import { defineFilter } from "./types";
 
-let heldFrame: Uint8ClampedArray | null = null;
-let heldW = 0;
-let heldH = 0;
-let lastHoldFrames = 0;
-let holdCounter = 0;
+type State = {
+  heldFrame: Uint8ClampedArray | null;
+  heldW: number;
+  heldH: number;
+  lastHoldFrames: number;
+  holdCounter: number;
+};
+const createState = (): State => ({
+  heldFrame: null,
+  heldW: 0,
+  heldH: 0,
+  lastHoldFrames: 0,
+  holdCounter: 0,
+});
+const stateOf = createEntryState(createState);
+// That of the entry which is drawn now.
+let state = createState();
 
 export const optionTypes = {
   holdFrames: {
@@ -23,6 +36,7 @@ export const defaults = {
 };
 
 const stopMotion = (input: any, options = defaults) => {
+  state = stateOf(options);
   const { holdFrames } = options;
   const frameIndex = Number((options as { _frameIndex?: number })._frameIndex ?? 0);
   const output = cloneCanvas(input, false);
@@ -36,25 +50,25 @@ const stopMotion = (input: any, options = defaults) => {
 
   // Frame 0 is a new video or a still, which must not show what was held before.
   if (
-    !heldFrame ||
+    !state.heldFrame ||
     frameIndex === 0 ||
-    heldW !== W ||
-    heldH !== H ||
-    lastHoldFrames !== holdFrames
+    state.heldW !== W ||
+    state.heldH !== H ||
+    state.lastHoldFrames !== holdFrames
   ) {
-    heldFrame = capture();
-    heldW = W;
-    heldH = H;
-    lastHoldFrames = holdFrames;
-    holdCounter = 0;
-  } else if (holdCounter >= holdFrames - 1) {
-    heldFrame = capture();
-    holdCounter = 0;
+    state.heldFrame = capture();
+    state.heldW = W;
+    state.heldH = H;
+    state.lastHoldFrames = holdFrames;
+    state.holdCounter = 0;
+  } else if (state.holdCounter >= holdFrames - 1) {
+    state.heldFrame = capture();
+    state.holdCounter = 0;
   } else {
-    holdCounter++;
+    state.holdCounter++;
   }
 
-  outputCtx.putImageData(new ImageData(new Uint8ClampedArray(heldFrame), W, H), 0, 0);
+  outputCtx.putImageData(new ImageData(new Uint8ClampedArray(state.heldFrame), W, H), 0, 0);
   return output;
 };
 

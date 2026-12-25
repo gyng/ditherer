@@ -336,6 +336,23 @@ const migrateFilterOptions = (
   options: FilterOptionMap,
   serializedOptions: FilterOptionMap = options,
 ): FilterOptionMap => {
+  if (filterName === "Color Pop") {
+    const {
+      targetHue = 0,
+      hueWidth = 25,
+      desaturateOthers = 1,
+      softness = 0.25,
+    } = serializedOptions;
+    const { palette } = options;
+    return {
+      hueCenter: targetHue,
+      hueRange: hueWidth,
+      saturationMin: 0,
+      softness,
+      mute: desaturateOthers,
+      palette,
+    } as FilterOptionMap;
+  }
   if (filterName !== "Bilateral Blur") return options;
   const migrated = { ...options };
   const hasNewResolution =

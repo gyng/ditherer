@@ -216,3 +216,50 @@ export const runTemporalBehavior = (): Result => {
   });
   return wrong.length === 0 ? { ok: true } : { ok: false, reason: `Not true: ${wrong.join("; ")}` };
 };
+
+const moving = (frame: number, shift: number) => {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 32;
+  const context = canvas.getContext("2d", { willReadFrequently: true })!;
+  context.fillStyle = `rgb(${40 + shift}, ${150 - shift}, ${90 + frame * 12})`;
+  context.fillRect(0, 0, 32, 32);
+  context.fillStyle = "white";
+  context.fillRect((frame * 4 + shift) % 24, 8, 8, 14);
+  return canvas;
+};
+
+/**
+ * The same filter twice in a chain: what one entry remembers must not reach the other.
+ * Also draws a frame twice, which must not count as another frame for those named here.
+ */
+export const runEntriesApart = (): Result => {
+  const wrong: string[] = [];
+  for (const [name, filter] of Object.entries(filterIndex)) {
+    if (!filter.temporal) continue;
+    // Glitch answers later, through an event.
+    const first = filter.func(moving(0, 0), { ...filter.defaults, _frameIndex: 0 });
+    if (!first || typeof first !== "object" || !("getContext" in first)) continue;
+    const run = (withOther: boolean) => {
+      let last: number[] = [];
+      for (let frame = 0; frame < 6; frame += 1) {
+        const options = { _frameIndex: frame, _isAnimating: true, _hasVideoInput: true };
+        last = draw(filter, moving(frame, 0), { ...options, _chainIndex: 0 });
+        if (withOther) draw(filter, moving(frame, 9), { ...options, _chainIndex: 1 });
+      }
+      return last;
+    };
+    const alone = run(false);
+    // Some draw chance anew each time, and cannot be compared.
+    if (run(false).some((value, i) => Math.abs(value - alone[i]) > 1)) continue;
+    if (run(true).some((value, i) => Math.abs(value - alone[i]) > 1)) wrong.push(name);
+  }
+  for (const name of ["Poster Hold", "ABA Ghost", "Ink Drying"]) {
+    const filter = filterIndex[name];
+    if (!filter) return { ok: false, reason: `${name} is missing` };
+    const options = { _frameIndex: 0, _isAnimating: true, _hasVideoInput: true };
+    const once = draw(filter, moving(0, 0), options);
+    const again = draw(filter, moving(0, 0), options);
+    if (again.some((value, i) => Math.abs(value - once[i]) > 1)) wrong.push(`${name} drawn again`);
+  }
+  return wrong.length ? { ok: false, reason: wrong.join(", ") } : { ok: true };
+};

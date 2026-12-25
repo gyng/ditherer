@@ -451,6 +451,16 @@ export const uploadFloatTexture = (
 // Evict texture pool entries whose key starts with `prefix`. Call when a
 // filter is removed from the chain or the chain is cleared. Pass no
 // argument to flush the entire pool.
+/** Frees one texture by its whole name. */
+export const releasePooledTexture = (name: string) => {
+  const ctx = getExistingGLCtx();
+  const entry = _texPool[name];
+  if (!ctx || !entry) return;
+  ctx.gl.deleteTexture(entry.tex);
+  ctx.gl.deleteFramebuffer(entry.fbo);
+  delete _texPool[name];
+};
+
 export const releasePooledTextures = (prefix?: string): number => {
   const ctx = getExistingGLCtx();
   if (!ctx) return 0;

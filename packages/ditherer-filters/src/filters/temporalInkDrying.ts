@@ -1,3 +1,4 @@
+import { statePair } from "../utils/temporalTextures";
 import { ENUM, RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { logFilterBackend } from "../utils/index";
@@ -223,7 +224,6 @@ const temporalInkDrying = (input: any, options: TemporalInkDryingOptions = defau
   const edgeShrink = clamp01(Number(options.edgeShrink ?? styleEdgeShrink));
   const paperBleed = clamp01(Number(options.paperBleed ?? stylePaperBleed));
   const paperWarmth = clamp01(Number(options.paperWarmth ?? stylePaperWarmth));
-  const frameIndex = Number(options._frameIndex ?? 0);
   const W = input.width,
     H = input.height;
 
@@ -239,11 +239,11 @@ const temporalInkDrying = (input: any, options: TemporalInkDryingOptions = defau
   const sourceTex = ensureTexture(gl, "temporalInkDrying:source", W, H);
   uploadSourceTexture(gl, sourceTex, input);
 
-  const stateA = ensureTexture(gl, "temporalInkDrying:stateA", W, H);
-  const stateB = ensureTexture(gl, "temporalInkDrying:stateB", W, H);
-  const writeState = frameIndex % 2 === 0 ? stateA : stateB;
-  const readState = frameIndex % 2 === 0 ? stateB : stateA;
-  const isFirst = frameIndex === 0;
+  const {
+    read: readState,
+    write: writeState,
+    fresh: isFirst,
+  } = statePair(gl, "temporalInkDrying:state", W, H, options);
 
   drawPass(
     gl,
