@@ -32,6 +32,8 @@ package follows semantic versioning.
 - **Watercolor bleed**: use Kuwahara and Paper Texture.
 - The named versions of Atkinson, Floyd-Steinberg, N-Candidate and Ordered, which only differed in
   their options. **Atkinson (Mac)** is now **Atkinson**. Chains saved with them still load.
+- The palettes `TELETEXT_CEEFAX`, `GBA`, `LUNAR`, `TINTYPE`, `BRUTALIST` and `HYPERCARD`, which were almost
+  the same as others.
 - The palette `TIC80`, which had wrong colors: use `SWEETIE_16`.
 - `renderFoliageSimplifierGL` and the version of Foliage Simplifier without WebGL.
 
@@ -47,6 +49,9 @@ package follows semantic versioning.
 
 ### Fixed
 
+- **CGA** had dark yellow instead of its brown, and two of its modes the wrong white. **Atari ST** had the
+  colors of a PC. **Amstrad CPC**, **Master System** and **NES** have all of their colors now, and 21 thin
+  palettes got the shadow or the light they lacked.
 - **Ordered** with a palette of chosen colors hardly showed its pattern, and turned everything darker
   than middle gray into one color. It now mixes the two colors that each pixel lies between. It also
   keeps transparency.

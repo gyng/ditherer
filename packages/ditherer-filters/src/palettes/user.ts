@@ -14,7 +14,7 @@ const cga = {
   CYAN: rgba(0, 170, 170, 255), // 3 cyan
   RED: rgba(170, 0, 0, 255), // 4 red
   MAGENTA: rgba(170, 0, 170, 255), // 5 magenta
-  YELLOW: rgba(170, 170, 0, 255), // 6 yellow
+  BROWN: rgba(170, 85, 0, 255), // 6 brown: the monitor halved its green
   WHITE: rgba(170, 170, 170, 255), // 7 white
   BBLACK: rgba(85, 85, 85, 255), // 8 bright black
   BBLUE: rgba(85, 85, 255, 255), // 9 bright blue
@@ -35,10 +35,20 @@ export const THEMES: Record<string, number[][]> = {
     rgba(255, 255, 255, 255),
   ],
   EGA_MODE4_PALETTE1_LOW: [cga.BLACK, cga.WHITE, cga.MAGENTA, cga.CYAN],
-  EGA_MODE4_PALETTE1_HIGH: [cga.BLACK, cga.WHITE, cga.BMAGENTA, cga.BCYAN],
-  EGA_MODE4_PALETTE2_LOW: [cga.BLACK, cga.GREEN, cga.RED, cga.YELLOW],
+  EGA_MODE4_PALETTE1_HIGH: [
+    rgba(0, 0, 0, 255),
+    rgba(85, 255, 255, 255),
+    rgba(255, 85, 255, 255),
+    rgba(255, 255, 255, 255),
+  ],
+  EGA_MODE4_PALETTE2_LOW: [cga.BLACK, cga.GREEN, cga.RED, cga.BROWN],
   EGA_MODE4_PALETTE2_HIGH: [cga.BLACK, cga.BGREEN, cga.BRED, cga.BYELLOW],
-  EGA_MODE5_PALETTE3_LOW: [cga.BLACK, cga.CYAN, cga.RED, cga.BBLACK],
+  EGA_MODE5_PALETTE3_LOW: [
+    rgba(0, 0, 0, 255),
+    rgba(0, 170, 170, 255),
+    rgba(170, 0, 0, 255),
+    rgba(170, 170, 170, 255),
+  ],
   EGA_MODE5_PALETTE3_HIGH: [cga.BLACK, cga.BCYAN, cga.BRED, cga.BWHITE],
   CGA: [
     cga.BLACK,
@@ -47,7 +57,7 @@ export const THEMES: Record<string, number[][]> = {
     cga.CYAN,
     cga.RED,
     cga.MAGENTA,
-    cga.YELLOW,
+    cga.BROWN,
     cga.WHITE,
     cga.BBLACK,
     cga.BBLUE,
@@ -79,26 +89,26 @@ export const THEMES: Record<string, number[][]> = {
   ],
   // https://en.wikipedia.org/wiki/List_of_software_palettes#Microsoft_Windows_default_20-color_palette
   CGA_MICROSOFT_256: [
-    cga.BLACK,
-    cga.BLUE,
-    cga.GREEN,
-    cga.CYAN,
-    cga.RED,
-    cga.MAGENTA,
-    cga.YELLOW,
-    cga.WHITE,
-    cga.BBLACK,
-    cga.BBLUE,
-    cga.BGREEN,
-    cga.BCYAN,
-    cga.BRED,
-    cga.BMAGENTA,
-    cga.BYELLOW,
-    cga.BWHITE,
-    rgba(188, 219, 192, 255),
-    rgba(157, 201, 238, 255),
+    rgba(0, 0, 0, 255),
+    rgba(128, 0, 0, 255),
+    rgba(0, 128, 0, 255),
+    rgba(128, 128, 0, 255),
+    rgba(0, 0, 128, 255),
+    rgba(128, 0, 128, 255),
+    rgba(0, 128, 128, 255),
+    rgba(192, 192, 192, 255),
+    rgba(128, 128, 128, 255),
+    rgba(255, 0, 0, 255),
+    rgba(0, 255, 0, 255),
+    rgba(255, 255, 0, 255),
+    rgba(0, 0, 255, 255),
+    rgba(255, 0, 255, 255),
+    rgba(0, 255, 255, 255),
+    rgba(255, 255, 255, 255),
+    rgba(192, 220, 192, 255),
+    rgba(166, 202, 240, 255),
     rgba(255, 251, 240, 255),
-    rgba(158, 159, 162, 255),
+    rgba(160, 160, 164, 255),
   ],
   // https://en.wikipedia.org/wiki/File:Commodore64_palette.png
   C64: [
@@ -230,22 +240,33 @@ export const THEMES: Record<string, number[][]> = {
   ],
   // https://en.wikipedia.org/wiki/Amstrad_CPC#Graphics (3-level RGB: 0, 128, 255)
   AMSTRAD_CPC: [
-    rgba(0, 0, 0, 255), // black
-    rgba(0, 0, 128, 255), // blue
-    rgba(0, 0, 255, 255), // bright blue
-    rgba(128, 0, 0, 255), // red
-    rgba(128, 0, 128, 255), // magenta
-    rgba(128, 0, 255, 255), // mauve
-    rgba(255, 0, 0, 255), // bright red
-    rgba(255, 0, 128, 255), // bright magenta
-    rgba(255, 0, 255, 255), // bright mauve
-    rgba(0, 128, 0, 255), // green
-    rgba(0, 128, 128, 255), // cyan
-    rgba(0, 255, 0, 255), // bright green
-    rgba(0, 255, 255, 255), // bright cyan
-    rgba(255, 128, 0, 255), // orange
-    rgba(255, 255, 0, 255), // bright yellow
-    rgba(255, 255, 255, 255), // white
+    rgba(0, 0, 0, 255),
+    rgba(0, 0, 128, 255),
+    rgba(0, 0, 255, 255),
+    rgba(128, 0, 0, 255),
+    rgba(128, 0, 128, 255),
+    rgba(128, 0, 255, 255),
+    rgba(255, 0, 0, 255),
+    rgba(255, 0, 128, 255),
+    rgba(255, 0, 255, 255),
+    rgba(0, 128, 0, 255),
+    rgba(0, 128, 128, 255),
+    rgba(0, 128, 255, 255),
+    rgba(128, 128, 0, 255),
+    rgba(128, 128, 128, 255),
+    rgba(128, 128, 255, 255),
+    rgba(255, 128, 0, 255),
+    rgba(255, 128, 128, 255),
+    rgba(255, 128, 255, 255),
+    rgba(0, 255, 0, 255),
+    rgba(0, 255, 128, 255),
+    rgba(0, 255, 255, 255),
+    rgba(128, 255, 0, 255),
+    rgba(128, 255, 128, 255),
+    rgba(128, 255, 255, 255),
+    rgba(255, 255, 0, 255),
+    rgba(255, 255, 128, 255),
+    rgba(255, 255, 255, 255),
   ],
   // https://en.wikipedia.org/wiki/VIC-20#Graphics
   VIC20: [
@@ -268,41 +289,128 @@ export const THEMES: Record<string, number[][]> = {
   ],
   // https://www.nesdev.org/wiki/PPU_palettes (curated 16 from 2C02 PPU)
   NES: [
-    rgba(0, 0, 0, 255), // black
-    rgba(252, 252, 252, 255), // white
-    rgba(164, 0, 0, 255), // dark red
-    rgba(0, 120, 248, 255), // medium blue
-    rgba(0, 168, 0, 255), // medium green
-    rgba(248, 56, 0, 255), // red-orange
-    rgba(0, 64, 168, 255), // dark blue
-    rgba(248, 184, 0, 255), // gold
-    rgba(104, 68, 0, 255), // brown
-    rgba(248, 120, 88, 255), // salmon
-    rgba(0, 184, 0, 255), // green
-    rgba(60, 188, 252, 255), // sky blue
-    rgba(148, 0, 132, 255), // purple
-    rgba(188, 188, 188, 255), // light gray
-    rgba(104, 104, 104, 255), // dark gray
-    rgba(248, 164, 192, 255), // pink
+    rgba(0, 0, 0, 255),
+    rgba(252, 252, 252, 255),
+    rgba(248, 248, 248, 255),
+    rgba(188, 188, 188, 255),
+    rgba(124, 124, 124, 255),
+    rgba(164, 228, 252, 255),
+    rgba(60, 188, 252, 255),
+    rgba(0, 120, 248, 255),
+    rgba(0, 0, 252, 255),
+    rgba(184, 184, 248, 255),
+    rgba(104, 136, 252, 255),
+    rgba(0, 88, 248, 255),
+    rgba(0, 0, 188, 255),
+    rgba(216, 184, 248, 255),
+    rgba(152, 120, 248, 255),
+    rgba(104, 68, 252, 255),
+    rgba(68, 40, 188, 255),
+    rgba(248, 184, 248, 255),
+    rgba(248, 120, 248, 255),
+    rgba(216, 0, 204, 255),
+    rgba(148, 0, 132, 255),
+    rgba(248, 164, 192, 255),
+    rgba(248, 88, 152, 255),
+    rgba(228, 0, 88, 255),
+    rgba(168, 0, 32, 255),
+    rgba(240, 208, 176, 255),
+    rgba(248, 120, 88, 255),
+    rgba(248, 56, 0, 255),
+    rgba(168, 16, 0, 255),
+    rgba(252, 224, 168, 255),
+    rgba(252, 160, 68, 255),
+    rgba(228, 92, 16, 255),
+    rgba(136, 20, 0, 255),
+    rgba(248, 216, 120, 255),
+    rgba(248, 184, 0, 255),
+    rgba(172, 124, 0, 255),
+    rgba(80, 48, 0, 255),
+    rgba(216, 248, 120, 255),
+    rgba(184, 248, 24, 255),
+    rgba(0, 184, 0, 255),
+    rgba(0, 120, 0, 255),
+    rgba(184, 248, 184, 255),
+    rgba(88, 216, 84, 255),
+    rgba(0, 168, 0, 255),
+    rgba(0, 104, 0, 255),
+    rgba(184, 248, 216, 255),
+    rgba(88, 248, 152, 255),
+    rgba(0, 168, 68, 255),
+    rgba(0, 88, 0, 255),
+    rgba(0, 252, 252, 255),
+    rgba(0, 232, 216, 255),
+    rgba(0, 136, 136, 255),
+    rgba(0, 64, 88, 255),
+    rgba(248, 216, 248, 255),
+    rgba(120, 120, 120, 255),
   ],
   // https://en.wikipedia.org/wiki/Sega_Master_System#Technical_specifications (6-bit RGB)
   SEGA_MASTER_SYSTEM: [
     rgba(0, 0, 0, 255),
-    rgba(85, 0, 0, 255),
-    rgba(170, 0, 0, 255),
-    rgba(255, 0, 0, 255),
-    rgba(0, 85, 0, 255),
-    rgba(0, 170, 0, 255),
     rgba(0, 0, 85, 255),
     rgba(0, 0, 170, 255),
     rgba(0, 0, 255, 255),
+    rgba(85, 0, 0, 255),
+    rgba(85, 0, 85, 255),
+    rgba(85, 0, 170, 255),
+    rgba(85, 0, 255, 255),
+    rgba(170, 0, 0, 255),
+    rgba(170, 0, 85, 255),
+    rgba(170, 0, 170, 255),
+    rgba(170, 0, 255, 255),
+    rgba(255, 0, 0, 255),
+    rgba(255, 0, 85, 255),
+    rgba(255, 0, 170, 255),
+    rgba(255, 0, 255, 255),
+    rgba(0, 85, 0, 255),
+    rgba(0, 85, 85, 255),
+    rgba(0, 85, 170, 255),
+    rgba(0, 85, 255, 255),
+    rgba(85, 85, 0, 255),
     rgba(85, 85, 85, 255),
-    rgba(170, 170, 170, 255),
-    rgba(255, 255, 255, 255),
-    rgba(255, 255, 0, 255),
+    rgba(85, 85, 170, 255),
+    rgba(85, 85, 255, 255),
+    rgba(170, 85, 0, 255),
+    rgba(170, 85, 85, 255),
+    rgba(170, 85, 170, 255),
+    rgba(170, 85, 255, 255),
+    rgba(255, 85, 0, 255),
+    rgba(255, 85, 85, 255),
+    rgba(255, 85, 170, 255),
     rgba(255, 85, 255, 255),
-    rgba(0, 255, 255, 255),
+    rgba(0, 170, 0, 255),
+    rgba(0, 170, 85, 255),
+    rgba(0, 170, 170, 255),
+    rgba(0, 170, 255, 255),
+    rgba(85, 170, 0, 255),
+    rgba(85, 170, 85, 255),
+    rgba(85, 170, 170, 255),
+    rgba(85, 170, 255, 255),
+    rgba(170, 170, 0, 255),
+    rgba(170, 170, 85, 255),
+    rgba(170, 170, 170, 255),
+    rgba(170, 170, 255, 255),
+    rgba(255, 170, 0, 255),
     rgba(255, 170, 85, 255),
+    rgba(255, 170, 170, 255),
+    rgba(255, 170, 255, 255),
+    rgba(0, 255, 0, 255),
+    rgba(0, 255, 85, 255),
+    rgba(0, 255, 170, 255),
+    rgba(0, 255, 255, 255),
+    rgba(85, 255, 0, 255),
+    rgba(85, 255, 85, 255),
+    rgba(85, 255, 170, 255),
+    rgba(85, 255, 255, 255),
+    rgba(170, 255, 0, 255),
+    rgba(170, 255, 85, 255),
+    rgba(170, 255, 170, 255),
+    rgba(170, 255, 255, 255),
+    rgba(255, 255, 0, 255),
+    rgba(255, 255, 85, 255),
+    rgba(255, 255, 170, 255),
+    rgba(255, 255, 255, 255),
   ],
   // https://pico-8.fandom.com/wiki/Palette
   PICO8: [
@@ -375,24 +483,6 @@ export const THEMES: Record<string, number[][]> = {
     rgba(0, 0, 0, 255),
   ],
   // https://en.wikipedia.org/wiki/Game_Boy_Advance (curated representative)
-  GBA: [
-    rgba(0, 0, 0, 255),
-    rgba(255, 255, 255, 255),
-    rgba(248, 56, 0, 255),
-    rgba(0, 112, 248, 255),
-    rgba(0, 176, 0, 255),
-    rgba(248, 200, 0, 255),
-    rgba(120, 56, 184, 255),
-    rgba(248, 120, 88, 255),
-    rgba(0, 200, 200, 255),
-    rgba(184, 184, 184, 255),
-    rgba(104, 104, 104, 255),
-    rgba(160, 82, 45, 255),
-    rgba(248, 168, 184, 255),
-    rgba(0, 80, 0, 255),
-    rgba(80, 48, 0, 255),
-    rgba(200, 216, 240, 255),
-  ],
   // https://en.wikipedia.org/wiki/Super_Nintendo_Entertainment_System (curated representative)
   SNES: [
     rgba(0, 0, 0, 255),
@@ -682,12 +772,14 @@ export const THEMES: Record<string, number[][]> = {
     rgba(245, 240, 225, 255), // paper white
   ],
   POLAROID: [
-    rgba(200, 180, 160, 255), // faded warm
-    rgba(160, 180, 190, 255), // cyan cast shadow
-    rgba(230, 220, 200, 255), // warm cream
-    rgba(180, 140, 120, 255), // desaturated brown
-    rgba(190, 160, 170, 255), // faded mauve
-    rgba(245, 240, 230, 255), // border white
+    rgba(200, 180, 160, 255),
+    rgba(160, 180, 190, 255),
+    rgba(230, 220, 200, 255),
+    rgba(180, 140, 120, 255),
+    rgba(190, 160, 170, 255),
+    rgba(245, 240, 230, 255),
+    rgba(60, 58, 68, 255),
+    rgba(110, 100, 104, 255),
   ],
   // https://en.wikipedia.org/wiki/Daguerreotype
   DAGUERREOTYPE: [
@@ -860,34 +952,36 @@ export const THEMES: Record<string, number[][]> = {
     rgba(255, 230, 0, 255), // yellow
   ],
   PASTEL: [
-    rgba(255, 179, 186, 255), // baby pink
-    rgba(255, 223, 186, 255), // peach
-    rgba(255, 255, 186, 255), // lemon
-    rgba(186, 255, 201, 255), // mint
-    rgba(186, 225, 255, 255), // sky blue
-    rgba(232, 186, 255, 255), // lavender
+    rgba(255, 179, 186, 255),
+    rgba(255, 223, 186, 255),
+    rgba(255, 255, 186, 255),
+    rgba(186, 255, 201, 255),
+    rgba(186, 225, 255, 255),
+    rgba(232, 186, 255, 255),
+    rgba(91, 84, 112, 255),
+    rgba(168, 148, 184, 255),
   ],
 
   // ── More Retro Platforms ──
 
   // https://en.wikipedia.org/wiki/Atari_ST#Graphics
   ATARI_ST: [
-    rgba(0, 0, 0, 255),
     rgba(255, 255, 255, 255),
     rgba(255, 0, 0, 255),
     rgba(0, 255, 0, 255),
-    rgba(0, 0, 255, 255),
     rgba(255, 255, 0, 255),
-    rgba(0, 255, 255, 255),
+    rgba(0, 0, 255, 255),
     rgba(255, 0, 255, 255),
-    rgba(128, 0, 0, 255),
-    rgba(0, 128, 0, 255),
-    rgba(0, 0, 128, 255),
-    rgba(128, 128, 0, 255),
-    rgba(0, 128, 128, 255),
-    rgba(128, 0, 128, 255),
-    rgba(128, 128, 128, 255),
-    rgba(192, 192, 192, 255),
+    rgba(0, 255, 255, 255),
+    rgba(182, 182, 182, 255),
+    rgba(109, 109, 109, 255),
+    rgba(255, 109, 109, 255),
+    rgba(109, 255, 109, 255),
+    rgba(255, 255, 109, 255),
+    rgba(109, 109, 255, 255),
+    rgba(255, 109, 255, 255),
+    rgba(109, 255, 255, 255),
+    rgba(0, 0, 0, 255),
   ],
   // https://en.wikipedia.org/wiki/Virtual_Boy
   VIRTUAL_BOY: [
@@ -989,12 +1083,14 @@ export const THEMES: Record<string, number[][]> = {
   // ── Seasons ──
 
   AUTUMN: [
-    rgba(45, 20, 10, 255), // dark bark
-    rgba(140, 50, 10, 255), // burnt sienna
-    rgba(200, 80, 20, 255), // rust orange
-    rgba(230, 150, 30, 255), // golden
-    rgba(180, 30, 20, 255), // maple red
-    rgba(100, 80, 30, 255), // olive brown
+    rgba(45, 20, 10, 255),
+    rgba(140, 50, 10, 255),
+    rgba(200, 80, 20, 255),
+    rgba(230, 150, 30, 255),
+    rgba(180, 30, 20, 255),
+    rgba(100, 80, 30, 255),
+    rgba(246, 220, 168, 255),
+    rgba(138, 140, 58, 255),
   ],
   WINTER: [
     rgba(20, 30, 50, 255), // midnight
@@ -1005,12 +1101,14 @@ export const THEMES: Record<string, number[][]> = {
     rgba(100, 120, 140, 255), // slate
   ],
   SPRING: [
-    rgba(255, 180, 200, 255), // cherry blossom
-    rgba(180, 230, 140, 255), // new leaf
-    rgba(255, 240, 150, 255), // dandelion
-    rgba(150, 200, 255, 255), // robin egg
-    rgba(220, 160, 255, 255), // lilac
-    rgba(255, 255, 240, 255), // cream
+    rgba(255, 180, 200, 255),
+    rgba(180, 230, 140, 255),
+    rgba(255, 240, 150, 255),
+    rgba(150, 200, 255, 255),
+    rgba(220, 160, 255, 255),
+    rgba(255, 255, 240, 255),
+    rgba(63, 90, 60, 255),
+    rgba(122, 90, 120, 255),
   ],
 
   // ── Decade Aesthetics ──
@@ -1024,28 +1122,32 @@ export const THEMES: Record<string, number[][]> = {
     rgba(240, 220, 180, 255), // cream
   ],
   EIGHTIES: [
-    rgba(255, 0, 128, 255), // hot pink
-    rgba(0, 200, 255, 255), // electric blue
-    rgba(180, 0, 255, 255), // purple
-    rgba(255, 255, 0, 255), // yellow
-    rgba(0, 255, 128, 255), // mint
-    rgba(255, 100, 0, 255), // orange
+    rgba(255, 0, 128, 255),
+    rgba(0, 200, 255, 255),
+    rgba(180, 0, 255, 255),
+    rgba(255, 255, 0, 255),
+    rgba(0, 255, 128, 255),
+    rgba(255, 100, 0, 255),
+    rgba(20, 10, 40, 255),
+    rgba(255, 255, 255, 255),
   ],
   NINETIES: [
-    rgba(0, 150, 150, 255), // teal
-    rgba(150, 0, 100, 255), // plum
-    rgba(200, 200, 0, 255), // chartreuse
-    rgba(255, 100, 0, 255), // tangerine
-    rgba(0, 0, 0, 255), // black
-    rgba(192, 192, 192, 255), // silver
+    rgba(0, 150, 150, 255),
+    rgba(150, 0, 100, 255),
+    rgba(200, 200, 0, 255),
+    rgba(255, 100, 0, 255),
+    rgba(0, 0, 0, 255),
+    rgba(192, 192, 192, 255),
+    rgba(255, 255, 255, 255),
   ],
   Y2K: [
-    rgba(200, 200, 220, 255), // chrome silver
-    rgba(180, 140, 255, 255), // digital lavender
-    rgba(255, 150, 200, 255), // bubblegum
-    rgba(0, 200, 255, 255), // cyber blue
-    rgba(255, 255, 255, 255), // white
-    rgba(100, 100, 120, 255), // gunmetal
+    rgba(200, 200, 220, 255),
+    rgba(180, 140, 255, 255),
+    rgba(255, 150, 200, 255),
+    rgba(0, 200, 255, 255),
+    rgba(255, 255, 255, 255),
+    rgba(100, 100, 120, 255),
+    rgba(30, 30, 50, 255),
   ],
 
   // ── Art & Culture (continued) ──
@@ -1101,14 +1203,16 @@ export const THEMES: Record<string, number[][]> = {
     rgba(240, 235, 230, 255), // warm white
   ],
   AUTOCHROME: [
-    rgba(50, 40, 30, 255), // dark sepia
-    rgba(80, 100, 60, 255), // muted green
-    rgba(160, 100, 60, 255), // amber
-    rgba(100, 70, 100, 255), // faded purple
-    rgba(140, 130, 100, 255), // dust
-    rgba(200, 180, 140, 255), // old paper
-    rgba(80, 80, 110, 255), // slate
-    rgba(180, 140, 100, 255), // warm tan
+    rgba(50, 40, 30, 255),
+    rgba(80, 100, 60, 255),
+    rgba(160, 100, 60, 255),
+    rgba(100, 70, 100, 255),
+    rgba(140, 130, 100, 255),
+    rgba(200, 180, 140, 255),
+    rgba(80, 80, 110, 255),
+    rgba(180, 140, 100, 255),
+    rgba(20, 16, 14, 255),
+    rgba(236, 226, 204, 255),
   ],
   // https://en.wikipedia.org/wiki/Lomography
   LOMOGRAPHY: [
@@ -1121,12 +1225,13 @@ export const THEMES: Record<string, number[][]> = {
     rgba(255, 240, 200, 255), // blown highlight
   ],
   CROSS_PROCESS: [
-    rgba(0, 30, 30, 255), // cyan shadow
-    rgba(60, 180, 120, 255), // green shift
-    rgba(200, 220, 80, 255), // yellow-green
-    rgba(255, 200, 100, 255), // warm highlight
-    rgba(80, 40, 120, 255), // purple shadow
-    rgba(255, 120, 80, 255), // orange bleed
+    rgba(0, 30, 30, 255),
+    rgba(60, 180, 120, 255),
+    rgba(200, 220, 80, 255),
+    rgba(255, 200, 100, 255),
+    rgba(80, 40, 120, 255),
+    rgba(255, 120, 80, 255),
+    rgba(245, 250, 220, 255),
   ],
 
   // ── Material & Texture ──
@@ -1168,12 +1273,13 @@ export const THEMES: Record<string, number[][]> = {
   // ── Music Genre ──
 
   GRUNGE: [
-    rgba(30, 25, 20, 255), // dark sludge
-    rgba(80, 60, 40, 255), // dirty brown
-    rgba(120, 100, 70, 255), // khaki
-    rgba(60, 70, 50, 255), // army green
-    rgba(140, 130, 110, 255), // washed out
-    rgba(180, 170, 150, 255), // faded
+    rgba(30, 25, 20, 255),
+    rgba(80, 60, 40, 255),
+    rgba(120, 100, 70, 255),
+    rgba(60, 70, 50, 255),
+    rgba(140, 130, 110, 255),
+    rgba(180, 170, 150, 255),
+    rgba(220, 214, 196, 255),
   ],
   JAZZ: [
     rgba(10, 5, 20, 255), // smoky black
@@ -1254,11 +1360,13 @@ export const THEMES: Record<string, number[][]> = {
     rgba(160, 30, 20, 255), // warm lacquer red
   ],
   WABI_SABI: [
-    rgba(120, 95, 70, 255), // weathered wood
-    rgba(80, 100, 60, 255), // moss patina
-    rgba(160, 140, 110, 255), // aged clay
-    rgba(180, 180, 175, 255), // fog gray
-    rgba(130, 150, 100, 255), // lichen green
+    rgba(120, 95, 70, 255),
+    rgba(80, 100, 60, 255),
+    rgba(160, 140, 110, 255),
+    rgba(180, 180, 175, 255),
+    rgba(130, 150, 100, 255),
+    rgba(44, 38, 32, 255),
+    rgba(232, 224, 208, 255),
   ],
 
   // ── Weather & Atmosphere ──
@@ -1272,20 +1380,23 @@ export const THEMES: Record<string, number[][]> = {
     rgba(60, 120, 130, 255), // rain teal
   ],
   FOG: [
-    rgba(235, 235, 230, 255), // near-white
-    rgba(200, 200, 198, 255), // light gray
-    rgba(170, 165, 160, 255), // warm gray
-    rgba(150, 155, 165, 255), // cool gray
-    rgba(140, 150, 170, 255), // muted blue
+    rgba(235, 235, 230, 255),
+    rgba(200, 200, 198, 255),
+    rgba(170, 165, 160, 255),
+    rgba(150, 155, 165, 255),
+    rgba(140, 150, 170, 255),
+    rgba(60, 68, 76, 255),
+    rgba(100, 110, 120, 255),
   ],
   AURORA: [
-    rgba(10, 15, 40, 255), // deep navy
-    rgba(0, 200, 80, 255), // electric green
-    rgba(0, 220, 220, 255), // cyan
-    rgba(160, 50, 200, 255), // magenta-violet
-    rgba(120, 255, 120, 255), // pale green
-    rgba(200, 120, 180, 255), // soft pink
-    rgba(20, 25, 35, 255), // dark horizon
+    rgba(10, 15, 40, 255),
+    rgba(0, 200, 80, 255),
+    rgba(0, 220, 220, 255),
+    rgba(160, 50, 200, 255),
+    rgba(120, 255, 120, 255),
+    rgba(200, 120, 180, 255),
+    rgba(20, 25, 35, 255),
+    rgba(230, 255, 240, 255),
   ],
   VOLCANIC: [
     rgba(15, 10, 10, 255), // obsidian
@@ -1321,32 +1432,28 @@ export const THEMES: Record<string, number[][]> = {
     rgba(247, 231, 206, 255), // champagne
   ],
   CANDY: [
-    rgba(220, 20, 40, 255), // cherry red
-    rgba(255, 130, 180, 255), // bubblegum pink
-    rgba(255, 240, 60, 255), // lemon yellow
-    rgba(80, 220, 60, 255), // lime green
-    rgba(140, 50, 180, 255), // grape purple
-    rgba(255, 140, 0, 255), // orange
-    rgba(100, 180, 255, 255), // sky blue
-    rgba(255, 255, 255, 255), // white
+    rgba(220, 20, 40, 255),
+    rgba(255, 130, 180, 255),
+    rgba(255, 240, 60, 255),
+    rgba(80, 220, 60, 255),
+    rgba(140, 50, 180, 255),
+    rgba(255, 140, 0, 255),
+    rgba(100, 180, 255, 255),
+    rgba(255, 255, 255, 255),
+    rgba(60, 20, 50, 255),
   ],
   SPICE: [
-    rgba(220, 180, 30, 255), // turmeric gold
-    rgba(180, 50, 20, 255), // paprika red
-    rgba(140, 80, 40, 255), // cinnamon
-    rgba(60, 120, 50, 255), // cardamom green
-    rgba(230, 190, 60, 255), // saffron
-    rgba(60, 30, 15, 255), // clove brown
+    rgba(220, 180, 30, 255),
+    rgba(180, 50, 20, 255),
+    rgba(140, 80, 40, 255),
+    rgba(60, 120, 50, 255),
+    rgba(230, 190, 60, 255),
+    rgba(60, 30, 15, 255),
+    rgba(246, 234, 208, 255),
   ],
 
   // ── Architecture & Interior ──
 
-  BRUTALIST: [
-    rgba(50, 48, 45, 255), // deep shadow
-    rgba(130, 128, 125, 255), // raw concrete
-    rgba(190, 188, 185, 255), // light concrete
-    rgba(210, 212, 215, 255), // overcast sky
-  ],
   ZEN_GARDEN: [
     rgba(220, 215, 200, 255), // raked gravel
     rgba(80, 110, 60, 255), // moss green
@@ -1373,12 +1480,6 @@ export const THEMES: Record<string, number[][]> = {
 
   // ── Digital & Interface Nostalgia ──
 
-  HYPERCARD: [
-    rgba(0, 0, 0, 255),
-    rgba(85, 85, 85, 255),
-    rgba(170, 170, 170, 255),
-    rgba(255, 255, 255, 255),
-  ],
   // Norton Commander / DOS file manager
   DOS_NAVIGATOR: [
     rgba(0, 0, 170, 255), // DOS blue
@@ -1387,16 +1488,6 @@ export const THEMES: Record<string, number[][]> = {
     rgba(255, 255, 255, 255), // white
   ],
   // https://en.wikipedia.org/wiki/Ceefax (broadcast-shifted)
-  TELETEXT_CEEFAX: [
-    rgba(0, 0, 0, 255),
-    rgba(255, 0, 0, 255),
-    rgba(0, 255, 0, 255),
-    rgba(255, 255, 0, 255),
-    rgba(0, 0, 255, 255),
-    rgba(255, 0, 255, 255),
-    rgba(0, 255, 255, 255),
-    rgba(255, 255, 255, 255),
-  ],
   // https://en.wikipedia.org/wiki/Windows_95
   WIN95: [
     rgba(0, 0, 0, 255), // black
@@ -1443,25 +1534,19 @@ export const THEMES: Record<string, number[][]> = {
     rgba(220, 225, 235, 255), // bleached
   ],
   TIE_DYE: [
-    rgba(220, 30, 30, 255), // red
-    rgba(255, 140, 0, 255), // orange
-    rgba(255, 230, 0, 255), // yellow
-    rgba(0, 180, 60, 255), // green
-    rgba(30, 80, 220, 255), // blue
-    rgba(130, 40, 180, 255), // purple
-    rgba(255, 255, 255, 255), // white base
+    rgba(220, 30, 30, 255),
+    rgba(255, 140, 0, 255),
+    rgba(255, 230, 0, 255),
+    rgba(0, 180, 60, 255),
+    rgba(30, 80, 220, 255),
+    rgba(130, 40, 180, 255),
+    rgba(255, 255, 255, 255),
+    rgba(30, 20, 50, 255),
   ],
 
   // ── Photography (continued) ──
 
   // https://en.wikipedia.org/wiki/Tintype
-  TINTYPE: [
-    rgba(25, 20, 18, 255), // dark varnish
-    rgba(80, 75, 70, 255), // metallic shadow
-    rgba(140, 130, 120, 255), // silver-brown
-    rgba(200, 195, 185, 255), // highlight
-    rgba(60, 55, 45, 255), // edge oxidation
-  ],
   // https://en.wikipedia.org/wiki/Platinum_print
   PLATINUM_PRINT: [
     rgba(20, 18, 15, 255), // warm black
@@ -1482,17 +1567,13 @@ export const THEMES: Record<string, number[][]> = {
     rgba(120, 50, 160, 255), // ionized purple
   ],
   MARS: [
-    rgba(160, 70, 30, 255), // rust red soil
-    rgba(200, 160, 100, 255), // butterscotch sky
-    rgba(60, 45, 35, 255), // dark basalt
-    rgba(210, 190, 160, 255), // pale dust
-    rgba(130, 50, 20, 255), // iron oxide
-  ],
-  LUNAR: [
-    rgba(20, 20, 22, 255), // deep shadow
-    rgba(80, 80, 85, 255), // dark regolith
-    rgba(160, 160, 165, 255), // light regolith
-    rgba(220, 220, 225, 255), // sunlit highland
+    rgba(160, 70, 30, 255),
+    rgba(200, 160, 100, 255),
+    rgba(60, 45, 35, 255),
+    rgba(210, 190, 160, 255),
+    rgba(130, 50, 20, 255),
+    rgba(20, 16, 15, 255),
+    rgba(240, 220, 192, 255),
   ],
 
   // ── Gemstones & Minerals ──
@@ -1508,11 +1589,13 @@ export const THEMES: Record<string, number[][]> = {
     rgba(200, 180, 220, 255), // opal
   ],
   PATINA: [
-    rgba(60, 40, 20, 255), // dark bronze
-    rgba(50, 100, 70, 255), // oxidized green
-    rgba(100, 160, 120, 255), // verdigris
-    rgba(170, 200, 170, 255), // pale green
-    rgba(180, 120, 60, 255), // copper highlight
+    rgba(60, 40, 20, 255),
+    rgba(50, 100, 70, 255),
+    rgba(100, 160, 120, 255),
+    rgba(170, 200, 170, 255),
+    rgba(180, 120, 60, 255),
+    rgba(20, 12, 8, 255),
+    rgba(230, 240, 224, 255),
   ],
 
   // ── Game Aesthetic (continued) ──
@@ -1528,14 +1611,15 @@ export const THEMES: Record<string, number[][]> = {
     rgba(60, 30, 70, 255), // shadow purple
   ],
   ACID_DREAM: [
-    rgba(255, 0, 200, 255), // electric magenta
-    rgba(0, 255, 60, 255), // acid green
-    rgba(255, 120, 0, 255), // hot orange
-    rgba(80, 0, 180, 255), // deep violet
-    rgba(0, 255, 255, 255), // cyan flash
-    rgba(255, 220, 0, 255), // golden
-    rgba(140, 0, 255, 255), // ultraviolet
-    rgba(255, 255, 255, 255), // white
+    rgba(255, 0, 200, 255),
+    rgba(0, 255, 60, 255),
+    rgba(255, 120, 0, 255),
+    rgba(80, 0, 180, 255),
+    rgba(0, 255, 255, 255),
+    rgba(255, 220, 0, 255),
+    rgba(140, 0, 255, 255),
+    rgba(255, 255, 255, 255),
+    rgba(20, 0, 30, 255),
   ],
   PIXEL_NOIR: [
     rgba(10, 10, 15, 255), // near-black
@@ -1549,20 +1633,22 @@ export const THEMES: Record<string, number[][]> = {
   // ── Signage & Transit ──
 
   HIGHWAY_SIGN: [
-    rgba(0, 100, 60, 255), // sign green
-    rgba(255, 255, 255, 255), // reflective white
-    rgba(255, 200, 0, 255), // warning yellow
-    rgba(200, 20, 20, 255), // stop red
-    rgba(0, 50, 130, 255), // interstate blue
+    rgba(0, 100, 60, 255),
+    rgba(255, 255, 255, 255),
+    rgba(255, 200, 0, 255),
+    rgba(200, 20, 20, 255),
+    rgba(0, 50, 130, 255),
+    rgba(0, 0, 0, 255),
   ],
   // OSHA/ISO safety color coding
   SAFETY: [
-    rgba(200, 20, 20, 255), // danger red
-    rgba(255, 200, 0, 255), // caution yellow
-    rgba(0, 140, 60, 255), // safety green
-    rgba(0, 80, 180, 255), // info blue
-    rgba(255, 120, 0, 255), // warning orange
-    rgba(255, 255, 255, 255), // white
+    rgba(200, 20, 20, 255),
+    rgba(255, 200, 0, 255),
+    rgba(0, 140, 60, 255),
+    rgba(0, 80, 180, 255),
+    rgba(255, 120, 0, 255),
+    rgba(255, 255, 255, 255),
+    rgba(0, 0, 0, 255),
   ],
 
   // One for each film, from its darkest shadow to its lightest cloud. Derived from the
@@ -2810,14 +2896,15 @@ export const THEMES: Record<string, number[][]> = {
     rgba(112, 211, 139, 255),
     rgba(203, 255, 216, 255),
   ],
-
-  EMPTY: [],
 };
 
 export const THEME_CATEGORIES: Record<string, Array<{ key: string; desc: string }>> = {
   "CGA / EGA": [
     { key: "CGA", desc: "IBM Color Graphics Adapter — the original 16-color PC palette" },
-    { key: "CGA_MICROSOFT_256", desc: "Microsoft Windows default 20-color system palette" },
+    {
+      key: "CGA_MICROSOFT_256",
+      desc: "The 20 colors that Windows kept for itself on 256-color screens",
+    },
     { key: "CGA_NTSC", desc: "CGA colors as they appeared through NTSC composite video" },
     { key: "CMYK", desc: "Cyan, magenta, yellow, black — print process primaries" },
     { key: "EGA_MODE4_PALETTE1_HIGH", desc: "CGA mode 4 palette 1 high intensity" },
@@ -2828,9 +2915,15 @@ export const THEME_CATEGORIES: Record<string, Array<{ key: string; desc: string 
     { key: "EGA_MODE5_PALETTE3_LOW", desc: "CGA mode 5 palette 3 — cyan, red, gray on black" },
   ],
   "Home Computers": [
-    { key: "AMSTRAD_CPC", desc: "Amstrad CPC — 3-level RGB giving 27 possible colors" },
+    {
+      key: "AMSTRAD_CPC",
+      desc: "Amstrad CPC — all 27 colors, three levels for each of red, green and blue",
+    },
     { key: "APPLE2", desc: "Apple II — 16-color hi-res palette with artifact colors" },
-    { key: "ATARI_ST", desc: "Atari ST — 16-color palette from 512 possible" },
+    {
+      key: "ATARI_ST",
+      desc: "Atari ST — the 16 colors the desktop starts with, from 512 possible",
+    },
     { key: "C64", desc: "Commodore 64 — the best-selling 8-bit home computer" },
     { key: "C64_NTSC", desc: "C64 palette with NTSC color shift" },
     { key: "MAC2", desc: "Macintosh II — first color Mac, 16-color system palette" },
@@ -2846,10 +2939,9 @@ export const THEME_CATEGORIES: Record<string, Array<{ key: string; desc: string 
     { key: "GAMEBOY", desc: "Game Boy DMG — 4 shades of yellow-green LCD" },
     { key: "GAMEBOY_COLOR", desc: "Game Boy Color — boot ROM default palette" },
     { key: "GAMEBOY_POCKET", desc: "Game Boy Pocket — cooler gray-green LCD tones" },
-    { key: "GBA", desc: "Game Boy Advance — curated from 15-bit color" },
     { key: "NEO_GEO_POCKET", desc: "Neo Geo Pocket Color — SNK's handheld 16-color palette" },
-    { key: "NES", desc: "Nintendo Entertainment System — curated 16 from the 2C02 PPU" },
-    { key: "SEGA_MASTER_SYSTEM", desc: "Sega Master System — 6-bit RGB, 64 possible colors" },
+    { key: "NES", desc: "Nintendo Entertainment System — all 55 colors of the 2C02 PPU" },
+    { key: "SEGA_MASTER_SYSTEM", desc: "Sega Master System — all 64 colors of its 6-bit RGB" },
     { key: "SNES", desc: "Super Nintendo — curated from 15-bit color space" },
     { key: "VIRTUAL_BOY", desc: "Virtual Boy — 4 shades of red on black" },
     { key: "WONDERSWAN", desc: "Bandai WonderSwan — 8-shade grayscale LCD" },
@@ -2946,7 +3038,6 @@ export const THEME_CATEGORIES: Record<string, Array<{ key: string; desc: string 
     { key: "POLAROID", desc: "Faded instant film — desaturated warm with cyan shadows" },
     { key: "SEPIA", desc: "Sepia toning — 8-shade warm brown gradient" },
     { key: "TECHNICOLOR", desc: "3-strip Technicolor — oversaturated Hollywood primaries" },
-    { key: "TINTYPE", desc: "Wet plate collodion tintype — cool metallic silver (1860s)" },
   ],
   Anime: [
     {
@@ -2993,6 +3084,12 @@ export const THEME_CATEGORIES: Record<string, Array<{ key: string; desc: string 
     { key: "PHOSPHOR_AMBER", desc: "P3 amber phosphor — warm IBM terminal glow" },
     { key: "PHOSPHOR_GREEN", desc: "P1/P39 green phosphor — classic terminal aesthetic" },
     { key: "PHOSPHOR_WHITE", desc: "P4 blue-white phosphor — paper-white terminal" },
+  ],
+  Instruments: [
+    { key: "NIGHT_VISION", desc: "Image intensifier — glowing greens on black" },
+    { key: "RADAR", desc: "Radar scope — green sweep with yellow and red warnings" },
+    { key: "THERMAL", desc: "Thermal camera — violet cold to white heat" },
+    { key: "XRAY", desc: "X-ray film — cold blue shadows and white bone" },
   ],
   "Nature & Seasons": [
     { key: "AUTUMN", desc: "Fall foliage — burnt sienna, rust, maple red, gold" },
@@ -3042,7 +3139,6 @@ export const THEME_CATEGORIES: Record<string, Array<{ key: string; desc: string 
     { key: "WINE", desc: "Bordeaux to champagne — deep reds through rosé" },
   ],
   "Architecture & Interior": [
-    { key: "BRUTALIST", desc: "Raw concrete minimalism — gray on gray on gray" },
     { key: "MID_CENTURY", desc: "Mid-century modern — teak, mustard, olive, burnt orange" },
     { key: "TERRACOTTA", desc: "Mediterranean clay — warm earth to whitewash" },
     { key: "ZEN_GARDEN", desc: "Raked gravel, moss, wet stone, bamboo, pond" },
@@ -3052,8 +3148,6 @@ export const THEME_CATEGORIES: Record<string, Array<{ key: string; desc: string 
       key: "DOS_NAVIGATOR",
       desc: "Norton Commander — blue background, cyan text, yellow highlight",
     },
-    { key: "HYPERCARD", desc: "Mac HyperCard — 1-bit with dithered grays (1987)" },
-    { key: "TELETEXT_CEEFAX", desc: "UK Ceefax broadcast — pure RGB teletext colors" },
     { key: "WIN95", desc: "Windows 95/98 — desktop teal, title bar blue, button gray" },
     { key: "WORKBENCH", desc: "Amiga Workbench 1.x — blue, white, black, orange" },
   ],
@@ -3063,7 +3157,6 @@ export const THEME_CATEGORIES: Record<string, Array<{ key: string; desc: string 
     { key: "TIE_DYE", desc: "Spiral tie-dye — saturated spectrum on white cotton" },
   ],
   "Space & Astronomy": [
-    { key: "LUNAR", desc: "Moon surface — gray regolith from shadow to sunlit" },
     { key: "MARS", desc: "Red planet — rust soil, butterscotch sky, basalt" },
     { key: "NEBULA", desc: "Hubble-inspired emission nebula — hydrogen, sulfur, oxygen" },
   ],
