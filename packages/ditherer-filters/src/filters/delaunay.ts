@@ -143,24 +143,6 @@ const triangulate = (points: { x: number; y: number }[], W: number, H: number) =
   return { triangles: triangles.filter((t) => t[0] > 2 && t[1] > 2 && t[2] > 2), points: allPts };
 };
 
-const barycentricAt = (
-  x: number,
-  y: number,
-  ax: number,
-  ay: number,
-  bx: number,
-  by: number,
-  cx: number,
-  cy: number,
-): [number, number, number] | null => {
-  const denominator = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
-  if (Math.abs(denominator) < 1e-9) return null;
-  const u = ((by - cy) * (x - cx) + (cx - bx) * (y - cy)) / denominator;
-  const v = ((cy - ay) * (x - cx) + (ax - cx) * (y - cy)) / denominator;
-  const w = 1 - u - v;
-  return u >= -1e-7 && v >= -1e-7 && w >= -1e-7 ? [u, v, w] : null;
-};
-
 const delaunay = (input: any, options = defaults) => {
   const normalized = { ...defaults, ...options };
   const pointCount = Number(normalized.pointCount) || defaults.pointCount;
@@ -262,6 +244,14 @@ const delaunay = (input: any, options = defaults) => {
     const minY = Math.max(0, Math.floor(Math.min(ay, by, cy)));
     const maxY = Math.min(H - 1, Math.ceil(Math.max(ay, by, cy)));
 
+    // Barycentric coordinates, by which a point is inside when all are positive.
+    const denominator = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
+    if (Math.abs(denominator) < 1e-9) continue;
+    const ux = (by - cy) / denominator;
+    const uy = (cx - bx) / denominator;
+    const vx = (cy - ay) / denominator;
+    const vy = (ax - cx) / denominator;
+
     // Alpha-weighted visible mean: hidden RGB must not steer a pane color.
     let sr = 0,
       sg = 0,
@@ -269,7 +259,10 @@ const delaunay = (input: any, options = defaults) => {
       weight = 0;
     for (let y = minY; y <= maxY; y++)
       for (let x = minX; x <= maxX; x++) {
-        if (!barycentricAt(x, y, ax, ay, bx, by, cx, cy)) continue;
+        const u = ux * (x - cx) + uy * (y - cy);
+        const v = vx * (x - cx) + vy * (y - cy);
+        const w = 1 - u - v;
+        if (u < -1e-7 || v < -1e-7 || w < -1e-7) continue;
         const si = getBufferIndex(x, y, W);
         const alphaWeight = (buf[si + 3] ?? 0) / 255;
         if (alphaWeight <= 0) continue;
@@ -287,9 +280,10 @@ const delaunay = (input: any, options = defaults) => {
     // Fill triangle
     for (let y = minY; y <= maxY; y++)
       for (let x = minX; x <= maxX; x++) {
-        const barycentric = barycentricAt(x, y, ax, ay, bx, by, cx, cy);
-        if (!barycentric) continue;
-        const [u, v, w] = barycentric;
+        const u = ux * (x - cx) + uy * (y - cy);
+        const v = vx * (x - cx) + vy * (y - cy);
+        const w = 1 - u - v;
+        if (u < -1e-7 || v < -1e-7 || w < -1e-7) continue;
 
         const di = getBufferIndex(x, y, W);
         assigned[y * W + x] = 1;

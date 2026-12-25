@@ -19,23 +19,21 @@ import {
 // blotchy rather than dithered. Everything is seeded from pixel coordinates only,
 // so a fixed frame is deterministic. Single pass; neighbourhood scans use
 // compile-time-constant loop bounds with a circular-window `continue`.
-const FS = `#version 300 es
+// The die, made before the stamp reads it 81 times for each pixel:
+// R = share of inked pixels in 5x5, G = 1 where paper is.
+const DIE_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;
 uniform sampler2D u_source;
 uniform vec2  u_res;
 uniform float u_threshold;   // 0..255 luma cutoff: inked where luma < threshold
-uniform float u_roughness;   // 0..1 edge break-up / uneven-inking amount
-uniform vec3  u_inkColor;    // 0..255
-uniform vec3  u_paperColor;  // 0..255
 
 const int MORPH_R = 2;        // opening/closing radius (speckle cleanup)
-const int EDGE_R  = 5;        // edge-distance scan radius (px)
 
 float lumaAt(vec2 ij) {
   vec2 c = clamp(ij, vec2(0.0), u_res - 1.0);
-  vec2 uv = vec2((c.x + 0.5) / u_res.x, 1.0 - (c.y + 0.5) / u_res.y);
+  vec2 uv = vec2((c.x + 0.5) / u_res.x, (c.y + 0.5) / u_res.y);
   vec3 rgb = texture(u_source, uv).rgb * 255.0;
   return rgb.r * 0.2126 + rgb.g * 0.7152 + rgb.b * 0.0722;
 }
@@ -53,6 +51,35 @@ float coverageAt(vec2 ij) {
         + inkedAt(ij + vec2(1.0, 0.0)) + inkedAt(ij + vec2(-1.0, 0.0))
         + inkedAt(ij + vec2(0.0, 1.0)) + inkedAt(ij + vec2(0.0, -1.0))) / 5.0;
 }
+
+void main() {
+  vec2 ij = floor(v_uv * u_res);
+
+  // Binary die + morphological opening/closing. The fraction of inked
+  // pixels over a small neighbourhood removes isolated speckle and fills
+  // pinholes; binarising that coverage at 0.5 is a median-style open+close.
+  float cov = 0.0;
+  for (int dy = -MORPH_R; dy <= MORPH_R; dy++) {
+    for (int dx = -MORPH_R; dx <= MORPH_R; dx++) {
+      cov += inkedAt(ij + vec2(float(dx), float(dy)));
+    }
+  }
+  fragColor = vec4(cov / 25.0, coverageAt(ij) < 0.5 ? 1.0 : 0.0, 0.0, 1.0);
+}
+`;
+
+const FS = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 fragColor;
+uniform sampler2D u_source;
+uniform sampler2D u_die;
+uniform vec2  u_res;
+uniform float u_roughness;   // 0..1 edge break-up / uneven-inking amount
+uniform vec3  u_inkColor;    // 0..255
+uniform vec3  u_paperColor;  // 0..255
+
+const int EDGE_R  = 5;        // edge-distance scan radius (px)
 
 // Deterministic value noise, seeded from pixel coords only.
 float hash21(vec2 p) {
@@ -78,18 +105,8 @@ void main() {
   vec2 suv = vec2((jsX + 0.5) / u_res.x, 1.0 - (jsY + 0.5) / u_res.y);
   float srcA = texture(u_source, suv).a;
 
-  // (1)+(2) Binary die + morphological opening/closing. The fraction of inked
-  // pixels over a small neighbourhood removes isolated speckle and fills
-  // pinholes; binarising that coverage at 0.5 is a median-style open+close.
-  float cov = 0.0;
-  float wsum = 0.0;
-  for (int dy = -MORPH_R; dy <= MORPH_R; dy++) {
-    for (int dx = -MORPH_R; dx <= MORPH_R; dx++) {
-      cov += inkedAt(ij + vec2(float(dx), float(dy)));
-      wsum += 1.0;
-    }
-  }
-  cov /= wsum;
+  // (1)+(2) The cleaned die.
+  float cov = texture(u_die, suv).r;
   // Anti-aliased solid mask around the 0.5 iso-level of the cleaned die.
   float solid = smoothstep(0.5 - 0.12, 0.5 + 0.12, cov);
 
@@ -101,7 +118,8 @@ void main() {
     for (int dx = -EDGE_R; dx <= EDGE_R; dx++) {
       float r = length(vec2(float(dx), float(dy)));
       if (r > float(EDGE_R)) continue;                 // circular window
-      if (coverageAt(ij + vec2(float(dx), float(dy))) < 0.5) {
+      ivec2 at = clamp(ivec2(floor(px)) + ivec2(dx, dy), ivec2(0), ivec2(u_res) - 1);
+      if (texelFetch(u_die, at, 0).g > 0.5) {
         best = min(best, r);
       }
     }
@@ -134,15 +152,16 @@ void main() {
 }
 `;
 
-type Cache = { prog: Program };
+type Cache = { die: Program; prog: Program };
 let _cache: Cache | null = null;
 const initCache = (gl: WebGL2RenderingContext): Cache => {
   if (_cache) return _cache;
   _cache = {
+    die: linkProgram(gl, DIE_FS, ["u_source", "u_res", "u_threshold"] as const),
     prog: linkProgram(gl, FS, [
       "u_source",
+      "u_die",
       "u_res",
-      "u_threshold",
       "u_roughness",
       "u_inkColor",
       "u_paperColor",
@@ -170,6 +189,22 @@ export const renderStampGL = (
   resizeGLCanvas(canvas, width, height);
   const sourceTex = ensureTexture(gl, "stamp:source", width, height);
   uploadSourceTexture(gl, sourceTex, source);
+  const die = ensureTexture(gl, "stamp:die", width, height);
+  drawPass(
+    gl,
+    die,
+    width,
+    height,
+    cache.die,
+    () => {
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
+      gl.uniform1i(cache.die.uniforms.u_source, 0);
+      gl.uniform2f(cache.die.uniforms.u_res, width, height);
+      gl.uniform1f(cache.die.uniforms.u_threshold, threshold);
+    },
+    vao,
+  );
   drawPass(
     gl,
     null,
@@ -180,8 +215,10 @@ export const renderStampGL = (
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
       gl.uniform1i(cache.prog.uniforms.u_source, 0);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, die.tex);
+      gl.uniform1i(cache.prog.uniforms.u_die, 1);
       gl.uniform2f(cache.prog.uniforms.u_res, width, height);
-      gl.uniform1f(cache.prog.uniforms.u_threshold, threshold);
       gl.uniform1f(cache.prog.uniforms.u_roughness, roughness);
       gl.uniform3f(cache.prog.uniforms.u_inkColor, inkColor[0], inkColor[1], inkColor[2]);
       gl.uniform3f(cache.prog.uniforms.u_paperColor, paperColor[0], paperColor[1], paperColor[2]);

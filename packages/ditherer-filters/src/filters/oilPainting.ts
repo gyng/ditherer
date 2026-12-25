@@ -70,10 +70,10 @@ void main() {
   vec4 bins[30];
   for (int i = 0; i < 30; i++) bins[i] = vec4(0.0);
 
-  for (int ky = -12; ky <= 12; ky++) {
-    if (ky < -u_radius || ky > u_radius) continue;
-    for (int kx = -12; kx <= 12; kx++) {
-      if (kx < -u_radius || kx > u_radius) continue;
+  for (int ky = -u_radius; ky <= 12; ky++) {
+    if (ky > u_radius) break;
+    for (int kx = -u_radius; kx <= 12; kx++) {
+      if (kx > u_radius) break;
       if (kx * kx + ky * ky > u_radius * u_radius) continue;
       float nx = x + float(kx);
       float ny = y + float(ky);

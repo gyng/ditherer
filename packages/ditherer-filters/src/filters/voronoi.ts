@@ -124,6 +124,10 @@ export const findNearestVoronoiSeed = (
 ): number =>
   seeds.length > 0 ? nearestSeedFromGrid(x, y, seeds, createSeedGrid(seeds, width, height)) : -1;
 
+// The seed of each pixel does not depend on the picture, and finding it is most
+// of the work, so keep it for the next frame of a video.
+let lastAssignment: { key: string; seedOf: Int32Array } | null = null;
+
 const voronoi = (input: any, options: Partial<typeof defaults> = defaults) => {
   const palette = options.palette ?? defaults.palette;
   const output = cloneCanvas(input, false);
@@ -148,12 +152,15 @@ const voronoi = (input: any, options: Partial<typeof defaults> = defaults) => {
 
   // Assign each pixel to nearest seed and accumulate color sums
   const sums = seeds.map(() => ({ r: 0, g: 0, b: 0, a: 0, count: 0 }));
-  const assignment = new Int32Array(W * H);
+  const key = [W, H, cells, seed].join();
+  const isKept = lastAssignment?.key === key;
+  const assignment = isKept ? lastAssignment!.seedOf : new Int32Array(W * H);
+  lastAssignment = { key, seedOf: assignment };
 
   for (let y = 0; y < H; y += 1) {
     for (let x = 0; x < W; x += 1) {
-      const closestSeed = nearestSeedFromGrid(x, y, seeds, grid);
-      assignment[y * W + x] = closestSeed;
+      if (!isKept) assignment[y * W + x] = nearestSeedFromGrid(x, y, seeds, grid);
+      const closestSeed = assignment[y * W + x];
       const i = getBufferIndex(x, y, W);
       const alpha = buf[i + 3] / 255;
       sums[closestSeed].r += buf[i] * alpha;
@@ -176,13 +183,14 @@ const voronoi = (input: any, options: Partial<typeof defaults> = defaults) => {
     );
   });
 
+  const cellColors = avgColors.map((color) => srgbPaletteGetColor(palette, color, palette.options));
+
   // Fill output
   const outBuf = new Uint8ClampedArray(buf.length);
   for (let y = 0; y < H; y += 1) {
     for (let x = 0; x < W; x += 1) {
       const i = getBufferIndex(x, y, W);
-      const s = assignment[y * W + x];
-      const col = srgbPaletteGetColor(palette, avgColors[s], palette.options);
+      const col = cellColors[assignment[y * W + x]];
       fillBufferPixel(outBuf, i, col[0], col[1], col[2], col[3]);
     }
   }
