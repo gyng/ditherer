@@ -1,0 +1,128 @@
+import { createContext, useContext, useRef, useState } from "react";
+import type { CSSProperties, KeyboardEvent, PointerEvent } from "react";
+import { createPortal } from "react-dom";
+import type { FilterDefinition, FilterOptionValues } from "@gyng/ditherer-filters";
+import { useFilter } from "context/useFilter";
+import type { ChainEntry } from "reducers/filters";
+import { visibleOptionEntries } from "@src/ui/controls/helpers";
+import { optionsAt, setKey, videoTimeOf, withKeys, type Keyframes } from "utils/keyframes";
+import s from "./PictureHandles.module.css";
+
+/** The element over the picture that takes the handles. Null while nothing can be moved there. */
+export const HandleLayerContext = createContext<HTMLElement | null>(null);
+
+type Range = { range?: number[]; step?: number; label?: string };
+type Pair = { x: string; y: string; ranges: [Range, Range]; color: string; label: string };
+
+/** From one side of the picture to the other, or a little further. Offsets and sizes are not. */
+const isPlace = (option: Range | undefined): option is Range => {
+  const [from, to] = option?.range ?? [];
+  return from >= -0.5 && from <= 0.1 && to >= 0.9 && to <= 1.5;
+};
+
+/** The settings that together are a place in the picture, such as `lightX` and `lightY`. */
+export const placesOf = (filter: FilterDefinition, options: FilterOptionValues): Pair[] => {
+  const shown = Object.fromEntries(
+    visibleOptionEntries(filter.optionTypes ?? {}, options),
+  ) as Record<string, Range | undefined>;
+  return Object.keys(shown).flatMap((x) => {
+    const y = x === "x" ? "y" : x.endsWith("X") ? `${x.slice(0, -1)}Y` : "";
+    const ranges = [shown[x], shown[y]];
+    if (!isPlace(ranges[0]) || !isPlace(ranges[1])) return [];
+    const name = x === "x" ? "" : x.slice(0, -1);
+    const tint = options[`${name}Color`];
+    const [r, g, b] = Array.isArray(tint) ? (tint as number[]) : [255, 255, 255];
+    const label = name ? `${name[0].toUpperCase()}${name.slice(1)} position` : "Position";
+    return [{ x, y, ranges: [ranges[0], ranges[1]], color: `rgb(${r} ${g} ${b})`, label }];
+  });
+};
+
+const clampTo = ({ range = [0, 1], step = 0.01 }: Range, value: number) => {
+  const [from, to] = range;
+  const stepped = from + Math.round((value - from) / step) * step;
+  return Number(Math.min(to, Math.max(from, stepped)).toFixed(4));
+};
+
+/** Dots over the picture that move what a filter places in it, such as a light. */
+export const PictureHandles = ({ entry }: { entry: ChainEntry }) => {
+  const layer = useContext(HandleLayerContext);
+  const { state, actions } = useFilter();
+  const [held, setHeld] = useState<string | null>(null);
+  const holdRef = useRef({ dx: 0, dy: 0, time: 0 });
+  if (!layer) return null;
+
+  const { filter, keys, id } = entry;
+  const options = optionsAt(entry, videoTimeOf(state)) ?? {};
+  const move = ({ x, y, ranges }: Pair, to: [number, number], time: number) => {
+    let next: Keyframes | null = keys ?? null;
+    for (const [i, name] of [x, y].entries()) {
+      const value = clampTo(ranges[i], to[i]);
+      const own = keys?.[name];
+      if (own) next = withKeys(next ?? undefined, name, setKey(own, time, value));
+      else if (value !== options[name]) actions.setFilterOption(name, value);
+    }
+    if (next !== (keys ?? null)) actions.chainSetKeys(id, next);
+  };
+  const now = () => state.video?.currentTime ?? 0;
+
+  return createPortal(
+    placesOf(filter, options).map((pair) => {
+      const at: [number, number] = [Number(options[pair.x]), Number(options[pair.y])];
+      const placeOf = (event: PointerEvent) => {
+        const box = layer.getBoundingClientRect();
+        return [(event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height];
+      };
+      const drop = () => setHeld(null);
+      // What lies beside the picture is reached from its edge.
+      const shownAt = at.map((value) => Math.min(1, Math.max(0, value)));
+      return (
+        <button
+          key={pair.x}
+          type="button"
+          className={s.handle}
+          data-held={held === pair.x}
+          data-beside={at.some((value) => value < 0 || value > 1)}
+          style={
+            {
+              left: `${shownAt[0] * 100}%`,
+              top: `${shownAt[1] * 100}%`,
+              "--handle": pair.color,
+            } as CSSProperties
+          }
+          aria-label={pair.label}
+          aria-description="Drag it, or use the arrow keys"
+          onPointerDown={(event) => {
+            if (event.button !== 0) return;
+            const [x, y] = placeOf(event);
+            holdRef.current = { dx: shownAt[0] - x, dy: shownAt[1] - y, time: now() };
+            event.currentTarget.setPointerCapture(event.pointerId);
+            setHeld(pair.x);
+          }}
+          onPointerMove={(event) => {
+            if (held !== pair.x) return;
+            const [x, y] = placeOf(event);
+            const { dx, dy, time } = holdRef.current;
+            move(pair, [x + dx, y + dy], time);
+          }}
+          onPointerUp={drop}
+          onPointerCancel={drop}
+          onLostPointerCapture={drop}
+          onKeyDown={(event: KeyboardEvent) => {
+            const by = event.shiftKey ? 0.1 : 0.01;
+            const step = {
+              ArrowLeft: [-by, 0],
+              ArrowRight: [by, 0],
+              ArrowUp: [0, -by],
+              ArrowDown: [0, by],
+            }[event.key];
+            if (!step) return;
+            event.preventDefault();
+            event.stopPropagation();
+            move(pair, [at[0] + step[0], at[1] + step[1]], now());
+          }}
+        />
+      );
+    }),
+    layer,
+  );
+};

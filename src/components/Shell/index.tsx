@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { DragEvent } from "react";
 import { flushSync } from "react-dom";
 import { useChainEditor } from "components/ChainList/useChainEditor";
+import { HandleLayerContext } from "components/ChainColumn/PictureHandles";
 import { ChainColumn } from "components/ChainColumn";
 import LooksBrowser from "components/LooksBrowser";
 import SaveAs from "components/SaveAs";
@@ -109,6 +110,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
   }, [startsCamera, hasPicture, startCamera]);
   const [looksQuery, setLooksQuery] = useState("");
   const [dropping, setDropping] = useState(false);
+  const [handleLayer, setHandleLayer] = useState<HTMLElement | null>(null);
   const { notice } = noticed;
   /** Afresh each time, so that a message that comes again stays as long. */
   const [blockedLink, setBlockedLink] = useState<string | null>(null);
@@ -438,341 +440,354 @@ const Shell = ({ app }: { app: ShellApp }) => {
   const adaptive = useSteadyTree(app.adaptive);
 
   return (
-    <div
-      className={s.shell}
-      // One that docks beside the picture needs the space of the column.
-      data-panel={panel ?? (dialog === "settings" || audio.editing ? "docked" : "none")}
-      onDragStart={(event) => {
-        // One that is stopped, as on the picture, never ends either.
-        if (!event.defaultPrevented) ownDragRef.current = true;
-      }}
-      onDragEnd={() => {
-        ownDragRef.current = false;
-      }}
-      onDragEnter={(event) => takesDrop(event) && setDropping(true)}
-      onDragOver={(event) => {
-        if (!takesDrop(event)) return;
-        event.preventDefault();
-        setDropping(true);
-      }}
-      onDragLeave={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false);
-      }}
-      onDrop={(event) => {
-        if (!takesDrop(event)) return;
-        event.preventDefault();
-        setDropping(false);
-        const pictures = [...event.dataTransfer.files].filter(({ type }) =>
-          (hasProject ? /^(image|video)\// : /^image\//).test(type),
-        );
-        if (pictures.length > 1) {
-          openMany(pictures);
-          return;
-        }
-        const dropped = readDrop(event.dataTransfer);
-        if (!dropped) return;
-        if ("url" in dropped) return openAny(dropped);
-        void droppedHandle(event.dataTransfer, dropped.file).then((handle) => {
-          openAny({ ...dropped, handle });
-          if (handle) files.remember(handle);
-        });
-      }}
-    >
-      <main className={s.stage} data-part="stage" aria-label="Image">
-        <Stage
-          app={app}
-          zoom={zoom}
-          sideBySide={view === "side"}
-          dropping={dropping}
-          onOpen={files.pick}
-          onSpace={handleSpace}
-          onShown={setShown}
-          onContextMenu={(event) => stageMenu.open(event, null)}
-          tools={tools}
-        />
-        {state.inputImage && !canvas.fullscreen ? (
-          <LayerTools tools={tools} onCrop={state.video ? null : cropToSelection} />
-        ) : null}
-        {canvas.fullscreen ? null : <DrawingOffer drawings={media.drawings} />}
-        <StageMenu menu={stageMenu} commands={commands} />
-      </main>
-
-      {panel ? (
-        <aside
-          key={panel}
-          className={s.column}
-          data-part="panel"
-          aria-label={{ layers: "Layers", history: "History", filters: "Filters" }[panel]}
-        >
-          {panel === "history" ? (
-            <HistoryPanel history={app.history} />
-          ) : panel === "layers" ? (
-            <LayersPanel
-              tools={tools}
-              chain={state.chain}
-              picture={editor.inputCanvas}
-              onAddPicture={takePicture}
-              onOpenFilters={() => {
-                // The button that was pressed goes away with the list.
-                flushSync(() => setPanel("filters"));
-                panelsRef.current
-                  ?.querySelector<HTMLElement>('[aria-expanded="true"]')
-                  ?.focus({ preventScroll: true });
-              }}
-            />
-          ) : (
-            <>
-              {areas.length > 0 ? (
-                <div className={s.areaChoice}>
-                  <Field label="Filters of">
-                    <Select
-                      label="Filters of"
-                      value={tools.areaId ?? ""}
-                      onChange={(id) => tools.choose(id || null)}
-                      options={[
-                        { value: "", label: "The picture" },
-                        ...areas.map((layer) => ({
-                          value: layer.id,
-                          label: layerName(layer, tools.layers),
-                        })),
-                      ]}
-                    />
-                  </Field>
-                </div>
-              ) : null}
-              <ChainColumn {...column} />
-            </>
-          )}
-        </aside>
-      ) : null}
-      <PanelMenu rootRef={panelsRef} open={shownPanel} onOpen={openPanel} canMix={editor.canMix} />
-
-      {hasProject && !canvas.fullscreen ? (
-        <div className={s.pictures}>
-          <ProjectStrip
-            drawings={media.drawings}
-            exporting={projectExport}
-            onAdd={() => picturesInputRef.current?.click()}
-            say={setNotice}
-          />
-        </div>
-      ) : null}
-      <input
-        ref={picturesInputRef}
-        className={s.fileInput}
-        type="file"
-        accept="image/*,video/*"
-        multiple
-        aria-label="Pictures for the project"
-        onChange={(event) => {
-          const chosen = [...(event.target.files ?? [])];
-          event.target.value = "";
-          if (chosen.length > 0) addPictures(chosen);
+    <HandleLayerContext value={handleLayer}>
+      <div
+        className={s.shell}
+        // One that docks beside the picture needs the space of the column.
+        data-panel={panel ?? (dialog === "settings" || audio.editing ? "docked" : "none")}
+        onDragStart={(event) => {
+          // One that is stopped, as on the picture, never ends either.
+          if (!event.defaultPrevented) ownDragRef.current = true;
         }}
-      />
-      {state.video ? <Transport video={app.video} media={app.media} /> : null}
-      {frames.animation && !state.video && state.inputImage && !canvas.fullscreen ? (
-        <div className={s.frames}>
-          <FrameStrip frames={frames} tools={tools} picture={state.inputImage} />
-        </div>
-      ) : null}
+        onDragEnd={() => {
+          ownDragRef.current = false;
+        }}
+        onDragEnter={(event) => takesDrop(event) && setDropping(true)}
+        onDragOver={(event) => {
+          if (!takesDrop(event)) return;
+          event.preventDefault();
+          setDropping(true);
+        }}
+        onDragLeave={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false);
+        }}
+        onDrop={(event) => {
+          if (!takesDrop(event)) return;
+          event.preventDefault();
+          setDropping(false);
+          const pictures = [...event.dataTransfer.files].filter(({ type }) =>
+            (hasProject ? /^(image|video)\// : /^image\//).test(type),
+          );
+          if (pictures.length > 1) {
+            openMany(pictures);
+            return;
+          }
+          const dropped = readDrop(event.dataTransfer);
+          if (!dropped) return;
+          if ("url" in dropped) return openAny(dropped);
+          void droppedHandle(event.dataTransfer, dropped.file).then((handle) => {
+            openAny({ ...dropped, handle });
+            if (handle) files.remember(handle);
+          });
+        }}
+      >
+        <main className={s.stage} data-part="stage" aria-label="Image">
+          <Stage
+            app={app}
+            zoom={zoom}
+            sideBySide={view === "side"}
+            dropping={dropping}
+            onOpen={files.pick}
+            onSpace={handleSpace}
+            onShown={setShown}
+            onContextMenu={(event) => stageMenu.open(event, null)}
+            tools={tools}
+            handles={setHandleLayer}
+          />
+          {state.inputImage && !canvas.fullscreen ? (
+            <LayerTools tools={tools} onCrop={state.video ? null : cropToSelection} />
+          ) : null}
+          {canvas.fullscreen ? null : <DrawingOffer drawings={media.drawings} />}
+          <StageMenu menu={stageMenu} commands={commands} />
+        </main>
 
-      <footer className={s.line} data-part="bar" data-crowded={crowded}>
-        <Wordmark />
-        <div className={s.history}>
-          <IconButton
-            icon="undo"
-            label="Undo"
-            tip={withKey("Undo", "undo")}
-            className={s.quiet}
-            disabled={!app.history.canUndo}
-            onClick={app.history.undo}
-          />
-          <IconButton
-            icon="redo"
-            label="Redo"
-            tip={withKey("Redo", "redo")}
-            className={s.quiet}
-            disabled={!app.history.canRedo}
-            onClick={app.history.redo}
-          />
-        </div>
-        <SourceMenu
-          commands={commands}
-          files={files}
-          name={media.filename}
-          buttonRef={fileButtonRef}
+        {panel ? (
+          <aside
+            key={panel}
+            className={s.column}
+            data-part="panel"
+            aria-label={{ layers: "Layers", history: "History", filters: "Filters" }[panel]}
+          >
+            {panel === "history" ? (
+              <HistoryPanel history={app.history} />
+            ) : panel === "layers" ? (
+              <LayersPanel
+                tools={tools}
+                chain={state.chain}
+                picture={editor.inputCanvas}
+                onAddPicture={takePicture}
+                onOpenFilters={() => {
+                  // The button that was pressed goes away with the list.
+                  flushSync(() => setPanel("filters"));
+                  panelsRef.current
+                    ?.querySelector<HTMLElement>('[aria-expanded="true"]')
+                    ?.focus({ preventScroll: true });
+                }}
+              />
+            ) : (
+              <>
+                {areas.length > 0 ? (
+                  <div className={s.areaChoice}>
+                    <Field label="Filters of">
+                      <Select
+                        label="Filters of"
+                        value={tools.areaId ?? ""}
+                        onChange={(id) => tools.choose(id || null)}
+                        options={[
+                          { value: "", label: "The picture" },
+                          ...areas.map((layer) => ({
+                            value: layer.id,
+                            label: layerName(layer, tools.layers),
+                          })),
+                        ]}
+                      />
+                    </Field>
+                  </div>
+                ) : null}
+                <ChainColumn {...column} />
+              </>
+            )}
+          </aside>
+        ) : null}
+        <PanelMenu
+          rootRef={panelsRef}
+          open={shownPanel}
+          onOpen={openPanel}
+          canMix={editor.canMix}
         />
-        {state.inputImage ? (
-          <IconButton
-            icon="picture"
-            label="Show original"
-            className={s.showOriginal}
-            aria-pressed={app.compare.original}
-            onClick={() => app.compare.setOriginal(!app.compare.original)}
-          />
-        ) : null}
-        {state.inputImage && shown?.width ? (
-          <Readout source={state.inputImage} shown={shown} control={steadyZoom} />
-        ) : null}
-        {state.inputImage ? (
-          <QualityButton
-            scales={scales}
-            video={state.video}
-            adaptive={adaptive}
-            editor={column.editor}
-            slow={slow}
-            slowTip={slowStep.tip}
-            className={s.quality}
-          />
+
+        {hasProject && !canvas.fullscreen ? (
+          <div className={s.pictures}>
+            <ProjectStrip
+              drawings={media.drawings}
+              exporting={projectExport}
+              onAdd={() => picturesInputRef.current?.click()}
+              say={setNotice}
+            />
+          </div>
         ) : null}
         <input
-          id="imageLoader"
-          ref={media.fileInputRef}
+          ref={picturesInputRef}
           className={s.fileInput}
           type="file"
-          accept="image/*,video/*,.ditherer,.json"
-          aria-label="Image, video or project file"
+          accept="image/*,video/*"
+          multiple
+          aria-label="Pictures for the project"
           onChange={(event) => {
-            const [file] = event.target.files ?? [];
-            if (file) openAny({ file });
+            const chosen = [...(event.target.files ?? [])];
             event.target.value = "";
+            if (chosen.length > 0) addPictures(chosen);
           }}
         />
-        <span className={s.notice} role="status">
-          {notice ?? (media.loading ? "Loading…" : null)}
-        </span>
-        {media.error ? (
-          <>
-            <span className={s.notice} data-tone="error" role="alert" data-tip={media.error.detail}>
-              {media.error.message}
-            </span>
-            <Button
-              className={s.quiet}
-              onClick={() => {
-                media.dismissError();
-                fileButtonRef.current?.focus();
-              }}
-            >
-              Dismiss
-            </Button>
-          </>
+        {state.video ? <Transport video={app.video} media={app.media} /> : null}
+        {frames.animation && !state.video && state.inputImage && !canvas.fullscreen ? (
+          <div className={s.frames}>
+            <FrameStrip frames={frames} tools={tools} picture={state.inputImage} />
+          </div>
         ) : null}
-        <BarActions {...bar} menuButtonRef={menuButtonRef} />
-      </footer>
 
-      {dialog === "looks" ? (
-        <LooksBrowser
-          onClose={closeDialog}
-          onLoadPreset={editor.loadPreset}
-          onAddFilter={(entry) => editor.add(entry)}
-          savedChains={editor.savedChains}
-          onLoadSaved={editor.loadSavedChain}
-          onDeleteSaved={editor.deleteSavedChain}
-          initialQuery={looksQuery}
-          previewSource={state.inputImage as HTMLCanvasElement | HTMLImageElement | null}
-          previewVideo={state.video}
-        />
-      ) : null}
-      {dialog === "save" ? (
-        <SaveLookDialog editor={editor} onClose={closeDialog} say={setNotice} />
-      ) : null}
-      {dialog === "cycle" ? <CycleDialog editor={editor} onClose={closeDialog} /> : null}
-      {dialog === "new-canvas" ? (
-        <NewCanvasDialog
-          color={tools.color}
-          picture={state.inputImage}
-          onClose={closeDialog}
-          onCreate={({ keepFilters, ...canvasOf }) => {
-            closeDialog();
-            media.newCanvas(canvasOf);
-            if (!keepFilters) editor.clear();
-            tools.take(Math.max(canvasOf.width, canvasOf.height) <= 128 ? "pencil" : "brush");
-          }}
-        />
-      ) : null}
-      {dialog === "batch" ? (
-        <BatchDialog
-          files={batchFiles}
-          hold={app.exporting.hold}
-          onClose={() => {
-            setBatchFiles(NO_FILES);
-            closeDialog();
-          }}
-        />
-      ) : null}
-      {dialog === "separations" ? (
-        <SeparationsDialog
-          image={app.exporting.image}
-          name={media.filename}
-          onClose={closeDialog}
-        />
-      ) : null}
-      {dialog === "resize" && state.inputImage ? (
-        <ResizeDialog
-          picture={state.inputImage}
-          layers={state.layers}
-          color={tools.color}
-          onClose={closeDialog}
-          onReplace={(picture, layers) => {
-            closeDialog();
-            media.replacePicture(picture, layers);
-          }}
-        />
-      ) : null}
-      {dialog === "drawings" ? (
-        <ProjectsDialog
-          drawings={media.drawings}
-          canSave={Boolean(state.inputImage)}
-          onOpenFile={() => {
-            closeDialog();
-            files.pick();
-          }}
-          onClose={closeDialog}
-        />
-      ) : null}
-      {dialog === "shortcuts" ? <ShortcutsDialog onClose={closeDialog} /> : null}
-      {dialog === "import" ? <ImportDialog onClose={closeDialog} /> : null}
-      {dialog === "json" ? (
-        <CopyDialog
-          title="Project JSON"
-          text={actions.exportState(state, { withLayers: true })}
-          onClose={closeDialog}
-        />
-      ) : null}
-      {dialog === "settings" ? (
-        <SettingsDialog
-          app={app}
-          onAbout={() => setDialog("about-agents")}
-          onShortcuts={() => setDialog("shortcuts")}
-          onClose={closeDialog}
-        />
-      ) : null}
-      {dialog === "about-agents" ? (
-        <AgentsDialog status={app.webMCPStatus} onClose={closeDialog} />
-      ) : null}
-      {blockedLink ? (
-        <CopyDialog title="Link" text={blockedLink} onClose={() => setBlockedLink(null)} />
-      ) : null}
-      {app.audio.editing ? <AudioDialog audio={app.audio} editor={editor} /> : null}
-      {app.slideshow.open ? (
-        <SlideshowDialog
-          slideshow={app.slideshow}
-          adaptive={app.adaptive}
-          source={state.inputImage as HTMLCanvasElement | HTMLImageElement | null}
-          video={state.video}
-        />
-      ) : null}
-      {exporting.open ? (
-        <SaveAs
-          outputCanvasRef={app.canvas.outputRef}
-          onClose={exporting.close}
-          marks={app.video.marks}
-          setMarks={app.video.setMarks}
-          renderSeekBar={(disabled) => <SeekBar video={app.video} disabled={disabled} />}
-        />
-      ) : null}
-    </div>
+        <footer className={s.line} data-part="bar" data-crowded={crowded}>
+          <Wordmark />
+          <div className={s.history}>
+            <IconButton
+              icon="undo"
+              label="Undo"
+              tip={withKey("Undo", "undo")}
+              className={s.quiet}
+              disabled={!app.history.canUndo}
+              onClick={app.history.undo}
+            />
+            <IconButton
+              icon="redo"
+              label="Redo"
+              tip={withKey("Redo", "redo")}
+              className={s.quiet}
+              disabled={!app.history.canRedo}
+              onClick={app.history.redo}
+            />
+          </div>
+          <SourceMenu
+            commands={commands}
+            files={files}
+            name={media.filename}
+            buttonRef={fileButtonRef}
+          />
+          {state.inputImage ? (
+            <IconButton
+              icon="picture"
+              label="Show original"
+              className={s.showOriginal}
+              aria-pressed={app.compare.original}
+              onClick={() => app.compare.setOriginal(!app.compare.original)}
+            />
+          ) : null}
+          {state.inputImage && shown?.width ? (
+            <Readout source={state.inputImage} shown={shown} control={steadyZoom} />
+          ) : null}
+          {state.inputImage ? (
+            <QualityButton
+              scales={scales}
+              video={state.video}
+              adaptive={adaptive}
+              editor={column.editor}
+              slow={slow}
+              slowTip={slowStep.tip}
+              className={s.quality}
+            />
+          ) : null}
+          <input
+            id="imageLoader"
+            ref={media.fileInputRef}
+            className={s.fileInput}
+            type="file"
+            accept="image/*,video/*,.ditherer,.json"
+            aria-label="Image, video or project file"
+            onChange={(event) => {
+              const [file] = event.target.files ?? [];
+              if (file) openAny({ file });
+              event.target.value = "";
+            }}
+          />
+          <span className={s.notice} role="status">
+            {notice ?? (media.loading ? "Loading…" : null)}
+          </span>
+          {media.error ? (
+            <>
+              <span
+                className={s.notice}
+                data-tone="error"
+                role="alert"
+                data-tip={media.error.detail}
+              >
+                {media.error.message}
+              </span>
+              <Button
+                className={s.quiet}
+                onClick={() => {
+                  media.dismissError();
+                  fileButtonRef.current?.focus();
+                }}
+              >
+                Dismiss
+              </Button>
+            </>
+          ) : null}
+          <BarActions {...bar} menuButtonRef={menuButtonRef} />
+        </footer>
+
+        {dialog === "looks" ? (
+          <LooksBrowser
+            onClose={closeDialog}
+            onLoadPreset={editor.loadPreset}
+            onAddFilter={(entry) => editor.add(entry)}
+            savedChains={editor.savedChains}
+            onLoadSaved={editor.loadSavedChain}
+            onDeleteSaved={editor.deleteSavedChain}
+            initialQuery={looksQuery}
+            previewSource={state.inputImage as HTMLCanvasElement | HTMLImageElement | null}
+            previewVideo={state.video}
+          />
+        ) : null}
+        {dialog === "save" ? (
+          <SaveLookDialog editor={editor} onClose={closeDialog} say={setNotice} />
+        ) : null}
+        {dialog === "cycle" ? <CycleDialog editor={editor} onClose={closeDialog} /> : null}
+        {dialog === "new-canvas" ? (
+          <NewCanvasDialog
+            color={tools.color}
+            picture={state.inputImage}
+            onClose={closeDialog}
+            onCreate={({ keepFilters, ...canvasOf }) => {
+              closeDialog();
+              media.newCanvas(canvasOf);
+              if (!keepFilters) editor.clear();
+              tools.take(Math.max(canvasOf.width, canvasOf.height) <= 128 ? "pencil" : "brush");
+            }}
+          />
+        ) : null}
+        {dialog === "batch" ? (
+          <BatchDialog
+            files={batchFiles}
+            hold={app.exporting.hold}
+            onClose={() => {
+              setBatchFiles(NO_FILES);
+              closeDialog();
+            }}
+          />
+        ) : null}
+        {dialog === "separations" ? (
+          <SeparationsDialog
+            image={app.exporting.image}
+            name={media.filename}
+            onClose={closeDialog}
+          />
+        ) : null}
+        {dialog === "resize" && state.inputImage ? (
+          <ResizeDialog
+            picture={state.inputImage}
+            layers={state.layers}
+            color={tools.color}
+            onClose={closeDialog}
+            onReplace={(picture, layers) => {
+              closeDialog();
+              media.replacePicture(picture, layers);
+            }}
+          />
+        ) : null}
+        {dialog === "drawings" ? (
+          <ProjectsDialog
+            drawings={media.drawings}
+            canSave={Boolean(state.inputImage)}
+            onOpenFile={() => {
+              closeDialog();
+              files.pick();
+            }}
+            onClose={closeDialog}
+          />
+        ) : null}
+        {dialog === "shortcuts" ? <ShortcutsDialog onClose={closeDialog} /> : null}
+        {dialog === "import" ? <ImportDialog onClose={closeDialog} /> : null}
+        {dialog === "json" ? (
+          <CopyDialog
+            title="Project JSON"
+            text={actions.exportState(state, { withLayers: true })}
+            onClose={closeDialog}
+          />
+        ) : null}
+        {dialog === "settings" ? (
+          <SettingsDialog
+            app={app}
+            onAbout={() => setDialog("about-agents")}
+            onShortcuts={() => setDialog("shortcuts")}
+            onClose={closeDialog}
+          />
+        ) : null}
+        {dialog === "about-agents" ? (
+          <AgentsDialog status={app.webMCPStatus} onClose={closeDialog} />
+        ) : null}
+        {blockedLink ? (
+          <CopyDialog title="Link" text={blockedLink} onClose={() => setBlockedLink(null)} />
+        ) : null}
+        {app.audio.editing ? <AudioDialog audio={app.audio} editor={editor} /> : null}
+        {app.slideshow.open ? (
+          <SlideshowDialog
+            slideshow={app.slideshow}
+            adaptive={app.adaptive}
+            source={state.inputImage as HTMLCanvasElement | HTMLImageElement | null}
+            video={state.video}
+          />
+        ) : null}
+        {exporting.open ? (
+          <SaveAs
+            outputCanvasRef={app.canvas.outputRef}
+            onClose={exporting.close}
+            marks={app.video.marks}
+            setMarks={app.video.setMarks}
+            renderSeekBar={(disabled) => <SeekBar video={app.video} disabled={disabled} />}
+          />
+        ) : null}
+      </div>
+    </HandleLayerContext>
   );
 };
 

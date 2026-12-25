@@ -63,6 +63,8 @@ into controls, including palettes, colours, curves and threshold previews.
   are opened in `src/utils/audioSources.ts`
 - `ChainColumn/EntrySettings` — a filter's settings, with its strength, mask (`MixControls`) and
   keyframes (`src/utils/keyframes.ts`, `src/ui/controls/RangeField`, `Shell/SeekKeys`)
+- `ChainColumn/PictureHandles` — dots over the picture that drag what a filter places in it. A filter gets one for
+  each pair of settings such as `lightX` and `lightY` (or `x` and `y`) that go from 0 to 1, colored by `lightColor`
 - `Shell/useZoom`, `Shell/useZoomGestures` — zoom and pan of the picture on the stage
 - `Shell/QualityButton` — scale, frame rates and the resolution each filter works at,
   which `App/useAdaptiveQuality.ts` chooses while it is on Auto. Anything that saves the picture must first await

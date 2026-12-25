@@ -1,0 +1,57 @@
+.handle {
+  position: absolute;
+  z-index: 2;
+  width: 44px;
+  height: 44px;
+  margin: -22px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: grab;
+  touch-action: none;
+  pointer-events: auto;
+  opacity: 0;
+  transition: opacity var(--ui-quick) var(--ui-ease);
+}
+.handle::before {
+  content: "";
+  position: absolute;
+  inset: 13px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: var(--handle);
+  box-shadow:
+    0 0 0 1px #000,
+    0 1px 6px rgb(0 0 0 / 50%);
+  transition: scale var(--ui-quick) var(--ui-spring);
+}
+.handle:hover::before {
+  scale: 1.2;
+}
+.handle[data-held="true"] {
+  cursor: grabbing;
+}
+.handle[data-held="true"]::before {
+  scale: 1.45;
+}
+.handle[data-beside="true"]::before {
+  border-style: dashed;
+}
+.handle:focus-visible {
+  outline: none;
+}
+.handle:focus-visible::before {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
+/* Out of the way of the picture until someone may want one. */
+[data-part="stage"]:hover .handle,
+.handle:focus-visible,
+.handle[data-held="true"] {
+  opacity: 1;
+}
+@media (hover: none) {
+  .handle {
+    opacity: 1;
+  }
+}

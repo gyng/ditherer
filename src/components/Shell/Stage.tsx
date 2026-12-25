@@ -34,6 +34,8 @@ type StageProps = {
   onShown: (shown: Shown) => void;
   onContextMenu: (event: MouseEvent) => void;
   tools: LayerTools;
+  /** Gets the element for what filters place in the picture. */
+  handles: (element: HTMLElement | null) => void;
 };
 
 const GAP = 24;
@@ -59,6 +61,7 @@ export const Stage = ({
   onShown,
   onContextMenu,
   tools,
+  handles,
 }: StageProps) => {
   const { state, actions } = useFilter();
   const { layers, frame } = state;
@@ -355,6 +358,9 @@ export const Stage = ({
                 : null;
             }}
           />
+        ) : null}
+        {state.inputImage && !original && !tools.open && !canvas.fullscreen ? (
+          <div ref={handles} className={s.handles} />
         ) : null}
         {mark ? (
           <span

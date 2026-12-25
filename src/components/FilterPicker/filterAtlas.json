@@ -1,5 +1,5 @@
 {
-  "version": "743a10e2",
+  "version": "afa09636",
   "columns": 20,
   "rows": 19,
   "filters": [
@@ -12,6 +12,7 @@
     "Jarvis",
     "N-Candidate",
     "Ordered",
+    "Stable Dither",
     "Posterize dither",
     "Median Cut",
     "Octree Quantize",
@@ -269,6 +270,9 @@
     "Reaction-Diffusion",
     "Stable Fluids",
     "Caustics",
+    "Relight",
+    "Depth Map",
+    "Normal Map",
     "Heightfield Raymarch",
     "Silhouette Extrusion",
     "Voxel Landscape",
