@@ -6,8 +6,9 @@ import type { ShellApp } from "./types";
 import { version } from "../../../package.json";
 import s from "./SettingsDialog.module.css";
 
+export const REPOSITORY_URL = "https://github.com/gyng/ditherer/";
 /** There is no changelog file, so the history of changes stands in for it. */
-const CHANGES_URL = "https://github.com/gyng/ditherer/commits/master/";
+const CHANGES_URL = `${REPOSITORY_URL}commits/master/`;
 
 const groups = [...new Set(THEMES.map((theme) => theme.group))];
 
@@ -93,8 +94,13 @@ export const SettingsDialog = ({
           </Button>
         </Field>
         <Field label="Version">
-          <a href={CHANGES_URL} target="_blank" rel="noopener noreferrer" className={s.version}>
+          <a href={CHANGES_URL} target="_blank" rel="noopener noreferrer" className={s.link}>
             {version}, see what changed
+          </a>
+        </Field>
+        <Field label="Source code">
+          <a href={REPOSITORY_URL} target="_blank" rel="noopener noreferrer" className={s.link}>
+            GitHub
           </a>
         </Field>
       </div>

@@ -105,6 +105,7 @@ test.describe("menu", () => {
       "Slideshow",
       "Share",
       "Settings",
+      "GitHub",
     ]);
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");

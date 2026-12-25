@@ -1,7 +1,7 @@
 import { ZOOM_STEP } from "./Readout";
 import type { ZoomControl } from "./useZoom";
 import { useMemo, useRef, useState } from "react";
-import { webMCPLabel } from "./SettingsDialog";
+import { REPOSITORY_URL, webMCPLabel } from "./SettingsDialog";
 import { useFilter } from "context/useFilter";
 import { filterList, glAvailable, SCALING_ALGORITHM_OPTIONS } from "@gyng/ditherer-filters";
 import { adaptiveChoice } from "components/App/useAdaptiveQuality";
@@ -25,6 +25,7 @@ export type CommandGroup =
   | "Slideshow"
   | "Share"
   | "Settings"
+  | "GitHub"
   | "Edit"
   | "Filter";
 
@@ -38,6 +39,7 @@ export const MENU_GROUPS: CommandGroup[] = [
   "Slideshow",
   "Share",
   "Settings",
+  "GitHub",
 ];
 
 export type Choice = { value: string; label: string };
@@ -815,10 +817,10 @@ export const useCommands = (shell: Shell): Command[] => {
     },
     {
       id: "github",
-      group: "Settings",
+      group: "GitHub",
       label: "GitHub",
-      keywords: "source code",
-      run: () => window.open("https://github.com/gyng/ditherer/", "_blank", "noopener"),
+      keywords: "source code repository repo bugs issues",
+      run: () => window.open(REPOSITORY_URL, "_blank", "noopener"),
     },
 
     {
