@@ -14,6 +14,7 @@ import {
 import { nearest } from "../palettes/index";
 import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
 import { logFilterBackend } from "../utils/index";
+import { chainSlot } from "../utils/simulation";
 
 const FS = `#version 300 es
 precision highp float;
@@ -22,7 +23,8 @@ out vec4 fragColor;
 uniform sampler2D u_source;
 uniform sampler2D u_history;
 uniform vec2 u_res;
-uniform float u_frame;
+uniform float u_seed;
+uniform float u_count;      // samples in the history, with this one
 uniform int u_hasHistory;
 uniform float u_aperture;
 uniform float u_focus;
@@ -30,7 +32,6 @@ uniform float u_lightSize;
 uniform float u_bounces;
 uniform float u_roughness;
 uniform float u_exposure;
-uniform float u_maxFrames;
 uniform vec3 u_roomColor;
 
 struct Hit { float t; vec3 p; vec3 n; vec2 uv; int material; };
@@ -85,13 +86,13 @@ Hit traceScene(vec3 ro, vec3 rd) {
 }
 
 vec3 materialAt(Hit hit) {
-  if (hit.material == 1) return texture(u_source, vec2(hit.uv.x, 1.0 - hit.uv.y)).rgb;
+  if (hit.material == 1) return texture(u_source, hit.uv).rgb;
   float checker = mod(floor(hit.p.x * 4.0) + floor(hit.p.z * 4.0), 2.0);
   return (u_roomColor / 255.0) * mix(0.78, 1.05, checker * step(abs(hit.n.y), 0.9));
 }
 
 void main() {
-  vec2 seed = floor(v_uv * u_res) + vec2(u_frame * 17.0, u_frame * 43.0);
+  vec2 seed = floor(v_uv * u_res) + vec2(u_seed * 17.0, u_seed * 43.0);
   vec2 jitter = rand2(seed) - 0.5;
   vec2 screen = ((v_uv * u_res + jitter) / u_res) * 2.0 - 1.0;
   screen.x *= u_res.x / max(u_res.y, 1.0);
@@ -132,9 +133,11 @@ void main() {
   sampleColor = vec3(1.0) - exp(-sampleColor * u_exposure);
 
   vec3 history = texture(u_history, v_uv).rgb;
-  float count = min(u_frame + 1.0, max(1.0, u_maxFrames));
-  float weight = u_hasHistory == 1 ? 1.0 / count : 1.0;
-  fragColor = vec4(mix(history, sampleColor, weight), 1.0);
+  float weight = u_hasHistory == 1 ? 1.0 / u_count : 1.0;
+  // The history has 8 bits, so a small step would be rounded away and the average
+  // would stop short of the true color. Rounding by chance keeps it right.
+  float rounding = (hash(seed + 577.3) - 0.5) / 255.0;
+  fragColor = vec4(mix(history, sampleColor, weight) + rounding, 1.0);
 }`;
 
 export const optionTypes = {
@@ -209,8 +212,14 @@ export const defaults = {
 
 type DioramaOptions = typeof defaults & {
   _frameIndex?: number;
+  _hasVideoInput?: boolean;
   _prevOutput?: Uint8ClampedArray | null;
 };
+
+// How many samples the history of each place in the chain holds, and of which scene.
+const accumulated = new Map<number, { scene: string; samples: number }>();
+// A video changes with each frame, so only the last few belong together.
+const VIDEO_SAMPLES = 6;
 
 let program: Program | null = null;
 const getProgram = (gl: WebGL2RenderingContext): Program => {
@@ -219,7 +228,8 @@ const getProgram = (gl: WebGL2RenderingContext): Program => {
     "u_source",
     "u_history",
     "u_res",
-    "u_frame",
+    "u_seed",
+    "u_count",
     "u_hasHistory",
     "u_aperture",
     "u_focus",
@@ -227,7 +237,6 @@ const getProgram = (gl: WebGL2RenderingContext): Program => {
     "u_bounces",
     "u_roughness",
     "u_exposure",
-    "u_maxFrames",
     "u_roomColor",
   ] as const);
   return program;
@@ -246,10 +255,19 @@ const pathTracedDiorama = (
   const source = ensureTexture(gl, "pathTracedDiorama:source", W, H);
   const history = ensureTexture(gl, "pathTracedDiorama:history", W, H);
   uploadSourceTexture(gl, source, input);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   const haveHistory =
     !!options._prevOutput &&
     options._prevOutput.length === W * H * 4 &&
     (options._frameIndex ?? 0) > 0;
+  const slot = chainSlot(options);
+  const { aperture, focus, lightSize, bounces, roughness, exposure, roomColor } = options;
+  const scene = [aperture, focus, lightSize, bounces, roughness, exposure, ...roomColor].join();
+  const before = accumulated.get(slot);
+  const samples = haveHistory && before?.scene === scene ? before.samples + 1 : 1;
+  accumulated.set(slot, { scene, samples });
+  const count = Math.min(samples, options._hasVideoInput ? VIDEO_SAMPLES : options.maxFrames);
   if (haveHistory) {
     gl.bindTexture(gl.TEXTURE_2D, history.tex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
@@ -270,7 +288,8 @@ const pathTracedDiorama = (
       gl.bindTexture(gl.TEXTURE_2D, haveHistory ? history.tex : source.tex);
       gl.uniform1i(prog.uniforms.u_history, 1);
       gl.uniform2f(prog.uniforms.u_res, W, H);
-      gl.uniform1f(prog.uniforms.u_frame, options._frameIndex ?? 0);
+      gl.uniform1f(prog.uniforms.u_seed, (options._frameIndex ?? 0) % 509);
+      gl.uniform1f(prog.uniforms.u_count, count);
       gl.uniform1i(prog.uniforms.u_hasHistory, haveHistory ? 1 : 0);
       gl.uniform1f(prog.uniforms.u_aperture, options.aperture);
       gl.uniform1f(prog.uniforms.u_focus, options.focus);
@@ -278,7 +297,6 @@ const pathTracedDiorama = (
       gl.uniform1f(prog.uniforms.u_bounces, options.bounces);
       gl.uniform1f(prog.uniforms.u_roughness, options.roughness);
       gl.uniform1f(prog.uniforms.u_exposure, options.exposure);
-      gl.uniform1f(prog.uniforms.u_maxFrames, options.maxFrames);
       gl.uniform3f(
         prog.uniforms.u_roomColor,
         options.roomColor[0],
@@ -294,7 +312,7 @@ const pathTracedDiorama = (
   logFilterBackend(
     "Path-Traced Diorama",
     "WebGL2",
-    `sample=${(options._frameIndex ?? 0) + 1}${identity ? "" : "+palettePass"}`,
+    `sample=${count}${identity ? "" : "+palettePass"}`,
   );
   return identity
     ? rendered

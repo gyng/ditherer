@@ -15,30 +15,23 @@ uniform vec3 u_discTint;
 void main() {
   vec2 aspect = vec2(u_res.x / max(u_res.y, 1.0), 1.0);
   vec2 p = (v_uv - u_center) * aspect;
-  vec2 position = p;
-  vec2 velocity = normalize(p + vec2(0.00001)) * 0.025;
-  float closest = length(position);
-  float crossedDisc = 0.0;
-  vec2 discUv = v_uv;
-  for (int i = 0; i < 72; i++) {
-    float r = max(length(position), 0.004);
-    vec2 gravity = -position / r * (u_mass / (r * r + 0.012)) * 0.00038;
-    velocity += gravity;
-    position += velocity;
-    closest = min(closest, r);
-    float ring = abs(r - u_discRadius);
-    if (ring < u_discWidth) {
-      crossedDisc = max(crossedDisc, 1.0 - ring / max(u_discWidth, 0.001));
-      float a = atan(position.y, position.x) / 6.283185 + u_time * u_spin;
-      discUv = fract(vec2(a, r * 3.0));
-    }
-  }
-  vec2 lensedUv = u_center + position / aspect;
-  vec3 background = texture(u_source, fract(lensedUv)).rgb;
-  float eventMask = 1.0 - smoothstep(u_horizon * 0.82, u_horizon * 1.15, closest);
-  float photonRing = exp(-abs(closest - u_horizon * 1.55) * 90.0) * u_mass;
-  vec3 disc = texture(u_source, discUv).rgb * (u_discTint / 255.0) * crossedDisc * 2.4;
-  float doppler = 0.65 + 0.7 * clamp(position.x / max(length(position), 0.001), -1.0, 1.0) * u_spin;
+  // Light that passes at distance b is bent by an angle that goes with 1 / b. What
+  // lies straight behind the hole becomes a ring, at a radius of sqrt(bend).
+  float b = max(length(p), 0.0001);
+  float bend = u_mass * 0.03;
+  vec2 source = p * (1.0 - bend / (b * b));
+  vec2 lensedUv = abs(mod(u_center + source / aspect + 1.0, 2.0) - 1.0);
+  vec3 background = texture(u_source, lensedUv).rgb;
+
+  float ring = abs(b - u_discRadius);
+  float glow = max(0.0, 1.0 - ring / max(u_discWidth, 0.001));
+  // Matter near the hole goes round faster, which winds the disc up into streaks.
+  float turn = atan(p.y, p.x) / 6.283185 + u_time * u_spin * pow(u_discRadius / b, 1.5);
+  vec3 disc = textureLod(u_source, vec2(abs(fract(turn) * 2.0 - 1.0), fract(b * 3.0)), 0.0).rgb;
+  disc *= (u_discTint / 255.0) * glow * 2.4;
+  float doppler = max(0.0, 0.65 + 0.7 * p.x / b * u_spin);
+  float eventMask = 1.0 - smoothstep(u_horizon * 0.92, u_horizon * 1.08, b);
+  float photonRing = exp(-abs(b - u_horizon * 1.15) * 90.0) * u_mass;
   vec3 rgb = background + disc * doppler + (u_discTint / 255.0) * photonRing;
   rgb *= 1.0 - eventMask;
   rgb = vec3(1.0) - exp(-rgb * u_exposure);
@@ -127,6 +120,7 @@ const blackHoleLens = (input: HTMLCanvasElement | OffscreenCanvas, options = def
     height: H,
     key: "blackHoleLens",
     fragmentShader: FS,
+    smooth: true,
     uniformNames: [
       "u_center",
       "u_mass",
