@@ -128,6 +128,7 @@ const stainedGlass = (input: any, options = defaults) => {
         W,
         H,
         seeds,
+        [W, H, cellSize, irregularity, seedOpt].join(),
         gridCols,
         gridRows,
         cellSize,

@@ -95,9 +95,9 @@ in vec2 v_uv;
 out vec4 fragColor;
 
 uniform sampler2D u_voronoi;   // Pass A
-uniform sampler2D u_cellColors; // 1D lookup
+uniform sampler2D u_cellColors; // one texel per cell, laid out like the seeds
 uniform sampler2D u_source;
-uniform int   u_cellCount;
+uniform int   u_gridCols;
 uniform float u_leadingWidth;
 uniform vec3  u_leadingColor;
 
@@ -108,9 +108,7 @@ void main() {
   int cellId = hi * 256 + lo;
   float borderDist = v.b * 255.0 / 8.0;
 
-  int idx = min(cellId, u_cellCount - 1);
-  float u = (float(idx) + 0.5) / float(u_cellCount);
-  vec3 pane = texture(u_cellColors, vec2(u, 0.5)).rgb;
+  vec3 pane = texelFetch(u_cellColors, ivec2(cellId % u_gridCols, cellId / u_gridCols), 0).rgb;
   float leading = 1.0 - smoothstep(u_leadingWidth - 0.5, u_leadingWidth + 0.5, borderDist);
   vec3 rgb = mix(pane, u_leadingColor / 255.0, leading);
   fragColor = vec4(clamp(rgb, 0.0, 1.0), texture(u_source, v_uv).a);
@@ -136,7 +134,7 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
     composite: linkProgram(gl, COMPOSITE_FS, [
       "u_voronoi",
       "u_cellColors",
-      "u_cellCount",
+      "u_gridCols",
       "u_source",
       "u_leadingWidth",
       "u_leadingColor",
@@ -144,6 +142,10 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
   };
   return _cache;
 };
+
+// The cell of each pixel does not depend on the picture. Reading it back is most
+// of the work, so keep it for the next frame of a video.
+let lastCells: { key: string; ids: Int32Array } | null = null;
 
 export const stainedGlassGLAvailable = (): boolean => glAvailable();
 
@@ -176,9 +178,9 @@ const uploadSeeds = (
 const uploadCellColors = (
   gl: WebGL2RenderingContext,
   colors: Uint8Array,
-  count: number,
+  gridCols: number,
+  gridRows: number,
 ): WebGLTexture | null => {
-  if (count === 0) return null;
   const tex = gl.createTexture();
   if (!tex) return null;
   gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -187,7 +189,17 @@ const uploadCellColors = (
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, count, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, colors);
+  gl.texImage2D(
+    gl.TEXTURE_2D,
+    0,
+    gl.RGBA8,
+    gridCols,
+    gridRows,
+    0,
+    gl.RGBA,
+    gl.UNSIGNED_BYTE,
+    colors,
+  );
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
   return tex;
 };
@@ -198,6 +210,7 @@ export const renderStainedGlassGL = (
   width: number,
   height: number,
   seeds: { x: number; y: number }[],
+  seedsKey: string,
   gridCols: number,
   gridRows: number,
   cellSize: number,
@@ -239,26 +252,30 @@ export const renderStainedGlassGL = (
     vao,
   );
 
-  // Readback Pass A → resolve the requested per-cell statistic on CPU.
-  // The readback is aligned to Pass A's FBO, which writes in GL-y orientation.
-  const voronoiPixels = new Uint8Array(width * height * 4);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, voronoiTex.fbo);
-  gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, voronoiPixels);
-
   const cellCount = gridCols * gridRows;
-  const cellIds = new Int32Array(width * height);
-  for (let py = 0; py < height; py++) {
-    // Source is uploaded with FLIP_Y, so source row `py` in JS corresponds to
-    // pixel row `py`. Pass A rendered in GL-y, so Pass A pixel row `glY` holds
-    // the voronoi for JS row `height - 1 - glY`.
-    const voronoiY = height - 1 - py;
-    const voronoiRow = voronoiY * width * 4;
-    for (let px = 0; px < width; px++) {
-      const vi = voronoiRow + px * 4;
-      const cellId = (voronoiPixels[vi] ?? 0) + (voronoiPixels[vi + 1] ?? 0) * 256;
-      cellIds[py * width + px] = cellId < cellCount ? cellId : 0;
+  if (lastCells?.key !== seedsKey) {
+    // Readback Pass A → resolve the requested per-cell statistic on CPU.
+    // The readback is aligned to Pass A's FBO, which writes in GL-y orientation.
+    const voronoiPixels = new Uint8Array(width * height * 4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, voronoiTex.fbo);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, voronoiPixels);
+
+    const cellIds = new Int32Array(width * height);
+    for (let py = 0; py < height; py++) {
+      // Source is uploaded with FLIP_Y, so source row `py` in JS corresponds to
+      // pixel row `py`. Pass A rendered in GL-y, so Pass A pixel row `glY` holds
+      // the voronoi for JS row `height - 1 - glY`.
+      const voronoiY = height - 1 - py;
+      const voronoiRow = voronoiY * width * 4;
+      for (let px = 0; px < width; px++) {
+        const vi = voronoiRow + px * 4;
+        const cellId = (voronoiPixels[vi] ?? 0) + (voronoiPixels[vi + 1] ?? 0) * 256;
+        cellIds[py * width + px] = cellId < cellCount ? cellId : 0;
+      }
     }
+    lastCells = { key: seedsKey, ids: cellIds };
   }
+  const cellIds = lastCells.ids;
   const cellColors = resolveStainedGlassCellColors(cellIds, sourcePixels, cellCount, colorMode);
   for (let offset = 0; offset < cellColors.length; offset += 4) {
     if (cellColors[offset + 3] === 0) continue;
@@ -267,7 +284,7 @@ export const renderStainedGlassGL = (
     cellColors[offset + 1] = mapped[1] ?? 0;
     cellColors[offset + 2] = mapped[2] ?? 0;
   }
-  const cellTex = uploadCellColors(gl, cellColors, cellCount);
+  const cellTex = uploadCellColors(gl, cellColors, gridCols, gridRows);
   if (!cellTex) {
     gl.deleteTexture(seedTex);
     return null;
@@ -289,7 +306,7 @@ export const renderStainedGlassGL = (
       gl.activeTexture(gl.TEXTURE2);
       gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
       gl.uniform1i(cache.composite.uniforms.u_source, 2);
-      gl.uniform1i(cache.composite.uniforms.u_cellCount, cellCount);
+      gl.uniform1i(cache.composite.uniforms.u_gridCols, gridCols);
       gl.uniform1f(cache.composite.uniforms.u_leadingWidth, leadingWidth);
       gl.uniform3f(
         cache.composite.uniforms.u_leadingColor,
