@@ -48,6 +48,18 @@ void lookProfile(out vec3 shadow, out vec3 middle, out vec3 highlight) {
     shadow = vec3(0.64, 0.78, 1.22);
     middle = vec3(1.01, 0.84, 1.12);
     highlight = vec3(1.18, 0.9, 1.08);
+  } else if (u_look == 5) {
+    shadow = vec3(0.98, 0.84, 1.16);
+    middle = vec3(1.08, 0.95, 1.02);
+    highlight = vec3(1.14, 0.98, 1.02);
+  } else if (u_look == 6) {
+    shadow = vec3(0.92, 0.98, 0.94);
+    middle = vec3(1.07, 1.01, 0.88);
+    highlight = vec3(1.1, 1.05, 0.84);
+  } else if (u_look == 7) {
+    shadow = vec3(0.76, 0.99, 1.16);
+    middle = vec3(0.88, 1.01, 1.06);
+    highlight = vec3(0.95, 1.03, 1.05);
   } else {
     shadow = vec3(0.86, 0.98, 1.1);
     middle = vec3(1.0);
@@ -80,6 +92,9 @@ void main() {
   vec3 source = sampleColor.rgb;
   float sourceLuma = lum(source);
   float targetLuma = toneCurve(sourceLuma);
+  // Evening and night are darker, not only bluer. Lights stay lights.
+  float dusk = u_look == 3 ? 1.35 : u_look == 4 ? 1.7 : u_look == 7 ? 1.12 : 1.0;
+  targetLuma = pow(targetLuma, dusk);
   vec3 base = sourceLuma > 0.0001 ? source * (targetLuma / sourceLuma) : vec3(targetLuma);
   base = clamp(base, 0.0, 1.0);
 
@@ -89,21 +104,19 @@ void main() {
   float highlightWeight = smoothstep(0.54, 0.91, targetLuma);
   float middleWeight = max(0.0, 1.0 - shadowWeight - highlightWeight);
 
-  vec3 graded = base;
+  // The source gets purer first, so that a tint is not made stronger with it.
+  float saturation = max(base.r, max(base.g, base.b)) - min(base.r, min(base.g, base.b));
+  float chromaScale = 1.0 + u_vibrance * (1.0 - saturation) * 0.72
+    + u_chromaDensity * saturation * (1.0 - targetLuma) * 0.38;
+  if (u_look == 7) chromaScale *= 0.72;
+  vec3 graded = max(vec3(targetLuma) + (base - vec3(targetLuma)) * chromaScale, 0.0);
   graded *= mix(vec3(1.0), shadowTint, shadowWeight * u_shadowCool);
-  graded *= mix(vec3(1.0), middleTint, middleWeight * 0.42);
+  graded *= mix(vec3(1.0), middleTint, middleWeight * 0.7);
   graded *= mix(vec3(1.0), highlightTint, highlightWeight * u_highlightWarm);
 
   float gradedLuma = max(lum(graded), 0.0001);
   vec3 lumaRestored = graded * (targetLuma / gradedLuma);
   graded = mix(graded, lumaRestored, 0.68);
-
-  float maximum = max(graded.r, max(graded.g, graded.b));
-  float minimum = min(graded.r, min(graded.g, graded.b));
-  float saturation = maximum - minimum;
-  float chromaScale = 1.0 + u_vibrance * (1.0 - saturation) * 0.72
-    + u_chromaDensity * saturation * (1.0 - targetLuma) * 0.38;
-  graded = vec3(targetLuma) + (graded - vec3(targetLuma)) * chromaScale;
 
   float protectedSkin = skinConfidence(source, sourceLuma) * u_skinProtect;
   graded = mix(graded, base, protectedSkin * 0.78);

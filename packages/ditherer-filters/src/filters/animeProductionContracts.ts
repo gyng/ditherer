@@ -4,6 +4,9 @@ const LOOK_IDS: Record<string, number> = {
   GOLDEN_HOUR: 2,
   BLUE_HOUR: 3,
   NEON_NIGHT: 4,
+  CHERRY_BLOSSOM: 5,
+  NINETIES_CEL: 6,
+  RAINY_DAY: 7,
 };
 
 export const animeLookId = (look: unknown): number => LOOK_IDS[String(look)] ?? 0;

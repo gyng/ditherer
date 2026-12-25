@@ -11,6 +11,7 @@ import {
   type Program,
 } from "../gl/index";
 
+// Flattens texture and stops at borders: a bilateral filter, one axis at a time.
 const BLUR_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
@@ -20,18 +21,19 @@ uniform vec2 u_res;
 uniform vec2 u_axis;
 uniform int u_radius;
 void main() {
-  vec2 pixel = v_uv * u_res;
-  vec4 total = vec4(0.0);
-  float weightSum = 0.0;
+  vec4 center = texture(u_input, v_uv);
+  vec4 total = center;
+  float weightSum = 1.0;
   for (int offset = -12; offset <= 12; offset++) {
-    if (offset < -u_radius || offset > u_radius) continue;
-    float distance = float(offset) / max(float(u_radius), 1.0);
-    float weight = exp(-distance * distance * 2.2);
-    vec2 samplePixel = clamp(pixel + u_axis * float(offset), vec2(0.5), u_res - vec2(0.5));
-    total += texture(u_input, samplePixel / u_res) * weight;
+    if (offset == 0 || offset < -u_radius || offset > u_radius) continue;
+    float distance = float(offset) / float(u_radius);
+    vec4 near = texture(u_input, clamp(v_uv + u_axis * float(offset) / u_res, 0.5 / u_res, 1.0 - 0.5 / u_res));
+    vec3 delta = near.rgb - center.rgb;
+    float weight = exp(-distance * distance * 1.6 - dot(delta, delta) * 55.0);
+    total += near * weight;
     weightSum += weight;
   }
-  fragColor = total / max(weightSum, 0.0001);
+  fragColor = total / weightSum;
 }`;
 
 const FINAL_FS = `#version 300 es
@@ -54,11 +56,14 @@ uniform float u_mix;
 
 float lum(vec3 color) { return dot(color, vec3(0.2126, 0.7152, 0.0722)); }
 
-float quantizeRange(float value, float low, float high, float steps) {
-  float count = max(2.0, floor(steps + 0.5));
-  float normalized = clamp((value - low) / max(high - low, 0.0001), 0.0, 1.0);
-  float stepped = floor(normalized * (count - 1.0) + 0.5) / (count - 1.0);
-  return mix(low, high, stepped);
+// Rounds to a step, with a border as wide as a pixel or the wanted softness.
+float quantizeRange(float value, float low, float high, float steps, float border) {
+  float count = max(2.0, floor(steps + 0.5)) - 1.0;
+  float span = max(high - low, 0.0001);
+  float place = clamp((value - low) / span, 0.0, 1.0) * count;
+  float width = clamp(border * count / span, 0.001, 0.5);
+  float stepped = floor(place) + smoothstep(0.5 - width, 0.5 + width, fract(place));
+  return mix(low, high, stepped / count);
 }
 
 float skinConfidence(vec3 source, float y) {
@@ -68,45 +73,40 @@ float skinConfidence(vec3 source, float y) {
     * smoothstep(-0.3, -0.035, cb) * (1.0 - smoothstep(-0.035, 0.025, cb));
 }
 
-vec3 tintAtLuma(vec3 tint, float targetLuma) {
-  float tintLuma = lum(tint);
-  return clamp(vec3(targetLuma) + (tint - vec3(tintLuma)) * 0.78, 0.0, 1.0);
-}
-
 void main() {
   vec4 sampleColor = texture(u_source, v_uv);
   vec3 source = sampleColor.rgb;
-  float sourceLuma = lum(source);
-  float structureLuma = lum(texture(u_structure, v_uv).rgb);
-  float biased = clamp(mix(sourceLuma, structureLuma, 0.84)
-    + u_bandBias * (0.5 - structureLuma), 0.0, 1.0);
+  vec3 flat_ = texture(u_structure, v_uv).rgb;
+  float value = lum(flat_);
+  float biased = clamp(value + u_bandBias * (0.5 - value), 0.0, 1.0);
   float shadowEdge = min(u_shadowThreshold, u_highlightThreshold - 0.01);
   float highlightEdge = max(u_highlightThreshold, shadowEdge + 0.01);
-  float targetLuma;
-  if (biased < shadowEdge) {
-    targetLuma = quantizeRange(biased, min(0.055, shadowEdge * 0.3), shadowEdge, u_shadowSteps);
-  } else if (biased < highlightEdge) {
-    targetLuma = quantizeRange(biased, shadowEdge, highlightEdge, max(u_shadowSteps, u_highlightSteps));
-  } else {
-    targetLuma = quantizeRange(biased, highlightEdge, 0.97, u_highlightSteps);
-  }
-  float transition = u_edgeSoftness > 0.0
-    ? max(1.0 - smoothstep(0.0, u_edgeSoftness, abs(biased - shadowEdge)),
-      1.0 - smoothstep(0.0, u_edgeSoftness, abs(biased - highlightEdge)))
-    : 0.0;
-  targetLuma = mix(targetLuma, biased, transition * 0.72);
-  vec3 sourceChroma = source - vec3(sourceLuma);
-  vec3 banded = clamp(vec3(targetLuma) + sourceChroma * 0.82, 0.0, 1.0);
+  float border = max(fwidth(biased) * 0.75, u_edgeSoftness * 0.25);
 
-  float shadowRegion = 1.0 - smoothstep(shadowEdge - u_edgeSoftness, shadowEdge + u_edgeSoftness, structureLuma);
-  float highlightRegion = smoothstep(highlightEdge - u_edgeSoftness, highlightEdge + u_edgeSoftness, structureLuma);
-  vec3 authored = banded;
-  authored = mix(authored, tintAtLuma(u_shadowTint, targetLuma), shadowRegion * u_colorSeparation);
-  authored = mix(authored, tintAtLuma(u_highlightTint, targetLuma), highlightRegion * u_colorSeparation);
+  float target;
+  if (biased < shadowEdge) {
+    target = quantizeRange(biased, min(0.055, shadowEdge * 0.3), shadowEdge, u_shadowSteps, border);
+  } else if (biased < highlightEdge) {
+    target = quantizeRange(biased, shadowEdge, highlightEdge, max(u_shadowSteps, u_highlightSteps), border);
+  } else {
+    target = quantizeRange(biased, highlightEdge, 0.97, u_highlightSteps, border);
+  }
+
+  // Scaling keeps the paint as pure in the shadow as in the light. Very dark pixels have no hue to keep.
+  vec3 paint = mix(vec3(target), flat_ * (target / max(value, 0.02)), smoothstep(0.01, 0.06, value));
+  float shadow = 1.0 - smoothstep(shadowEdge - border, shadowEdge + border, biased);
+  float light = smoothstep(highlightEdge - border, highlightEdge + border, biased);
+  // A cel has its own paint for the shadow, so the color multiplies, and stays as dark as it was.
+  vec3 shadowPaint = paint * u_shadowTint / max(lum(u_shadowTint), 0.05);
+  vec3 lightPaint = paint * u_highlightTint / max(lum(u_highlightTint), 0.05);
+  vec3 authored = mix(paint, shadowPaint, shadow * u_colorSeparation);
+  authored = mix(authored, lightPaint, light * u_colorSeparation);
+  // Paint is purer than a photo.
+  authored = mix(vec3(lum(authored)), authored, 1.22);
 
   if (u_preserveSkin == 1) {
-    float skin = skinConfidence(source, sourceLuma);
-    authored = mix(authored, mix(source, banded, 0.32), skin * 0.78);
+    float skin = skinConfidence(flat_, value);
+    authored = mix(authored, mix(flat_, paint, 0.6), skin * 0.7);
   }
   fragColor = vec4(clamp(mix(source, authored, u_mix), 0.0, 1.0), sampleColor.a);
 }`;
@@ -190,7 +190,10 @@ export const renderAnimeToneBandsGL = (
       vao,
     );
   };
+  // Twice, as one round leaves streaks along the axes.
   drawBlur(sourceTexture.tex, horizontal, 1, 0);
+  drawBlur(horizontal.tex, structure, 0, 1);
+  drawBlur(structure.tex, horizontal, 1, 0);
   drawBlur(horizontal.tex, structure, 0, 1);
 
   drawPass(

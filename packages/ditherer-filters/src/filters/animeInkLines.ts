@@ -119,7 +119,7 @@ export const optionTypes = {
     range: [0, 1],
     step: 0.05,
     default: 0.62,
-    desc: "Reject weak scale-space responses caused by photographic texture",
+    desc: "Remove specks and short marks that texture leaves, and join broken lines",
   },
   lineWidth: {
     type: RANGE,
@@ -129,6 +129,13 @@ export const optionTypes = {
     desc: "Thickness of the final ink contour",
   },
   lineColor: { type: COLOR, default: [34, 25, 31], desc: "Ink line color" },
+  colorTrace: {
+    type: RANGE,
+    range: [0, 1],
+    step: 0.05,
+    default: 0.4,
+    desc: "Color the lines like what they surround, as skin and hair have in animation",
+  },
   renderMode: {
     type: ENUM,
     options: [
@@ -142,7 +149,7 @@ export const optionTypes = {
     type: RANGE,
     range: [0, 1],
     step: 0.05,
-    default: 0.72,
+    default: 0.85,
     desc: "Opacity of ink over the source in Overlay mode",
   },
   bgColor: { type: COLOR, default: [255, 255, 255], desc: "Paper color used by Solid mode" },
@@ -158,6 +165,7 @@ export const defaults = {
   textureSuppression: optionTypes.textureSuppression.default,
   lineWidth: optionTypes.lineWidth.default,
   lineColor: optionTypes.lineColor.default,
+  colorTrace: optionTypes.colorTrace.default,
   renderMode: optionTypes.renderMode.default,
   overlayMix: optionTypes.overlayMix.default,
   bgColor: optionTypes.bgColor.default,
@@ -195,24 +203,22 @@ void main() {
   fragColor = vec4(total, 0.0, 0.0, 1.0);
 }`;
 
-const RENDER_FS = `#version 300 es
+const INK_GLSL = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;
+uniform vec2 u_res;
+`;
+
+/** Where the ink goes, before it is cleaned: r is the ink. */
+const INK_FS = `${INK_GLSL}
 uniform sampler2D u_source;
 uniform sampler2D u_fine;
 uniform sampler2D u_coarse;
-uniform vec2 u_res;
 uniform int u_mode;
 uniform float u_threshold;
 uniform float u_softness;
 uniform float u_textureSuppression;
-uniform int u_radius;
-uniform float u_reach;
-uniform vec3 u_lineColor;
-uniform vec3 u_bgColor;
-uniform int u_overlay;
-uniform float u_overlayMix;
 
 float lumAt(vec2 uv) { return dot(texture(u_source, clamp(uv, 0.0, 1.0)).rgb, vec3(0.2126, 0.7152, 0.0722)); }
 
@@ -235,35 +241,76 @@ float legacyInk(vec2 uv) {
 }
 
 float xdogInk(vec2 uv) {
-  float fine = texture(u_fine, uv).r;
-  float coarse = texture(u_coarse, uv).r;
-  float difference = fine - coarse;
+  float difference = texture(u_fine, uv).r - texture(u_coarse, uv).r;
   float epsilon = (70.0 - u_threshold) / 1024.0;
   float ink = difference >= epsilon ? 0.0 : clamp(-tanh(u_softness * (difference - epsilon)), 0.0, 1.0);
   float structural = smoothstep(0.006, 0.055, abs(difference));
   return ink * mix(1.0, structural, u_textureSuppression);
 }
 
-float inkAt(vec2 uv) { return u_mode == 0 ? xdogInk(uv) : legacyInk(uv); }
+void main() { fragColor = vec4(u_mode == 0 ? xdogInk(v_uv) : legacyInk(v_uv), 0.0, 0.0, 1.0); }`;
+
+/** Follows each line a few pixels both ways: lines join up, and specks have nothing to join. */
+const JOIN_FS = `${INK_GLSL}
+uniform sampler2D u_ink;
+uniform sampler2D u_fine;
+uniform float u_clean;
+vec2 along(vec2 uv) {
+  vec2 p = 1.0 / u_res;
+  float x = texture(u_fine, uv + vec2(p.x, 0.0)).r - texture(u_fine, uv - vec2(p.x, 0.0)).r;
+  float y = texture(u_fine, uv + vec2(0.0, p.y)).r - texture(u_fine, uv - vec2(0.0, p.y)).r;
+  float size = length(vec2(x, y));
+  return size > 0.004 ? vec2(-y, x) / size : vec2(0.0);
+}
+void main() {
+  float here = texture(u_ink, v_uv).r;
+  float total = here;
+  for (int side = -1; side <= 1; side += 2) {
+    vec2 uv = v_uv;
+    vec2 last = along(uv) * float(side);
+    for (int k = 0; k < 5; k++) {
+      uv += last / u_res;
+      total += texture(u_ink, uv).r;
+      vec2 next = along(uv);
+      if (next == vec2(0.0)) continue;
+      last = dot(next, last) < 0.0 ? -next : next;
+    }
+  }
+  float joined = smoothstep(0.22, 0.62, total / 11.0);
+  fragColor = vec4(mix(here, joined, u_clean), 0.0, 0.0, 1.0);
+}`;
+
+const RENDER_FS = `${INK_GLSL}
+uniform sampler2D u_source;
+uniform sampler2D u_ink;
+uniform int u_radius;
+uniform float u_reach;
+uniform vec3 u_lineColor;
+uniform vec3 u_bgColor;
+uniform float u_colorTrace;
+uniform int u_overlay;
+uniform float u_overlayMix;
 
 void main() {
   float ink = 0.0;
   vec2 texel = 1.0 / u_res;
-  for (int y = -4; y <= 4; y++) {
-    if (y < -u_radius || y > u_radius) continue;
-    for (int x = -4; x <= 4; x++) {
-      if (x < -u_radius || x > u_radius) continue;
+  for (int y = -u_radius; y <= u_radius; y++) {
+    for (int x = -u_radius; x <= u_radius; x++) {
       if (length(vec2(float(x), float(y))) > u_reach) continue;
-      ink = max(ink, inkAt(v_uv + texel * vec2(float(x), float(y))));
+      ink = max(ink, texture(u_ink, v_uv + texel * vec2(float(x), float(y))).r);
     }
   }
   vec4 source = texture(u_source, v_uv);
+  // A traced line has the color it runs through, much darker and purer.
+  float value = dot(source.rgb, vec3(0.2126, 0.7152, 0.0722));
+  vec3 traced = clamp(mix(vec3(value), source.rgb, 1.6), 0.0, 1.0) * 0.34;
+  vec3 line = mix(u_lineColor, traced, u_colorTrace);
   vec3 base = u_overlay == 1 ? source.rgb : u_bgColor;
   float opacity = ink * (u_overlay == 1 ? u_overlayMix : 1.0);
-  fragColor = vec4(mix(base, u_lineColor, opacity), u_overlay == 1 ? source.a : 1.0);
+  fragColor = vec4(mix(base, line, opacity), u_overlay == 1 ? source.a : 1.0);
 }`;
 
-type Cache = { luma: Program; blur: Program; render: Program };
+type Cache = { luma: Program; blur: Program; ink: Program; join: Program; render: Program };
 let cache: Cache | null = null;
 const getCache = (gl: WebGL2RenderingContext): Cache => {
   if (cache) return cache;
@@ -276,7 +323,7 @@ const getCache = (gl: WebGL2RenderingContext): Cache => {
       "u_radius",
       "u_weights",
     ] as const),
-    render: linkProgram(gl, RENDER_FS, [
+    ink: linkProgram(gl, INK_FS, [
       "u_source",
       "u_fine",
       "u_coarse",
@@ -285,10 +332,17 @@ const getCache = (gl: WebGL2RenderingContext): Cache => {
       "u_threshold",
       "u_softness",
       "u_textureSuppression",
+    ] as const),
+    join: linkProgram(gl, JOIN_FS, ["u_ink", "u_fine", "u_res", "u_clean"] as const),
+    render: linkProgram(gl, RENDER_FS, [
+      "u_source",
+      "u_ink",
+      "u_res",
       "u_radius",
       "u_reach",
       "u_lineColor",
       "u_bgColor",
+      "u_colorTrace",
       "u_overlay",
       "u_overlayMix",
     ] as const),
@@ -378,7 +432,49 @@ const renderGL = (input: HTMLCanvasElement | OffscreenCanvas, options: typeof de
   );
   runBlur(gl, programs.blur, vao, luma, fineH, fine, W, H, options.sigma);
   runBlur(gl, programs.blur, vao, luma, coarseH, coarse, W, H, options.sigma * options.scaleRatio);
+  const ink = ensureTexture(gl, "animeInk:ink", W, H);
+  const joined = ensureTexture(gl, "animeInk:joined", W, H);
+  const bind = (location: WebGLUniformLocation | null, unit: number, texture: TexEntry) => {
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, texture.tex);
+    gl.uniform1i(location, unit);
+  };
+  const inkUniforms = programs.ink.uniforms;
+  drawPass(
+    gl,
+    ink,
+    W,
+    H,
+    programs.ink,
+    () => {
+      bind(inkUniforms.u_source, 0, source);
+      bind(inkUniforms.u_fine, 1, fine);
+      bind(inkUniforms.u_coarse, 2, coarse);
+      gl.uniform2f(inkUniforms.u_res, W, H);
+      gl.uniform1i(inkUniforms.u_mode, edgeMode[String(options.source)] ?? 0);
+      gl.uniform1f(inkUniforms.u_threshold, options.threshold);
+      gl.uniform1f(inkUniforms.u_softness, options.lineSoftness);
+      gl.uniform1f(inkUniforms.u_textureSuppression, options.textureSuppression);
+    },
+    vao,
+  );
+  const joinUniforms = programs.join.uniforms;
+  drawPass(
+    gl,
+    joined,
+    W,
+    H,
+    programs.join,
+    () => {
+      bind(joinUniforms.u_ink, 0, ink);
+      bind(joinUniforms.u_fine, 1, fine);
+      gl.uniform2f(joinUniforms.u_res, W, H);
+      gl.uniform1f(joinUniforms.u_clean, options.textureSuppression);
+    },
+    vao,
+  );
   const radius = Math.min(4, Math.max(0, Math.ceil(options.lineWidth - 1)));
+  const uniforms = programs.render.uniforms;
   drawPass(
     gl,
     null,
@@ -386,39 +482,18 @@ const renderGL = (input: HTMLCanvasElement | OffscreenCanvas, options: typeof de
     H,
     programs.render,
     () => {
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, source.tex);
-      gl.uniform1i(programs.render.uniforms.u_source, 0);
-      gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D, fine.tex);
-      gl.uniform1i(programs.render.uniforms.u_fine, 1);
-      gl.activeTexture(gl.TEXTURE2);
-      gl.bindTexture(gl.TEXTURE_2D, coarse.tex);
-      gl.uniform1i(programs.render.uniforms.u_coarse, 2);
-      gl.uniform2f(programs.render.uniforms.u_res, W, H);
-      gl.uniform1i(programs.render.uniforms.u_mode, edgeMode[String(options.source)] ?? 0);
-      gl.uniform1f(programs.render.uniforms.u_threshold, options.threshold);
-      gl.uniform1f(programs.render.uniforms.u_softness, options.lineSoftness);
-      gl.uniform1f(programs.render.uniforms.u_textureSuppression, options.textureSuppression);
-      gl.uniform1i(programs.render.uniforms.u_radius, radius);
-      gl.uniform1f(programs.render.uniforms.u_reach, Math.max(0.35, options.lineWidth - 0.65));
-      gl.uniform3f(
-        programs.render.uniforms.u_lineColor,
-        options.lineColor[0]! / 255,
-        options.lineColor[1]! / 255,
-        options.lineColor[2]! / 255,
-      );
-      gl.uniform3f(
-        programs.render.uniforms.u_bgColor,
-        options.bgColor[0]! / 255,
-        options.bgColor[1]! / 255,
-        options.bgColor[2]! / 255,
-      );
-      gl.uniform1i(
-        programs.render.uniforms.u_overlay,
-        options.renderMode === RENDER_MODE.OVERLAY ? 1 : 0,
-      );
-      gl.uniform1f(programs.render.uniforms.u_overlayMix, options.overlayMix);
+      bind(uniforms.u_source, 0, source);
+      bind(uniforms.u_ink, 1, joined);
+      gl.uniform2f(uniforms.u_res, W, H);
+      gl.uniform1i(uniforms.u_radius, radius);
+      gl.uniform1f(uniforms.u_reach, Math.max(0.35, options.lineWidth - 0.65));
+      const [r, g, b] = options.lineColor;
+      gl.uniform3f(uniforms.u_lineColor, r! / 255, g! / 255, b! / 255);
+      const [paperR, paperG, paperB] = options.bgColor;
+      gl.uniform3f(uniforms.u_bgColor, paperR! / 255, paperG! / 255, paperB! / 255);
+      gl.uniform1f(uniforms.u_colorTrace, options.colorTrace);
+      gl.uniform1i(uniforms.u_overlay, options.renderMode === RENDER_MODE.OVERLAY ? 1 : 0);
+      gl.uniform1f(uniforms.u_overlayMix, options.overlayMix);
     },
     vao,
   );
@@ -490,5 +565,6 @@ export default defineFilter({
   optionTypes,
   options: defaults,
   defaults,
-  description: "Texture-suppressed XDoG contours composited as clean colored anime ink",
+  description:
+    "Clean ink lines, joined along the edges, that can take the color of what they surround",
 });

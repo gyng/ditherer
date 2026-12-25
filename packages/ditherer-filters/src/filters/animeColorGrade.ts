@@ -12,6 +12,9 @@ export const ANIME_LOOK = {
   GOLDEN_HOUR: "GOLDEN_HOUR",
   BLUE_HOUR: "BLUE_HOUR",
   NEON_NIGHT: "NEON_NIGHT",
+  CHERRY_BLOSSOM: "CHERRY_BLOSSOM",
+  NINETIES_CEL: "NINETIES_CEL",
+  RAINY_DAY: "RAINY_DAY",
 } as const;
 
 export const optionTypes = {
@@ -23,6 +26,9 @@ export const optionTypes = {
       { name: "Golden hour", value: ANIME_LOOK.GOLDEN_HOUR },
       { name: "Blue hour", value: ANIME_LOOK.BLUE_HOUR },
       { name: "Neon night", value: ANIME_LOOK.NEON_NIGHT },
+      { name: "Cherry blossom", value: ANIME_LOOK.CHERRY_BLOSSOM },
+      { name: "Nineties cel", value: ANIME_LOOK.NINETIES_CEL },
+      { name: "Rainy day", value: ANIME_LOOK.RAINY_DAY },
     ],
     default: ANIME_LOOK.CLEAR_DAY,
     desc: "Scene color script that sets distinct shadow, base, and highlight hues",
@@ -31,14 +37,14 @@ export const optionTypes = {
     type: RANGE,
     range: [0, 1],
     step: 0.05,
-    default: 0.38,
+    default: 0.8,
     desc: "Strength of the look's authored shadow color",
   },
   highlightWarm: {
     type: RANGE,
     range: [0, 1],
     step: 0.05,
-    default: 0.3,
+    default: 0.6,
     desc: "Strength of the look's authored highlight color",
   },
   blackPoint: {
@@ -66,7 +72,7 @@ export const optionTypes = {
     type: RANGE,
     range: [-0.5, 0.5],
     step: 0.05,
-    default: 0.03,
+    default: 0.08,
     desc: "Raise or lower middle values without moving black or white",
   },
   highlightRollOff: {
@@ -80,7 +86,7 @@ export const optionTypes = {
     type: RANGE,
     range: [0, 1.5],
     step: 0.05,
-    default: 0.38,
+    default: 0.6,
     desc: "Increase muted chroma more than already-saturated colors",
   },
   chromaDensity: {

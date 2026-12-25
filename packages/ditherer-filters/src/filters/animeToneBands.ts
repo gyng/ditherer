@@ -11,7 +11,7 @@ export const optionTypes = {
     range: [1, 12],
     step: 1,
     default: 5,
-    desc: "Radius used to suppress photographic texture before forming value regions",
+    desc: "How far texture is flattened into one color. Borders stay sharp",
   },
   shadowThreshold: {
     type: RANGE,
@@ -45,7 +45,7 @@ export const optionTypes = {
     type: RANGE,
     range: [0, 0.35],
     step: 0.01,
-    default: 0.06,
+    default: 0.03,
     desc: "Narrow transition zone around value-band boundaries",
   },
   bandBias: {
@@ -62,14 +62,14 @@ export const optionTypes = {
   },
   highlightTint: {
     type: COLOR,
-    default: [255, 225, 181],
+    default: [255, 240, 214],
     desc: "Authored color assigned to highlight value regions",
   },
   colorSeparation: {
     type: RANGE,
     range: [0, 1],
     step: 0.05,
-    default: 0.22,
+    default: 0.4,
     desc: "Strength of distinct shadow and highlight colors",
   },
   preserveSkin: {
@@ -81,7 +81,7 @@ export const optionTypes = {
     type: RANGE,
     range: [0, 1],
     step: 0.05,
-    default: 0.66,
+    default: 0.95,
     desc: "Blend the structured cel-color result over the source",
   },
   palette: { type: PALETTE, default: nearest, desc: "Optional output palette quantization" },
@@ -141,6 +141,7 @@ export default defineFilter({
   optionTypes,
   options: defaults,
   defaults,
-  description: "Structure-aware cel values with authored shadow, base, and highlight colors",
+  description:
+    "Cel shading: flat paint with crisp steps of light, and tinted shadows and highlights",
   requiresGL: true,
 });

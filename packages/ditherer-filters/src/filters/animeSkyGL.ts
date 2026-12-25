@@ -28,7 +28,10 @@ uniform float u_horizonGlow;
 uniform float u_maskTolerance;
 uniform float u_blend;
 
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
+float hash(vec2 p) {
+  uvec2 q = uvec2(ivec2(p) + 32768) * uvec2(1597334673u, 3812015801u);
+  return float((q.x ^ q.y) * 1597334673u >> 8u) / 16777215.0;
+}
 float noise(vec2 p) {
   vec2 cell = floor(p), f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
@@ -36,16 +39,36 @@ float noise(vec2 p) {
     mix(hash(cell + vec2(0,1)), hash(cell + vec2(1)), f.x), f.y);
 }
 float fbm(vec2 p) {
-  float value = 0.0, amplitude = 0.56;
+  float value = 0.0, amplitude = 0.5;
   mat2 rotateScale = mat2(1.58, 1.17, -1.17, 1.58);
   for (int octave = 0; octave < 4; octave++) {
     value += noise(p) * amplitude;
     p = rotateScale * p + vec2(7.3, 3.9);
-    amplitude *= 0.48;
+    amplitude *= 0.5;
   }
   return value;
 }
-float lum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+// Heaped clouds: round heads that stick out upwards, over a flatter base.
+float cloudBody(vec2 p) {
+  float mass = fbm(p * vec2(0.55, 0.9) + vec2(3.1, 8.7));
+  float heads = 0.0, amplitude = 0.5;
+  vec2 q = p * 2.1;
+  for (int octave = 0; octave < 4; octave++) {
+    heads += (1.0 - abs(noise(q) * 2.0 - 1.0)) * amplitude;
+    q = q * 2.05 + vec2(1.7, 9.2);
+    amplitude *= 0.5;
+  }
+  return mass * 0.72 + heads * 0.3;
+}
+
+// How much a color looks like sky: blue, or pale and not too dark.
+float skyColor(vec3 c) {
+  float high = max(c.r, max(c.g, c.b)), low = min(c.r, min(c.g, c.b));
+  float saturation = high > 0.001 ? (high - low) / high : 0.0;
+  float blue = smoothstep(0.0, 0.12, c.b - max(c.r * 1.02, c.g * 0.9)) * smoothstep(0.28, 0.6, high);
+  float pale = smoothstep(0.38, 0.66, high) * (1.0 - smoothstep(0.12, 0.4, saturation));
+  return max(blue, pale * mix(0.2, 1.0, u_maskTolerance));
+}
 
 void main() {
   vec4 sampleColor = texture(u_source, v_uv);
@@ -54,42 +77,41 @@ void main() {
   float region = 1.0 - smoothstep(max(0.02, u_skyStart - 0.1), u_skyStart + 0.035, imageY);
   float skyPosition = clamp(imageY / max(u_skyStart, 0.001), 0.0, 1.0);
 
-  vec2 texel = 7.0 / max(u_res, vec2(1.0));
-  vec3 local = (texture(u_source, v_uv + vec2(texel.x, 0)).rgb
-    + texture(u_source, v_uv - vec2(texel.x, 0)).rgb
-    + texture(u_source, v_uv + vec2(0, texel.y)).rgb
-    + texture(u_source, v_uv - vec2(0, texel.y)).rgb) * 0.25;
-  float localDifference = length(source - local);
-  float smoothRegion = 1.0 - smoothstep(0.035, 0.2, localDifference);
-  vec3 maskColor = mix(source, local, 0.76);
-  float brightness = max(maskColor.r, max(maskColor.g, maskColor.b));
-  float maximum = brightness, minimum = min(maskColor.r, min(maskColor.g, maskColor.b));
-  float saturation = maximum > 0.001 ? (maximum - minimum) / maximum : 0.0;
-  float blueEvidence = smoothstep(0.005, 0.16, maskColor.b - max(maskColor.r, maskColor.g) * 0.88)
-    * smoothstep(0.28, 0.62, brightness);
-  float neutralEvidence = smoothstep(0.48, 0.82, brightness)
-    * (1.0 - smoothstep(0.16, 0.52, saturation)) * smoothRegion;
-  float tolerance = mix(0.16, 0.72, u_maskTolerance);
-  float confidence = max(blueEvidence, neutralEvidence * tolerance);
-  confidence *= smoothstep(0.3, 0.92, smoothRegion);
-  float skyMask = region * smoothstep(0.12, 0.72, confidence) * u_blend;
+  // What lies around decides too, so a dark spot in the sky is no hole, and a white wall is no sky.
+  float evidence = 0.0;
+  vec3 mean = vec3(0.0);
+  for (int k = 0; k < 16; k++) {
+    float turn = float(k) * 2.39996323;
+    vec2 offset = vec2(cos(turn), sin(turn)) * sqrt((float(k) + 0.5) / 16.0) * u_res.y * 0.035;
+    vec3 near = texture(u_source, clamp(v_uv + offset / u_res, 0.5 / u_res, 1.0 - 0.5 / u_res)).rgb;
+    evidence += skyColor(near) / 16.0;
+    mean += near / 16.0;
+  }
+  float own = smoothstep(0.2, 0.55, skyColor(source));
+  float around = smoothstep(0.3, 0.7, evidence);
+  float smooth_ = 1.0 - smoothstep(0.16, 0.42, length(source - mean));
+  float skyMask = region * own * around * smooth_ * u_blend;
 
   vec3 target = mix(u_gradientTop, u_gradientBottom, pow(skyPosition, 0.82));
-  float horizon = exp(-pow((skyPosition - 0.88) / 0.2, 2.0));
-  target = mix(target, vec3(1.0, 0.79, 0.58), horizon * u_horizonGlow * 0.24);
+  float horizon = exp(-pow((skyPosition - 0.95) / 0.22, 2.0));
+  target = mix(target, vec3(1.0, 0.82, 0.66), horizon * u_horizonGlow * 0.4);
 
   if (u_mode == 1 && u_cloudAmount > 0.0) {
-    vec2 cloudUv = vec2(v_uv.x * u_res.x / max(u_res.y, 1.0), imageY);
-    cloudUv *= u_cloudScale;
-    float body = fbm(cloudUv + vec2(0.0, skyPosition * 0.75));
-    float erosion = fbm(cloudUv * 2.15 + vec2(11.7, 4.2));
-    float cloudField = body - erosion * 0.24 + horizon * 0.08;
-    float low = mix(0.42, 0.62, u_cloudSoftness);
-    float high = mix(0.7, 0.86, u_cloudSoftness);
-    float cloud = smoothstep(low, high, cloudField) * u_cloudAmount * region;
-    vec3 cloudColor = mix(vec3(0.73, 0.79, 0.9), vec3(1.0, 0.985, 0.95), skyPosition);
+    vec2 at = vec2(v_uv.x * u_res.x / max(u_res.y, 1.0), imageY) * u_cloudScale;
+    // Clouds get flatter and smaller towards the horizon.
+    at.y *= 1.0 + skyPosition * 0.9;
+    at.x *= 1.0 + skyPosition * 0.35;
+    float body = cloudBody(at);
+    float cover = mix(0.74, 0.4, u_cloudAmount);
+    float feather = mix(0.012, 0.13, u_cloudSoftness);
+    float cloud = smoothstep(cover - feather, cover + feather, body);
+    // Lit from above: what has cloud over it lies in shadow.
+    float above = cloudBody(at - vec2(0.12, 0.34));
+    float shade = smoothstep(-0.02, 0.16, above - cover + 0.02) * smoothstep(0.0, 0.2, body - cover + 0.04);
+    vec3 shadow = mix(u_gradientTop, vec3(0.86, 0.88, 0.97), 0.72);
+    vec3 lit = mix(vec3(1.0, 0.995, 0.98), vec3(1.0, 0.93, 0.85), horizon * u_horizonGlow);
+    vec3 cloudColor = mix(lit, shadow, smoothstep(0.3, 0.42 + feather * 2.0, shade) * 0.85);
     target = mix(target, cloudColor, cloud);
-    target *= 1.0 - smoothstep(low, high, body) * (1.0 - cloud) * u_cloudAmount * 0.08;
   }
 
   fragColor = vec4(clamp(mix(source, target, skyMask), 0.0, 1.0), sampleColor.a);
