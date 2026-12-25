@@ -13,7 +13,7 @@ import {
   uploadSourceTexture,
   type Program,
 } from "../gl/index";
-import { uploadEma } from "../utils/temporalTextures";
+import { uploadEma } from "../utils/emaTexture";
 
 const MODE = { FOREGROUND: "FOREGROUND", BACKGROUND: "BACKGROUND", FREEZE_STILL: "FREEZE_STILL" };
 const BACKGROUND = { TRANSPARENT: "TRANSPARENT", SOLID: "SOLID", SOURCE_DIM: "SOURCE_DIM" };

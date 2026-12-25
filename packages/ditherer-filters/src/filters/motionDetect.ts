@@ -309,7 +309,7 @@ const motionAnalysis = (input: any, options: MotionDetectOptions = defaults) => 
     if (!_emaScratch || _emaScratch.length !== ema.length) {
       _emaScratch = new Uint8ClampedArray(ema.length);
     }
-    for (let i = 0; i < ema.length; i++) _emaScratch[i] = ema[i];
+    _emaScratch.set(ema);
     gl.bindTexture(gl.TEXTURE_2D, refTex.tex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, _emaScratch);
