@@ -1,5 +1,14 @@
 import { RANGE, ENUM } from "../constants/controlTypes";
-import { cloneCanvas, fillBufferPixel, getBufferIndex, reducePaletteToCap } from "../utils/index";
+import { RGB_NEAREST } from "../constants/color";
+import { renderColorsGL } from "../palettes/paletteGL";
+import {
+  cloneCanvas,
+  fillBufferPixel,
+  getBufferIndex,
+  logFilterBackend,
+  reducePaletteToCap,
+} from "../utils/index";
+import { pictureColors } from "../utils/pictureColors";
 import { defineFilter } from "./types";
 
 const REDUCE = {
@@ -10,33 +19,96 @@ const REDUCE = {
 /** How many leaves "Favor popular leaves" chooses from, per colour kept. */
 const POPULARITY_CHOICE = 4;
 
-type OctreeNode = {
-  children: Array<OctreeNode | undefined>;
-  isLeaf: boolean;
-  /** Pixels at or below this node. Only leaves hold colour sums. */
-  pixelCount: number;
-  rSum: number;
-  gSum: number;
-  bSum: number;
-};
-
-const createNode = (isLeaf: boolean): OctreeNode => ({
-  children: [],
-  isLeaf,
-  pixelCount: 0,
-  rSum: 0,
-  gSum: 0,
-  bSum: 0,
+/** The bits of a value from 0 to 255 with two free bits after each, for the bits of the others. */
+const SPREAD = Uint32Array.from({ length: 256 }, (_, value) => {
+  let spread = 0;
+  for (let bit = 0; bit < 8; bit += 1) spread |= ((value >> bit) & 1) << (bit * 3);
+  return spread;
 });
 
-const colorIndexForLevel = (r: number, g: number, b: number, level: number) => {
-  const shift = 7 - level;
-  return (((r >> shift) & 1) << 2) | (((g >> shift) & 1) << 1) | ((b >> shift) & 1);
+/**
+ * The nodes of one level of the octree, in the order in which their colors first appear. A key has
+ * three bits for each step down from the root, so the key of the parent is `key >>> 3`.
+ */
+type OctreeLevel = {
+  length: number;
+  keys: Uint32Array;
+  childCounts: Uint8Array;
+  /** Pixels at or below each node, and the sums of their colors. */
+  counts: Uint32Array;
+  sums: Float64Array;
 };
 
-const collectLeaves = (node: OctreeNode, out: OctreeNode[]) => {
-  if (node.isLeaf) out.push(node);
-  else for (const child of node.children) if (child) collectLeaves(child, out);
+const createLevel = (size: number): OctreeLevel => ({
+  length: 0,
+  keys: new Uint32Array(size),
+  childCounts: new Uint8Array(size),
+  counts: new Uint32Array(size),
+  sums: new Float64Array(size * 3),
+});
+
+/** The level above, where `depth` is how far that is from the root. */
+const parentsOf = (nodes: OctreeLevel, depth: number): OctreeLevel => {
+  const parents = createLevel(nodes.length);
+  const places = new Uint32Array(8 ** depth);
+  for (let i = 0; i < nodes.length; i += 1) {
+    const key = nodes.keys[i] >>> 3;
+    if (places[key] === 0) {
+      parents.keys[parents.length] = key;
+      places[key] = ++parents.length;
+    }
+    const place = places[key] - 1;
+    parents.childCounts[place] += 1;
+    parents.counts[place] += nodes.counts[i];
+    for (let k = 0; k < 3; k += 1) parents.sums[place * 3 + k] += nodes.sums[i * 3 + k];
+  }
+  return parents;
+};
+
+type Leaf = { key: number; pixelCount: number; color: number[] };
+
+/** Merges the least used branches, deepest first, until at most `target` leaves are left. */
+const reduceOctree = (colors: OctreeLevel, target: number): Leaf[] => {
+  let depth = 7;
+  let nodes = parentsOf(colors, depth);
+  let leafCount = nodes.length;
+  const leaves: Leaf[] = [];
+  const addLeaf = (level: OctreeLevel, index: number, key: number) => {
+    const pixelCount = level.counts[index];
+    const sums = level.sums.subarray(index * 3, index * 3 + 3);
+    leaves.push({ key, pixelCount, color: Array.from(sums, (s) => Math.round(s / pixelCount)) });
+  };
+
+  while (leafCount > target && depth > 1) {
+    depth -= 1;
+    const branches = parentsOf(nodes, depth);
+    // The count followed by the order of appearance, as plain numbers sort the fastest.
+    const { length } = branches;
+    const order = new Float64Array(length);
+    for (let i = 0; i < length; i += 1) order[i] = branches.counts[i] * length + i;
+    order.sort();
+    const isMerged = new Set<number>();
+    for (const item of order) {
+      if (leafCount <= target) break;
+      const index = item % length;
+      leafCount -= branches.childCounts[index] - 1;
+      isMerged.add(branches.keys[index]);
+    }
+    if (isMerged.size < length) {
+      for (let i = 0; i < length; i += 1) {
+        const key = branches.keys[i];
+        if (isMerged.has(key)) addLeaf(branches, i, key << 3);
+      }
+      for (let i = 0; i < nodes.length; i += 1) {
+        const key = nodes.keys[i];
+        if (!isMerged.has(key >>> 3)) addLeaf(nodes, i, key);
+      }
+      return leaves.sort((a, b) => a.key - b.key);
+    }
+    nodes = branches;
+  }
+  for (let i = 0; i < nodes.length; i += 1) addLeaf(nodes, i, nodes.keys[i]);
+  return leaves.sort((a, b) => a.key - b.key);
 };
 
 const nearestColor = (pixel: number[], palette: number[][]) => {
@@ -103,84 +175,31 @@ const octreeQuantize = (input: any, options = defaults) => {
   const width = input.width;
   const height = input.height;
   const buf = inputCtx.getImageData(0, 0, width, height).data;
-  const outBuf = new Uint8ClampedArray(buf.length);
   const maxColors = Math.max(2, Math.round(levels));
-  const leafLevel = 7;
-  const branchesByLevel: OctreeNode[][] = Array.from({ length: leafLevel }, () => []);
-  const root = createNode(false);
-  let leafCount = 0;
-
-  const insertColor = (r: number, g: number, b: number) => {
-    let node = root;
-    node.pixelCount += 1;
-    for (let level = 0; level < leafLevel; level += 1) {
-      const index = colorIndexForLevel(r, g, b, level);
-      let child = node.children[index];
-      if (!child) {
-        child = createNode(level + 1 === leafLevel);
-        node.children[index] = child;
-        if (child.isLeaf) leafCount += 1;
-        else branchesByLevel[level + 1].push(child);
-      }
-      child.pixelCount += 1;
-      node = child;
-    }
-    node.rSum += r;
-    node.gSum += g;
-    node.bSum += b;
-  };
-
-  const absorb = (into: OctreeNode, node: OctreeNode): number => {
-    if (node.isLeaf) {
-      into.rSum += node.rSum;
-      into.gSum += node.gSum;
-      into.bSum += node.bSum;
-      return 1;
-    }
-    return node.children.reduce((leaves, child) => leaves + (child ? absorb(into, child) : 0), 0);
-  };
-
-  /** Merges the least used branches, deepest first, until at most `target` leaves are left. */
-  const mergeSparse = (target: number) => {
-    for (let level = leafLevel - 1; level > 0 && leafCount > target; level -= 1) {
-      const branches = branchesByLevel[level].sort((a, b) => a.pixelCount - b.pixelCount);
-      for (const branch of branches) {
-        if (leafCount <= target) return;
-        leafCount -= branch.children.reduce(
-          (leaves, child) => leaves + (child ? absorb(branch, child) : 0),
-          -1,
-        );
-        branch.children = [];
-        branch.isLeaf = true;
-      }
-    }
-  };
-
   const step = Math.max(1, Math.round(sampleRate));
-  for (let y = 0; y < height; y += step) {
-    for (let x = 0; x < width; x += step) {
-      const i = getBufferIndex(x, y, width);
-      if (buf[i + 3] === 0) continue;
-      insertColor(buf[i], buf[i + 1], buf[i + 2]);
-    }
+
+  // Each color goes in once, however many pixels have it.
+  const { colors, samples } = pictureColors(buf, width, height, step);
+  const bottom = createLevel(colors.length);
+  bottom.length = colors.length;
+  for (let i = 0; i < samples.length; i += 1) bottom.counts[samples[i]] += 1;
+  for (let i = 0; i < colors.length; i += 1) {
+    const [r, g, b] = [colors[i] >>> 16, (colors[i] >>> 8) & 255, colors[i] & 255];
+    bottom.keys[i] = (SPREAD[r] << 2) | (SPREAD[g] << 1) | SPREAD[b];
+    bottom.sums[i * 3] = r * bottom.counts[i];
+    bottom.sums[i * 3 + 1] = g * bottom.counts[i];
+    bottom.sums[i * 3 + 2] = b * bottom.counts[i];
   }
 
   // Popular colours are picked from a finer tree, so that one busy area can
   // keep several of its own shades.
   const popular = reduceMode === REDUCE.POPULARITY;
-  mergeSparse(popular ? maxColors * POPULARITY_CHOICE : maxColors);
-
-  const paletteLeaves: OctreeNode[] = [];
-  collectLeaves(root, paletteLeaves);
+  const leaves = reduceOctree(bottom, popular ? maxColors * POPULARITY_CHOICE : maxColors);
   if (popular) {
-    paletteLeaves.sort((a, b) => b.pixelCount - a.pixelCount);
-    paletteLeaves.length = Math.min(paletteLeaves.length, maxColors);
+    leaves.sort((a, b) => b.pixelCount - a.pixelCount);
+    leaves.length = Math.min(leaves.length, maxColors);
   }
-  const palette = paletteLeaves.map((node) => [
-    Math.round(node.rSum / node.pixelCount),
-    Math.round(node.gSum / node.pixelCount),
-    Math.round(node.bSum / node.pixelCount),
-  ]);
+  const palette = leaves.map((leaf) => leaf.color);
 
   // The octree cannot merge below its top-level octants, so for small
   // maxColors it stops short of what was asked. Finish on the palette itself
@@ -195,6 +214,16 @@ const octreeQuantize = (input: any, options = defaults) => {
 
   const resolvedPalette = capped.length > 0 ? capped : [[0, 0, 0]];
 
+  const matched =
+    (options as { _webglAcceleration?: boolean })._webglAcceleration === false
+      ? null
+      : renderColorsGL(input, width, height, resolvedPalette, RGB_NEAREST);
+  if (matched) {
+    logFilterBackend("Octree Quantize", "WebGL2", `levels=${resolvedPalette.length}`);
+    return matched;
+  }
+
+  const outBuf = new Uint8ClampedArray(buf.length);
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       const i = getBufferIndex(x, y, width);
@@ -216,6 +245,5 @@ export default defineFilter({
   description:
     "Adaptive palette reduction using octree subdivision, with a different bias than median-cut",
   noWASM:
-    "Builds an octree by incrementally inserting every pixel and walking the reducible-node list — pointer-chasing across a shared tree is the inverse of what SIMD or threads accelerate.",
-  noGL: "Octree construction is a serial insertion algorithm with a shared mutable tree; fragment shaders can't express it even with atomics.",
+    "Each color goes into the tree only once, and the GPU matches the pixels, so native code has little left to save.",
 });

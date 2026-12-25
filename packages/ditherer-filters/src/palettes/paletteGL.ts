@@ -105,19 +105,22 @@ export const setColorUniforms = (
   uniforms: Partial<Record<string, WebGLUniformLocation | null>>,
   colors: number[][],
   algorithm: string,
+  /** Where each color lies in this measure, when it is not simply where it is shown. */
+  placed?: readonly (readonly number[])[],
 ) => {
   const space = SPACES[algorithm]!;
   const shown = new Float32Array(colors.length * 3);
   const places = new Float32Array(colors.length * 3);
   colors.forEach((color, index) => {
     const place =
-      space === 3
+      placed?.[index] ??
+      (space === 3
         ? rgba2hsva(color)
         : space === 4
           ? rgba2laba(color)
           : space === 5
             ? rgba2oklaba(color)
-            : color;
+            : color);
     for (let k = 0; k < 3; k += 1) {
       shown[index * 3 + k] = (color[k] ?? 0) / 255;
       places[index * 3 + k] = place[k] ?? 0;
@@ -150,6 +153,7 @@ export const renderColorsGL = (
   height: number,
   colors: number[][],
   algorithm: string,
+  placed?: readonly (readonly number[])[],
 ): HTMLCanvasElement | OffscreenCanvas | null => {
   if (!canMatchColors(colors, algorithm)) return null;
   const context = getGLCtx();
@@ -171,7 +175,7 @@ export const renderColorsGL = (
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, texture.tex);
       gl.uniform1i(uniforms.u_source, 0);
-      setColorUniforms(gl, uniforms, colors, algorithm);
+      setColorUniforms(gl, uniforms, colors, algorithm, placed);
     },
     getQuadVAO(gl),
   );
