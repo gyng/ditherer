@@ -180,21 +180,30 @@ const faxMachine = (input: HTMLCanvasElement, options: FaxOptions = defaults) =>
   const sampling = resolveFaxSampling(width, options);
   const source = inputCtx.getImageData(0, 0, width, height).data;
   const scannedRows: Uint8Array[] = [];
+  const sampledX = Int32Array.from(
+    { length: width },
+    (_, x) => Math.floor(x / sampling.scaleX) * sampling.scaleX,
+  );
+  // The brightness of the source row under the scanner, which several rows can share.
+  const luma = new Float64Array(width);
+  let lumaRow = -1;
 
   for (let y = 0; y < height; y++) {
     const row = new Uint8Array(width);
     const rowFault = seededUnit(seed, y, 1) < scanNoise * 0.08;
     const shift = rowFault ? Math.round((seededUnit(seed, y, 2) - 0.5) * 10) : 0;
+    const sy = Math.min(height - 1, Math.floor(y / sampling.scaleY) * sampling.scaleY);
+    if (sy !== lumaRow) {
+      lumaRow = sy;
+      for (let x = 0; x < width; x++) {
+        const index = getBufferIndex(x, sy, width);
+        luma[x] = source[index] * 0.2126 + source[index + 1] * 0.7152 + source[index + 2] * 0.0722;
+      }
+    }
     for (let x = 0; x < width; x++) {
-      const sx = Math.max(
-        0,
-        Math.min(width - 1, Math.floor(x / sampling.scaleX) * sampling.scaleX + shift),
-      );
-      const sy = Math.min(height - 1, Math.floor(y / sampling.scaleY) * sampling.scaleY);
-      const index = getBufferIndex(sx, sy, width);
-      const luma = source[index] * 0.2126 + source[index + 1] * 0.7152 + source[index + 2] * 0.0722;
+      const sx = Math.max(0, Math.min(width - 1, sampledX[x] + shift));
       const scannerNoise = (seededUnit(seed, x, y + 17) - 0.5) * scanNoise * 48;
-      row[x] = luma + scannerNoise < threshold ? 1 : 0;
+      row[x] = luma[sx] + scannerNoise < threshold ? 1 : 0;
     }
     scannedRows.push(row);
   }
@@ -213,25 +222,28 @@ const faxMachine = (input: HTMLCanvasElement, options: FaxOptions = defaults) =>
     Math.round(240 - yellowing * 40),
     Math.round(230 - yellowing * 70),
   ];
+  const printed = new Uint32Array(out.buffer);
+  const print = (r: number, g: number, b: number) => {
+    const color = paletteGetColor(palette, rgba(r, g, b, 255), palette.options, false);
+    const pixel = new Uint8ClampedArray(4);
+    fillBufferPixel(pixel, 0, color[0], color[1], color[2], 255);
+    return new Uint32Array(pixel.buffer)[0];
+  };
+  const printedPaper = print(paper[0], paper[1], paper[2]);
+  // The palette is asked once for each shade of ink, of which there are a few. Zero is
+  // for those it was not asked for yet, as a printed pixel is opaque.
+  const inks = new Uint32Array(32 * 32);
+  printed.fill(printedPaper);
   for (let y = 0; y < height; y++) {
+    const row = channel.rows[y];
     for (let x = 0; x < width; x++) {
-      const index = getBufferIndex(x, y, width);
-      const black = channel.rows[y]?.[x] === 1;
+      if (row[x] !== 1) continue;
       const inkVariation = 0.86 + seededUnit(seed, x + 101, y + 211) * 0.14;
-      const rgb = black
-        ? [
-            Math.round(20 * inkVariation),
-            Math.round(20 * inkVariation),
-            Math.round(25 * inkVariation),
-          ]
-        : paper;
-      const color = paletteGetColor(
-        palette,
-        rgba(rgb[0], rgb[1], rgb[2], 255),
-        palette.options,
-        false,
-      );
-      fillBufferPixel(out, index, color[0], color[1], color[2], 255);
+      const grey = Math.round(20 * inkVariation);
+      const blue = Math.round(25 * inkVariation);
+      const shade = grey * 32 + blue;
+      if (inks[shade] === 0) inks[shade] = print(grey, grey, blue);
+      printed[y * width + x] = inks[shade];
     }
   }
   outputCtx.putImageData(new ImageData(out, width, height), 0, 0);

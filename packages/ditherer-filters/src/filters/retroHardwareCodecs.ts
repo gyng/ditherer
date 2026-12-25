@@ -139,7 +139,10 @@ export const decodeHam6Scanline = (codes: Uint8Array, palette: Uint8Array): Uint
     } else {
       green = nibbleToByte(data);
     }
-    output.set([red, green, blue, 255], pixel * 4);
+    output[pixel * 4] = red;
+    output[pixel * 4 + 1] = green;
+    output[pixel * 4 + 2] = blue;
+    output[pixel * 4 + 3] = 255;
   }
 
   return output;
@@ -153,59 +156,62 @@ export type Ham6Encoding = {
 export const encodeHam6Scanline = (source: Uint8Array, palette: Uint8Array): Ham6Encoding => {
   const pixels = Math.floor(source.length / 3);
   const codes = new Uint8Array(pixels);
-  let red = paletteComponent(palette, 0, 0);
-  let green = paletteComponent(palette, 0, 1);
-  let blue = paletteComponent(palette, 0, 2);
+  const registers = Uint8Array.from({ length: 16 * 3 }, (_, at) =>
+    paletteComponent(palette, Math.floor(at / 3), at % 3),
+  );
+  let red = registers[0];
+  let green = registers[1];
+  let blue = registers[2];
 
   for (let pixel = 0; pixel < pixels; pixel++) {
     const offset = pixel * 3;
-    const targetRed = source[offset] ?? 0;
-    const targetGreen = source[offset + 1] ?? 0;
-    const targetBlue = source[offset + 2] ?? 0;
+    const targetRed = source[offset];
+    const targetGreen = source[offset + 1];
+    const targetBlue = source[offset + 2];
     let bestError = Number.POSITIVE_INFINITY;
-    let bestCode = 0;
-    let bestRed = red;
-    let bestGreen = green;
-    let bestBlue = blue;
-
-    const consider = (
-      code: number,
-      candidateRed: number,
-      candidateGreen: number,
-      candidateBlue: number,
-    ) => {
-      const dr = targetRed - candidateRed;
-      const dg = targetGreen - candidateGreen;
-      const db = targetBlue - candidateBlue;
+    let bestIndex = 0;
+    for (let index = 0; index < 16; index++) {
+      const dr = targetRed - registers[index * 3];
+      const dg = targetGreen - registers[index * 3 + 1];
+      const db = targetBlue - registers[index * 3 + 2];
       const error = dr * dr + dg * dg + db * db;
       if (error < bestError) {
         bestError = error;
-        bestCode = code;
-        bestRed = candidateRed;
-        bestGreen = candidateGreen;
-        bestBlue = candidateBlue;
+        bestIndex = index;
       }
-    };
-
-    for (let index = 0; index < 16; index++) {
-      consider(
-        (HAM6_OP.DIRECT << 4) | index,
-        paletteComponent(palette, index, 0),
-        paletteComponent(palette, index, 1),
-        paletteComponent(palette, index, 2),
-      );
     }
+    let bestCode = (HAM6_OP.DIRECT << 4) | bestIndex;
+
+    // Changing one channel leaves the difference in the other two.
     const redNibble = Math.round(targetRed / 17);
     const greenNibble = Math.round(targetGreen / 17);
     const blueNibble = Math.round(targetBlue / 17);
-    consider((HAM6_OP.BLUE << 4) | blueNibble, red, green, nibbleToByte(blueNibble));
-    consider((HAM6_OP.RED << 4) | redNibble, nibbleToByte(redNibble), green, blue);
-    consider((HAM6_OP.GREEN << 4) | greenNibble, red, nibbleToByte(greenNibble), blue);
+    const squared = (value: number) => value * value;
+    const heldRed = squared(targetRed - red);
+    const heldGreen = squared(targetGreen - green);
+    const heldBlue = squared(targetBlue - blue);
+    const newBlue = heldRed + heldGreen + squared(targetBlue - nibbleToByte(blueNibble));
+    const newRed = squared(targetRed - nibbleToByte(redNibble)) + heldGreen + heldBlue;
+    const newGreen = heldRed + squared(targetGreen - nibbleToByte(greenNibble)) + heldBlue;
+    if (newBlue < bestError) {
+      bestError = newBlue;
+      bestCode = (HAM6_OP.BLUE << 4) | blueNibble;
+    }
+    if (newRed < bestError) {
+      bestError = newRed;
+      bestCode = (HAM6_OP.RED << 4) | redNibble;
+    }
+    if (newGreen < bestError) bestCode = (HAM6_OP.GREEN << 4) | greenNibble;
 
     codes[pixel] = bestCode;
-    red = bestRed;
-    green = bestGreen;
-    blue = bestBlue;
+    const operation = bestCode >>> 4;
+    if (operation === HAM6_OP.DIRECT) {
+      red = registers[bestIndex * 3];
+      green = registers[bestIndex * 3 + 1];
+      blue = registers[bestIndex * 3 + 2];
+    } else if (operation === HAM6_OP.BLUE) blue = nibbleToByte(blueNibble);
+    else if (operation === HAM6_OP.RED) red = nibbleToByte(redNibble);
+    else green = nibbleToByte(greenNibble);
   }
 
   return { codes, output: decodeHam6Scanline(codes, palette) };
