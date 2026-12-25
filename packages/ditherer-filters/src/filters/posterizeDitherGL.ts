@@ -10,6 +10,8 @@ import {
   uploadSourceTexture,
   type Program,
 } from "../gl/index";
+import { SRGB_GLSL } from "./opticalConvolutionContracts";
+import { DITHER_LEVELS_GLSL } from "./ditherLevelsContracts";
 
 // Per-channel Bayer-dithered posterise. The Bayer matrix is expanded
 // on CPU and uploaded as a 0..1 float array; matrix size picks which
@@ -25,6 +27,9 @@ uniform int   u_matrixN;     // 2, 4, or 8
 uniform float u_levelsR;
 uniform float u_levelsG;
 uniform float u_levelsB;
+uniform bool  u_linear;
+${SRGB_GLSL}
+${DITHER_LEVELS_GLSL}
 
 float bayerAt(int bx, int by) {
   // Matrix is stored row-major in 8×8 space; for smaller N we only
@@ -42,11 +47,8 @@ void main() {
   int by = int(mod(jsY, float(u_matrixN)));
   float threshold = bayerAt(bx, by);
 
-  vec3 intervals = vec3(u_levelsR - 1.0, u_levelsG - 1.0, u_levelsB - 1.0);
-  vec3 scaled = clamp(c.rgb, 0.0, 1.0) * intervals;
-  vec3 lower = floor(scaled);
-  vec3 upper = step(vec3(threshold), fract(scaled));
-  vec3 quantized = min(intervals, lower + upper) / intervals;
+  vec3 levels = vec3(u_levelsR, u_levelsG, u_levelsB);
+  vec3 quantized = dl_pickLevel(c.rgb, vec3(threshold), levels, u_linear);
   float r = quantized.r;
   float g = quantized.g;
   float b = quantized.b;
@@ -71,6 +73,7 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
       "u_levelsR",
       "u_levelsG",
       "u_levelsB",
+      "u_linear",
     ] as const),
   };
   return _cache;
@@ -87,6 +90,7 @@ export const renderPosterizeDitherGL = (
   levelsR: number,
   levelsG: number,
   levelsB: number,
+  linear: boolean,
 ): HTMLCanvasElement | OffscreenCanvas | null => {
   const ctx = getGLCtx();
   if (!ctx) return null;
@@ -122,6 +126,7 @@ export const renderPosterizeDitherGL = (
       gl.uniform1f(cache.prog.uniforms.u_levelsR, levelsR);
       gl.uniform1f(cache.prog.uniforms.u_levelsG, levelsG);
       gl.uniform1f(cache.prog.uniforms.u_levelsB, levelsB);
+      gl.uniform1i(cache.prog.uniforms.u_linear, linear ? 1 : 0);
     },
     vao,
   );

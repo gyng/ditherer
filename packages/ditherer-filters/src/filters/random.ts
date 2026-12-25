@@ -6,16 +6,19 @@ import { defineFilter, type FilterOptionValues } from "./types";
 import {
   cloneCanvas,
   fillBufferPixel,
-  getBufferIndex,
-  rgba,
-  quantizeValue,
-  srgbBufToLinearFloat,
-  linearFloatToSrgbBuf,
-  paletteGetColor,
   logFilterBackend,
   logFilterWasmStatus,
 } from "../utils/index";
-import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
+import { linearToSrgb, srgbToLinear, SRGB_GLSL } from "./opticalConvolutionContracts";
+import {
+  DITHER_COLOR_UNIFORMS,
+  DITHER_COLORS_GLSL,
+  DITHER_LEVELS_GLSL,
+  ditherColorsOf,
+  pickDitherColor,
+  pickDitherLevel,
+  uploadDitherColors,
+} from "./ditherLevelsContracts";
 import {
   drawPass,
   ensureTexture,
@@ -43,68 +46,49 @@ type RandomOptions = FilterOptionValues &
   typeof defaults & {
     _linearize?: boolean;
     _webglAcceleration?: boolean;
+    _frameIndex?: number;
   };
 
-// When the palette is the default identity (levels≥256, no colours), the
-// shader does per-channel levels-quantize inline for performance. When the
-// user picks a custom palette, the shader only adds noise and the final
-// colour snap is handed to `applyPalettePassToCanvas`.
 const RANDOM_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;
 
 uniform sampler2D u_source;
-uniform vec2  u_res;
 uniform float u_levels;
-uniform int   u_quantize;    // 1 = apply built-in levels quantize, 0 = noise only
 uniform int   u_grayscale;
-uniform int   u_linearize;
-uniform float u_seed;
+uniform bool  u_linear;
+uniform uint  u_seed;
+${SRGB_GLSL}
+${DITHER_LEVELS_GLSL}
+${DITHER_COLORS_GLSL}
 
-vec3 srgbToLinear(vec3 c) {
-  return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
-}
-vec3 linearToSrgb(vec3 c) {
-  return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
-}
-
-float hash(vec2 p, float s) {
-  p = fract(p * vec2(443.897, 441.423) + s);
-  p += dot(p, p.yx + 19.19);
-  return fract((p.x + p.y) * p.x);
-}
-
-float quantize(float v) {
-  float L = max(1.0, u_levels);
-  return clamp(floor(v * (L - 1.0) + 0.5) / max(L - 1.0, 1e-6), 0.0, 1.0);
+float hash01(uvec2 p, uint channel) {
+  uint h = u_seed + p.x * 374761393u + p.y * 668265263u + channel * 2246822519u;
+  h = (h ^ (h >> 15u)) * 2246822519u;
+  h = (h ^ (h >> 13u)) * 3266489917u;
+  h ^= h >> 16u;
+  return float(h >> 8u) / 16777216.0;
 }
 
 void main() {
-  vec2 px = v_uv * u_res;
-  float x = floor(px.x);
-  float y = u_res.y - 1.0 - floor(px.y);
-  vec2 suv = vec2((x + 0.5) / u_res.x, 1.0 - (y + 0.5) / u_res.y);
-  vec4 c = texture(u_source, suv);
-  vec3 src = u_linearize == 1 ? srgbToLinear(c.rgb) : c.rgb;
+  ivec2 size = textureSize(u_source, 0);
+  ivec2 texel = ivec2(gl_FragCoord.xy);
+  vec4 c = texelFetch(u_source, texel, 0);
+  uvec2 p = uvec2(texel.x, size.y - 1 - texel.y);
 
-  vec3 noisy;
+  vec3 src = c.rgb;
+  vec3 noise = vec3(hash01(p, 0u), hash01(p, 1u), hash01(p, 2u));
   if (u_grayscale == 1) {
-    float intensity = (src.r + src.g + src.b) / 3.0;
-    float n = hash(vec2(x, y), u_seed) - 0.5;
-    float g = u_quantize == 1 ? quantize(intensity + n) : clamp(intensity + n, 0.0, 1.0);
-    noisy = vec3(g);
-  } else {
-    float nr = hash(vec2(x, y) + vec2(1.0), u_seed) - 0.5;
-    float ng = hash(vec2(x, y) + vec2(2.0), u_seed) - 0.5;
-    float nb = hash(vec2(x, y) + vec2(3.0), u_seed) - 0.5;
-    vec3 withNoise = vec3(src.r + nr, src.g + ng, src.b + nb);
-    noisy = u_quantize == 1
-      ? vec3(quantize(withNoise.r), quantize(withNoise.g), quantize(withNoise.b))
-      : clamp(withNoise, 0.0, 1.0);
+    vec3 light = u_linear ? oc_srgbToLinear(src) : src;
+    vec3 gray = vec3((light.r + light.g + light.b) / 3.0);
+    src = u_linear ? oc_linearToSrgb(gray) : gray;
+    noise = noise.rrr;
   }
-  vec3 rgb = u_linearize == 1 ? linearToSrgb(noisy) : noisy;
-  fragColor = vec4(clamp(rgb, 0.0, 1.0), c.a);
+  vec3 rgb = u_ditherCount > 0
+    ? dl_pickColor(src, noise.r, u_linear)
+    : dl_pickLevel(src, noise + 1e-6, vec3(max(u_levels, 2.0)), u_linear);
+  fragColor = vec4(rgb, c.a);
 }
 `;
 
@@ -115,23 +99,30 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
   _cache = {
     rand: linkProgram(gl, RANDOM_FS, [
       "u_source",
-      "u_res",
       "u_levels",
-      "u_quantize",
       "u_grayscale",
-      "u_linearize",
+      "u_linear",
       "u_seed",
+      ...DITHER_COLOR_UNIFORMS,
     ] as const),
   };
   return _cache;
 };
 
+const hash32 = (value: number) => {
+  let x = value >>> 0;
+  x = Math.imul(x ^ (x >>> 16), 0x7feb352d);
+  x = Math.imul(x ^ (x >>> 15), 0x846ca68b);
+  return (x ^ (x >>> 16)) >>> 0;
+};
+
 const random = (input: any, options: RandomOptions = defaults) => {
   const linearize = options._linearize === true;
   const palette = options.palette ?? defaults.palette;
-  const paletteOpts = (palette as { options?: { levels?: number } }).options;
-  const levels = paletteOpts?.levels ?? 2;
-  const paletteIdentity = paletteIsIdentity(palette);
+  const levels = (palette as { options?: { levels?: number } }).options?.levels ?? 2;
+  const colors = ditherColorsOf(palette);
+  // New grain for each frame of a video, and always the same for a still.
+  const seed = hash32((options._frameIndex ?? 0) + 1);
   const W = input.width;
   const H = input.height;
 
@@ -155,29 +146,23 @@ const random = (input: any, options: RandomOptions = defaults) => {
           gl.activeTexture(gl.TEXTURE0);
           gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
           gl.uniform1i(cache.rand.uniforms.u_source, 0);
-          gl.uniform2f(cache.rand.uniforms.u_res, W, H);
-          gl.uniform1f(cache.rand.uniforms.u_levels, Math.max(1, levels));
-          gl.uniform1i(cache.rand.uniforms.u_quantize, paletteIdentity ? 1 : 0);
+          gl.uniform1f(cache.rand.uniforms.u_levels, levels);
+          uploadDitherColors(gl, cache.rand.uniforms, colors);
           gl.uniform1i(cache.rand.uniforms.u_grayscale, options.grayscale ? 1 : 0);
-          gl.uniform1i(cache.rand.uniforms.u_linearize, linearize ? 1 : 0);
-          gl.uniform1f(cache.rand.uniforms.u_seed, (Math.random() * 1000) % 1);
+          gl.uniform1i(cache.rand.uniforms.u_linear, linearize ? 1 : 0);
+          gl.uniform1ui(cache.rand.uniforms.u_seed, seed);
         },
         vao,
       );
 
       const rendered = readoutToCanvas(canvas, W, H);
       if (rendered) {
-        const out = paletteIdentity ? rendered : applyPalettePassToCanvas(rendered, W, H, palette);
-        if (out) {
-          logFilterBackend(
-            "Random",
-            "WebGL2",
-            paletteIdentity
-              ? `levels=${levels}${linearize ? " linearized" : ""}`
-              : `noise+palettePass${linearize ? " linearized" : ""}`,
-          );
-          return out;
-        }
+        logFilterBackend(
+          "Random",
+          "WebGL2",
+          `${colors ? `colors=${colors.length}` : `levels=${levels}`}${linearize ? " linearized" : ""}`,
+        );
+        return rendered;
       }
     }
   }
@@ -194,62 +179,21 @@ const random = (input: any, options: RandomOptions = defaults) => {
 
   const buf = inputCtx.getImageData(0, 0, input.width, input.height).data;
 
-  const pickColor = (
-    r: number,
-    g: number,
-    b: number,
-    a: number,
-  ): [number, number, number, number] => {
-    const c = paletteGetColor(palette, rgba(r, g, b, a), palette.options, false);
-    return [c[0], c[1], c[2], c[3] ?? a];
-  };
-
-  if (linearize) {
-    const floatBuf = srgbBufToLinearFloat(buf);
-    for (let x = 0; x < input.width; x += 1) {
-      for (let y = 0; y < input.height; y += 1) {
-        const i = getBufferIndex(x, y, input.width);
-
-        if (options.grayscale) {
-          const intensity = (floatBuf[i] + floatBuf[i + 1] + floatBuf[i + 2]) / 3;
-          const gray255 = quantizeValue(intensity * 255 + (Math.random() - 0.5) * 255, levels);
-          const grayF = gray255 / 255;
-          fillBufferPixel(floatBuf, i, grayF, grayF, grayF, floatBuf[i + 3]);
-        } else {
-          const r = floatBuf[i] * 255 + (Math.random() - 0.5) * 255;
-          const g = floatBuf[i + 1] * 255 + (Math.random() - 0.5) * 255;
-          const b = floatBuf[i + 2] * 255 + (Math.random() - 0.5) * 255;
-          const color = pickColor(r, g, b, floatBuf[i + 3] * 255);
-          fillBufferPixel(
-            floatBuf,
-            i,
-            color[0] / 255,
-            color[1] / 255,
-            color[2] / 255,
-            floatBuf[i + 3],
-          );
-        }
-      }
+  for (let i = 0; i < buf.length; i += 4) {
+    const noise = [0, 1, 2].map(
+      (ch) => hash32(seed + (i + (options.grayscale ? 0 : ch))) / 2 ** 32,
+    );
+    let rgb = [buf[i] / 255, buf[i + 1] / 255, buf[i + 2] / 255];
+    if (options.grayscale) {
+      const light = linearize ? rgb.map(srgbToLinear) : rgb;
+      const mean = (light[0] + light[1] + light[2]) / 3;
+      const gray = linearize ? linearToSrgb(mean) : mean;
+      rgb = [gray, gray, gray];
     }
-    linearFloatToSrgbBuf(floatBuf, buf);
-  } else {
-    for (let x = 0; x < input.width; x += 1) {
-      for (let y = 0; y < input.height; y += 1) {
-        const i = getBufferIndex(x, y, input.width);
-
-        if (options.grayscale) {
-          const intensity = (buf[i] + buf[i + 1] + buf[i + 2]) / 3;
-          const gray = quantizeValue(intensity + (Math.random() - 0.5) * 255, levels);
-          fillBufferPixel(buf, i, gray, gray, gray, buf[i + 3]);
-        } else {
-          const r = buf[i] + (Math.random() - 0.5) * 255;
-          const g = buf[i + 1] + (Math.random() - 0.5) * 255;
-          const b = buf[i + 2] + (Math.random() - 0.5) * 255;
-          const color = pickColor(r, g, b, buf[i + 3]);
-          fillBufferPixel(buf, i, color[0], color[1], color[2], buf[i + 3]);
-        }
-      }
-    }
+    const out = colors
+      ? pickDitherColor(rgb, noise[0], colors, linearize)
+      : rgb.map((value, ch) => pickDitherLevel(value, noise[ch] + 1e-6, levels, linearize) * 255);
+    fillBufferPixel(buf, i, out[0], out[1], out[2], buf[i + 3]);
   }
 
   outputCtx.putImageData(new ImageData(buf, output.width, output.height), 0, 0);
