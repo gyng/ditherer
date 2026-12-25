@@ -17,6 +17,7 @@ import {
   type Program,
   type TexEntry,
 } from "../gl/index";
+import { drawGaussianBlur } from "../utils/gaussianBlurPass";
 
 // Referenced by tests mirroring the shader's sRGB EOTF in TS; not used on the
 // hot path (the blur/composite math runs entirely inside GLSL below).
@@ -63,46 +64,18 @@ export const defaults = {
   palette: { ...optionTypes.palette.default, options: { levels: 256 } },
 };
 
-// Shader radius cap — sigma=20 → ceil(3σ)=60, which fits comfortably within
-// a 121-tap per-direction loop. Each shader loop bounds by u_radius to
-// avoid paying for the cap when the user picks a small sigma.
-const MAX_KERNEL_HALF = 60;
-
 // Lens defocus is a convolution of the light field with the aperture PSF —
 // a linear-light average. Blurring in gamma/sRGB darkens out-of-focus
-// highlights (muddy bokeh), so both separable passes accumulate in linear
-// light: the first (horizontal) pass linearizes the sRGB source on sample;
-// the second (vertical) pass re-blurs the already-linear intermediate
-// without re-linearizing. Source alpha is carried through unweighted by
-// color space (straight, non-premultiplied) and blurred alongside RGB.
-const TS_BLUR_FS = `#version 300 es
+// highlights (muddy bokeh), so the source is converted to light before the blur.
+const TS_LINEAR_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;
-
-uniform sampler2D u_input;
-uniform vec2  u_res;
-uniform vec2  u_axis;               // (1, 0) horizontal, (0, 1) vertical
-uniform int   u_radius;
-uniform float u_weights[${MAX_KERNEL_HALF * 2 + 1}];
-uniform bool  u_srgbIn;              // true: linearize samples (first pass only)
+uniform sampler2D u_source;
 ${SRGB_GLSL}
-
 void main() {
-  vec2 px = v_uv * u_res;
-  float x = floor(px.x);
-  float y = u_res.y - 1.0 - floor(px.y);
-  vec4 acc = vec4(0.0);
-  for (int k = -${MAX_KERNEL_HALF}; k <= ${MAX_KERNEL_HALF}; k++) {
-    if (k < -u_radius || k > u_radius) continue;
-    float nx = clamp(x + float(k) * u_axis.x, 0.0, u_res.x - 1.0);
-    float ny = clamp(y + float(k) * u_axis.y, 0.0, u_res.y - 1.0);
-    vec2 uv = vec2((nx + 0.5) / u_res.x, 1.0 - (ny + 0.5) / u_res.y);
-    vec4 s = texture(u_input, uv);
-    vec3 lin = u_srgbIn ? oc_srgbToLinear(s.rgb) : s.rgb;
-    acc += vec4(lin, s.a) * u_weights[k + ${MAX_KERNEL_HALF}];
-  }
-  fragColor = acc;
+  vec4 c = texture(u_source, v_uv);
+  fragColor = vec4(oc_srgbToLinear(c.rgb), c.a);
 }
 `;
 
@@ -154,19 +127,12 @@ void main() {
 }
 `;
 
-type Cache = { blur: Program; comp: Program };
+type Cache = { linear: Program; comp: Program };
 let _cache: Cache | null = null;
 const initCache = (gl: WebGL2RenderingContext): Cache => {
   if (_cache) return _cache;
   _cache = {
-    blur: linkProgram(gl, TS_BLUR_FS, [
-      "u_input",
-      "u_res",
-      "u_axis",
-      "u_radius",
-      "u_weights",
-      "u_srgbIn",
-    ] as const),
+    linear: linkProgram(gl, TS_LINEAR_FS, ["u_source"] as const),
     comp: linkProgram(gl, TS_COMPOSITE_FS, [
       "u_source",
       "u_blur",
@@ -199,57 +165,24 @@ const tiltShiftFilter = (input: any, options: typeof defaults = defaults) => {
   // shadow-heavy linear encoding doesn't band, falling back to 8-bit.
   const linTex = (name: string): TexEntry =>
     ensureFloatTexture(gl, name, W, H) ?? ensureTexture(gl, name, W, H);
+  const linearTex = linTex("tiltShift:linear");
   const tempTex = linTex("tiltShift:blurH");
   const blurTex = linTex("tiltShift:blurV");
 
-  const sigma = Math.max(0.5, blurAmount);
-  const radius = Math.min(MAX_KERNEL_HALF, Math.ceil(sigma * 3));
-  const weights = new Float32Array(MAX_KERNEL_HALF * 2 + 1);
-  let kSum = 0;
-  for (let i = -radius; i <= radius; i++) {
-    const w = Math.exp(-(i * i) / (2 * sigma * sigma));
-    weights[i + MAX_KERNEL_HALF] = w;
-    kSum += w;
-  }
-  for (let i = -radius; i <= radius; i++) weights[i + MAX_KERNEL_HALF] /= kSum;
-
   drawPass(
     gl,
-    tempTex,
+    linearTex,
     W,
     H,
-    cache.blur,
+    cache.linear,
     () => {
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
-      gl.uniform1i(cache.blur.uniforms.u_input, 0);
-      gl.uniform2f(cache.blur.uniforms.u_res, W, H);
-      gl.uniform2f(cache.blur.uniforms.u_axis, 1, 0);
-      gl.uniform1i(cache.blur.uniforms.u_radius, radius);
-      gl.uniform1fv(cache.blur.uniforms.u_weights, weights);
-      gl.uniform1i(cache.blur.uniforms.u_srgbIn, 1); // sourceTex is sRGB — linearize on sample
+      gl.uniform1i(cache.linear.uniforms.u_source, 0);
     },
     vao,
   );
-
-  drawPass(
-    gl,
-    blurTex,
-    W,
-    H,
-    cache.blur,
-    () => {
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, tempTex.tex);
-      gl.uniform1i(cache.blur.uniforms.u_input, 0);
-      gl.uniform2f(cache.blur.uniforms.u_res, W, H);
-      gl.uniform2f(cache.blur.uniforms.u_axis, 0, 1);
-      gl.uniform1i(cache.blur.uniforms.u_radius, radius);
-      gl.uniform1fv(cache.blur.uniforms.u_weights, weights);
-      gl.uniform1i(cache.blur.uniforms.u_srgbIn, 0); // tempTex is already linear
-    },
-    vao,
-  );
+  drawGaussianBlur(gl, vao, linearTex, tempTex, blurTex, W, H, Math.max(0.5, blurAmount));
 
   const focusCenter = H * focusPosition;
   const bandHalf = (H * focusWidth) / 2;

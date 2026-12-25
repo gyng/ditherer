@@ -12,9 +12,8 @@ import {
   type Program,
   type TexEntry,
 } from "../gl/index";
+import { drawGaussianBlur } from "../utils/gaussianBlurPass";
 import { SRGB_GLSL } from "./opticalConvolutionContracts";
-
-const MAX_RADIUS = 64;
 
 // Orton is an optical diffusion effect — it blurs emitted light and
 // additively (screen) recombines it with the sharp source — so the glow
@@ -32,33 +31,6 @@ ${SRGB_GLSL}
 void main() {
   vec4 c = texture(u_source, v_uv);
   fragColor = vec4(oc_srgbToLinear(c.rgb), c.a);
-}
-`;
-
-const GAUSS_FS = `#version 300 es
-precision highp float;
-in vec2 v_uv;
-out vec4 fragColor;
-uniform sampler2D u_input;
-uniform vec2  u_res;
-uniform vec2  u_dir;
-uniform float u_sigma;
-uniform int   u_radius;
-void main() {
-  float twoSigmaSq = 2.0 * u_sigma * u_sigma;
-  vec4 acc = vec4(0.0);
-  float wsum = 0.0;
-  for (int k = -${MAX_RADIUS}; k <= ${MAX_RADIUS}; k++) {
-    if (k < -u_radius || k > u_radius) continue;
-    float fk = float(k);
-    float w = exp(-(fk * fk) / twoSigmaSq);
-    vec2 uv = clamp(v_uv + u_dir * fk,
-                    vec2(0.5) / u_res,
-                    vec2(1.0) - vec2(0.5) / u_res);
-    acc += texture(u_input, uv) * w;
-    wsum += w;
-  }
-  fragColor = acc / wsum;
 }
 `;
 
@@ -94,13 +66,12 @@ void main() {
 }
 `;
 
-type Cache = { linearize: Program; gauss: Program; composite: Program };
+type Cache = { linearize: Program; composite: Program };
 let _cache: Cache | null = null;
 const initCache = (gl: WebGL2RenderingContext): Cache => {
   if (_cache) return _cache;
   _cache = {
     linearize: linkProgram(gl, LINEARIZE_FS, ["u_source"] as const),
-    gauss: linkProgram(gl, GAUSS_FS, ["u_input", "u_res", "u_dir", "u_sigma", "u_radius"] as const),
     composite: linkProgram(gl, ORTON_FS, [
       "u_source",
       "u_blurred",
@@ -128,7 +99,6 @@ export const renderOrtonGL = (
   const { gl, canvas } = ctx;
   const cache = initCache(gl);
   const vao = getQuadVAO(gl);
-  const radius = Math.min(MAX_RADIUS, Math.ceil(sigma * 3));
 
   resizeGLCanvas(canvas, width, height);
 
@@ -155,43 +125,8 @@ export const renderOrtonGL = (
     vao,
   );
 
-  const tempH = linTex("orton:tempH");
-  drawPass(
-    gl,
-    tempH,
-    width,
-    height,
-    cache.gauss,
-    () => {
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, linSourceTex.tex);
-      gl.uniform1i(cache.gauss.uniforms.u_input, 0);
-      gl.uniform2f(cache.gauss.uniforms.u_res, width, height);
-      gl.uniform2f(cache.gauss.uniforms.u_dir, 1 / width, 0);
-      gl.uniform1f(cache.gauss.uniforms.u_sigma, sigma);
-      gl.uniform1i(cache.gauss.uniforms.u_radius, radius);
-    },
-    vao,
-  );
-
   const blurTex = linTex("orton:blur");
-  drawPass(
-    gl,
-    blurTex,
-    width,
-    height,
-    cache.gauss,
-    () => {
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, tempH.tex);
-      gl.uniform1i(cache.gauss.uniforms.u_input, 0);
-      gl.uniform2f(cache.gauss.uniforms.u_res, width, height);
-      gl.uniform2f(cache.gauss.uniforms.u_dir, 0, 1 / height);
-      gl.uniform1f(cache.gauss.uniforms.u_sigma, sigma);
-      gl.uniform1i(cache.gauss.uniforms.u_radius, radius);
-    },
-    vao,
-  );
+  drawGaussianBlur(gl, vao, linSourceTex, linTex("orton:tempH"), blurTex, width, height, sigma);
 
   drawPass(
     gl,
