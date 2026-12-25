@@ -144,7 +144,9 @@ vec3 sourceAt(vec2 p) {
 }
 
 float rawAt(vec2 p) {
-  vec2 q = clamp(floor(p), vec2(0.0), u_res - vec2(1.0));
+  // Mirrored at the borders: a clamped position would be a site of another color.
+  vec2 last = u_res - vec2(1.0);
+  vec2 q = clamp(last - abs(last - abs(floor(p))), vec2(0.0), last);
   vec3 c = sourceAt(q);
   int channel = baseColor(int(q.x), int(q.y));
   float raw = channel == 0 ? c.r : channel == 1 ? c.g : c.b;

@@ -147,7 +147,7 @@ export const defaults = {
   randomSeed: optionTypes.randomSeed.default,
   ditherStrength: optionTypes.ditherStrength.default,
   animSpeed: optionTypes.animSpeed.default,
-  palette: { ...optionTypes.palette.default, options: { levels: 4 } },
+  palette: { ...optionTypes.palette.default, options: { levels: 256 } },
 };
 
 type GameboyCameraOptions = FilterOptionValues &
