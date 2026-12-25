@@ -209,6 +209,39 @@ export const applyPalettePassToCanvas = (
   return canvas;
 };
 
+/**
+ * The pixels of a picture in the colors of a palette, for filters that go on to move pixels on the
+ * CPU. `pixels` are those of the picture, and come back as they are when the palette changes none.
+ */
+export const matchPixels = (
+  picture: HTMLCanvasElement | OffscreenCanvas,
+  pixels: Uint8ClampedArray,
+  palette: PaletteLike | undefined,
+  options: object,
+): Uint8ClampedArray => {
+  if (paletteIsIdentity(palette)) return pixels;
+  const { _webglAcceleration, _wasmAcceleration } = options as {
+    _webglAcceleration?: boolean;
+    _wasmAcceleration?: boolean;
+  };
+  const { width, height } = picture;
+  const colors = palette?.options?.colors;
+  const algorithm = Array.isArray(colors) ? resolvePaletteColorAlgorithm(palette) : null;
+  const matched =
+    algorithm && _webglAcceleration !== false
+      ? renderColorsGL(picture, width, height, colors as number[][], algorithm)
+      : null;
+  const context = matched?.getContext("2d") as
+    | CanvasRenderingContext2D
+    | OffscreenCanvasRenderingContext2D
+    | null
+    | undefined;
+  if (context) return context.getImageData(0, 0, width, height).data;
+  const result = new Uint8ClampedArray(pixels.length);
+  applyPaletteToBuffer(pixels, result, width, height, palette, _wasmAcceleration !== false);
+  return result;
+};
+
 // GLSL snippet: call `applyNearestLevels(v, levels)` per channel in a
 // fragment shader to apply the `nearest` palette quantization. Matches JS
 // semantics for levels ∈ [1, 255]; 256 is the identity and callers should

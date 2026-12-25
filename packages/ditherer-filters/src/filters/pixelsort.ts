@@ -2,7 +2,7 @@ import { BOOL, ENUM, RANGE, PALETTE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import * as palettes from "../palettes/index";
 import { cloneCanvas, getBufferIndex, luminance, rgba, rgba2hsva, rgba2laba } from "../utils/index";
-import { applyPaletteToBuffer } from "../palettes/backend";
+import { matchPixels } from "../palettes/backend";
 import { sortSpan } from "../utils/sortSpan";
 import { transpose } from "../utils/transpose";
 
@@ -616,14 +616,13 @@ const pixelsortFilter = (input: any, options: PixelsortOptions = defaults) => {
     start = ends[run];
   }
 
-  applyPaletteToBuffer(
-    pickedBytes,
-    pickedBytes,
-    count,
-    1,
-    palette,
-    options._wasmAcceleration !== false,
-  );
+  // Sorting goes by the colors of the picture, and what lands has those of the palette.
+  const matched = matchPixels(input, buf, palette, options);
+  if (matched !== buf) {
+    const colors = new Uint32Array(matched.buffer, matched.byteOffset, frame.length);
+    const landing = isTurned ? transpose(colors, new Uint32Array(frame.length), h, w) : colors;
+    for (let i = 0; i < count; i += 1) picked[i] = landing[trail[i]];
+  }
   for (let i = 0; i < count; i += 1) pixels[trail[i]] = picked[order[i]];
   if (isTurned) transpose(pixels, frame, w, h);
 

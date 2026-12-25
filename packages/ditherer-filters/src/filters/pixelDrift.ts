@@ -1,7 +1,7 @@
 import { ACTION, RANGE, ENUM, PALETTE } from "../constants/controlTypes";
 import { nearest } from "../palettes/index";
 import { defineFilter } from "./types";
-import { applyPaletteToBuffer, paletteIsIdentity } from "../palettes/backend";
+import { matchPixels } from "../palettes/backend";
 import { cloneCanvas } from "../utils/index";
 import { transpose } from "../utils/transpose";
 
@@ -96,13 +96,9 @@ const pixelDrift = (input: any, options = defaults) => {
   const isPositive = direction === DRIFT_DIR.DOWN || direction === DRIFT_DIR.RIGHT;
 
   // The pixels as they arrive, in the colors of the palette.
-  let arriving = source;
-  if (!paletteIsIdentity(palette)) {
-    const mapped = new Uint8ClampedArray(buf.length);
-    const usesWasm = (options as { _wasmAcceleration?: boolean })._wasmAcceleration !== false;
-    applyPaletteToBuffer(buf, mapped, width, height, palette, usesWasm);
-    arriving = new Uint32Array(mapped.buffer);
-  }
+  const matched = matchPixels(input, buf, palette, options);
+  const arriving =
+    matched === buf ? source : new Uint32Array(matched.buffer, matched.byteOffset, source.length);
 
   // Going down the columns of a picture is slow, so turn it and follow its rows.
   const len = isVertical ? height : width;

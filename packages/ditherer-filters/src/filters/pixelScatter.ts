@@ -1,6 +1,6 @@
 import { ACTION, RANGE, PALETTE } from "../constants/controlTypes";
 import { nearest } from "../palettes/index";
-import { applyPaletteToBuffer } from "../palettes/backend";
+import { matchPixels } from "../palettes/backend";
 import { cloneCanvas } from "../utils/index";
 import { computeLuminance } from "../utils/edges";
 import { defineFilter } from "./types";
@@ -88,11 +88,8 @@ const pixelScatter = (input: any, options = defaults) => {
   const lum = computeLuminance(buf, W, H);
 
   // The pixels as they land, in the colors of the palette.
-  const landing = new Uint8ClampedArray(buf.length);
-  const usesWasm = (options as { _wasmAcceleration?: boolean })._wasmAcceleration !== false;
-  applyPaletteToBuffer(buf, landing, W, H, palette, usesWasm);
-  const landingPixels = new Uint32Array(landing.buffer);
-
+  const landing = matchPixels(input, buf, palette, options);
+  const landingPixels = new Uint32Array(landing.slice().buffer);
   const squareThreshold = threshold * threshold;
 
   // Scatter pixels near edges outward
