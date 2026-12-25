@@ -864,6 +864,64 @@ export const CHAIN_PRESETS: ChainPreset[] = [
     category: "Stylize",
   },
   {
+    name: "Lamp in the Dark",
+    desc: "One warm lamp from above, with everything else in the dark",
+    filters: [
+      f("Relight", {
+        lightX: 0.35,
+        lightY: 0.12,
+        brightness: 2.6,
+        second: false,
+        ambient: 0.05,
+        shadows: 0.9,
+      }),
+      f("Vignette"),
+    ],
+    category: "Photo",
+  },
+  {
+    name: "Neon Sides",
+    desc: "Pink light from the left and blue from the right, as in a club",
+    filters: [
+      f("Relight", {
+        lightX: -0.1,
+        lightY: 0.4,
+        lightColor: [255, 40, 150],
+        brightness: 2.6,
+        secondX: 1.1,
+        secondY: 0.45,
+        secondColor: [30, 130, 255],
+        secondBrightness: 2.6,
+        ambient: 0.08,
+        material: "WET",
+      }),
+      f("Bloom", { threshold: 170 }),
+    ],
+    category: "Photo",
+  },
+  {
+    name: "Liquid Gold",
+    desc: "Cast in gold and lit by two lamps",
+    filters: [
+      f("Grayscale"),
+      f("Relight", {
+        lightColor: [255, 190, 70],
+        brightness: 2.8,
+        secondColor: [255, 140, 60],
+        ambient: 0.08,
+        depth: 1.6,
+        material: "METAL",
+      }),
+    ],
+    category: "Stylize",
+  },
+  {
+    name: "Steady One-Bit",
+    desc: "Black and white dots that hold still on video",
+    filters: [f("Grayscale"), f("Stable Dither")],
+    category: "Dithering",
+  },
+  {
     name: "Stained Glass",
     desc: "Colored glass cut along the shapes, with lead and a glow",
     filters: [

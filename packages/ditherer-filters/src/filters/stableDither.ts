@@ -321,6 +321,8 @@ const stableDither = (input: FilterCanvas, options: Options = defaults): FilterC
     frame > state.frame &&
     frame - state.frame <= 2 &&
     previous?.length === width * height * 4;
+  // The same frame once more, as after a changed setting. The pattern stays where it is.
+  const isRepeat = state.size === size && frame === state.frame;
   state.size = size;
   state.frame = frame;
 
@@ -361,7 +363,11 @@ const stableDither = (input: FilterCanvas, options: Options = defaults): FilterC
         mode: MOTION_SOURCE.LUMA,
       })
     : null;
-  const settled = field && ensureFloatTexture(gl, "stableDither:settled", field.w, field.h);
+  const settled =
+    field || isRepeat
+      ? ensureFloatTexture(gl, "stableDither:settled", field?.w ?? 1, field?.h ?? 1)
+      : null;
+  if (settled && !field) clear(settled, [0, 0, 0, 1]);
   if (field && settled) {
     const before = uploadRows(gl, "stableDither:previous", previous!, width, height);
     drawPass(
@@ -378,6 +384,8 @@ const stableDither = (input: FilterCanvas, options: Options = defaults): FilterC
       },
       vao,
     );
+  }
+  if (settled) {
     drawPass(
       gl,
       carried,

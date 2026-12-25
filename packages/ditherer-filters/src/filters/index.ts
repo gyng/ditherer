@@ -34,6 +34,9 @@ import halftone from "./halftone";
 import invert from "./invert";
 import nCandidateDither from "./nCandidateDither";
 import ordered from "./ordered";
+import relight from "./relight";
+import normalMap from "./normalMap";
+import depthMap from "./depthMap";
 import stableDither from "./stableDither";
 import quantize from "./quantize";
 import random from "./random";
@@ -398,6 +401,9 @@ export { default as halftone } from "./halftone";
 export { default as invert } from "./invert";
 export { default as nCandidateDither } from "./nCandidateDither";
 export { default as ordered } from "./ordered";
+export { default as relight } from "./relight";
+export { default as normalMap } from "./normalMap";
+export { default as depthMap } from "./depthMap";
 export { default as stableDither } from "./stableDither";
 export { default as quantize } from "./quantize";
 export { default as scanline } from "./scanline";
@@ -2408,6 +2414,24 @@ const catalog = [
     category: "Advanced",
     description:
       "Refract light through the image as through a glass surface — bright caustic webs where gradients converge, shadows where they diverge",
+  },
+  {
+    displayName: "Relight",
+    filter: relight,
+    category: "Advanced",
+    description: "Lights the picture anew with lamps you can move, with shadows and shine",
+  },
+  {
+    displayName: "Depth Map",
+    filter: depthMap,
+    category: "Advanced",
+    description: "Guesses how near everything is from its outlines, and shows near as bright",
+  },
+  {
+    displayName: "Normal Map",
+    filter: normalMap,
+    category: "Advanced",
+    description: "Shows which way each place faces as colors, for games and 3D programs",
   },
   {
     displayName: "Heightfield Raymarch",

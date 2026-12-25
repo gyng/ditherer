@@ -1,4 +1,5 @@
 import { BOOL, COLOR, ENUM, RANGE } from "../constants/controlTypes";
+import { SURFACE_OPTION } from "../utils/shape";
 import { shaderFilter } from "../utils/shaderFilter";
 import { defineFilter } from "./types";
 
@@ -9,7 +10,7 @@ vec3 shade(vec2 p) {
   for (int i = 0; i < 160; i++) {
     if (x < u_separation) break;
     vec2 at = vec2(x - u_separation * 0.5, row);
-    float z = u_smooth < 0.5 ? lum(src(at)) : lum(area(at, u_smooth * 2.0));
+    float z = u_hasShape > 0.5 ? nearAt(at) * 1.3 - 0.1 : u_smooth < 0.5 ? lum(src(at)) : lum(area(at, u_smooth * 2.0));
     if (u_crossEyed > 0.5) z = 1.0 - z;
     x -= floor(u_separation * (1.0 - u_depth * smoothstep(0.1, 0.8, z)));
   }
@@ -29,7 +30,9 @@ const filter = shaderFilter({
   name: "Autostereogram",
   description: "Hide the picture's shapes in a pattern that turns 3D when you relax your eyes",
   shader,
+  shape: true,
   optionTypes: {
+    surface: SURFACE_OPTION,
     separation: {
       type: RANGE,
       range: [50, 200],

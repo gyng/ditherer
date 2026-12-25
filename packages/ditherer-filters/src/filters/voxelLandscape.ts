@@ -1,4 +1,5 @@
 import { COLOR, PALETTE, RANGE } from "../constants/controlTypes";
+import { SURFACE, SURFACE_OPTION } from "../utils/shape";
 import { defineFilter } from "./types";
 import { nearest } from "../palettes/index";
 import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
@@ -11,6 +12,8 @@ in vec2 v_uv;
 out vec4 fragColor;
 uniform sampler2D u_source;
 uniform vec2 u_res;
+uniform sampler2D u_shape;
+uniform float u_hasShape;
 uniform float u_cellSize;
 uniform float u_heightScale;
 uniform float u_pitch;
@@ -25,7 +28,10 @@ vec2 ground;   // size of the landscape, in the shape of the picture
 
 float heightAt(vec2 cell) {
   vec3 c = texture(u_source, vec2(cell.x + 0.5, cells.y - cell.y - 0.5) / cells).rgb;
-  return max(u_waterLevel, dot(c, vec3(0.2126, 0.7152, 0.0722)) * u_heightScale);
+  float high = u_hasShape > 0.5
+    ? texture(u_shape, vec2(cell.x + 0.5, cells.y - cell.y - 0.5) / cells).r
+    : dot(c, vec3(0.2126, 0.7152, 0.0722));
+  return max(u_waterLevel, high * u_heightScale);
 }
 
 void main() {
@@ -99,6 +105,7 @@ void main() {
 }`;
 
 export const optionTypes = {
+  surface: SURFACE_OPTION,
   cellSize: {
     type: RANGE,
     range: [2, 64],
@@ -141,6 +148,7 @@ export const optionTypes = {
 };
 
 export const defaults = {
+  surface: SURFACE_OPTION.default,
   cellSize: optionTypes.cellSize.default,
   heightScale: optionTypes.heightScale.default,
   pitch: optionTypes.pitch.default,
@@ -161,6 +169,7 @@ const voxelLandscape = (input: HTMLCanvasElement | OffscreenCanvas, options = de
     height: H,
     key: "voxelLandscape",
     fragmentShader: FS,
+    shape: options.surface === SURFACE.SHAPE,
     uniformNames: [
       "u_cellSize",
       "u_heightScale",

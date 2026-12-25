@@ -1,4 +1,5 @@
 import { COLOR, PALETTE, RANGE } from "../constants/controlTypes";
+import { SURFACE, SURFACE_OPTION } from "../utils/shape";
 import { defineFilter } from "./types";
 import { nearest } from "../palettes/index";
 import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
@@ -11,6 +12,8 @@ in vec2 v_uv;
 out vec4 fragColor;
 uniform sampler2D u_source;
 uniform vec2 u_res;
+uniform sampler2D u_shape;
+uniform float u_hasShape;
 uniform float u_depth;
 uniform float u_reflectivity;
 uniform float u_roughness;
@@ -19,7 +22,7 @@ uniform float u_steps;
 uniform vec3 u_skyTop;
 uniform vec3 u_skyBottom;
 
-float h(vec2 uv) { return dot(texture(u_source, clamp(uv, 0.0, 1.0)).rgb, vec3(0.2126, 0.7152, 0.0722)); }
+float h(vec2 uv) { if (u_hasShape > 0.5) return texture(u_shape, clamp(uv, 0.0, 1.0)).r; return dot(texture(u_source, clamp(uv, 0.0, 1.0)).rgb, vec3(0.2126, 0.7152, 0.0722)); }
 
 void main() {
   vec2 px = 1.0 / max(u_res, vec2(1.0));
@@ -54,6 +57,7 @@ void main() {
 }`;
 
 export const optionTypes = {
+  surface: SURFACE_OPTION,
   depth: {
     type: RANGE,
     range: [1, 80],
@@ -103,6 +107,7 @@ export const optionTypes = {
 };
 
 export const defaults = {
+  surface: SURFACE_OPTION.default,
   depth: optionTypes.depth.default,
   reflectivity: optionTypes.reflectivity.default,
   roughness: optionTypes.roughness.default,
@@ -122,6 +127,7 @@ const reliefReflections = (input: HTMLCanvasElement | OffscreenCanvas, options =
     height: H,
     key: "reliefReflections",
     fragmentShader: FS,
+    shape: options.surface === SURFACE.SHAPE,
     smooth: true,
     uniformNames: [
       "u_depth",

@@ -1,3 +1,4 @@
+import { runGuessedShape, runStableDither } from "./contracts/shape";
 import { filterIndex, nearest } from "@gyng/ditherer-filters";
 import {
   runCmykAngles,
@@ -265,6 +266,8 @@ export const numericalContractSuites = (): ContractSuite[] => [
         ),
       ),
       contract("Stained glass", "panes-lead-and-alpha", runStainedGlassWindow),
+      contract("guessed shape", "near-and-facing", runGuessedShape),
+      contract("Stable Dither", "follows-motion", runStableDither),
       contract("screen halftones", "tone-area-and-alpha", runScreenToneContracts),
       contract("JPEG Artifact", "subsampling-and-alpha", runJpegSubsamplingModes),
       contract("core tone and edge", "ordered-area-nms-and-clahe", runCoreToneEdgeContracts),

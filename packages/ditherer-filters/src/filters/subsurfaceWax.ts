@@ -1,4 +1,5 @@
 import { COLOR, PALETTE, RANGE } from "../constants/controlTypes";
+import { SURFACE, SURFACE_OPTION } from "../utils/shape";
 import { defineFilter } from "./types";
 import { nearest } from "../palettes/index";
 import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
@@ -8,13 +9,15 @@ import { renderGLSinglePass } from "../utils/glSinglePass";
 const FS = `#version 300 es
 precision highp float;
 in vec2 v_uv; out vec4 fragColor;
-uniform sampler2D u_source; uniform vec2 u_res; uniform float u_thickness;
+uniform sampler2D u_source; uniform vec2 u_res;
+uniform sampler2D u_shape;
+uniform float u_hasShape; uniform float u_thickness;
 uniform float u_radius; uniform float u_translucency; uniform float u_lightAngle;
 uniform float u_backlight; uniform vec3 u_waxColor;
 float lum(vec3 c){return dot(c,vec3(0.2126,0.7152,0.0722));}
 void main(){
   vec2 px=1.0/max(u_res,vec2(1.0));float a=radians(u_lightAngle);vec2 dir=vec2(cos(a),sin(a));
-  vec4 src=texture(u_source,v_uv);float localThickness=(1.0-lum(src.rgb))*u_thickness+0.15;
+  vec4 src=texture(u_source,v_uv);float localThickness=(u_hasShape>0.5?texture(u_shape,v_uv).r:1.0-lum(src.rgb))*u_thickness+0.15;
   vec3 transmitted=vec3(0.0);float weight=0.0;
   for(int i=1;i<=32;i++){float t=float(i)/32.0;float w=exp(-t*t*4.0/localThickness);
     vec2 offset=dir*px*u_radius*t+vec2(-dir.y,dir.x)*px*sin(float(i)*2.399)*u_radius*t*0.22;
@@ -28,6 +31,7 @@ void main(){
   fragColor=vec4(clamp(rgb,0.0,1.0),src.a);
 }`;
 export const optionTypes = {
+  surface: SURFACE_OPTION,
   thickness: {
     type: RANGE,
     range: [0.1, 4],
@@ -71,6 +75,7 @@ export const optionTypes = {
   palette: { type: PALETTE, default: nearest, desc: "Optional output palette quantization" },
 };
 export const defaults = {
+  surface: SURFACE_OPTION.default,
   thickness: optionTypes.thickness.default,
   radius: optionTypes.radius.default,
   translucency: optionTypes.translucency.default,
@@ -88,6 +93,7 @@ const subsurfaceWax = (input: HTMLCanvasElement | OffscreenCanvas, options = def
     height: H,
     key: "subsurfaceWax",
     fragmentShader: FS,
+    shape: options.surface === SURFACE.SHAPE,
     uniformNames: [
       "u_thickness",
       "u_radius",

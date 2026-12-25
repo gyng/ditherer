@@ -1,4 +1,5 @@
 import { PALETTE, RANGE } from "../constants/controlTypes";
+import { SURFACE, SURFACE_OPTION } from "../utils/shape";
 import { defineFilter } from "./types";
 import { nearest } from "../palettes/index";
 import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
@@ -11,6 +12,8 @@ in vec2 v_uv;
 out vec4 fragColor;
 uniform sampler2D u_source;
 uniform vec2 u_res;
+uniform sampler2D u_shape;
+uniform float u_hasShape;
 uniform float u_depth;
 uniform float u_viewAngle;
 uniform float u_viewTilt;
@@ -20,6 +23,7 @@ uniform float u_shadow;
 uniform float u_steps;
 
 float heightAt(vec2 uv) {
+  if (u_hasShape > 0.5) return texture(u_shape, clamp(uv, 0.0, 1.0)).r;
   vec3 c = texture(u_source, clamp(uv, 0.0, 1.0)).rgb;
   return dot(c, vec3(0.2126, 0.7152, 0.0722));
 }
@@ -71,6 +75,7 @@ void main() {
 }`;
 
 export const optionTypes = {
+  surface: SURFACE_OPTION,
   depth: {
     type: RANGE,
     range: [1, 80],
@@ -118,6 +123,7 @@ export const optionTypes = {
 };
 
 export const defaults = {
+  surface: SURFACE_OPTION.default,
   depth: optionTypes.depth.default,
   viewAngle: optionTypes.viewAngle.default,
   viewTilt: optionTypes.viewTilt.default,
@@ -137,6 +143,7 @@ const heightfieldRaymarch = (input: HTMLCanvasElement | OffscreenCanvas, options
     height: H,
     key: "heightfieldRaymarch",
     fragmentShader: FS,
+    shape: options.surface === SURFACE.SHAPE,
     smooth: true,
     uniformNames: [
       "u_depth",

@@ -23,6 +23,10 @@ package follows semantic versioning.
   **Pinhole Camera**, **Folded Poster**, **Broken Screen**, **Hologram** and **Mirror Ball**.
 - Ten that paint: **Brush Strokes**, **Impasto**, **Starry Swirls**, **Watercolor**, **Pointillism**, **Soft Pastel**,
   **Cubist**, **Ukiyo-e**, **Gold Leaf** and **Fresco**. Their strokes keep their place in a video.
+- **Relight**, **Depth Map** and **Normal Map**, which guess the shape of what is in a flat picture. The
+  guess (`utils/shape.ts`) is also a choice in Heightfield Raymarch, Voxel Landscape, Cone-Traced AO,
+  Relief Reflections, Subsurface Wax, Autostereogram and Anaglyph.
+- **Stable Dither**, for video: its dots move along with the picture and change only when it does.
 - **Median filter** has a threshold, which removes specks and keeps detail.
 - **Color threshold** can fade out at the edge of the band, and mute the rest only in part.
 - **Anime Color Grade** has the looks cherry blossom, nineties cel and rainy day; **Anime Ink Lines**

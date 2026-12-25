@@ -63,6 +63,12 @@ export const filterCatalog = [
     "description": "Bayer matrix threshold dithering — fast, tiled, no error diffusion"
   },
   {
+    "displayName": "Stable Dither",
+    "filterName": "Stable Dither",
+    "category": "Dithering",
+    "description": "Dithering for video: the dots move along with the picture and change only when it does"
+  },
+  {
     "displayName": "Posterize dither",
     "filterName": "Posterize Dither",
     "category": "Dithering",
@@ -1603,6 +1609,24 @@ export const filterCatalog = [
     "filterName": "Caustics",
     "category": "Advanced",
     "description": "Refract light through the image as through a glass surface — bright caustic webs where gradients converge, shadows where they diverge"
+  },
+  {
+    "displayName": "Relight",
+    "filterName": "Relight",
+    "category": "Advanced",
+    "description": "Lights the picture anew with lamps you can move, with shadows and shine"
+  },
+  {
+    "displayName": "Depth Map",
+    "filterName": "Depth Map",
+    "category": "Advanced",
+    "description": "Guesses how near everything is from its outlines, and shows near as bright"
+  },
+  {
+    "displayName": "Normal Map",
+    "filterName": "Normal Map",
+    "category": "Advanced",
+    "description": "Shows which way each place faces as colors, for games and 3D programs"
   },
   {
     "displayName": "Heightfield Raymarch",

@@ -8,6 +8,7 @@ import {
   sampleBilinear,
 } from "../utils/index";
 import { computeLuminance, sobelEdges } from "../utils/edges";
+import { shapeTexture } from "../utils/shape";
 import { defineFilter } from "./types";
 import { anaglyphDisparity, duboisRedCyanLinear } from "./captureSamplingQualityContracts";
 import {
@@ -34,6 +35,7 @@ const DEPTH = {
   LUMINANCE: "LUMINANCE",
   EDGE: "EDGE",
   CONSTANT: "CONSTANT",
+  SHAPE: "SHAPE",
 };
 
 export const optionTypes = {
@@ -66,6 +68,11 @@ export const optionTypes = {
     type: ENUM,
     options: [
       { name: "Luminance relief", value: DEPTH.LUMINANCE },
+      {
+        name: "Guessed shape",
+        value: DEPTH.SHAPE,
+        desc: "Things stand out from the background, whatever their color.",
+      },
       { name: "Edge relief", value: DEPTH.EDGE },
       { name: "Flat plane", value: DEPTH.CONSTANT },
     ],
@@ -87,7 +94,7 @@ const MODE_ID: Record<string, number> = {
   MAGENTA_GREEN: 2,
   YELLOW_BLUE: 3,
 };
-const DEPTH_ID: Record<string, number> = { LUMINANCE: 0, EDGE: 1, CONSTANT: 2 };
+const DEPTH_ID: Record<string, number> = { LUMINANCE: 0, EDGE: 1, CONSTANT: 2, SHAPE: 3 };
 
 const ANA_FS = `#version 300 es
 precision highp float;
@@ -99,7 +106,8 @@ uniform vec2  u_res;
 uniform float u_strength;
 uniform float u_convergence;
 uniform int   u_mode;       // 0 RED_CYAN .. 3 YELLOW_BLUE
-uniform int   u_depthSource; // 0 LUMINANCE, 1 EDGE, 2 CONSTANT
+uniform int   u_depthSource; // 0 LUMINANCE, 1 EDGE, 2 CONSTANT, 3 SHAPE
+uniform sampler2D u_shape;
 
 float lum(vec3 c) { return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; }
 
@@ -155,6 +163,7 @@ void main() {
 
   float depth;
   if (u_depthSource == 2) depth = 1.0;
+  else if (u_depthSource == 3) depth = texture(u_shape, v_uv).r;
   else if (u_depthSource == 1) depth = sobelLum(x, y);
   else depth = lum(samplePoint(x, y).rgb);
 
@@ -196,6 +205,7 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
       "u_convergence",
       "u_mode",
       "u_depthSource",
+      "u_shape",
     ] as const),
   };
   return _cache;
@@ -218,6 +228,7 @@ const anaglyph = (input: any, options: AnaglyphOptions = defaults) => {
       resizeGLCanvas(canvas, W, H);
       const sourceTex = ensureTexture(gl, "anaglyph:source", W, H);
       uploadSourceTexture(gl, sourceTex, input);
+      const shape = depthSource === DEPTH.SHAPE ? shapeTexture(gl, sourceTex, W, H) : null;
 
       drawPass(
         gl,
@@ -233,7 +244,16 @@ const anaglyph = (input: any, options: AnaglyphOptions = defaults) => {
           gl.uniform1f(cache.ana.uniforms.u_strength, strength);
           gl.uniform1f(cache.ana.uniforms.u_convergence, convergence);
           gl.uniform1i(cache.ana.uniforms.u_mode, MODE_ID[mode] ?? 0);
-          gl.uniform1i(cache.ana.uniforms.u_depthSource, DEPTH_ID[depthSource] ?? 0);
+          if (shape) {
+            gl.activeTexture(gl.TEXTURE1);
+            gl.bindTexture(gl.TEXTURE_2D, shape.tex);
+            gl.uniform1i(cache.ana.uniforms.u_shape, 1);
+          }
+          const isDrawn = shape || depthSource !== DEPTH.SHAPE;
+          gl.uniform1i(
+            cache.ana.uniforms.u_depthSource,
+            isDrawn ? (DEPTH_ID[depthSource] ?? 0) : 0,
+          );
         },
         vao,
       );
@@ -254,10 +274,7 @@ const anaglyph = (input: any, options: AnaglyphOptions = defaults) => {
 
   const buf = inputCtx.getImageData(0, 0, W, H).data;
   const outBuf = new Uint8ClampedArray(buf.length);
-  const lum =
-    depthSource === DEPTH.LUMINANCE || depthSource === DEPTH.EDGE
-      ? computeLuminance(buf, W, H)
-      : null;
+  const lum = depthSource !== DEPTH.CONSTANT ? computeLuminance(buf, W, H) : null;
   const edge = depthSource === DEPTH.EDGE && lum ? sobelEdges(lum, W, H).magnitude : null;
   const left = [0, 0, 0, 0];
   const right = [0, 0, 0, 0];

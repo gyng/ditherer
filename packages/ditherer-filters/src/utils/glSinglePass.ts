@@ -9,6 +9,7 @@ import {
   uploadSourceTexture,
   type Program,
 } from "../gl/index";
+import { shapeTexture } from "./shape";
 import type { FilterCanvas } from "../filters/types";
 
 type UniformSetter = (
@@ -35,6 +36,8 @@ type SinglePassOptions = {
   table?: ShaderTable | undefined;
   /** Gives what is cut out the colors next to it first, or strokes that reach there would be black. */
   fill?: boolean;
+  /** Hands the shaders how near each place is as `u_shape`, see `shapeTexture`. */
+  shape?: boolean;
   /** Drawn over the result of `fragmentShader`, which it gets as `u_painted`. */
   finishShader?: string | undefined;
 };
@@ -78,6 +81,7 @@ export const renderGLSinglePass = ({
   setUniforms,
   smooth = false,
   fill = false,
+  shape = false,
 }: SinglePassOptions): FilterCanvas | null => {
   const context = getGLCtx();
   if (!context) return null;
@@ -90,6 +94,8 @@ export const renderGLSinglePass = ({
       "u_res",
       "u_flow",
       "u_painted",
+      "u_shape",
+      "u_hasShape",
       ...uniformNames,
     ]);
     programs.set(name, linked);
@@ -146,10 +152,12 @@ export const renderGLSinglePass = ({
           gl.uniform1i(program.uniforms[name] ?? null, unit);
         }
         gl.uniform2f(program.uniforms.u_res ?? null, width, height);
+        gl.uniform1f(program.uniforms.u_hasShape ?? null, near ? 1 : 0);
         setUniforms?.(gl, program.uniforms);
       },
       vao,
     );
+  let near: ReturnType<typeof shapeTexture> = null;
   let sourceTexture = uploaded;
   if (fill) {
     sourceTexture = target("filled", width, height);
@@ -157,13 +165,19 @@ export const renderGLSinglePass = ({
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filtering);
     draw(programOf("glSinglePass:fill", FILL), sourceTexture, { u_source: uploaded });
   }
+  near = shape ? shapeTexture(gl, sourceTexture, width, height) : null;
   if (flowShader) draw(programOf(`${key}:flow`, flowShader), flow, { u_source: sourceTexture });
-  draw(programOf(key, fragmentShader), painted, { u_source: sourceTexture, u_flow: flow });
+  draw(programOf(key, fragmentShader), painted, {
+    u_source: sourceTexture,
+    u_flow: flow,
+    u_shape: near,
+  });
   if (finishShader)
     draw(programOf(`${key}:finish`, finishShader), null, {
       u_source: sourceTexture,
       u_flow: flow,
       u_painted: painted,
+      u_shape: near,
     });
   return readoutToCanvas(canvas, width, height);
 };

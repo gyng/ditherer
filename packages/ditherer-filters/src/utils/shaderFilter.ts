@@ -2,6 +2,7 @@ import { BOOL, COLOR, ENUM, PALETTE, RANGE } from "../constants/controlTypes";
 import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
 import { nearest } from "../palettes/index";
 import type { EnumOption, FilterCanvas, FilterOptionDefinition } from "../filters/types";
+import { SURFACE } from "./shape";
 import { renderGLSinglePass, type ShaderTable } from "./glSinglePass";
 import { logFilterBackend } from "./index";
 
@@ -15,6 +16,11 @@ type ShaderFilter = {
   shader: string;
   /** Finds the direction of the shapes first, for `flowAt` and `heading`. */
   flow?: boolean;
+  /**
+   * Guesses how near each place is, for `nearAt` and `normalAt`. With a `surface` option, that
+   * chooses between the guess and the brightness.
+   */
+  shape?: boolean;
   /** Works out numbers for the shader, which it reads from `uniform sampler2D u_flow`. */
   table?: (input: FilterCanvas, options: Record<string, unknown>) => ShaderTable;
   /**
@@ -72,6 +78,31 @@ vec4 flowAt(vec2 p) { vec2 uv = clamp(p / u_res, 0.0, 1.0); return texture(u_flo
 float heading(vec2 p) { vec2 t = flowAt(p).rg * 2.0 - 1.0; return 0.5 * atan(t.x, -t.y + 1e-5) - 0.25 * PI; }
 `;
 
+const SHAPE_HELPERS = `
+uniform sampler2D u_shape;
+uniform float u_hasShape;
+/** How near a place is, from 0 to 1. */
+float nearAt(vec2 p) {
+  if (u_hasShape < 0.5) return lum(src(p));
+  vec2 uv = clamp(p / u_res, 0.0, 1.0);
+  return texture(u_shape, vec2(uv.x, 1.0 - uv.y)).r;
+}
+/** Where the surface faces: x to the right, y down and z toward us. */
+vec3 normalAt(vec2 p, float size, float strength) {
+  vec2 slope = vec2(0.0);
+  float all_ = 0.0;
+  for (int i = 0; i < 16; i++) {
+    float r = size * sqrt((float(i) + 0.5) / 16.0), a = float(i) * 2.39996;
+    vec2 d = vec2(cos(a), sin(a)) * r;
+    float rise = nearAt(p + d) - nearAt(p - d);
+    // One thing in front of another is a step, not a steep slope.
+    rise /= 1.0 + abs(rise) * 14.0;
+    slope += d * rise; all_ += 2.0 * r * r * 0.5;
+  }
+  return normalize(vec3(-slope / all_ * strength * min(u_res.x, u_res.y), 1.0));
+}
+`;
+
 const FLOW_MAIN = `
 void main() {
   vec2 p = vec2(v_uv.x, 1.0 - v_uv.y) * u_res;
@@ -112,6 +143,7 @@ export const shaderFilter = ({
   shader,
   animated = false,
   flow = false,
+  shape = false,
   table,
   finish,
 }: ShaderFilter) => {
@@ -129,7 +161,7 @@ in vec2 v_uv; out vec4 fragColor;
 uniform sampler2D u_source; uniform vec2 u_res; uniform float u_time;
 ${uniforms.map(([key, { type }]) => `uniform ${uniformType(type)} u_${key};`).join("\n")}
 ${COMMON}
-${flow ? FLOW_HELPERS : table ? "uniform sampler2D u_flow;" : ""}`;
+${flow ? FLOW_HELPERS : table ? "uniform sampler2D u_flow;" : ""}${shape ? SHAPE_HELPERS : ""}`;
   const fragmentShader = `${head}
 float high = 0.0;
 ${shader}
@@ -166,8 +198,9 @@ void main() {
       flowShader,
       table: table?.(input, options),
       fill: true,
+      shape: shape && options.surface !== SURFACE.BRIGHTNESS,
       finishShader,
-      smooth: flow || !!finish,
+      smooth: flow || shape || !!finish,
       uniformNames: ["u_time", ...uniforms.map(([key]) => `u_${key}`)],
       setUniforms: (gl, at) => {
         const speed = numberOr(options.speed, types.speed?.default);
