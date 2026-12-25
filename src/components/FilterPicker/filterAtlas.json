@@ -1,5 +1,5 @@
 {
-  "version": "33bf7270",
+  "version": "968c8956",
   "columns": 20,
   "rows": 19,
   "filters": [
@@ -348,6 +348,14 @@
     "Manga Page",
     "Anime Sparkles",
     "Fluted Glass",
+    "Ocean",
+    "Fire",
+    "Volumetric Clouds",
+    "Rolling Fog",
+    "Thunderstorm",
+    "Aurora",
+    "Snowfall",
+    "Underwater",
     "Heat Haze",
     "Print Gallery",
     "Page Curl",

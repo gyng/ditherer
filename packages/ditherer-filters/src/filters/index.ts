@@ -334,6 +334,14 @@ import mangaPage from "./mangaPage";
 import animeSparkles from "./animeSparkles";
 import flutedGlass from "./flutedGlass";
 import heatHaze from "./heatHaze";
+import ocean from "./ocean";
+import fire from "./fire";
+import volumetricClouds from "./volumetricClouds";
+import rollingFog from "./rollingFog";
+import thunderstorm from "./thunderstorm";
+import aurora from "./aurora";
+import snowfall from "./snowfall";
+import underwater from "./underwater";
 import printGallery from "./printGallery";
 import pageCurl from "./pageCurl";
 import macroblockSmear from "./macroblockSmear";
@@ -560,6 +568,14 @@ export { default as mangaPage } from "./mangaPage";
 export { default as animeSparkles } from "./animeSparkles";
 export { default as flutedGlass } from "./flutedGlass";
 export { default as heatHaze } from "./heatHaze";
+export { default as ocean } from "./ocean";
+export { default as fire } from "./fire";
+export { default as volumetricClouds } from "./volumetricClouds";
+export { default as rollingFog } from "./rollingFog";
+export { default as thunderstorm } from "./thunderstorm";
+export { default as aurora } from "./aurora";
+export { default as snowfall } from "./snowfall";
+export { default as underwater } from "./underwater";
 export { default as printGallery } from "./printGallery";
 export { default as pageCurl } from "./pageCurl";
 export { default as macroblockSmear } from "./macroblockSmear";
@@ -2905,6 +2921,55 @@ const catalog = [
     filter: flutedGlass,
     category: "Distort",
     description: "Look through a pane of ribbed glass that repeats and stretches what is behind it",
+  },
+  {
+    displayName: "Ocean",
+    filter: ocean,
+    category: "Simulate",
+    description: "A sea that rolls in front of the picture and mirrors it",
+  },
+  {
+    displayName: "Fire",
+    filter: fire,
+    category: "Simulate",
+    description:
+      "Sets the picture on fire, with flames that rise from what is bright, from the outlines or from the ground",
+  },
+  {
+    displayName: "Volumetric Clouds",
+    filter: volumetricClouds,
+    category: "Simulate",
+    description: "A sky of drifting clouds with depth, lit by a sun you can move",
+  },
+  {
+    displayName: "Rolling Fog",
+    filter: rollingFog,
+    category: "Simulate",
+    description: "Fog that drifts through the picture and hides what is far away",
+  },
+  {
+    displayName: "Thunderstorm",
+    filter: thunderstorm,
+    category: "Simulate",
+    description: "Darkens the picture under storm clouds, with rain and lightning that lights it",
+  },
+  {
+    displayName: "Aurora",
+    filter: aurora,
+    category: "Simulate",
+    description: "Curtains of northern lights over a night version of the picture",
+  },
+  {
+    displayName: "Snowfall",
+    filter: snowfall,
+    category: "Simulate",
+    description: "Snow that falls in front of the picture and settles on what faces up",
+  },
+  {
+    displayName: "Underwater",
+    filter: underwater,
+    category: "Simulate",
+    description: "Sinks the picture into the sea, with sunbeams, dancing light and bubbles",
   },
   {
     displayName: "Heat Haze",

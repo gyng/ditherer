@@ -26,6 +26,8 @@ package follows semantic versioning.
 - **Relight**, **Depth Map** and **Normal Map**, which guess the shape of what is in a flat picture. The
   guess (`utils/shape.ts`) is also a choice in Heightfield Raymarch, Voxel Landscape, Cone-Traced AO,
   Relief Reflections, Subsurface Wax, Autostereogram and Anaglyph.
+- Eight for weather and nature: **Ocean**, **Fire**, **Volumetric Clouds**, **Rolling Fog**, **Thunderstorm**, **Aurora**,
+  **Snowfall** and **Underwater**. Fog, snow, clouds and the lights keep behind what is near.
 - **Stable Dither**, for video: its dots move along with the picture and change only when it does.
 - **Median filter** has a threshold, which removes specks and keeps detail.
 - **Color threshold** can fade out at the edge of the band, and mute the rest only in part.
