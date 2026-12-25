@@ -2,20 +2,15 @@ import { RANGE, BOOL, PALETTE } from "../constants/controlTypes";
 import { nearest } from "../palettes/index";
 import {
   cloneCanvas,
-  fillBufferPixel,
   getBufferIndex,
   rgba,
   paletteGetColor,
   logFilterBackend,
 } from "../utils/index";
-import { computeLuminance, sobelEdges } from "../utils/edges";
 import { defineFilter } from "./types";
 
 // Upper bound that the audio-modulation path can't push past. Bowyer-Watson
-// is O(n²) in the bad-triangle edge-sharing inner loop, and in pathological
-// inputs (duplicate/nearly-collinear points) the constant gets large enough
-// to trip Firefox's slow-script timeout. 800 tops out around 400ms on a
-// modern laptop; above that we saw slideshow chains hang on beat spikes.
+// is O(n²), as each point is tested against every triangle so far.
 const POINT_COUNT_CAP = 800;
 
 export const optionTypes = {
@@ -62,85 +57,82 @@ const mulberry32 = (seed: number) => {
   };
 };
 
-// Simple Bowyer-Watson Delaunay triangulation
-const triangulate = (points: { x: number; y: number }[], W: number, H: number) => {
-  type Tri = [number, number, number];
-  const triangles: Tri[] = [];
+type Point = { x: number; y: number };
+type Triangle = {
+  a: number;
+  b: number;
+  c: number;
+  /** The circle through the corners. `reach` is its radius squared. */
+  centerX: number;
+  centerY: number;
+  reach: number;
+};
 
+const createTriangle = (points: Point[], a: number, b: number, c: number): Triangle => {
+  const { x: ax, y: ay } = points[a];
+  const { x: bx, y: by } = points[b];
+  const { x: cx, y: cy } = points[c];
+  const D = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by));
+  // Corners on a line have no circle, and no point lies inside of it.
+  if (Math.abs(D) < 1e-10) return { a, b, c, centerX: 0, centerY: 0, reach: -1 };
+  const centerX =
+    ((ax * ax + ay * ay) * (by - cy) +
+      (bx * bx + by * by) * (cy - ay) +
+      (cx * cx + cy * cy) * (ay - by)) /
+    D;
+  const centerY =
+    ((ax * ax + ay * ay) * (cx - bx) +
+      (bx * bx + by * by) * (ax - cx) +
+      (cx * cx + cy * cy) * (bx - ax)) /
+    D;
+  const reach = (ax - centerX) * (ax - centerX) + (ay - centerY) * (ay - centerY);
+  return { a, b, c, centerX, centerY, reach };
+};
+
+const hasCorner = ({ a, b, c }: Triangle, point: number) =>
+  a === point || b === point || c === point;
+
+// Simple Bowyer-Watson Delaunay triangulation
+const triangulate = (points: Point[], W: number, H: number) => {
   // Super-triangle encompassing all points
   const margin = Math.max(W, H) * 2;
-  const superPts = [
+  const allPts = [
     { x: -margin, y: -margin },
     { x: W + margin * 2, y: -margin },
     { x: W / 2, y: H + margin * 2 },
+    ...points,
   ];
-  const allPts = [...superPts, ...points];
-  triangles.push([0, 1, 2]);
-
-  const circumscribes = (tri: Tri, px: number, py: number) => {
-    const [ai, bi, ci] = tri;
-    const ax = allPts[ai].x,
-      ay = allPts[ai].y;
-    const bx = allPts[bi].x,
-      by = allPts[bi].y;
-    const cx = allPts[ci].x,
-      cy = allPts[ci].y;
-    const D = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by));
-    if (Math.abs(D) < 1e-10) return false;
-    const ux =
-      ((ax * ax + ay * ay) * (by - cy) +
-        (bx * bx + by * by) * (cy - ay) +
-        (cx * cx + cy * cy) * (ay - by)) /
-      D;
-    const uy =
-      ((ax * ax + ay * ay) * (cx - bx) +
-        (bx * bx + by * by) * (ax - cx) +
-        (cx * cx + cy * cy) * (bx - ax)) /
-      D;
-    const r2 = (ax - ux) * (ax - ux) + (ay - uy) * (ay - uy);
-    return (px - ux) * (px - ux) + (py - uy) * (py - uy) < r2;
-  };
+  let triangles = [createTriangle(allPts, 0, 1, 2)];
 
   for (let i = 3; i < allPts.length; i++) {
     const { x, y } = allPts[i];
-    const bad: Tri[] = [];
-    for (const tri of triangles) {
-      if (circumscribes(tri, x, y)) bad.push(tri);
+    const bad: Triangle[] = [];
+    const kept: Triangle[] = [];
+    for (const triangle of triangles) {
+      const dx = x - triangle.centerX;
+      const dy = y - triangle.centerY;
+      (dx * dx + dy * dy < triangle.reach ? bad : kept).push(triangle);
     }
 
-    // Find boundary polygon
-    const edges: [number, number][] = [];
-    for (const tri of bad) {
-      const triEdges: [number, number][] = [
-        [tri[0], tri[1]],
-        [tri[1], tri[2]],
-        [tri[2], tri[0]],
-      ];
-      for (const [a, b] of triEdges) {
-        const shared = bad.some(
-          (t) =>
-            t !== tri &&
-            (t[0] === a || t[1] === a || t[2] === a) &&
-            (t[0] === b || t[1] === b || t[2] === b),
+    // The edges of the hole that the bad triangles leave get a triangle to the new point.
+    for (const triangle of bad) {
+      const { a, b, c } = triangle;
+      for (const [from, to] of [
+        [a, b],
+        [b, c],
+        [c, a],
+      ]) {
+        const isShared = bad.some(
+          (other) => other !== triangle && hasCorner(other, from) && hasCorner(other, to),
         );
-        if (!shared) edges.push([a, b]);
+        if (!isShared) kept.push(createTriangle(allPts, from, to, i));
       }
     }
-
-    // Remove bad triangles
-    for (const tri of bad) {
-      const idx = triangles.indexOf(tri);
-      if (idx !== -1) triangles.splice(idx, 1);
-    }
-
-    // Create new triangles
-    for (const [a, b] of edges) {
-      triangles.push([a, b, i]);
-    }
+    triangles = kept;
   }
 
   // Remove triangles that share vertices with super-triangle
-  return { triangles: triangles.filter((t) => t[0] > 2 && t[1] > 2 && t[2] > 2), points: allPts };
+  return { triangles: triangles.filter((t) => t.a > 2 && t.b > 2 && t.c > 2), points: allPts };
 };
 
 const delaunay = (input: any, options = defaults) => {
@@ -158,7 +150,6 @@ const delaunay = (input: any, options = defaults) => {
   const W = input.width,
     H = input.height;
   const buf = inputCtx.getImageData(0, 0, W, H).data;
-  const outBuf = new Uint8ClampedArray(buf.length);
   const rng = mulberry32(seed);
 
   if (W <= 1 || H <= 1) {
@@ -183,8 +174,23 @@ const delaunay = (input: any, options = defaults) => {
   }
 
   // Generate points weighted toward edges
-  const lum = computeLuminance(buf, W, H);
-  const { magnitude } = sobelEdges(lum, W, H);
+  const luminanceAt = (x: number, y: number) => {
+    const i = getBufferIndex(x, y, W);
+    return 0.2126 * buf[i] + 0.7152 * buf[i + 1] + 0.0722 * buf[i + 2];
+  };
+  /** The strength of the Sobel gradient. Few places are looked at, so there is no map of it. */
+  const edgeAt = (x: number, y: number) => {
+    if (x < 1 || y < 1 || x >= W - 1 || y >= H - 1) return 0;
+    const topLeft = luminanceAt(x - 1, y - 1);
+    const topRight = luminanceAt(x + 1, y - 1);
+    const bottomLeft = luminanceAt(x - 1, y + 1);
+    const bottomRight = luminanceAt(x + 1, y + 1);
+    const across = 2 * (luminanceAt(x + 1, y) - luminanceAt(x - 1, y));
+    const down = 2 * (luminanceAt(x, y + 1) - luminanceAt(x, y - 1));
+    const gx = topRight - topLeft + across + bottomRight - bottomLeft;
+    const gy = bottomLeft - topLeft + down + bottomRight - topRight;
+    return Math.fround(Math.sqrt(gx * gx + gy * gy));
+  };
 
   // A Delaunay triangulation covers the convex hull of its sites. Reserve the
   // four raster corners so that hull is the complete image rather than a
@@ -209,8 +215,9 @@ const delaunay = (input: any, options = defaults) => {
       for (let attempt = 0; attempt < 5; attempt++) {
         const x = Math.floor(rng() * W);
         const y = Math.floor(rng() * H);
-        if (magnitude[y * W + x] > bestMag) {
-          bestMag = magnitude[y * W + x];
+        const edge = edgeAt(x, y);
+        if (edge > bestMag) {
+          bestMag = edge;
           bestX = x;
           bestY = y;
         }
@@ -227,84 +234,87 @@ const delaunay = (input: any, options = defaults) => {
 
   const { triangles, points: allPts } = triangulate(points, W, H);
 
-  const assigned = new Uint8Array(W * H);
-  // Build per-pixel triangle assignment via bounded rasterization.
-  for (const tri of triangles) {
-    const [ai, bi, ci] = tri;
-    const ax = allPts[ai].x,
-      ay = allPts[ai].y;
-    const bx = allPts[bi].x,
-      by = allPts[bi].y;
-    const cx = allPts[ci].x,
-      cy = allPts[ci].y;
+  // Corner hull sites should cover every pixel. Starting from the source keeps a pixel that no
+  // triangle reaches from turning into a transparent crack.
+  const outBuf = new Uint8ClampedArray(buf);
+  const outPixels = new Uint32Array(outBuf.buffer);
+  const paint = new Uint8ClampedArray(4);
+  const paintPixel = new Uint32Array(paint.buffer);
+  const asPixel = (r: number, g: number, b: number) => {
+    paint.set([r, g, b, 0]);
+    return paintPixel[0];
+  };
+  const alphaBits = 0xff000000;
+  const outline = asPixel(30, 30, 30);
+  // Where each row of the triangle at hand starts and ends.
+  const starts = new Int32Array(H);
+  const ends = new Int32Array(H);
 
-    // Bounding box
-    const minX = Math.max(0, Math.floor(Math.min(ax, bx, cx)));
-    const maxX = Math.min(W - 1, Math.ceil(Math.max(ax, bx, cx)));
-    const minY = Math.max(0, Math.floor(Math.min(ay, by, cy)));
-    const maxY = Math.min(H - 1, Math.ceil(Math.max(ay, by, cy)));
+  for (const { a, b, c } of triangles) {
+    const { x: ax, y: ay } = allPts[a];
+    const { x: bx, y: by } = allPts[b];
+    const { x: cx, y: cy } = allPts[c];
+    const minX = Math.min(ax, bx, cx);
+    const maxX = Math.max(ax, bx, cx);
+    const minY = Math.min(ay, by, cy);
+    const maxY = Math.max(ay, by, cy);
 
-    // Barycentric coordinates, by which a point is inside when all are positive.
-    const denominator = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
-    if (Math.abs(denominator) < 1e-9) continue;
-    const ux = (by - cy) / denominator;
-    const uy = (cx - bx) / denominator;
-    const vx = (cy - ay) / denominator;
-    const vy = (ax - cx) / denominator;
+    // Barycentric coordinates times the area, by which a point is inside when none is negative.
+    // Points lie on pixels, so these are whole numbers and pixels on an edge are found exactly.
+    const area = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
+    if (area === 0) continue;
+    const sign = Math.sign(area);
+    const slopes = [(by - cy) * sign, (cy - ay) * sign, (ay - by) * sign];
 
     // Alpha-weighted visible mean: hidden RGB must not steer a pane color.
     let sr = 0,
       sg = 0,
       sb = 0,
       weight = 0;
-    for (let y = minY; y <= maxY; y++)
-      for (let x = minX; x <= maxX; x++) {
-        const u = ux * (x - cx) + uy * (y - cy);
-        const v = vx * (x - cx) + vy * (y - cy);
-        const w = 1 - u - v;
-        if (u < -1e-7 || v < -1e-7 || w < -1e-7) continue;
-        const si = getBufferIndex(x, y, W);
-        const alphaWeight = (buf[si + 3] ?? 0) / 255;
-        if (alphaWeight <= 0) continue;
-        sr += buf[si] * alphaWeight;
-        sg += buf[si + 1] * alphaWeight;
-        sb += buf[si + 2] * alphaWeight;
+    for (let y = minY; y <= maxY; y++) {
+      const u = ((cx - bx) * (y - cy) - (by - cy) * cx) * sign;
+      const v = ((ax - cx) * (y - cy) - (cy - ay) * cx) * sign;
+      const constants = [u, v, area * sign - u - v];
+      let from = minX;
+      let to = maxX;
+      for (let side = 0; side < 3; side++) {
+        const slope = slopes[side];
+        const constant = constants[side];
+        if (slope > 0) from = Math.max(from, Math.ceil(-constant / slope));
+        else if (slope < 0) to = Math.min(to, Math.floor(constant / -slope));
+        else if (constant < 0) to = -1;
+      }
+      starts[y] = from;
+      ends[y] = to;
+      for (let i = getBufferIndex(from, y, W); i <= getBufferIndex(to, y, W); i += 4) {
+        const alphaWeight = buf[i + 3] / 255;
+        sr += buf[i] * alphaWeight;
+        sg += buf[i + 1] * alphaWeight;
+        sb += buf[i + 2] * alphaWeight;
         weight += alphaWeight;
       }
+    }
 
     const avgR = weight > 0 ? Math.round(sr / weight) : 0;
     const avgG = weight > 0 ? Math.round(sg / weight) : 0;
     const avgB = weight > 0 ? Math.round(sb / weight) : 0;
     const mapped = paletteGetColor(palette, rgba(avgR, avgG, avgB, 255), palette.options, false);
+    const fill = asPixel(mapped[0], mapped[1], mapped[2]);
 
     // Fill triangle
-    for (let y = minY; y <= maxY; y++)
-      for (let x = minX; x <= maxX; x++) {
-        const u = ux * (x - cx) + uy * (y - cy);
-        const v = vx * (x - cx) + vy * (y - cy);
-        const w = 1 - u - v;
-        if (u < -1e-7 || v < -1e-7 || w < -1e-7) continue;
-
-        const di = getBufferIndex(x, y, W);
-        assigned[y * W + x] = 1;
-        const alpha = buf[di + 3] ?? 0;
-        // Edge detection: near triangle boundary
-        const isNearEdge = showEdges && (u < 0.02 || v < 0.02 || w < 0.02);
-        if (isNearEdge) {
-          fillBufferPixel(outBuf, di, 30, 30, 30, alpha);
-        } else {
-          fillBufferPixel(outBuf, di, mapped[0], mapped[1], mapped[2], alpha);
+    for (let y = minY; y <= maxY; y++) {
+      for (let x = starts[y]; x <= ends[y]; x++) {
+        const pixel = y * W + x;
+        let color = fill;
+        if (showEdges) {
+          // Edge detection: near triangle boundary
+          const u = ((by - cy) / area) * (x - cx) + ((cx - bx) / area) * (y - cy);
+          const v = ((cy - ay) / area) * (x - cx) + ((ax - cx) / area) * (y - cy);
+          if (u < 0.02 || v < 0.02 || 1 - u - v < 0.02) color = outline;
         }
+        outPixels[pixel] = (outPixels[pixel] & alphaBits) | color;
       }
-  }
-
-  // Defensive numerical fallback. Corner hull sites should cover every raster
-  // sample; retaining the source here prevents a future precision regression
-  // from turning an unassigned pixel into a transparent crack.
-  for (let pixel = 0; pixel < assigned.length; pixel++) {
-    if (assigned[pixel]) continue;
-    const offset = pixel * 4;
-    fillBufferPixel(outBuf, offset, buf[offset], buf[offset + 1], buf[offset + 2], buf[offset + 3]);
+    }
   }
 
   outputCtx.putImageData(new ImageData(outBuf, W, H), 0, 0);
@@ -318,6 +328,6 @@ export default defineFilter({
   options: defaults,
   defaults,
   noWASM:
-    "Bowyer-Watson triangulation is an incremental pointer-chasing algorithm with per-insertion work dominated by bad-triangle searches — no parallelism to unlock.",
-  noGL: "Triangulation is irreducibly sequential; even rendering the per-triangle fills from CPU-computed triangles would be dwarfed by the triangulation itself.",
+    "Bowyer-Watson adds the points one at a time, each to the triangles that the last ones left. With its circles kept, it takes a millisecond or two.",
+  noGL: "The triangles depend on each other, so the CPU finds them. It fills them row by row in less time than a readback takes, so there is little left for the GPU.",
 });

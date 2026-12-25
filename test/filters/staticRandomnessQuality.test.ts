@@ -7,7 +7,7 @@ vi.mock("utils", async (importOriginal) => {
 
 import kmeans, { defaults as kmeansDefaults } from "filters/kmeans";
 import pixelsort, { defaults as pixelsortDefaults } from "filters/pixelsort";
-import voronoi, { defaults as voronoiDefaults, findNearestVoronoiSeed } from "filters/voronoi";
+import voronoi, { defaults as voronoiDefaults, closestVoronoiSeeds } from "filters/voronoi";
 import nearest from "palettes/nearest";
 
 type Pixel = readonly [number, number, number, number];
@@ -97,29 +97,34 @@ describe("static stochastic filters", () => {
 });
 
 describe("Voronoi quality contracts", () => {
-  it("continues past a populated near ring when an outer bucket can be closer", () => {
-    const seeds = Array.from({ length: 16 }, (_, index) => ({
-      x: index === 15 ? 300 : 0,
-      y: 50,
-    }));
-    expect(findNearestVoronoiSeed(199, 50, seeds, 400, 100)).toBe(15);
-  });
-
-  it("matches brute-force nearest distances across irregular bucket populations", () => {
-    const seeds = Array.from({ length: 37 }, (_, index) => ({
+  it.each([1, 3, 37, 900])("finds the closest of %i seeds for every pixel", (count) => {
+    const seeds = Array.from({ length: count }, (_, index) => ({
       x: ((index * 83 + 17) % 311) + (index % 3) * 0.25,
       y: ((index * 47 + 29) % 173) + (index % 5) * 0.125,
     }));
+    const closest = closestVoronoiSeeds(seeds, 311, 173);
     for (let y = 0; y < 173; y += 11) {
       for (let x = 0; x < 311; x += 13) {
-        const found = findNearestVoronoiSeed(x, y, seeds, 311, 173);
-        const foundDistance = (seeds[found].x - x) ** 2 + (seeds[found].y - y) ** 2;
-        const bruteDistance = Math.min(
-          ...seeds.map((site) => (site.x - x) ** 2 + (site.y - y) ** 2),
-        );
-        expect(foundDistance, `nearest distance at ${x},${y}`).toBeCloseTo(bruteDistance, 10);
+        const distances = seeds.map((site) => (site.x - x) ** 2 + (site.y - y) ** 2);
+        expect(distances[closest[y * 311 + x]], `at ${x},${y}`).toBe(Math.min(...distances));
       }
     }
+  });
+
+  it("paints each cell in its own palette level, and keeps its alpha", () => {
+    const fixture = makeCanvas(
+      40,
+      1,
+      Array.from({ length: 40 }, (_, x) => (x < 20 ? [10, 10, 10, 255] : [250, 250, 250, 255])),
+    );
+    voronoi.func(fixture.canvas, {
+      ...voronoiDefaults,
+      cells: 20,
+      palette: { ...nearest, options: { levels: 2 } },
+    } as never);
+    const output = fixture.output();
+    expect(Array.from(output.slice(0, 4))).toEqual([0, 0, 0, 255]);
+    expect(Array.from(output.slice(-4))).toEqual([255, 255, 255, 255]);
   });
 
   it("does not let fully transparent RGB tint a visible cell", () => {
@@ -214,6 +219,25 @@ describe("K-means quality contracts", () => {
       palette: identityPalette,
     } as never);
     expect(Array.from(fixture.output().slice(4, 8))).toEqual([220, 90, 30, 255]);
+  });
+
+  it("paints each cluster in its own palette level, and keeps its alpha", () => {
+    // The nearest palette hands out the same array each time, so its colors have to be copied.
+    const fixture = makeCanvas(4, 1, [
+      [10, 10, 10, 255],
+      [10, 10, 10, 128],
+      [250, 250, 250, 255],
+      [250, 250, 250, 255],
+    ]);
+    kmeans.func(fixture.canvas, {
+      ...kmeansDefaults,
+      k: 2,
+      sampleRate: 1,
+      palette: { ...nearest, options: { levels: 2 } },
+    } as never);
+    expect(Array.from(fixture.output())).toEqual([
+      0, 0, 0, 255, 0, 0, 0, 128, 255, 255, 255, 255, 255, 255, 255, 255,
+    ]);
   });
 
   it("defaults to perceptual clustering without destructive palette quantization", () => {
