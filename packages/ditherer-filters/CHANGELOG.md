@@ -47,6 +47,7 @@ package follows semantic versioning.
 - A palette of chosen colors is matched on the GPU, which takes about 6 ms at 720p instead of up to
   400 ms. All filters with a palette option gain from it, apart from those that diffuse errors.
 
+- **Cellular automata** has `cellSize`, 4 pixels unless set. Single pixels could hardly be seen.
 - **Pixelate** gives each block the mean of its pixels. It took one pixel of each, which flickered.
 - **Threshold map**, **Triangle**, **Random** and **Posterize dither** follow linear light, so that they are as bright as
   the picture. They were too bright.

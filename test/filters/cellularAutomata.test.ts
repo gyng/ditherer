@@ -88,6 +88,7 @@ describe("Cellular automata", () => {
       ...cellularAutomata.defaults,
       palette: binaryPalette,
       rule: "CONWAY",
+      cellSize: 1,
       steps: 1,
       threshold: 128,
     };
@@ -96,6 +97,18 @@ describe("Cellular automata", () => {
     const frame1 = runAndCapture(blinker, { ...options, _frameIndex: 1 });
 
     expect(frame0).not.toEqual(frame1);
+  });
+
+  it("draws a cell as a block of pixels", () => {
+    const rows = Array.from({ length: 6 }, () => [0, 0, 1, 1, 0, 0]);
+    const out = runAndCapture(makeCanvasFromAliveMap(rows), {
+      ...cellularAutomata.defaults,
+      palette: binaryPalette,
+      cellSize: 2,
+      steps: 0,
+    })!;
+    const row = Array.from({ length: 6 }, (_, x) => out[(6 + x) * 4]);
+    expect(row).toEqual([0, 0, 255, 255, 0, 0]);
   });
 
   it("resets its simulation when the frame index restarts", () => {
@@ -108,6 +121,7 @@ describe("Cellular automata", () => {
       ...cellularAutomata.defaults,
       palette: binaryPalette,
       rule: "SEEDS",
+      cellSize: 1,
       steps: 1,
       threshold: 128,
     };

@@ -10,6 +10,7 @@ type State = {
   grid: Uint8Array;
   scratch: Uint8Array;
   rule: string;
+  cellSize: number;
   threshold: number;
   freshInjectionEvery: number;
 };
@@ -27,6 +28,7 @@ export const optionTypes = {
     default: RULE.CONWAY,
     desc: "Cellular automaton ruleset",
   },
+  cellSize: { type: RANGE, range: [1, 32], step: 1, default: 4, desc: "Width of a cell in pixels" },
   steps: { type: RANGE, range: [1, 50], step: 1, default: 5, desc: "Simulation steps per frame" },
   threshold: {
     type: RANGE,
@@ -60,6 +62,7 @@ export const optionTypes = {
 
 export const defaults = {
   rule: optionTypes.rule.default,
+  cellSize: optionTypes.cellSize.default,
   steps: optionTypes.steps.default,
   threshold: optionTypes.threshold.default,
   freshInjectionEvery: optionTypes.freshInjectionEvery.default,
@@ -73,13 +76,21 @@ const injectSourceState = (
   height: number,
   threshold: number,
   grid: Uint8Array,
+  cellSize = 1,
 ) => {
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const i = getBufferIndex(x, y, width);
+  const columns = Math.ceil(width / cellSize);
+  const rows = Math.ceil(height / cellSize);
+  const middle = cellSize >> 1;
+  for (let y = 0; y < rows; y += 1) {
+    for (let x = 0; x < columns; x += 1) {
+      const i = getBufferIndex(
+        Math.min(width - 1, x * cellSize + middle),
+        Math.min(height - 1, y * cellSize + middle),
+        width,
+      );
       const lum = 0.2126 * buf[i] + 0.7152 * buf[i + 1] + 0.0722 * buf[i + 2];
       if (lum > threshold) {
-        grid[y * width + x] = 1;
+        grid[y * columns + x] = 1;
       }
     }
   }
@@ -141,39 +152,46 @@ const cellularAutomata = (input: any, options = defaults) => {
   const W = input.width,
     H = input.height;
   const buf = inputCtx.getImageData(0, 0, W, H).data;
+  const cellSize = Math.max(1, Math.round(options.cellSize ?? defaults.cellSize));
+  const columns = Math.ceil(W / cellSize);
+  const rows = Math.ceil(H / cellSize);
   const slot = chainSlot(options);
   let state = states.get(slot);
   if (
     mustRestart(options, W, H, () => buf) ||
     !state ||
     state.rule !== rule ||
+    state.cellSize !== cellSize ||
     state.threshold !== threshold ||
     state.freshInjectionEvery !== freshInjectionEvery
   ) {
     state = {
-      grid: new Uint8Array(W * H),
-      scratch: new Uint8Array(W * H),
+      grid: new Uint8Array(columns * rows),
+      scratch: new Uint8Array(columns * rows),
       rule,
+      cellSize,
       threshold,
       freshInjectionEvery,
     };
     states.set(slot, state);
-    injectSourceState(buf, W, H, threshold, state.grid);
+    injectSourceState(buf, W, H, threshold, state.grid, cellSize);
   } else if (freshInjectionEvery > 0 && frameIndex > 0 && frameIndex % freshInjectionEvery === 0) {
-    injectSourceState(buf, W, H, threshold, state.grid);
+    injectSourceState(buf, W, H, threshold, state.grid, cellSize);
   }
 
   const next = getTransitions(rule);
   for (let step = 0; step < steps; step += 1) {
-    advance(state.grid, state.scratch, W, H, next);
+    advance(state.grid, state.scratch, columns, rows, next);
     [state.grid, state.scratch] = [state.scratch, state.grid];
   }
   const { grid } = state;
 
   // Render: alive cells use original color, dead cells are dark
   const outBuf = new Uint8ClampedArray(buf.length);
-  for (let p = 0, i = 0; p < grid.length; p += 1, i += 4) {
-    if (grid[p]) {
+  for (let i = 0; i < buf.length; i += 4) {
+    const x = (i >> 2) % W;
+    const y = ((i >> 2) / W) | 0;
+    if (grid[((y / cellSize) | 0) * columns + ((x / cellSize) | 0)]) {
       outBuf[i] = buf[i];
       outBuf[i + 1] = buf[i + 1];
       outBuf[i + 2] = buf[i + 2];

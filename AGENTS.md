@@ -191,6 +191,7 @@ Filters can read state from previous frames via injected options:
 | `_isAnimating`      | `boolean`                   | Whether the animation loop is running                                |
 | `_linearize`        | `boolean`                   | User has gamma-correct mode on                                       |
 | `_wasmAcceleration` | `boolean`                   | User has WASM accel on                                               |
+| `_chainIndex`       | `number`                    | Place in the chain: key module-level state by it                     |
 
 These are populated by `FilterContext` and persist across calls in main-thread refs.
 

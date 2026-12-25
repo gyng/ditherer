@@ -36,7 +36,6 @@ const TRIGGER = {
 let burstStartFrame = -Infinity;
 let burstEndFrame = -Infinity;
 let burstCooldownUntil = -Infinity;
-let previewLoopEnabled = false;
 let pendingManualBurst = false;
 let lastFrameIndex = -Infinity;
 let lastTriggerMode = TRIGGER.MANUAL;
@@ -378,7 +377,6 @@ const crtDegauss = (input: any, options: CrtDegaussOptions = defaults) => {
     burstEndFrame = -Infinity;
     burstCooldownUntil = -Infinity;
     pendingManualBurst = false;
-    if (triggerMode !== lastTriggerMode) previewLoopEnabled = false;
   }
   lastTriggerMode = triggerMode;
 
@@ -392,8 +390,6 @@ const crtDegauss = (input: any, options: CrtDegaussOptions = defaults) => {
   if (pendingManualBurst) {
     startBurst(frameIndex, safeDuration, Math.round(cooldownFrames || 0));
     pendingManualBurst = false;
-  } else if (previewLoopEnabled && isAnimating && frameIndex >= burstEndFrame) {
-    startBurst(frameIndex, safeDuration, 0);
   } else if (triggerMode !== TRIGGER.MANUAL && frameIndex >= burstCooldownUntil) {
     // Trigger detection only runs on input pixels — we need them. Read once.
     const inCtx = input.getContext("2d");

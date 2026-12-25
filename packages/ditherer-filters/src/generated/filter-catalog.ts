@@ -408,7 +408,7 @@ export const filterCatalog = [
     "displayName": "Flip-Dot Display",
     "filterName": "Flip-Dot Display",
     "category": "Stylize",
-    "description": "Electromechanical dot-sign board with bi-stable cells, hysteresis, and limited flip throughput"
+    "description": "A bus sign of dots that flip over to their bright side, only so many at a time"
   },
   {
     "displayName": "Engraving (Blueprint)",
@@ -474,7 +474,7 @@ export const filterCatalog = [
     "displayName": "Pixel art upscale",
     "filterName": "Pixel Art Upscale",
     "category": "Stylize",
-    "description": "Upscale with pixel art algorithms — Scale2x, Eagle, or nearest neighbor"
+    "description": "Make big pixels and round their corners with Scale2x or Eagle, as emulators do"
   },
   {
     "displayName": "Pixel outline",
@@ -612,7 +612,7 @@ export const filterCatalog = [
     "displayName": "Flow Crosshatch",
     "filterName": "Flow Crosshatch",
     "category": "Stylize",
-    "description": "Crosshatch ink strokes that follow the image's edge flow rather than a fixed angle"
+    "description": "Ink hatching whose strokes follow the shapes in the picture, not a fixed angle"
   },
   {
     "displayName": "Line Integral Convolution",
@@ -684,13 +684,13 @@ export const filterCatalog = [
     "displayName": "Lens distortion",
     "filterName": "Lens distortion",
     "category": "Distort",
-    "description": "Apply barrel distortion like a wide-angle lens"
+    "description": "Bend the picture like a lens: the edges stretch outwards, or bulge as a barrel below zero"
   },
   {
     "displayName": "Lens distortion (pincushion)",
     "filterName": "Lens distortion",
     "category": "Distort",
-    "description": "Apply inward pincushion distortion like a telephoto lens"
+    "description": "Bulge the picture like the barrel of a wide-angle lens"
   },
   {
     "displayName": "Lens flare",
