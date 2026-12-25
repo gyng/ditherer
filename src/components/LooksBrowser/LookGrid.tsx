@@ -1,5 +1,6 @@
-import { memo, useLayoutEffect, useMemo, useRef } from "react";
-import type { KeyboardEvent } from "react";
+import { memo, useCallback, useLayoutEffect, useMemo, useRef } from "react";
+import type { KeyboardEvent, MouseEvent } from "react";
+import { ContextMenu, MenuItem, MenuSeparator, MenuSub, useContextMenu } from "@src/ui";
 import { deal } from "@src/ui/deal";
 import Thumbnail, { type ThumbSize } from "components/ChainList/Thumbnail";
 import { AtlasThumbnail } from "components/ChainList/AtlasThumbnail";
@@ -22,10 +23,11 @@ type CellProps = {
   onApply: (item: Item) => void;
   favorite: boolean;
   onToggleFavorite: (item: Item) => void;
+  onMenu: (event: MouseEvent, item: Item) => void;
 };
 
 const Cell = memo((props: CellProps) => {
-  const { item, selected, source, onSelect, onApply, favorite, onToggleFavorite } = props;
+  const { item, selected, source, onSelect, onApply, favorite, onToggleFavorite, onMenu } = props;
   // A chain that works on motion shows little on the one frame there is of the source.
   const tile = useMemo(
     () => (item.kind === "filter" ? filterTile(item.name) : atlasTile(item.preset.filters)),
@@ -44,6 +46,7 @@ const Cell = memo((props: CellProps) => {
       tabIndex={selected ? 0 : -1}
       onClick={() => onSelect(item)}
       onDoubleClick={() => onApply(item)}
+      onContextMenu={(event) => onMenu(event, item)}
     >
       {tile && (tile.frames > 1 || !source) ? (
         <AtlasThumbnail tile={tile} atlas={atlas} className={s.thumbnail} />
@@ -89,6 +92,8 @@ type GridProps = {
   onApply: (item: Item) => void;
   favorites: ReadonlySet<string>;
   onToggleFavorite: (item: Item) => void;
+  onFindLooks: (filterName: string) => void;
+  onDeleteSaved: (name: string) => void;
 };
 
 const LookGrid = ({
@@ -103,7 +108,18 @@ const LookGrid = ({
   onApply,
   favorites,
   onToggleFavorite,
+  onFindLooks,
+  onDeleteSaved,
 }: GridProps) => {
+  const menu = useContextMenu<Item>();
+  const menuRef = useRef({ menu, onMove });
+  menuRef.current = { menu, onMove };
+  // Always the same, as there are hundreds of cells.
+  const openMenu = useCallback((event: MouseEvent, item: Item) => {
+    menuRef.current.menu.open(event, item);
+    menuRef.current.onMove(item);
+  }, []);
+  const chosen = menu.at?.target;
   const ref = useRef<HTMLDivElement>(null);
 
   // Before the pictures are dealt, which looks at what is in view.
@@ -142,27 +158,54 @@ const LookGrid = ({
   };
 
   return (
-    <div
-      ref={ref}
-      role="listbox"
-      aria-label={label}
-      aria-orientation="horizontal"
-      className={s.grid}
-      onKeyDown={handleKeyDown}
-    >
-      {items.map((item) => (
-        <Cell
-          key={item.id}
-          item={item}
-          selected={item.id === selectedId}
-          source={source}
-          onSelect={onSelect}
-          onApply={onApply}
-          favorite={favorites.has(favoriteKey(item))}
-          onToggleFavorite={onToggleFavorite}
-        />
-      ))}
-    </div>
+    <>
+      <div
+        ref={ref}
+        data-long-press
+        role="listbox"
+        aria-label={label}
+        aria-orientation="horizontal"
+        className={s.grid}
+        onKeyDown={handleKeyDown}
+      >
+        {items.map((item) => (
+          <Cell
+            key={item.id}
+            item={item}
+            selected={item.id === selectedId}
+            source={source}
+            onSelect={onSelect}
+            onApply={onApply}
+            favorite={favorites.has(favoriteKey(item))}
+            onToggleFavorite={onToggleFavorite}
+            onMenu={openMenu}
+          />
+        ))}
+      </div>
+      {menu.at && chosen ? (
+        <ContextMenu at={menu.at} onClose={menu.close} label={`${chosen.name} actions`}>
+          <MenuItem disabled={chosen.blocked !== null} onSelect={() => onApply(chosen)}>
+            {chosen.kind === "filter" ? "Add to chain" : "Use look"}
+          </MenuItem>
+          <MenuItem onSelect={() => onToggleFavorite(chosen)}>
+            {favorites.has(favoriteKey(chosen)) ? "Remove from favorites" : "Add to favorites"}
+          </MenuItem>
+          {chosen.kind === "filter" ? (
+            <MenuItem onSelect={() => onFindLooks(chosen.name)}>Find looks using this</MenuItem>
+          ) : null}
+          {chosen.kind === "saved" ? (
+            <>
+              <MenuSeparator />
+              <MenuSub label="Delete">
+                <MenuItem danger onSelect={() => onDeleteSaved(chosen.name)}>
+                  Delete for good
+                </MenuItem>
+              </MenuSub>
+            </>
+          ) : null}
+        </ContextMenu>
+      ) : null}
+    </>
   );
 };
 

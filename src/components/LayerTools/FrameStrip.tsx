@@ -1,5 +1,16 @@
 import { memo, useEffect, useRef } from "react";
-import { Button, Field, IconButton, Menu, MenuItem, MenuSeparator, Popover, Switch } from "@src/ui";
+import {
+  Button,
+  ContextMenu,
+  Field,
+  IconButton,
+  Menu,
+  MenuItem,
+  MenuSeparator,
+  Popover,
+  Switch,
+  useContextMenu,
+} from "@src/ui";
 import { RangeControl } from "@src/ui/controls/RangeControl";
 import { enter } from "@src/ui/enter";
 import { hasMotion, springEasing } from "@src/ui/spring";
@@ -58,7 +69,27 @@ export const FrameStrip = ({
       chosen.animate?.([{ scale: 0.7 }, { scale: 1 }], POP);
     knownRef.current = count;
   }, [frame, count, isPlaying]);
+  // A right click chooses its frame first, so both menus are about the chosen one.
+  const contextMenu = useContextMenu<null>();
   if (!animation) return null;
+  const actions = (
+    <>
+      <MenuItem disabled={!frames.canDuplicate} onSelect={frames.duplicate}>
+        Duplicate
+      </MenuItem>
+      <MenuItem disabled={frame === 0} onSelect={() => frames.move(frame - 1)}>
+        Move earlier
+      </MenuItem>
+      <MenuItem disabled={frame === count - 1} onSelect={() => frames.move(frame + 1)}>
+        Move later
+      </MenuItem>
+      <MenuItem disabled={count < 2} onSelect={frames.remove}>
+        Delete frame
+      </MenuItem>
+      <MenuSeparator />
+      <MenuItem onSelect={frames.end}>Keep only this frame</MenuItem>
+    </>
+  );
   return (
     <div className={s.strip} data-part="bar" role="region" aria-label="Frames">
       <IconButton
@@ -67,7 +98,7 @@ export const FrameStrip = ({
         tip=""
         onClick={frames.toggle}
       />
-      <div ref={listRef} className={s.list} role="group" aria-label="All frames">
+      <div ref={listRef} className={s.list} role="group" aria-label="All frames" data-long-press>
         {Array.from({ length: count }, (_, index) => (
           <button
             key={index}
@@ -77,12 +108,25 @@ export const FrameStrip = ({
             aria-label={`Frame ${index + 1}`}
             aria-pressed={index === frame}
             onClick={() => frames.go(index)}
+            onContextMenu={(event) => {
+              contextMenu.open(event, null);
+              if (index !== frame) frames.go(index);
+            }}
           >
             <Thumb picture={picture} layers={layersAt(tools.layers, index)} />
             <span>{index + 1}</span>
           </button>
         ))}
       </div>
+      {contextMenu.at ? (
+        <ContextMenu
+          at={contextMenu.at}
+          onClose={contextMenu.close}
+          label={`Frame ${frame + 1} actions`}
+        >
+          {actions}
+        </ContextMenu>
+      ) : null}
       <IconButton
         icon="plus"
         label="Add frame"
@@ -115,20 +159,7 @@ export const FrameStrip = ({
         </div>
       </Popover>
       <Menu label="Frame actions" trigger={<IconButton icon="more" label="Frame actions" tip="" />}>
-        <MenuItem disabled={!frames.canDuplicate} onSelect={frames.duplicate}>
-          Duplicate
-        </MenuItem>
-        <MenuItem disabled={frame === 0} onSelect={() => frames.move(frame - 1)}>
-          Move earlier
-        </MenuItem>
-        <MenuItem disabled={frame === count - 1} onSelect={() => frames.move(frame + 1)}>
-          Move later
-        </MenuItem>
-        <MenuItem disabled={count < 2} onSelect={frames.remove}>
-          Delete frame
-        </MenuItem>
-        <MenuSeparator />
-        <MenuItem onSelect={frames.end}>Keep only this frame</MenuItem>
+        {actions}
       </Menu>
     </div>
   );

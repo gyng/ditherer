@@ -22,7 +22,7 @@ const paint = (id: string, more: Partial<PaintLayer> = {}): PaintLayer => ({
 describe("saved layers", () => {
   it("come back as they were", () => {
     const layers: Layer[] = [
-      paint("a", { hidden: true, opacity: 0.5 }),
+      paint("a", { hidden: true, opacity: 0.5, name: "Sky" }),
       {
         id: "b",
         kind: "text",

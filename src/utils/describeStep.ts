@@ -26,6 +26,7 @@ const words = (key: string) => {
 
 const describeEntry = (from: SerializedChainEntry, to: SerializedChainEntry) => {
   const name = nameOf(to);
+  if (nameOf(from) === "None") return `Add ${name}`;
   if (nameOf(from) !== name) return `${name} in place of ${nameOf(from)}`;
   if (from.e !== to.e) return `${name} ${to.e === false ? "off" : "on"}`;
   const [old, now] = [from.o ?? {}, to.o ?? {}];
@@ -44,7 +45,8 @@ const describeChain = (from: SerializedChainEntry[], to: SerializedChainEntry[])
   const before = new Map(from.map((entry) => [entry.i, entry]));
   const after = new Map(to.map((entry) => [entry.i, entry]));
   const added = to.filter(({ i }) => !before.has(i));
-  const removed = from.filter(({ i }) => !after.has(i));
+  // An empty chain has a filter that does nothing.
+  const removed = from.filter((entry) => !after.has(entry.i) && nameOf(entry) !== "None");
   if (added.length > 0 && removed.length > 0)
     return added.length === 1 && removed.length === 1
       ? `${nameOf(added[0])} in place of ${nameOf(removed[0])}`
@@ -88,6 +90,7 @@ const describeLayers = (from: Layer[], to: Layer[]) => {
     if (is.length > was.length) return STROKES[is[is.length - 1].kind] ?? "Paint";
     const name = layerName(layer, to);
     if (is.length < was.length) return `Clear ${name}`;
+    if (old.name !== layer.name) return `Rename ${layerName(old, from)}`;
     if (old.hidden !== layer.hidden) return `${layer.hidden ? "Hide" : "Show"} ${name}`;
     if (old.x !== layer.x || old.y !== layer.y) return `Move ${name}`;
     return `Change ${name}`;

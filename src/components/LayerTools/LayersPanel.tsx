@@ -1,12 +1,27 @@
-import { useEffect, useRef } from "react";
-import { Button, Field, Heading, IconButton, Select, SortGrip, Switch, useSortable } from "@src/ui";
+import { useEffect, useRef, useState } from "react";
+import {
+  Button,
+  ContextMenu,
+  Field,
+  Heading,
+  IconButton,
+  Menu,
+  MenuItem,
+  MenuSeparator,
+  Select,
+  SortGrip,
+  Switch,
+  TextField,
+  useContextMenu,
+  useSortable,
+} from "@src/ui";
 import { RangeControl } from "@src/ui/controls/RangeControl";
 import { cx } from "@src/ui/cx";
 import { enter } from "@src/ui/enter";
 import { hasMotion, springEasing } from "@src/ui/spring";
 import { withViewTransition } from "@src/ui/viewTransition";
 import { useSettle } from "components/ChainColumn/useSettle";
-import { BLENDS, drawLayers, layerName, type Blend, type Layer } from "utils/layers";
+import { BLENDS, drawLayers, layerName, MOST_NAME, type Blend, type Layer } from "utils/layers";
 import type { ChainEntry } from "reducers/filters";
 import type { LayerTools } from "./useLayerTools";
 import s from "./LayersPanel.module.css";
@@ -46,6 +61,12 @@ const namesOf = (chain: ChainEntry[], area: string | undefined) =>
     .map(({ displayName }) => displayName)
     .join(", ");
 
+const focusAll = (field: HTMLInputElement | null) => {
+  if (!field || field === document.activeElement) return;
+  field.focus();
+  field.select();
+};
+
 export const LayersPanel = ({
   tools,
   chain,
@@ -75,6 +96,59 @@ export const LayersPanel = ({
     shown.map(({ id }) => id),
     move,
   );
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const rowOf = (id: string) => listRef.current?.querySelector<HTMLElement>(`[data-layer="${id}"]`);
+  const rename = (id: string, text: string | null) => {
+    if (text !== null) tools.rename(id, text);
+    setRenaming(null);
+    requestAnimationFrame(() => rowOf(id)?.focus());
+  };
+  const remove = (id: string) => {
+    setPointedId(null);
+    withViewTransition(() => tools.remove(id), { parts: [rowOf(id)?.closest("li")] });
+    listRef.current?.querySelector<HTMLElement>("[data-picture]")?.focus();
+  };
+  const contextMenu = useContextMenu<string>();
+  const contextIndex = shown.findIndex(({ id }) => id === contextMenu.at?.target);
+  const contextGone = contextMenu.at !== null && contextIndex < 0;
+  useEffect(() => {
+    if (contextGone) contextMenu.close();
+  }, [contextGone]);
+
+  /** The same behind the dots of the chosen one and a right click, which chooses it. */
+  const actionsOf = (layer: Layer, index: number) => (
+    <>
+      {layer.kind === "area" ? (
+        <MenuItem onSelect={onOpenFilters}>Open its filters</MenuItem>
+      ) : (
+        <MenuItem disabled={tools.isFull} onSelect={() => tools.duplicate(layer.id)}>
+          Duplicate
+        </MenuItem>
+      )}
+      {/* Once the menu has closed, as it would take the focus. */}
+      <MenuItem onSelect={() => window.setTimeout(() => setRenaming(layer.id))}>Rename</MenuItem>
+      <MenuItem onSelect={() => tools.change(layer.id, { hidden: !layer.hidden })}>
+        {layer.hidden ? "Show" : "Hide"}
+      </MenuItem>
+      {layer.kind === "area" ? null : (
+        <MenuItem onSelect={() => tools.setAbove(!layer.above)}>
+          {layer.above ? "Put below the filters" : "Put above the filters"}
+        </MenuItem>
+      )}
+      <MenuSeparator />
+      <MenuItem disabled={index === 0} onSelect={() => move(index, index - 1)}>
+        Move up
+      </MenuItem>
+      <MenuItem disabled={index === shown.length - 1} onSelect={() => move(index, index + 1)}>
+        Move down
+      </MenuItem>
+      <MenuSeparator />
+      <MenuItem danger onSelect={() => remove(layer.id)}>
+        Remove
+      </MenuItem>
+    </>
+  );
+
   const filtersOf = active?.kind === "area" ? layerName(active, layers) : "the picture";
   return (
     <div ref={listRef} className={s.panel}>
@@ -94,38 +168,77 @@ export const LayersPanel = ({
               className={cx(sortable.itemClassName, s.row)}
               data-chosen={chosen}
               data-off={layer.hidden}
+              onContextMenu={(event) => {
+                if (!event.currentTarget.contains(event.target as Node)) return;
+                contextMenu.open(event, layer.id);
+                if (event.isDefaultPrevented()) tools.choose(layer.id);
+              }}
             >
-              <div className={s.handle} {...sortable.handleProps(index)}>
-                <SortGrip />
-                <button
-                  type="button"
-                  className={s.name}
-                  aria-pressed={chosen}
-                  aria-label={name}
-                  onClick={() => tools.choose(layer.id)}
+              {renaming === layer.id ? (
+                <TextField
+                  className={s.rename}
+                  label={`Name of ${name}`}
+                  defaultValue={name}
+                  maxLength={MOST_NAME}
+                  ref={focusAll}
+                  // Its automatic name changes with the others, so it is not kept as its own.
+                  onBlur={({ target }) =>
+                    rename(layer.id, target.value === name ? null : target.value)
+                  }
                   onKeyDown={(event) => {
-                    const to = index + (event.key === "ArrowUp" ? -1 : 1);
-                    if (!event.altKey || !/^Arrow(Up|Down)$/.test(event.key) || !shown[to]) return;
-                    event.preventDefault();
-                    move(index, to);
+                    if (event.nativeEvent.isComposing) return;
+                    if (event.key === "Enter") event.currentTarget.blur();
+                    if (event.key !== "Escape") return;
+                    event.stopPropagation();
+                    event.currentTarget.value = name;
+                    event.currentTarget.blur();
                   }}
+                />
+              ) : (
+                <div className={s.handle} {...sortable.handleProps(index)}>
+                  <SortGrip />
+                  <button
+                    type="button"
+                    data-layer={layer.id}
+                    className={s.name}
+                    onDoubleClick={() => setRenaming(layer.id)}
+                    aria-pressed={chosen}
+                    aria-label={name}
+                    onClick={() => tools.choose(layer.id)}
+                    onKeyDown={(event) => {
+                      if (event.key === "F2") setRenaming(layer.id);
+                      const to = index + (event.key === "ArrowUp" ? -1 : 1);
+                      if (!event.altKey || !/^Arrow(Up|Down)$/.test(event.key) || !shown[to])
+                        return;
+                      event.preventDefault();
+                      move(index, to);
+                    }}
+                  >
+                    <Thumb layer={layer} picture={picture} />
+                    <span className={s.title}>{name}</span>
+                    {layer.kind === "area" ? (
+                      <span className={s.filters}>{namesOf(chain, layer.id)}</span>
+                    ) : layer.above || (tools.frame !== null && layer.frame === undefined) ? (
+                      <span className={s.filters}>
+                        {[
+                          tools.frame !== null && layer.frame === undefined ? "Every frame" : "",
+                          layer.above ? "Above filters" : "",
+                        ]
+                          .filter(Boolean)
+                          .join(", ")}
+                      </span>
+                    ) : null}
+                  </button>
+                </div>
+              )}
+              {chosen ? (
+                <Menu
+                  label={`More actions for ${name}`}
+                  trigger={<IconButton icon="more" tip="" label={`More actions for ${name}`} />}
                 >
-                  <Thumb layer={layer} picture={picture} />
-                  <span className={s.title}>{name}</span>
-                  {layer.kind === "area" ? (
-                    <span className={s.filters}>{namesOf(chain, layer.id)}</span>
-                  ) : layer.above || (tools.frame !== null && layer.frame === undefined) ? (
-                    <span className={s.filters}>
-                      {[
-                        tools.frame !== null && layer.frame === undefined ? "Every frame" : "",
-                        layer.above ? "Above filters" : "",
-                      ]
-                        .filter(Boolean)
-                        .join(", ")}
-                    </span>
-                  ) : null}
-                </button>
-              </div>
+                  {actionsOf(layer, index)}
+                </Menu>
+              ) : null}
               <IconButton
                 icon={layer.hidden ? "eyeOff" : "eye"}
                 tip=""
@@ -137,18 +250,21 @@ export const LayersPanel = ({
                 tip=""
                 data-danger
                 label={`Remove ${name}`}
-                onClick={(event) => {
-                  setPointedId(null);
-                  withViewTransition(() => tools.remove(layer.id), {
-                    parts: [event.currentTarget.closest("li")],
-                  });
-                  listRef.current?.querySelector<HTMLElement>("[data-picture]")?.focus();
-                }}
+                onClick={() => remove(layer.id)}
               />
             </li>
           );
         })}
       </ol>
+      {contextMenu.at && contextIndex >= 0 ? (
+        <ContextMenu
+          at={contextMenu.at}
+          onClose={contextMenu.close}
+          label={`${layerName(shown[contextIndex], layers)} actions`}
+        >
+          {actionsOf(shown[contextIndex], contextIndex)}
+        </ContextMenu>
+      ) : null}
       <div className={s.row} data-chosen={!active}>
         <button
           type="button"

@@ -22,6 +22,7 @@ import {
   type PaintLayer,
   type Stroke,
   type TextLayer,
+  nameFrom,
 } from "utils/layers";
 
 /** `area` paints where filters of their own apply. */
@@ -551,6 +552,34 @@ export const useLayerTools = (
         setLayers(layers.map((layer) => (layer.id === active.id ? next : layer)));
       },
       remove: (id: string) => setLayers(layers.filter((layer) => layer.id !== id)),
+      /** Right above it, a little to the side so that both show. An area has filters, and stays one. */
+      duplicate: (id: string) => {
+        const at = layers.findIndex((layer) => layer.id === id);
+        const layer = layers[at];
+        if (!layer || layer.kind === "area" || isFull) return;
+        const copy: Layer = {
+          ...layer,
+          id: crypto.randomUUID(),
+          x: layer.x + 0.02,
+          y: layer.y + 0.02,
+          ...(layer.name ? { name: nameFrom(`${layer.name} copy`) } : {}),
+        };
+        if (copy.kind === "image") delete copy.from;
+        setLayers([...layers.slice(0, at + 1), copy, ...layers.slice(at + 1)]);
+        choose(copy.id);
+      },
+      /** Without a name it is called by what it is. */
+      rename: (id: string, text: string) => {
+        const name = nameFrom(text);
+        setLayers(
+          layers.map((layer) => {
+            if (layer.id !== id || (layer.name ?? "") === name) return layer;
+            const next: Layer = { ...layer, name };
+            if (!name) delete next.name;
+            return next;
+          }),
+        );
+      },
       /** Counted from the bottom up. */
       move: (from: number, to: number) => {
         const list = [...visible];

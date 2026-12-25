@@ -11,6 +11,8 @@ import {
   pickFilter,
   playback,
   result,
+  runCommand,
+  settleMotion,
   step,
   stepOff,
   stepSettings,
@@ -115,4 +117,107 @@ test("a menu goes with its filter, and does not come back with it", async ({ pag
   await page.keyboard.press("ControlOrMeta+Shift+z");
   await expect(step(page, "Bloom")).toBeVisible();
   await expect(menu).toBeHidden();
+});
+
+test("a filter is copied to another picture, and its settings to one of its kind", async ({
+  page,
+}) => {
+  await openApp(page);
+  const strength = (name: string) => stepSettings(page, name).getByRole("spinbutton").first();
+  await addButton(page).click();
+  await pickFilter(page, "Bloom");
+  await strength("Bloom").fill("90");
+  await strength("Bloom").press("Enter");
+  await step(page, "Bloom").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Copy", exact: true }).click();
+
+  await page.getByRole("button", { name: "Clear chain" }).click();
+  await runCommand(page, "Paste Bloom");
+  await expectSteps(page, ["Bloom"]);
+  await expect(strength("Bloom")).toHaveValue("90");
+
+  await strength("Bloom").fill("20");
+  await strength("Bloom").press("Enter");
+  await step(page, "Bloom").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Paste settings" }).click();
+  await expect(strength("Bloom")).toHaveValue("90");
+});
+
+test("a right click on the line and below the filters", async ({ page }) => {
+  await openApp(page);
+  await addButton(page).click();
+  await pickFilter(page, "Invert");
+  await step(page, "Floyd-Steinberg").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Copy", exact: true }).click();
+  await settleMotion(page);
+  const row = (await chain(page).getByRole("listitem").first().boundingBox())!;
+  await page.mouse.click(row.x + 7, row.y + row.height, { button: "right" });
+  const line = page.getByRole("menu", { name: "Line actions" });
+  await expectAccessible(page, "line actions");
+  await line.getByRole("menuitem", { name: "Paste Floyd-Steinberg" }).click();
+  await expectSteps(page, ["Floyd-Steinberg", "Floyd-Steinberg", "Invert"]);
+
+  await settleMotion(page);
+  const add = (await addButton(page).boundingBox())!;
+  await page.mouse.click(add.x + 40, add.y + add.height + 40, { button: "right" });
+  const menu = page.getByRole("menu", { name: "Chain actions" });
+  await menu.getByRole("menuitem", { name: "Add a filter" }).click();
+  await pickFilter(page, "Sepia");
+  await expectSteps(page, ["Floyd-Steinberg", "Floyd-Steinberg", "Invert", "Sepia"]);
+});
+
+test("a right click on a look offers it where the pointer is", async ({ page }) => {
+  await openApp(page);
+  await page.getByRole("button", { name: "Looks", exact: true }).click();
+  const look = page.getByRole("option").nth(3);
+  await settleMotion(page);
+  const box = (await look.boundingBox())!;
+  await page.mouse.click(box.x + 20, box.y + 20, { button: "right" });
+  const menu = page.getByRole("menu", { name: / actions$/ });
+  await expect(look).toHaveAttribute("aria-selected", "true");
+  await settleMotion(page);
+  const at = (await menu.boundingBox())!;
+  expect(Math.abs(at.x - box.x - 20)).toBeLessThan(8);
+  expect(Math.abs(at.y - box.y - 20)).toBeLessThan(8);
+  await menu.getByRole("menuitem", { name: "Add to favorites" }).click();
+  await expect(page.getByRole("button", { name: "Favorited" })).toBeVisible();
+  await look.click({ button: "right" });
+  await menu.getByRole("menuitem", { name: "Use look" }).click();
+  await expect(page.getByRole("dialog", { name: "Looks" })).toBeHidden();
+});
+
+test("a layer is copied, named and removed by its menu", async ({ page }) => {
+  await openApp(page);
+  await page.getByRole("button", { name: "Layers", exact: true }).click();
+  await page.getByRole("button", { name: "Add paint" }).click();
+  const layers = page.getByRole("list", { name: "Layers, from the top" });
+  const names = () => layers.locator("[data-layer]").allTextContents();
+  const layer = (name: string) => layers.getByRole("button", { name, exact: true });
+  const pick = async (from: string, item: string) => {
+    await layer(from).click({ button: "right" });
+    await page.getByRole("menuitem", { name: item, exact: true }).click();
+  };
+  await pick("Paint 1", "Duplicate");
+  await expect.poll(names).toEqual(["Paint 2", "Paint 1"]);
+
+  await pick("Paint 2", "Rename");
+  const field = layers.getByRole("textbox", { name: "Name of Paint 2" });
+  await expect(field).toBeFocused();
+  await field.fill("Sky");
+  await field.press("Enter");
+  await expect(layer("Sky")).toBeFocused();
+  // Escape leaves it as it was.
+  await layer("Sky").press("F2");
+  await page.keyboard.type("Sea");
+  await page.keyboard.press("Escape");
+  await expect.poll(names).toEqual(["Sky", "Paint 1"]);
+
+  // The dots of the chosen one have the same.
+  await page.getByRole("button", { name: "More actions for Sky" }).click();
+  await page.getByRole("menuitem", { name: "Move down" }).click();
+  // Those without a name are counted from below.
+  await expect.poll(names).toEqual(["Paint 2", "Sky"]);
+  await expectAccessible(page, "layers");
+  await pick("Sky", "Remove");
+  await expect.poll(names).toEqual(["Paint 1"]);
 });

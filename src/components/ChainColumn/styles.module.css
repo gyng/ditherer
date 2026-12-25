@@ -9,6 +9,8 @@
   align-items: flex-start;
   width: 100%;
   min-width: 0;
+  /* A right click below the filters is for the chain. */
+  min-height: 100%;
 }
 
 .list {

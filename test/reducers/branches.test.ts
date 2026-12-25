@@ -144,4 +144,62 @@ describe("branches of a chain", () => {
       [1, 3, 4, 2],
     ]);
   });
+
+  describe("pasting", () => {
+    const paste = (state: State, entries: State["chain"], behind: string, at?: string) =>
+      run(state, {
+        type: "CHAIN_PASTE",
+        entries,
+        behind: idOf(state, behind),
+        ...(at && { place: at }),
+      });
+    const only = (state: State, ...names: string[]) =>
+      state.chain.filter(({ displayName }) => names.includes(displayName));
+
+    it("puts one on the line of the filter before it, or behind its branch", () => {
+      const state = branched();
+      const copied = [{ ...only(state, "A")[0], displayName: "P" }];
+      expect(shape(paste(state, copied, "X"))).toBe("A B [X 1] [P 1] [Y 1] C");
+      expect(shape(paste(state, copied, "Y", "main"))).toBe("A B [X 1] [Y 1] P C");
+      const pasted = paste(state, copied, "A");
+      expect(shape(pasted)).toBe("A P B [X 1] [Y 1] C");
+      expect(pasted.selected.displayName).toBe("P");
+      expect(new Set(pasted.chain.map(({ id }) => id)).size).toBe(6);
+    });
+
+    it("starts another branch from a copied one", () => {
+      const state = branched();
+      const beside = paste(state, only(state, "X", "Y"), "C", "branch");
+      expect(shape(beside)).toBe("A B [X 1] [Y 1] C [X 1] [Y 1]");
+      expect(beside.chain[5].branch!.id).not.toBe(beside.chain[2].branch!.id);
+      // On a branch, it runs beside the same filters as that one.
+      const twice = paste(state, only(state, "X", "Y"), "X", "branch");
+      expect(shape(twice)).toBe("A B [X 1] [Y 1] [X 1] [Y 1] C");
+      expect(lanesOf(twice.chain).map(({ lane }) => lane)).toEqual([1, 2]);
+    });
+
+    it("takes the place of an empty chain, and nothing when it does not fit", () => {
+      const state = branched();
+      const empty = run(state, { type: "SELECT_FILTER", name: "None", filter: filterIndex.None });
+      expect(shape(paste(empty, state.chain, "None"))).toBe("A B [X 1] [Y 1] C");
+      const full = [...Array(3)].reduce<State>((now) => paste(now, state.chain, "A"), state);
+      expect(full.chain).toHaveLength(15);
+      expect(paste(full, state.chain, "A")).toBe(full);
+    });
+
+    it("gives another filter of the kind its settings, strength and keyframes", () => {
+      const state = line();
+      const from = {
+        ...state.chain[0],
+        displayName: "B",
+        mix: { strength: 0.4 },
+        filter: { ...state.chain[0].filter, options: { invertR: false } },
+      };
+      const next = run(state, { type: "CHAIN_PASTE_SETTINGS", id: idOf(state, "B"), from });
+      expect(next.chain[1]).toMatchObject({ id: idOf(state, "B"), mix: { strength: 0.4 } });
+      expect(next.chain[1].filter.options).toEqual({ invertR: false });
+      const other = run(state, { type: "CHAIN_PASTE_SETTINGS", id: idOf(state, "C"), from });
+      expect(other.chain[2]).toBe(state.chain[2]);
+    });
+  });
 });

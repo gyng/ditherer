@@ -6,6 +6,7 @@ import {
   useState,
   memo,
   type KeyboardEvent,
+  type MouseEvent,
   type CSSProperties,
 } from "react";
 import type { ChainEditor } from "components/ChainList/useChainEditor";
@@ -20,6 +21,7 @@ import {
   MenuChoice,
   MenuItem,
   MenuSeparator,
+  MenuSub,
   SortGrip,
   ContextMenu,
   useContextMenu,
@@ -87,10 +89,12 @@ const InsertButton = ({
   lane,
   open,
   onClick,
+  onMenu,
 }: {
   lane: number;
   open: boolean;
   onClick: () => void;
+  onMenu: (event: MouseEvent) => void;
 }) => (
   <button
     type="button"
@@ -106,6 +110,7 @@ const InsertButton = ({
       )
     }
     onClick={onClick}
+    onContextMenu={onMenu}
   >
     <span />
   </button>
@@ -191,13 +196,34 @@ export const ChainColumn = memo(function ChainColumn({
   const contextMenu = useContextMenu<string>();
   const contextIndex = chain.findIndex((entry) => entry.id === contextMenu.at?.target);
 
+  /** Between two filters, and on what is left of the column. */
+  const lineMenu = useContextMenu<{ id: string; onMain: boolean }>();
+  const line = lineMenu.at?.target;
+  const lineEntry = chain.find((entry) => entry.id === line?.id);
+  const columnMenu = useContextMenu<null>();
+
   // An undo can take the filter away while its menu is open.
-  const contextGone = contextMenu.at !== null && contextIndex < 0;
+  const contextGone =
+    (contextMenu.at !== null && contextIndex < 0) || (lineMenu.at !== null && !lineEntry);
   useEffect(() => {
     if (!contextGone) return;
     contextMenu.close();
+    lineMenu.close();
     if (document.activeElement === document.body) addRef.current?.focus();
   }, [contextGone]);
+
+  const { copied } = editor;
+  const copy = (label: string, run: () => void) => {
+    run();
+    setAnnouncement(`${label} copied.`);
+  };
+  const paste = (entryId?: string, onMain = false) => {
+    if (!copied) return;
+    pendingFocusRef.current = "active";
+    setCollapsedId(null);
+    editor.paste(entryId, onMain);
+    setAnnouncement(`${copied.label} pasted.`);
+  };
 
   /** The same behind the gear and a right click. */
   const actionsOf = (entry: ChainEditor["chain"][number], index: number) => {
@@ -226,12 +252,36 @@ export const ChainColumn = memo(function ChainColumn({
           )}
         />
         <MenuSeparator />
-        <MenuItem onSelect={() => preview.togglePin(entryId)}>
-          {preview.pinned.has(entryId) ? "Unpin preview" : "Pin preview"}
-        </MenuItem>
-        <MenuItem onSelect={() => onShowPictures(!showPictures)}>
-          {showPictures ? "Unpin all previews" : "Pin all previews"}
-        </MenuItem>
+        <MenuItem onSelect={() => copy(name, () => editor.copy(entryId))}>Copy</MenuItem>
+        {entry.branch ? (
+          <MenuItem onSelect={() => copy("Branch", () => editor.copyBranch(entryId))}>
+            Copy branch
+          </MenuItem>
+        ) : null}
+        {copied ? (
+          <MenuItem disabled={!editor.canPaste} onSelect={() => paste(entryId)}>
+            {copied.isBranch ? "Paste branch here" : `Paste ${copied.label} below`}
+          </MenuItem>
+        ) : null}
+        {copied?.entries.length === 1 && copied.entries[0].displayName === name ? (
+          <MenuItem
+            onSelect={() => {
+              editor.pasteSettings(entryId);
+              setAnnouncement(`Settings pasted on ${name}.`);
+            }}
+          >
+            Paste settings
+          </MenuItem>
+        ) : null}
+        <MenuSeparator />
+        <MenuSub label="Preview">
+          <MenuItem onSelect={() => preview.togglePin(entryId)}>
+            {preview.pinned.has(entryId) ? "Unpin preview" : "Pin preview"}
+          </MenuItem>
+          <MenuItem onSelect={() => onShowPictures(!showPictures)}>
+            {showPictures ? "Unpin all previews" : "Pin all previews"}
+          </MenuItem>
+        </MenuSub>
         <MenuItem onSelect={() => onFindLooks(name)}>Find looks using this</MenuItem>
         <MenuItem onSelect={() => favoriteFilters.toggle(name)}>
           {favorites.has(name) ? "Remove from favorites" : "Add to favorites"}
@@ -321,7 +371,13 @@ export const ChainColumn = memo(function ChainColumn({
   };
 
   return (
-    <div ref={columnRef} className={s.column}>
+    <div
+      ref={columnRef}
+      className={s.column}
+      onContextMenu={(event) => {
+        if (event.currentTarget.contains(event.target as Node)) columnMenu.open(event, null);
+      }}
+    >
       <p id={`${id}-keys`} hidden>
         Enter opens the settings, or the filter list once they are open. Space turns the filter on
         or off. Alt with the up and down arrows moves it. Delete removes it.
@@ -428,12 +484,14 @@ export const ChainColumn = memo(function ChainColumn({
                       lane={own?.lane ?? 0}
                       open={purpose === "behind"}
                       onClick={() => setPicking({ id: entryId, purpose: "behind" })}
+                      onMenu={(event) => lineMenu.open(event, { id: entryId, onMain: false })}
                     />
                     {joining ? (
                       <InsertButton
                         lane={0}
                         open={purpose === "main"}
                         onClick={() => setPicking({ id: entryId, purpose: "main" })}
+                        onMenu={(event) => lineMenu.open(event, { id: entryId, onMain: true })}
                       />
                     ) : null}
                   </>
@@ -597,6 +655,76 @@ export const ChainColumn = memo(function ChainColumn({
             }}
           >
             Remove
+          </MenuItem>
+        </ContextMenu>
+      ) : null}
+      {lineMenu.at && line && lineEntry ? (
+        <ContextMenu at={lineMenu.at} onClose={lineMenu.close} label="Line actions">
+          <MenuItem
+            disabled={editor.isFull}
+            onSelect={() => pickLater(line.id, line.onMain ? "main" : "behind")}
+          >
+            Insert a filter
+          </MenuItem>
+          <MenuItem
+            disabled={editor.isFull}
+            onSelect={() => {
+              const choice = randomFilter(glAvailable());
+              pendingFocusRef.current = "active";
+              setCollapsedId(null);
+              editor.insert(line.id, choice, line.onMain);
+              setAnnouncement(`${choice.displayName} added.`);
+            }}
+          >
+            Insert a random filter
+          </MenuItem>
+          {copied ? (
+            <MenuItem
+              disabled={!editor.canPaste}
+              onSelect={() => paste(line.id, line.onMain && !copied.isBranch)}
+            >
+              {`Paste ${copied.label}`}
+            </MenuItem>
+          ) : null}
+          {lineEntry.branch ? null : (
+            <MenuItem disabled={editor.isFull} onSelect={() => pickLater(line.id, "branch")}>
+              Start a branch
+            </MenuItem>
+          )}
+        </ContextMenu>
+      ) : null}
+      {columnMenu.at ? (
+        <ContextMenu at={columnMenu.at} onClose={columnMenu.close} label="Chain actions">
+          <MenuItem
+            disabled={editor.isFull}
+            // Once the menu has closed, as its focus would close the list.
+            onSelect={() => window.setTimeout(() => addRef.current?.click())}
+          >
+            Add a filter
+          </MenuItem>
+          {copied ? (
+            <MenuItem disabled={!editor.canPaste} onSelect={() => paste()}>
+              {`Paste ${copied.label}`}
+            </MenuItem>
+          ) : null}
+          <MenuItem
+            disabled={editor.isEmpty}
+            onSelect={() => copy(chain.length === 1 ? "Filter" : "Filters", editor.copyAll)}
+          >
+            Copy all filters
+          </MenuItem>
+          <MenuSeparator />
+          <MenuItem onSelect={() => onFindLooks("")}>Browse looks</MenuItem>
+          <MenuItem disabled={editor.isEmpty} onSelect={onSaveLook}>
+            Save as a look
+          </MenuItem>
+          <MenuItem onSelect={editor.randomChain}>Random chain</MenuItem>
+          <MenuSeparator />
+          <MenuItem onSelect={() => onShowPictures(!showPictures)}>
+            {showPictures ? "Unpin all previews" : "Pin all previews"}
+          </MenuItem>
+          <MenuItem danger disabled={editor.isEmpty} onSelect={editor.clear}>
+            Clear chain
           </MenuItem>
         </ContextMenu>
       ) : null}

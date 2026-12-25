@@ -125,7 +125,9 @@ into controls, including palettes, colours, curves and threshold previews.
 - `src/webmcp/` — the tools browser agents use (`npm run test:e2e:webmcp`, Chrome 159+). Drawing is in
   `drawing.ts`. A new feature that agents could use needs a tool or a field there. Return a failure as
   `{ error }`: Chrome does not pass on what a thrown error says
-- `ContextMenu` (`src/ui`) — right-click menus; `Shell/StageMenu` is the picture's
+- `ContextMenu` (`src/ui`) — right-click menus; `Shell/StageMenu` is the picture's. Give what a right click offers
+  a second way as well, such as a menu button, as phones have none where holding drags
+- `ChainList/filterClipboard.ts` — copied filters, for `CHAIN_PASTE`. Not the clipboard of the device, which has the picture
 - `Shell/useSlowStep` — names the filter that makes the video slow
 - `Shell/Dissolve` — covers the result with the previous picture and dithers it
   away when the look changes

@@ -13,6 +13,7 @@ import { frameAt, frameNow, layersAt } from "utils/frames";
 import { areasOf, drawLayers, onPicture, onResult, sameLayers, type Layer } from "utils/layers";
 import { serializeOptions } from "utils/serializeOptions";
 import {
+  type FilterDefinition,
   SCALING_ALGORITHM,
   clearMotionVectorsState,
   createReadbackCanvas,
@@ -1576,6 +1577,20 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     exportSessionsRef.current.delete(sessionId);
   };
 
+  const startAutoAnimation = (filter: FilterDefinition) => {
+    // Filters with `autoAnimate: true` in their metadata (e.g., CRT
+    // Degauss) kick off the animation loop on add so the user doesn't
+    // have to hunt for a Play/Stop control. Skip if a loop is already
+    // running (another filter may have started it).
+    if (filter.autoAnimate && animLoopRef.current == null) {
+      const canvas = stateRef.current.inputCanvas;
+      if (canvas instanceof HTMLCanvasElement) {
+        startAnimLoop(canvas, filter.autoAnimateFps ?? 20);
+        animLoopAutoStartedRef.current = true;
+      }
+    }
+  };
+
   const actions: FilterActions = {
     loadMediaAsync,
     loadVideoFromUrlAsync,
@@ -1755,17 +1770,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       if (near >= 0) evictCachedOutputsFromChainIndex(near + 1);
       clearMotionVectorsState();
       dispatch({ type: "CHAIN_ADD", displayName, filter, start });
-      // Filters with `autoAnimate: true` in their metadata (e.g., CRT
-      // Degauss) kick off the animation loop on add so the user doesn't
-      // have to hunt for a Play/Stop control. Skip if a loop is already
-      // running (another filter may have started it).
-      if (filter?.autoAnimate && animLoopRef.current == null) {
-        const canvas = stateRef.current.inputCanvas;
-        if (canvas instanceof HTMLCanvasElement) {
-          startAnimLoop(canvas, filter.autoAnimateFps ?? 20);
-          animLoopAutoStartedRef.current = true;
-        }
-      }
+      startAutoAnimation(filter);
     },
     chainRemove: (id: string) => {
       invalidateProcessingGeneration();
@@ -1863,6 +1868,27 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       if (chainIndex >= 0) evictCachedOutputsFromChainIndex(chainIndex + 1);
       clearMotionVectorsState();
       dispatch({ type: "CHAIN_DUPLICATE", id });
+    },
+    chainPaste: (entries, behind, place) => {
+      invalidateProcessingGeneration();
+      evictCachedOutputsFromChainIndex(
+        Math.max(
+          0,
+          stateRef.current.chain.findIndex(({ id }) => id === behind),
+        ),
+      );
+      clearMotionVectorsState();
+      dispatch({ type: "CHAIN_PASTE", entries, behind, ...(place && { place }) });
+      const animated = entries.find(({ filter }) => filter.autoAnimate);
+      if (animated) startAutoAnimation(animated.filter);
+    },
+    chainPasteSettings: (id, from) => {
+      invalidateProcessingGeneration();
+      evictCachedOutputsFromChainIndex(
+        stateRef.current.chain.findIndex((entry) => entry.id === id),
+      );
+      clearMotionVectorsState();
+      dispatch({ type: "CHAIN_PASTE_SETTINGS", id, from });
     },
     setChainAudioModulation: (id: string, modulation: EntryAudioModulation | null) => {
       supersedeRun();

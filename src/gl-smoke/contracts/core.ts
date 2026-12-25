@@ -442,14 +442,28 @@ export const runBranchAgreement = async (): Promise<
         PLAIN,
       )
     ).canvas as HTMLCanvasElement;
-  const blend = (before: HTMLCanvasElement, after: HTMLCanvasElement, how: string, alpha = 1) => {
+  const blend = (before: HTMLCanvasElement, after: HTMLCanvasElement, how: string) => {
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = AGREE_SIZE;
     const context = canvas.getContext("2d")!;
     context.drawImage(before, 0, 0);
     context.globalCompositeOperation = how as GlobalCompositeOperation;
-    context.globalAlpha = alpha;
     context.drawImage(after, 0, 0);
+    return canvas;
+  };
+  /** Counted out, as canvases round what is half transparent in ways of their own. */
+  const halfOf = (one: HTMLCanvasElement, other: HTMLCanvasElement) => {
+    const canvas = blend(one, one, "source-over");
+    const [a, b] = [pixelsOf(one), pixelsOf(other)];
+    canvas.getContext("2d")!.putImageData(
+      new ImageData(
+        Uint8ClampedArray.from(a, (value, i) => (value + b[i]!) / 2),
+        AGREE_SIZE,
+        AGREE_SIZE,
+      ),
+      0,
+      0,
+    );
     return canvas;
   };
   const sepia = await apart(source, "Sepia");
@@ -463,7 +477,7 @@ export const runBranchAgreement = async (): Promise<
     [
       "in a row, at half strength",
       { id: "b", mix: { strength: 0.5 } },
-      blend(main, await apart(main, "Invert", "Grayscale"), "source-over", 0.5),
+      halfOf(main, await apart(main, "Invert", "Grayscale")),
     ],
     [
       "from the original",

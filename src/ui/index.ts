@@ -11,6 +11,7 @@ export {
   MenuChoice,
   MenuItem,
   MenuSeparator,
+  MenuSub,
   type MenuItemProps,
   type MenuProps,
 } from "./Menu";

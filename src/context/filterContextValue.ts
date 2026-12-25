@@ -6,7 +6,7 @@ import type { Keyframes } from "utils/keyframes";
 import type { Resolutions } from "utils/adaptiveResolution";
 import { createContext } from "react";
 import { filterIndex, filterList, type FilterDefinition } from "@gyng/ditherer-filters";
-import type { EntryStart, FilterReducerState } from "reducers/filters";
+import type { ChainEntry, EntryStart, FilterReducerState, PastePlace } from "reducers/filters";
 import type { EntryAudioModulation } from "utils/audioVizBridge";
 
 export type FilterState = FilterReducerState;
@@ -119,6 +119,10 @@ export interface FilterActions {
   setAutoResolutions: (resolutions: Resolutions) => void;
   chainReplace: (id: string, displayName: string, filter: FilterDefinition) => void;
   chainDuplicate: (id: string) => void;
+  /** Puts copies of filters behind the one with this id. */
+  chainPaste: (entries: readonly ChainEntry[], behind: string, place?: PastePlace) => void;
+  /** Gives a filter the settings, strength, mask and keyframes of another of its kind. */
+  chainPasteSettings: (id: string, from: ChainEntry) => void;
   setChainAudioModulation: (id: string, modulation: EntryAudioModulation | null) => void;
   copyChainToClipboard: () => void;
   pasteChainFromClipboard: () => Promise<void>;

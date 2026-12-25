@@ -1,3 +1,4 @@
+import { filterClipboard, type CopiedFilters } from "./filterClipboard";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useFilter } from "context/useFilter";
 import { MAX_CHAIN_LENGTH, type ChainEntry } from "reducers/filters";
@@ -70,6 +71,16 @@ export interface ChainEditor {
   /** Changes the branch that a filter is on. Null puts its filters on the main line. */
   setBranch: (id: string, change: BranchChange | null) => void;
   duplicate: (id: string) => void;
+  /** What was copied, also from another picture. */
+  copied: CopiedFilters | null;
+  copy: (id: string) => void;
+  copyBranch: (id: string) => void;
+  copyAll: () => void;
+  /** False when there is nothing to paste, or no room for it. */
+  canPaste: boolean;
+  /** Puts what was copied behind a filter, or behind the open one. A branch goes beside it. */
+  paste: (id?: string, onMain?: boolean) => void;
+  pasteSettings: (id: string) => void;
   reset: (id: string) => void;
   reroll: (id: string) => void;
   /** Removing the last entry leaves the "None" placeholder. */
@@ -156,6 +167,7 @@ export const useChainEditor = (): ChainEditor => {
 
   // Entries
 
+  const copied = filterClipboard.use();
   const clear = () => actions.selectFilter("None", filterIndex.None);
 
   const add = ({ displayName, filter }: FilterChoice) => {
@@ -495,6 +507,41 @@ export const useChainEditor = (): ChainEditor => {
       actions.chainAdd(displayName, filter, { beside: id }),
     setBranch: (id, change) => actions.chainSetBranch(id, change),
     duplicate: (id) => actions.chainDuplicate(id),
+    copied,
+    copy: (id) => {
+      const entry = findEntry(id);
+      if (!entry) return;
+      const alone = { ...entry };
+      delete alone.branch;
+      filterClipboard.copy({ entries: [alone], isBranch: false, label: entry.displayName });
+    },
+    copyBranch: (id) => {
+      const entry = findEntry(id);
+      if (!entry?.branch) return;
+      const entries = chain.filter((one) => sameTrack(one, entry));
+      filterClipboard.copy({ entries, isBranch: true, label: "branch" });
+    },
+    copyAll: () => {
+      if (isEmpty) return;
+      const label = chain.length === 1 ? chain[0].displayName : `${chain.length} filters`;
+      filterClipboard.copy({ entries: chain, isBranch: false, label });
+    },
+    canPaste:
+      copied !== null &&
+      allFilters.length - (isEmpty ? 1 : 0) + copied.entries.length <= MAX_CHAIN_LENGTH,
+    paste: (id, onMain = false) => {
+      const behind = id ?? activeEntry?.id;
+      if (!copied || !behind) return;
+      actions.chainPaste(
+        copied.entries,
+        behind,
+        onMain ? "main" : copied.isBranch ? "branch" : "line",
+      );
+    },
+    pasteSettings: (id) => {
+      const from = copied?.entries[0];
+      if (from) actions.chainPasteSettings(id, from);
+    },
     reset,
     reroll,
     remove,

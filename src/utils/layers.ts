@@ -99,6 +99,8 @@ type LayerBase = {
   above?: boolean;
   /** Of an animation, the only one it is on. */
   frame?: number;
+  /** What someone called it. */
+  name?: string;
 };
 export type PaintLayer = LayerBase & { kind: "paint"; strokes: Stroke[] };
 export type TextLayer = LayerBase & {
@@ -250,6 +252,9 @@ const validStroke = (value: unknown): Stroke[] => {
   ];
 };
 
+export const MOST_NAME = 60;
+export const nameFrom = (text: string) => text.replace(/\s+/g, " ").trim().slice(0, MOST_NAME);
+
 /** What can be read of saved layers. */
 export const validLayers = (value: unknown): Layer[] => {
   if (!Array.isArray(value)) return [];
@@ -273,6 +278,9 @@ export const validLayers = (value: unknown): Layer[] => {
       ...(entry.above === true && entry.kind !== "area" ? { above: true } : {}),
       ...(Number.isInteger(entry.frame) && (entry.frame as number) >= 0 && entry.kind !== "area"
         ? { frame: entry.frame as number }
+        : {}),
+      ...(typeof entry.name === "string" && nameFrom(entry.name)
+        ? { name: nameFrom(entry.name) }
         : {}),
     };
     if ((entry.kind === "paint" || entry.kind === "area") && Array.isArray(entry.strokes))
@@ -936,6 +944,7 @@ export const areasOf = (layers: Layer[]) => {
 };
 
 export const layerName = (layer: Layer, layers: Layer[]) => {
+  if (layer.name) return layer.name;
   if (layer.kind === "text") return layer.text.trim().split("\n")[0] || "Empty text";
   if (layer.id === BLING_ID) return "Bling";
   if (layer.kind === "image" && layer.from) return "Moved piece";

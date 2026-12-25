@@ -33,6 +33,8 @@ const CHAIN_SET_KEYS = "CHAIN_SET_KEYS";
 const CHAIN_SET_BRANCH = "CHAIN_SET_BRANCH";
 const CHAIN_REPLACE = "CHAIN_REPLACE";
 const CHAIN_DUPLICATE = "CHAIN_DUPLICATE";
+const CHAIN_PASTE = "CHAIN_PASTE";
+const CHAIN_PASTE_SETTINGS = "CHAIN_PASTE_SETTINGS";
 
 import {
   createPalette,
@@ -147,6 +149,26 @@ export type EntryStart = {
 
 const sameArea = (one: ChainEntry | undefined, other: ChainEntry | undefined) =>
   one?.area === other?.area;
+
+/** On the line of the filter before, on the main one, or on a new branch beside it. */
+export type PastePlace = "line" | "main" | "branch";
+
+/** With an id of its own, and on no line or area yet. */
+const copyOfEntry = (source: ChainEntry): ChainEntry => ({
+  id: crypto.randomUUID(),
+  displayName: source.displayName,
+  filter: { ...source.filter, options: { ...source.filter.options } },
+  enabled: source.enabled,
+  ...(source.resolution === undefined ? {} : { resolution: source.resolution }),
+  ...withMix(source.mix),
+  ...withKeyframes(source.keys, source.filter),
+  audioMod: source.audioMod
+    ? {
+        connections: source.audioMod.connections.map((connection) => ({ ...connection })),
+        normalizedMetrics: [...(source.audioMod.normalizedMetrics ?? [])],
+      }
+    : null,
+});
 
 const makeChainEntry = (
   displayName: string,
@@ -516,6 +538,18 @@ type ChainMutationAction =
   | {
       type: typeof CHAIN_DUPLICATE;
       id: string;
+    }
+  | {
+      type: typeof CHAIN_PASTE;
+      entries: readonly ChainEntry[];
+      /** The filter they go behind. */
+      behind: string;
+      place?: PastePlace;
+    }
+  | {
+      type: typeof CHAIN_PASTE_SETTINGS;
+      id: string;
+      from: ChainEntry;
     }
   | {
       type: typeof SET_CHAIN_AUDIO_MODULATION;
@@ -966,21 +1000,9 @@ const filterReducer = (
       if (idx === -1) return state;
       const source = state.chain[idx];
       const clone: ChainEntry = {
-        id: crypto.randomUUID(),
-        displayName: source.displayName,
+        ...copyOfEntry(source),
         ...(source.area ? { area: source.area } : {}),
         ...(source.branch ? { branch: source.branch } : {}),
-        filter: { ...source.filter, options: { ...source.filter.options } },
-        enabled: source.enabled,
-        ...(source.resolution === undefined ? {} : { resolution: source.resolution }),
-        ...withMix(source.mix),
-        ...withKeyframes(source.keys, source.filter),
-        audioMod: source.audioMod
-          ? {
-              connections: source.audioMod.connections.map((connection) => ({ ...connection })),
-              normalizedMetrics: [...(source.audioMod.normalizedMetrics ?? [])],
-            }
-          : null,
       };
       const chain = [...state.chain];
       chain.splice(idx + 1, 0, clone);
@@ -989,6 +1011,58 @@ const filterReducer = (
         chain: arrangeBranches(state.chain, chain),
         activeIndex: idx + 1,
       });
+    }
+    case CHAIN_PASTE: {
+      const { entries, behind, place = "line" } = action;
+      const at = state.chain.findIndex(({ id }) => id === behind);
+      if (at === -1 || entries.length === 0) return state;
+      const target = state.chain[at];
+      const isBlank =
+        target.displayName === "None" &&
+        state.chain.filter((one) => sameArea(one, target)).length === 1;
+      if (state.chain.length - (isBlank ? 1 : 0) + entries.length > MAX_CHAIN_LENGTH) return state;
+      // Behind the whole branch that is there, to run beside the same filters.
+      let start = isBlank ? at : at + 1;
+      if (place === "branch" && target.branch)
+        while (state.chain[start] && sameTrack(state.chain[start], target)) start += 1;
+      const ids = new Map<string, string>();
+      const branchOf = ({ branch }: ChainEntry): FilterBranch | null => {
+        if (place === "line" && target.branch) return target.branch;
+        if (!branch) return null;
+        if (!ids.has(branch.id)) ids.set(branch.id, crypto.randomUUID());
+        const { beside, ...rest } = branch;
+        // A branch pasted by itself runs beside the filter it was pasted on, if there is one.
+        const count = isBlank ? 0 : target.branch ? target.branch.beside : 1;
+        const next = place === "branch" ? count : beside;
+        return { ...rest, id: ids.get(branch.id)!, ...(next ? { beside: next } : {}) };
+      };
+      const pasted = entries.map((entry) =>
+        withBranch(
+          { ...copyOfEntry(entry), ...(target.area ? { area: target.area } : {}) },
+          branchOf(entry),
+        ),
+      );
+      const chain = [
+        ...state.chain.slice(0, start),
+        ...pasted,
+        ...state.chain.slice(isBlank ? at + 1 : start),
+      ];
+      return withSelected({
+        ...state,
+        chain: arrangeBranches(state.chain, chain),
+        activeIndex: start,
+      });
+    }
+    case CHAIN_PASTE_SETTINGS: {
+      const { filter, mix, keys } = copyOfEntry(action.from);
+      const chain = state.chain.map((entry): ChainEntry => {
+        if (entry.id !== action.id || entry.displayName !== action.from.displayName) return entry;
+        const kept = { ...entry };
+        delete kept.mix;
+        delete kept.keys;
+        return { ...kept, filter, ...(mix && { mix }), ...(keys && { keys }) };
+      });
+      return withSelected({ ...state, chain });
     }
     case SET_CHAIN_AUDIO_MODULATION: {
       const chain = state.chain.map((entry) =>

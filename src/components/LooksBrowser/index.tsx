@@ -150,16 +150,30 @@ const LooksBrowser = (props: LooksBrowserProps) => {
     props.onClose();
   };
 
+  const changeView = (next: View) => {
+    setView(next);
+    setDetailsOpen(false);
+  };
+
+  const findLooksUsing = (filterName: string) => {
+    changeView("looks");
+    setQuery(filterName);
+    searchRef.current?.focus();
+  };
+
   // The app re-renders on every video frame. Handlers that never change let the
   // memoized grid, with its hundreds of cells, sit those out.
-  const handlers = useRef({ apply, select, openDetails });
+  const onDeleteSaved = props.onDeleteSaved;
+  const handlers = useRef({ apply, select, openDetails, findLooksUsing, onDeleteSaved });
   useEffect(() => {
-    handlers.current = { apply, select, openDetails };
+    handlers.current = { apply, select, openDetails, findLooksUsing, onDeleteSaved };
   });
   const [stable] = useState(() => ({
     apply: (item: Item) => handlers.current.apply(item),
     select: (item: Item) => handlers.current.select(item),
     openDetails: (item: Item) => handlers.current.openDetails(item),
+    findLooks: (name: string) => handlers.current.findLooksUsing(name),
+    deleteSaved: (name: string) => handlers.current.onDeleteSaved(name),
   }));
 
   const [toggleFavorite] = useState(
@@ -172,20 +186,9 @@ const LooksBrowser = (props: LooksBrowserProps) => {
     if (choices.length > 0) apply(choices[Math.floor(Math.random() * choices.length)]);
   };
 
-  const changeView = (next: View) => {
-    setView(next);
-    setDetailsOpen(false);
-  };
-
   const changeCategory = (next: string) => {
     setQuery("");
     setCategories((current) => ({ ...current, [view]: next }));
-  };
-
-  const findLooksUsing = (filterName: string) => {
-    changeView("looks");
-    setQuery(filterName);
-    searchRef.current?.focus();
   };
 
   const findFilter = (filterName: string) => {
@@ -311,6 +314,8 @@ const LooksBrowser = (props: LooksBrowserProps) => {
                 onApply={stable.apply}
                 favorites={favorites}
                 onToggleFavorite={toggleFavorite}
+                onFindLooks={stable.findLooks}
+                onDeleteSaved={stable.deleteSaved}
               />
             ) : searching && otherCount > 0 ? (
               <Button onClick={() => changeView(otherView.value)}>

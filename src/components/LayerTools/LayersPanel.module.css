@@ -46,6 +46,11 @@
   min-width: 0;
 }
 
+.rename {
+  flex: 1;
+  min-width: 0;
+}
+
 .name {
   display: flex;
   flex: 1;

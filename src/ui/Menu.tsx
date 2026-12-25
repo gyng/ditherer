@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { createContext, useContext, useRef, useState } from "react";
 import type { MouseEvent, ReactElement, ReactNode, RefObject } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
@@ -104,9 +105,13 @@ export const ContextMenu = ({
       open
       onOpenChange={(open) => !open && onClose()}
     >
-      <DropdownMenu.Trigger asChild>
-        <span className={s.point} style={{ left: at.x, top: at.y }} aria-hidden="true" />
-      </DropdownMenu.Trigger>
+      {/* Not in a dialog, which moves as it opens and would be what `fixed` counts from. */}
+      {createPortal(
+        <DropdownMenu.Trigger asChild>
+          <span className={s.point} style={{ left: at.x, top: at.y }} aria-hidden="true" />
+        </DropdownMenu.Trigger>,
+        document.body,
+      )}
       <DropdownMenu.Portal container={container}>
         <DropdownMenu.Content
           data-part="surface"
@@ -201,6 +206,31 @@ export const MenuChoice = ({
               </DropdownMenu.RadioItem>
             ))}
           </DropdownMenu.RadioGroup>
+        </DropdownMenu.SubContent>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Sub>
+  );
+};
+
+/** More items in a menu of their own. */
+export const MenuSub = ({ label, children }: { label: string; children: ReactNode }) => {
+  const container = usePortalContainer();
+  return (
+    <DropdownMenu.Sub>
+      <DropdownMenu.SubTrigger data-part="item" className={surface.item}>
+        <span className={s.label}>{label}</span>
+        <span className={s.more} aria-hidden="true" />
+      </DropdownMenu.SubTrigger>
+      <DropdownMenu.Portal container={container}>
+        <DropdownMenu.SubContent
+          data-part="surface"
+          className={cx(surface.surface, s.content)}
+          sideOffset={window.innerWidth < 480 ? -56 : 4}
+          alignOffset={-4}
+          collisionPadding={8}
+          loop
+        >
+          {children}
         </DropdownMenu.SubContent>
       </DropdownMenu.Portal>
     </DropdownMenu.Sub>
