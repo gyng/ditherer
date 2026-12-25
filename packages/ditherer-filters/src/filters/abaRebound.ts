@@ -46,7 +46,11 @@ export const defaults = {
 type AbaReboundOptions = FilterOptionValues &
   typeof defaults & {
     _frameIndex?: number;
+    _chainIndex?: number;
   };
+
+/** The size at which A and B were last stored, for each place in the chain. */
+const stored = new Map<number, { a: string; b: string }>();
 
 const FS = `#version 300 es
 precision highp float;
@@ -63,7 +67,7 @@ void main() {
   vec3 d = b - a;
   float magnitude = (abs(d.r) + abs(d.g) + abs(d.b)) / 3.0;
   float overshoot = magnitude <= u_threshold ? 0.0 : (1.5 + u_strength * 2.0);
-  fragColor = vec4(clamp(b + d * overshoot, 0.0, 1.0), 1.0);
+  fragColor = vec4(clamp(b + d * overshoot, 0.0, 1.0), texture(u_b, v_uv).a);
 }
 `;
 
@@ -101,22 +105,34 @@ const abaRebound = (input: any, options: AbaReboundOptions = defaults) => {
   if (!ctx) return glUnavailableStub(W, H);
 
   const { gl, canvas } = ctx;
-  const aTex = ensureTexture(gl, "abaRebound:A", W, H);
-  const bTex = ensureTexture(gl, "abaRebound:B", W, H);
+  const place = options._chainIndex ?? 0;
+  const aTex = ensureTexture(gl, `abaRebound:A${place}`, W, H);
+  const bTex = ensureTexture(gl, `abaRebound:B${place}`, W, H);
+  let has = stored.get(place);
+  if (!has || frameIndex === 0) {
+    has = { a: "", b: "" };
+    stored.set(place, has);
+  }
+  const size = `${W}x${H}`;
   const phase = computeEffectivePhase(frameIndex, cadenceDrift);
 
   if (phase === 0) {
+    has.a = size;
     gl.bindTexture(gl.TEXTURE_2D, aTex.tex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, input as TexImageSource);
     return cloneCanvas(input, true);
   }
   if (phase === 1) {
+    has.b = size;
     gl.bindTexture(gl.TEXTURE_2D, bTex.tex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, input as TexImageSource);
     return cloneCanvas(input, true);
   }
+
+  // There is nothing to rebound from yet, as at the start or after a new size.
+  if (has.a !== size || has.b !== size) return cloneCanvas(input, true);
 
   const prog = getProg(gl);
   const vao = getQuadVAO(gl);
