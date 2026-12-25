@@ -2,21 +2,20 @@
 import { describe, expect, it } from "vitest";
 
 import { COLOR_DISTANCE_ALGORITHM } from "constants/controlTypes";
-import { ORDERED_PAL_MODE } from "filters/orderedGL";
+import { canMatchColors } from "palettes/paletteGL";
 import { WASM_PALETTE_MODE, colorAlgorithmToWasmMode } from "utils";
 
 // Two independent tables map colorDistanceAlgorithm -> a backend palette mode,
 // and both degrade *silently* when they don't recognise one:
 //
-//   ORDERED_PAL_MODE (orderedGL.ts) — unknown falls back to LEVELS, which
-//     passes `paletteRgb: null`, so the colour table is discarded and the
-//     filter renders plausible level-quantized output instead of failing.
+//   SPACES (paletteGL.ts) — unknown makes canMatchColors false, and the palette
+//     is matched on the CPU: correct, but up to a hundred times slower.
 //
 //   colorAlgorithmToWasmMode (utils) — unknown returns null. Error diffusion
 //     drops to the per-pixel JS loop (correct, just slow), but Riemersma is
 //     noGL with no JS fallback and returns the image *unfiltered*.
 //
-// OKLab hit both, one commit apart: 38292fe fixed the Ordered table and pinned
+// OKLab was missing from both, one commit apart: 38292fe fixed the shader table and pinned
 // it, and missed the WASM sibling — which is the failure this file exists to
 // stop repeating. A comment asking the next person to update the mapping is not
 // enforcement, and pinning only one table is how the second one drifted.
@@ -27,31 +26,14 @@ import { WASM_PALETTE_MODE, colorAlgorithmToWasmMode } from "utils";
 
 const ALGO_VALUES = COLOR_DISTANCE_ALGORITHM.options.map((o) => o.value);
 
-describe("every colour-distance algorithm has an Ordered shader mode", () => {
-  it("names a distinct ORDERED_PAL_MODE for each offered algorithm", () => {
-    // LEVELS is the palette-less mode, so no algorithm may map to it.
-    const colourModes = Object.entries(ORDERED_PAL_MODE)
-      .filter(([name]) => name !== "LEVELS")
-      .map(([, v]) => v);
-    expect(colourModes.length).toBeGreaterThanOrEqual(ALGO_VALUES.length);
+describe("every colour-distance algorithm can be matched on the GPU", () => {
+  it.each(ALGO_VALUES)("%s is known to the shader", (algo: string) => {
+    expect(canMatchColors([[0, 0, 0, 255]], algo)).toBe(true);
   });
 
-  it.each(ALGO_VALUES)("%s maps to a non-LEVELS mode", (algo: string) => {
-    // The algorithm constants and the shader's mode keys are deliberately the
-    // same strings ("RGB", "LAB", "OKLAB", ...), so index the real enum rather
-    // than restating the mapping — a local copy would just drift and pass.
-    const mode = (ORDERED_PAL_MODE as Record<string, number | undefined>)[algo];
-    expect(
-      mode,
-      `${algo} is offered in the UI but has no Ordered shader mode — it would ` +
-        `fall back to LEVELS and drop the palette`,
-    ).toBeDefined();
-    expect(mode).not.toBe(ORDERED_PAL_MODE.LEVELS);
-  });
-
-  it("assigns every mode a unique value", () => {
-    const values = Object.values(ORDERED_PAL_MODE);
-    expect(new Set(values).size).toBe(values.length);
+  it("says no to one it does not know, and to no colors", () => {
+    expect(canMatchColors([[0, 0, 0, 255]], "NOT_AN_ALGORITHM")).toBe(false);
+    expect(canMatchColors([], "RGB")).toBe(false);
   });
 });
 

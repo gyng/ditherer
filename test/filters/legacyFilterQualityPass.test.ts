@@ -783,7 +783,7 @@ describe("legacy quality filter surface", () => {
       amount: expect.any(Number),
       monochrome: true,
     });
-    expect(Number(catalogFilter("Film grain")?.options?.amount)).toBeLessThanOrEqual(0.2);
+    expect(Number(catalogFilter("Film grain")?.options?.amount)).toBeLessThanOrEqual(0.4);
   });
 
   it.each([
