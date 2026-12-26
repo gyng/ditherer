@@ -203,3 +203,19 @@ describe("branches of a chain", () => {
     });
   });
 });
+
+it("keeps a branch contiguous when a file repeats its id after a gap", () => {
+  const chain = [
+    { n: "Invert", b: { id: "x" } },
+    { n: "Invert" },
+    { n: "Invert", b: "x" },
+    { n: "Invert", b: "x" },
+  ];
+  const loaded = run(initialState, { type: "LOAD_STATE", data: { v: 2, chain } });
+  expect(loaded.chain.map((entry) => entry.branch?.id)).toEqual([
+    "x",
+    undefined,
+    undefined,
+    undefined,
+  ]);
+});

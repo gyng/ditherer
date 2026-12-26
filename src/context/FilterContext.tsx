@@ -77,6 +77,33 @@ import { getShareableTestMediaSearch } from "utils/testMediaShare";
 import { isShareStateV2, type SerializedFilterState } from "./shareStateTypes";
 import { readLayerImages } from "utils/layerImages";
 
+const releaseVideo = (video: AnimatedVideoElement) => {
+  video.__manualPause = true;
+  video.onplaying = null;
+  video.onpause = null;
+  video.onloadeddata = null;
+  video.onseeked = null;
+  video.onerror = null;
+  video.onloadedmetadata = null;
+  video.onresize = null;
+  try {
+    video.pause();
+  } catch {
+    /* ignore */
+  }
+  try {
+    stopLiveVideo(video);
+    video.removeAttribute("src");
+    video.load();
+  } catch {
+    /* ignore */
+  }
+  if (video.__objectUrl) {
+    URL.revokeObjectURL(video.__objectUrl);
+    delete video.__objectUrl;
+  }
+};
+
 const grayscale = filterIndex.Grayscale;
 // Audio modulation math lives in src/utils/autoViz.ts so it can be unit
 // tested with a stub snapshot (no AudioContext / MediaDevices needed).
@@ -291,6 +318,9 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
   useEffect(
     () => () => {
       providerUnmountedRef.current = true;
+      mediaLoadGenerationRef.current += 1;
+      pendingMediaLoadRejectRef.current?.(new DOMException("Closed", "AbortError"));
+      if (stateRef.current.video) releaseVideo(stateRef.current.video);
       resetProcessingState();
       flushDeferredCanvasReleases(null);
       for (const session of exportSessionsRef.current.values()) {
@@ -460,31 +490,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
         // decoding and occasionally auto-recovering its own playback, stacking up
         // multiple live decoders during rapid swaps.
         const previousVideo = stateRef.current.video as AnimatedVideoElement | null;
-        if (previousVideo) {
-          previousVideo.__manualPause = true;
-          previousVideo.onplaying = null;
-          previousVideo.onpause = null;
-          previousVideo.onloadeddata = null;
-          previousVideo.onseeked = null;
-          previousVideo.onerror = null;
-          previousVideo.onloadedmetadata = null;
-          try {
-            previousVideo.pause();
-          } catch {
-            /* ignore */
-          }
-          try {
-            stopLiveVideo(previousVideo);
-            previousVideo.removeAttribute("src");
-            previousVideo.load();
-          } catch {
-            /* ignore */
-          }
-          if (previousVideo.__objectUrl) {
-            URL.revokeObjectURL(previousVideo.__objectUrl);
-            delete previousVideo.__objectUrl;
-          }
-        }
+        if (previousVideo) releaseVideo(previousVideo);
 
         const loadStartedScale = stateRef.current.scale;
         const video = document.createElement("video") as AnimatedVideoElement;
@@ -494,32 +500,21 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
           console.info(`[perf][video-load] ${stage} +${elapsedMs}ms`, perfMeta);
         };
         logPerf("start");
-        let settled = false;
-        const settleResolve = () => {
-          if (!settled) {
-            settled = true;
-            if (pendingMediaLoadRejectRef.current === settleReject)
-              pendingMediaLoadRejectRef.current = null;
-            resolve();
-          }
-        };
+        if (objectUrlForCleanup) video.__objectUrl = objectUrlForCleanup;
+        // Metadata resolves the promise, but cancellation still owns the video
+        // until the reducer receives its first frame.
         const settleReject = (error: Error) => {
-          if (!settled) {
-            settled = true;
-            if (pendingMediaLoadRejectRef.current === settleReject)
-              pendingMediaLoadRejectRef.current = null;
-            if (objectUrlForCleanup) {
-              URL.revokeObjectURL(objectUrlForCleanup);
-            }
-            stopLiveVideo(video);
-            reject(error);
-          }
+          if (pendingMediaLoadRejectRef.current !== settleReject) return;
+          pendingMediaLoadRejectRef.current = null;
+          releaseVideo(video);
+          reject(error);
         };
         pendingMediaLoadRejectRef.current = settleReject;
 
         const canvas = createReadbackCanvas();
         const ctx = getReadbackContext(canvas);
         if (!ctx) {
+          if (typeof src !== "string") for (const track of src.getTracks()) track.stop();
           settleReject(new Error("Failed to initialize video canvas"));
           return;
         }
@@ -549,6 +544,8 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
                 dispatch({ type: "SET_SCALE", scale: autoScale });
               }
               autoScale = null;
+              if (pendingMediaLoadRejectRef.current === settleReject)
+                pendingMediaLoadRejectRef.current = null;
               const frameToken = ++videoFrameTokenRef.current;
               dispatch({
                 type: "LOAD_IMAGE",
@@ -601,7 +598,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
           if (!options?.preserveScale)
             autoScale = roundScale(getAutoScale(video.videoWidth, video.videoHeight));
           logPerf("loadedmetadata");
-          settleResolve();
+          resolve();
         };
         video.onseeked = () => {
           dispatchCurrentFrame();
@@ -637,9 +634,6 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
         video.autoplay = !options?.hold;
         video.preload = "auto";
         video.playsInline = true;
-        if (objectUrlForCleanup) {
-          video.__objectUrl = objectUrlForCleanup;
-        }
         video.__manualPause = false;
         video.__drawErrorLogged = false;
         if (typeof src === "string") {

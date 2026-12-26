@@ -17,7 +17,8 @@ import { settle } from "utils/selection";
 /** The frames of a drawing: which one shows, and changes to them. */
 export const useFrames = () => {
   const { state, actions } = useFilter();
-  const { animation, frame, playingFrame, inputImage, video, layers } = state;
+  const { animation, playingFrame, inputImage, video, layers } = state;
+  const frame = frameNow(state) ?? 0;
   const shape = inputImage ? inputImage.width / inputImage.height : 1;
   return useMemo(() => {
     const count = animation?.frames ?? 1;
@@ -36,7 +37,7 @@ export const useFrames = () => {
     return {
       animation,
       /** The one that shows. */
-      frame: frameNow(state) ?? 0,
+      frame,
       isPlaying,
       /** A video has frames of its own. */
       canStart: Boolean(inputImage) && !video,

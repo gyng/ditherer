@@ -14,6 +14,11 @@ export const isProjectFile = ({ name }: { name: string }) =>
 const VERSION = 2;
 /** What a small file could otherwise unpack to. */
 const MOST_BYTES = 1e9;
+const MOST_PICTURES = 200;
+const checkPictureCount = (count: number) => {
+  if (count > MOST_PICTURES)
+    throw new Error(`A project file can hold at most ${MOST_PICTURES} pictures`);
+};
 type Contents = {
   name: string;
   scale: number;
@@ -29,6 +34,7 @@ const bytesOf = async (blob: Blob) => new Uint8Array(await blob.arrayBuffer());
 
 /** All the pictures of a project, and which of them was open. */
 export const writeProjectFile = async (drawings: Drawing[], open = 0): Promise<Blob> => {
+  checkPictureCount(drawings.length);
   const total = drawings.reduce(
     (sum, { source, images }) =>
       Object.values(images).reduce((size, image) => size + image.size, sum + source.size),
@@ -81,7 +87,6 @@ const mediaType = (value: unknown) =>
   typeof value === "string" && /^(image|video)\/[\w.+-]+/.test(value) ? value : "image/png";
 
 const NOT_ONE = "That file is not a Ditherer project";
-const MOST_PICTURES = 200;
 
 /** One picture of a file, from what is said about it and the files in its folder. */
 const readPicture = (
@@ -97,8 +102,12 @@ const readPicture = (
     !Array.isArray(contents.project.chain)
   )
     throw new Error(NOT_ONE);
-  const project = JSON.stringify(contents.project, null, 2);
-  // A project of only a picture and layers has no filters, and is fine.
+  // Without y the app would treat this as a look and keep the previous picture's layers.
+  const saved = contents.project;
+  saved.v ??= 2;
+  saved.y ??= [];
+  if (saved.v !== 2 || !Array.isArray(saved.y)) throw new Error(NOT_ONE);
+  const project = JSON.stringify(saved, null, 2);
   if (contents.project.chain.length > 0) assertProject(project);
   const types = isRecord(contents.images) ? contents.images : {};
   const images = Object.fromEntries(
@@ -161,10 +170,9 @@ export const readProjectFile = async (
   if (typeof contents.ditherer === "number" && contents.ditherer > VERSION)
     throw new Error("That project is from a newer version. Reload the app to update it");
   const { pictures, open } = contents;
+  if (Array.isArray(pictures)) checkPictureCount(pictures.length);
   const read = Array.isArray(pictures)
-    ? pictures
-        .slice(0, MOST_PICTURES)
-        .map((picture, index) => readPicture(picture, files, `pictures/${index}/`))
+    ? pictures.map((picture, index) => readPicture(picture, files, `pictures/${index}/`))
     : [readPicture(contents, files, "")];
   if (read.length === 0) throw new Error(NOT_ONE);
   const title = textOf(contents.title, read[0].name);

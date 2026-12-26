@@ -404,13 +404,17 @@ export const createFilterSession = (
           ema: new Map(Array.from(state.ema, ([id, values]) => [id, new Float32Array(values)])),
           frameIndex: state.frameIndex,
         };
+        let aborted = false;
         const result = await runFilterChain(input, chain, runtime, {
           ...options,
           temporalState: frameState,
-          shouldAbort: () =>
-            disposed || generation !== frameGeneration || !!options.shouldAbort?.(),
+          shouldAbort: () => {
+            aborted = disposed || generation !== frameGeneration || !!options.shouldAbort?.();
+            return aborted;
+          },
         });
-        if (!disposed && generation === frameGeneration) Object.assign(state, frameState);
+        if (!aborted && !disposed && generation === frameGeneration)
+          Object.assign(state, frameState);
         return result;
       } finally {
         processing = false;

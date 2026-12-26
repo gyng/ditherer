@@ -115,7 +115,9 @@ export const SlideshowPreview = ({ source, video, looks, videos, mix }: Slidesho
     retriesRef.current = 0;
     setSteps(pickLook());
   };
-  useSwap(looks, steps, paused, showNext);
+  // A worker render can take longer than the interval. Replacing the steps
+  // cancels its result, so start the clock only once the look reaches the canvas.
+  useSwap(looks, drawn, paused || drawn !== steps, showNext);
   const randomVideo = useRandomVideo(videos !== null, videos ?? looks, paused);
 
   const listening = useListening();
@@ -142,7 +144,8 @@ export const SlideshowPreview = ({ source, video, looks, videos, mix }: Slidesho
 
   const waitingForVideo = videos !== null && !randomVideo;
   const setCanvas = usePreview({
-    steps: waitingForVideo ? null : steps,
+    // Pause keeps the frame on screen, even for a look with a random first frame.
+    steps: waitingForVideo || (paused && drawn === steps) ? null : steps,
     source,
     video: videos ? randomVideo : video,
     maxSize:
@@ -162,7 +165,7 @@ export const SlideshowPreview = ({ source, video, looks, videos, mix }: Slidesho
   // As in the slideshow, a look that leaves nothing to see is replaced. Some build up over
   // a few frames, so they get a moment from the first one.
   useEffect(() => {
-    if (drawn !== steps) return;
+    if (paused || drawn !== steps) return;
     const timer = setTimeout(() => {
       const canvas = canvasRef.current;
       if (!canvas || retriesRef.current >= MAX_BLANK_RETRIES || !isFlatImage(canvas)) return;
@@ -172,7 +175,7 @@ export const SlideshowPreview = ({ source, video, looks, videos, mix }: Slidesho
       setSteps(pickLook());
     }, BLANK_CHECK_MS);
     return () => clearTimeout(timer);
-  }, [steps, drawn]);
+  }, [steps, drawn, paused]);
 
   return (
     <div className={s.preview}>

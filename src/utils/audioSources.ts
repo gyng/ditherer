@@ -97,15 +97,16 @@ const openFile = async (context: AudioContext, file: File | null): Promise<OpenA
   const url = URL.createObjectURL(file);
   const element = new Audio(url);
   element.loop = true;
-  const node = context.createMediaElementSource(element);
-  node.connect(context.destination);
+  let node: MediaElementAudioSourceNode | undefined;
   const close = () => {
-    node.disconnect();
+    node?.disconnect();
     element.pause();
     element.removeAttribute("src");
     URL.revokeObjectURL(url);
   };
   try {
+    node = context.createMediaElementSource(element);
+    node.connect(context.destination);
     await element.play();
   } catch (error) {
     close();
@@ -183,13 +184,15 @@ export const openAudioSource = async (
     : source === "video"
       ? openVideoSound(config.video)
       : openMicrophone(config.deviceId, config.autoGainInput));
+  let context: AudioContext | undefined;
   try {
-    const context = createContext();
+    context = createContext();
     const label = { display: "Shared audio", video: "Video sound", microphone: "Microphone" };
     const opened = fromStream(context, stream, label[source]);
     // The tracks of a video are named by the browser, not for people.
     return { context, opened: source === "video" ? { ...opened, label: label.video } : opened };
   } catch (error) {
+    void context?.close().catch(() => {});
     stream.getTracks().forEach((track) => track.stop());
     throw error;
   }

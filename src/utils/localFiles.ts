@@ -66,15 +66,24 @@ export const mayUse = async (file: LocalFile, mode: Access["mode"]) => {
   return (await handle.requestPermission({ mode })) === "granted";
 };
 /** All of it or nothing, as the browser puts it in place once it is complete. */
-export const writeLocalFile = async (file: LocalFile, content: Blob) => {
+export const writeLocalFile = async (file: LocalFile, content: Blob, expectedModified?: number) => {
   const stream = await file.createWritable();
   try {
     await stream.write(content);
+    // Packing and writing can take long enough for another app to save the same file.
+    if (
+      expectedModified !== undefined &&
+      (await file.getFile()).lastModified !== expectedModified
+    ) {
+      await stream.abort();
+      return false;
+    }
   } catch (error) {
     await stream.abort().catch(() => {});
     throw error;
   }
   await stream.close();
+  return true;
 };
 
 /** The handles in a drop. Call it during the drop itself. */

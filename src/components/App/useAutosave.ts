@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+} from "react";
 import type { Opening } from "./useSourceMedia";
 import type { FilterActions, FilterState } from "context/filterContextValue";
 import {
@@ -28,8 +35,12 @@ import { isInstalled } from "@src/pwa/install";
 import { getAutoScale } from "context/autoScale";
 import { decodePicture, mediaSize } from "utils/decodeMedia";
 import { fitScales, readProjectFile, writeProjectFile } from "utils/projectFile";
-import { imagesOf } from "utils/layers";
-import { keepLayerImage, layerImageBlob } from "utils/layerImages";
+import {
+  getGlobalAudioVizModulation,
+  subscribeGlobalAudioVizModulation,
+} from "utils/audioVizBridge";
+import { imagesOf, validLayers } from "utils/layers";
+import { keepLayerImage, layerImage, layerImageBlob } from "utils/layerImages";
 
 /** As the page was opened. The app rewrites the address as soon as it runs. */
 const START_HREF = window.location.href;
@@ -118,6 +129,7 @@ export const useAutosave = ({
   openingRef,
 }: AutosaveInputs) => {
   const [offer, setOffer] = useState<DrawingEntry | null>(null);
+  const [missingImages, setMissingImages] = useState(false);
   const [failed, setFailed] = useState(false);
   /** A project file that was opened as this browser has it, with later changes. */
   const [olderFile, setOlderFile] = useState<{ file: File; handle: FileSystemFileHandle } | null>(
@@ -225,12 +237,15 @@ export const useAutosave = ({
   type Snapshot = NonNullable<ReturnType<typeof snapshot>>;
   /** All of it, ready to be kept. */
   const collect = useCallback(
-    async (at: Snapshot, id: string, most = MOST_BYTES): Promise<Drawing | null> => {
+    async (at: Snapshot, id: string, most = MOST_BYTES): Promise<Drawing> => {
       const { now, title: titled, set, file } = at;
       let source = await at.source;
       if (now.video && most > MOST_BYTES && !source?.type.startsWith("video/"))
         source = await sourceOf(now, most);
-      if (!source) return null;
+      if (!source) {
+        if (sourceRef.current?.blob === at.source) sourceRef.current = null;
+        throw new Error("Could not save the source picture");
+      }
       const images: Record<string, Blob> = {};
       for (const image of imagesOf(now.layers)) {
         const blob = await layerImageBlob(image);
@@ -265,7 +280,7 @@ export const useAutosave = ({
       if (!at) return;
       const id = (idRef.current ??= crypto.randomUUID());
       const drawing = await collect(at, id);
-      if (!drawing || idRef.current !== id) return;
+      if (idRef.current !== id) return;
       const keptId = await keepDrawing(drawing, knownRef.current);
       if (idRef.current !== id) return;
       if (keptId !== id) link(null);
@@ -288,6 +303,10 @@ export const useAutosave = ({
     return savingRef.current;
   }, [collect, snapshot, pausedRef, openingRef, isPending, link, refreshPictures]);
 
+  // The global mixer lives outside the reducer, but belongs to the project.
+  const mix = useSyncExternalStore(subscribeGlobalAudioVizModulation, () =>
+    getGlobalAudioVizModulation("chain"),
+  );
   const { layers, layersDraft, chain, scale, outputScale, inputImage, video } = state;
   // A playing video has a new picture with each frame.
   const picture = video ?? inputImage;
@@ -339,6 +358,7 @@ export const useAutosave = ({
     state.convertGrayscale,
     state.linearize,
     state.animation,
+    mix,
     layers,
     layersDraft,
     chain,
@@ -385,7 +405,8 @@ export const useAutosave = ({
       setOlderFile(null);
       try {
         await savingRef.current;
-        await Promise.all(
+        // One damaged picture must not block the source and all other layers.
+        await Promise.allSettled(
           Object.entries(drawing.images).map(([id, blob]) => keepLayerImage(id, blob)),
         );
         // Something else was chosen meanwhile.
@@ -425,6 +446,8 @@ export const useAutosave = ({
         actions.setOutputScale(drawing.outputScale);
         forgetHistory();
         actions.importState(drawing.project);
+        const saved = JSON.parse(drawing.project) as { y?: unknown };
+        setMissingImages(imagesOf(validLayers(saved.y)).some((id) => !layerImage(id)));
       } finally {
         restoringRef.current -= 1;
       }
@@ -462,6 +485,7 @@ export const useAutosave = ({
         savedRef.current = changesRef.current;
       });
       hadLayersRef.current = false;
+      setMissingImages(false);
       setOlderFile(null);
       if (isKept) {
         setOffer(null);
@@ -594,8 +618,8 @@ export const useAutosave = ({
       // Not kept, as without room for it, or only a frame of it.
       if (at && (!kept || kept.isFrame || isPending())) {
         const now = await collect(at, kept?.id ?? crypto.randomUUID(), MOST_FILE_BYTES);
-        if (now && kept) drawings[open] = { ...now, order: kept.order ?? kept.saved };
-        else if (now) open = drawings.push(now) - 1;
+        if (kept) drawings[open] = { ...now, order: kept.order ?? kept.saved };
+        else open = drawings.push(now) - 1;
       }
       if (drawings.length === 0) throw new Error("There is nothing to save");
       const file = await writeProjectFile(drawings, Math.max(0, open));
@@ -860,6 +884,8 @@ export const useAutosave = ({
         openingRef.current.busy > 0,
       [openingRef, pausedRef],
     ),
+    missingImages,
+    dismissMissingImages: useCallback(() => setMissingImages(false), []),
     olderFile,
     dismissOlderFile: useCallback(() => setOlderFile(null), []),
     nameNow: useCallback(() => latestRef.current.filename ?? "Drawing", []),

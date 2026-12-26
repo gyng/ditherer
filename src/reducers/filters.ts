@@ -773,7 +773,9 @@ const filterReducer = (
           });
         }
         chain = arrangeBranches(chain, chain);
-        if (chain.length === 0) return state;
+        // A project with no filters still has its drawing. The main step below
+        // supplies None, just as it does when there are only area filters.
+        if (chain.length === 0 && (data.chain.length > 0 || !Array.isArray(data.y))) return state;
         const animation = validAnimation(data.an);
         const active = state.chain[state.activeIndex];
         let activeIndex = 0;

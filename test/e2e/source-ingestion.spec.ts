@@ -4,6 +4,7 @@ import {
   closeMenu,
   expectCommandValue,
   expectDrawn,
+  exitFullscreen,
   expectSteps,
   fileInput,
   loadLook,
@@ -301,9 +302,7 @@ test("a project file and a picture from another page can be dropped", async ({ p
   await expect(source(page)).toHaveText("airplane.png");
 });
 
-test("the camera opens as in a mirror, changes to the other one, and gives a photo", async ({
-  page,
-}) => {
+const mockCameras = async (page: Page) => {
   // Two of them, red on the left and blue on the right as they see it.
   await page.addInitScript(() => {
     const log: string[] = [];
@@ -337,6 +336,30 @@ test("the camera opens as in a mirror, changes to the other one, and gives a pho
       return stream;
     };
   });
+};
+
+test("a random video slideshow restores the camera and its mirror setting", async ({ page }) => {
+  await mockCameras(page);
+  await openApp(page);
+  await runCommand(page, "Use the camera");
+  const mirror = page.getByRole("button", { name: "Mirror the camera" });
+  await expect(mirror).toHaveAttribute("aria-pressed", "true");
+  await runCommand(page, "Slideshow");
+  const dialog = page.getByRole("dialog", { name: "Slideshow" });
+  await choose(dialog, "Show", "Random videos");
+  await dialog.getByRole("textbox", { name: "New video every" }).fill("0.5");
+  await dialog.getByRole("button", { name: "Start" }).click();
+  await expect.poll(() => sharedMedia(page), { timeout: 15_000 }).toMatch(/^video:/);
+  await exitFullscreen(page);
+  await expect(source(page)).toHaveText("Camera");
+  await expect(mirror).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Switch camera" })).toBeEnabled();
+});
+
+test("the camera opens as in a mirror, changes to the other one, and gives a photo", async ({
+  page,
+}) => {
+  await mockCameras(page);
   await openApp(page);
   /** Which color is on the left. */
   const left = () =>

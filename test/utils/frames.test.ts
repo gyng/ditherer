@@ -64,3 +64,14 @@ describe("frames", () => {
     expect(frameAt({ frames: 4, fps: 8 }, 0.5)).toBe(0);
   });
 });
+
+it("keeps frame boundaries rounded to microseconds by the video exporter", () => {
+  for (const fps of [12, 24, 30]) {
+    const animation = { fps, frames: 6 };
+    for (let index = 1; index <= 6; index++) {
+      const seconds = Math.round((index * 1e6) / fps) / 1e6;
+      expect(frameAt(animation, seconds)).toBe(index % 6);
+      expect(frameAt(animation, seconds - 0.001)).toBe(index - 1);
+    }
+  }
+});

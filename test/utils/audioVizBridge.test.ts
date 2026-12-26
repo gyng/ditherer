@@ -464,6 +464,35 @@ describe("audio channel configuration", () => {
     expect(runtime.disconnect).toHaveBeenCalled();
   });
 
+  it("releases the microphone when setting up the analyser fails", async () => {
+    const runtime = installRuntime();
+    runtime.connect.mockImplementationOnce(() => {
+      throw new Error("bad connection");
+    });
+    await updateAudioVizChannel("chain", { enabled: true, source: "microphone" });
+    expect(getAudioVizSnapshot("chain").status).toBe("error");
+    expect(runtime.stop).toHaveBeenCalledOnce();
+    expect(runtime.close).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a new input live when the old context closes late", async () => {
+    const runtime = installRuntime();
+    await updateAudioVizChannel("chain", { enabled: true, source: "microphone" });
+    const closing = Promise.withResolvers<void>();
+    runtime.close.mockReturnValueOnce(closing.promise);
+    const stopping = updateAudioVizChannel("chain", { enabled: false });
+    await updateAudioVizChannel("chain", { enabled: true, source: "display" });
+    closing.resolve();
+    await stopping;
+    runtime.endedListeners[0]?.();
+    expect(getAudioVizSnapshot("chain")).toMatchObject({
+      status: "live",
+      enabled: true,
+      source: "display",
+    });
+    expect(runtime.stop).toHaveBeenCalledOnce();
+  });
+
   it("wakes a context that starts suspended", async () => {
     const { AudioContextCtor } = installRuntime();
     const resume = vi.fn().mockResolvedValue(undefined);

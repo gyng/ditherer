@@ -217,6 +217,7 @@ export const restoreMix = (data: unknown, channel: "chain" | "screensaver") => {
 
 const hasResolvableSerializedFilter = (data: unknown): data is SerializedFilterState => {
   if (isShareStateV2(data)) {
+    if (data.chain.length === 0 && Array.isArray(data.y)) return true;
     return data.chain.some(
       (entry) =>
         typeof entry === "object" &&

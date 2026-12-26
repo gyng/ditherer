@@ -17,8 +17,8 @@ type Timed = {
 };
 
 export const frameAt = ({ frames, fps }: Animation, seconds: number) =>
-  // A time that was worked out from a frame can be a little short of it.
-  Math.floor(Math.max(0, seconds) * fps + 1e-6) % frames;
+  // Video timestamps can fall just short of a boundary when rounded to microseconds.
+  Math.floor((Math.max(0, seconds) + 0.5e-6) * fps) % frames;
 
 /** Which frame shows. Null without any. */
 export const frameNow = ({ animation, frame, playingFrame, video, time }: Timed) => {

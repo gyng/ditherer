@@ -1,7 +1,7 @@
 import { act, useRef, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { Button, Dialog, Field, Menu, MenuItem, Select } from "@src/ui";
+import { Button, Dialog, Field, Menu, MenuItem, MenuSub, Select } from "@src/ui";
 import { installDomStubs } from "./domStubs";
 
 beforeAll(installDomStubs);
@@ -188,4 +188,48 @@ describe("Field", () => {
     expect(container.querySelector("button")).toBeNull();
     expect(document.activeElement).toBe(container.querySelector("input"));
   });
+});
+
+it("keeps a submenu open when the pointer goes directly from the trigger to its first item", async () => {
+  const select = vi.fn();
+  render(
+    <Menu trigger={<Button>More</Button>} label="Actions">
+      <MenuSub label="Preview">
+        <MenuItem onSelect={select}>Pin preview</MenuItem>
+      </MenuSub>
+      <MenuItem onSelect={vi.fn()}>Other</MenuItem>
+    </Menu>,
+  );
+  const more = container.querySelector("button")!;
+  act(() => {
+    more.dispatchEvent(
+      new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse", button: 0 }),
+    );
+  });
+  await settle();
+  const trigger = byRole("menuitem", "Preview") as HTMLElement;
+  act(() => trigger.click());
+  await settle();
+  const pin = byRole("menuitem", "Pin preview") as HTMLElement;
+  // The actions menu is against the right edge, so this popup opens to its left.
+  const submenu = pin.closest('[role="menu"]') as HTMLElement;
+  submenu.dataset.side = "left";
+  submenu.getBoundingClientRect = () => new DOMRect(10, 25, 180, 80);
+  // A single pointer update lands inside the portalled submenu, without
+  // any intermediate pointermove on the parent menu to establish direction.
+  act(() => {
+    trigger.dispatchEvent(
+      new PointerEvent("pointerout", {
+        bubbles: true,
+        pointerType: "mouse",
+        relatedTarget: pin,
+        clientX: 100,
+        clientY: 50,
+      }),
+    );
+  });
+  expect(trigger.getAttribute("aria-expanded")).toBe("true");
+  expect(pin.isConnected).toBe(true);
+  act(() => pin.click());
+  expect(select).toHaveBeenCalledOnce();
 });

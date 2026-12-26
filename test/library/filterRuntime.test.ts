@@ -448,3 +448,25 @@ describe("browser filter library runtime", () => {
     expect(takePooledCanvas(width, height)).toBe(first);
   });
 });
+
+it("discards the history of earlier steps if a later step aborts the frame", async () => {
+  let aborted = false;
+  const session = createFilterSession([
+    { id: "first", filter: { name: "Temporal", temporal: true, func: (input) => input } },
+    {
+      id: "last",
+      filter: {
+        name: "Cancel",
+        func: (input) => {
+          aborted = true;
+          return input;
+        },
+      },
+    },
+  ]);
+  await session.process(canvas(), { shouldAbort: () => aborted });
+  expect(session.state.frameIndex).toBe(0);
+  expect(session.state.prevInputs.size).toBe(0);
+  expect(session.state.prevOutputs.size).toBe(0);
+  expect(session.state.ema.size).toBe(0);
+});

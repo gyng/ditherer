@@ -92,6 +92,9 @@ export const useLocalFiles = ({ drawings, open, pickOtherwise, say }: Options) =
     }
     try {
       const linked = another ? null : drawings.linkedFile();
+      let expectedModified: number | undefined;
+      const conflict = (name: string) =>
+        say(`${name} was changed elsewhere. Use “Save project as” to keep both`);
       if (linked) {
         if (!(await mayUse(linked.handle, "readwrite")))
           return say(`Without permission ${linked.handle.name} cannot be saved`);
@@ -100,8 +103,8 @@ export const useLocalFiles = ({ drawings, open, pickOtherwise, say }: Options) =
           if (error instanceof DOMException && error.name === "NotFoundError") return null;
           throw error;
         });
-        if (there && there.lastModified !== linked.modified)
-          return say(`${there.name} was changed elsewhere. Use “Save project as” to keep both`);
+        if (there && there.lastModified !== linked.modified) return conflict(there.name);
+        expectedModified = there?.lastModified;
       }
       const name = fileNameOf(drawings.title ?? drawings.nameNow());
       const target = linked?.handle ?? (canUseLocalFiles() ? await pickProjectTarget(name) : null);
@@ -115,7 +118,7 @@ export const useLocalFiles = ({ drawings, open, pickOtherwise, say }: Options) =
       }
       const { file, key, isFrame } = await drawings.projectFile();
       if (isGone()) return;
-      await writeLocalFile(target, file);
+      if (!(await writeLocalFile(target, file, expectedModified))) return conflict(target.name);
       const { lastModified } = await target.getFile();
       drawings.linkFile({ handle: target, modified: lastModified }, key, session);
       remember(target);

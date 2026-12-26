@@ -43,47 +43,56 @@ export const recordCanvas = async (
   mimeType?: string,
 ): Promise<Blob> => {
   const stream = canvas.captureStream(Math.max(1, fps));
-  const chosenMime = pickRecorderMimeType(mimeType);
-  const recorder = new MediaRecorder(stream, { mimeType: chosenMime });
-  const chunks: BlobPart[] = [];
-  const videoTrack = stream.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack | undefined;
-  const pulseFrame = () => {
-    try {
-      const context = canvas.getContext("2d", { willReadFrequently: true });
-      if (context && canvas.width > 0 && canvas.height > 0) {
-        const pixel = context.getImageData(0, 0, 1, 1);
-        context.putImageData(pixel, 0, 0);
+  let pulses: number | undefined;
+  let timeout: number | undefined;
+  let frame: number | undefined;
+  try {
+    const chosenMime = pickRecorderMimeType(mimeType);
+    const recorder = new MediaRecorder(stream, { mimeType: chosenMime });
+    const chunks: BlobPart[] = [];
+    const videoTrack = stream.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack | undefined;
+    const pulseFrame = () => {
+      try {
+        const context = canvas.getContext("2d", { willReadFrequently: true });
+        if (context && canvas.width > 0 && canvas.height > 0) {
+          const pixel = context.getImageData(0, 0, 1, 1);
+          context.putImageData(pixel, 0, 0);
+        }
+      } catch {
+        // A tainted canvas can still be captured even when pixel reads are blocked.
       }
-    } catch {
-      // A tainted canvas can still be captured even when pixel reads are blocked.
-    }
-    videoTrack?.requestFrame?.();
-  };
-
-  await new Promise<void>((resolve, reject) => {
-    recorder.ondataavailable = (e) => {
-      if (e.data.size > 0) chunks.push(e.data);
+      videoTrack?.requestFrame?.();
     };
-    recorder.onerror = () => reject(new Error("MediaRecorder failed"));
-    recorder.onstop = () => resolve();
-    recorder.start(100);
-    pulseFrame();
-    // A still picture sends no frames of its own, and one can come before the encoder is ready.
-    const pulses = window.setInterval(pulseFrame, 1000 / Math.max(1, fps));
-    window.setTimeout(
-      () => {
-        window.clearInterval(pulses);
-        pulseFrame();
-        requestAnimationFrame(() => {
-          if (recorder.state !== "inactive") recorder.stop();
-          stream.getTracks().forEach((t) => t.stop());
-        });
-      },
-      Math.max(200, durationSeconds * 1000),
-    );
-  });
 
-  const blob = new Blob(chunks, { type: chosenMime });
-  if (blob.size === 0) throw new Error("MediaRecorder produced an empty video");
-  return blob;
+    await new Promise<void>((resolve, reject) => {
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) chunks.push(e.data);
+      };
+      recorder.onerror = () => reject(new Error("MediaRecorder failed"));
+      recorder.onstop = () => resolve();
+      recorder.start(100);
+      pulseFrame();
+      // A still picture sends no frames of its own, and one can come before the encoder is ready.
+      pulses = window.setInterval(pulseFrame, 1000 / Math.max(1, fps));
+      timeout = window.setTimeout(
+        () => {
+          window.clearInterval(pulses);
+          pulseFrame();
+          frame = requestAnimationFrame(() => {
+            if (recorder.state !== "inactive") recorder.stop();
+          });
+        },
+        Math.max(200, durationSeconds * 1000),
+      );
+    });
+
+    const blob = new Blob(chunks, { type: chosenMime });
+    if (blob.size === 0) throw new Error("MediaRecorder produced an empty video");
+    return blob;
+  } finally {
+    window.clearInterval(pulses);
+    window.clearTimeout(timeout);
+    if (frame !== undefined) cancelAnimationFrame(frame);
+    stream.getTracks().forEach((track) => track.stop());
+  }
 };

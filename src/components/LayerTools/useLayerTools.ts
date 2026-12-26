@@ -197,6 +197,9 @@ export const useLayerTools = (
     if (pointsAtNone) setPointedId(null);
   }, [pointsAtNone]);
   /** Reading a picture takes a moment, and the layers can change meanwhile. */
+  const source = state.video ?? picture;
+  const sourceRef = useRef(source);
+  sourceRef.current = source;
   const layersRef = useRef(layers);
   layersRef.current = layers;
   const setLayersRef = useRef(setLayers);
@@ -503,7 +506,7 @@ export const useLayerTools = (
       },
       /** Lays a picture in the middle, no larger than the one below. */
       addImage: async (file: Blob) => {
-        const { id, width, height } = await addLayerImage(file);
+        const { id, width, height } = await addLayerImage(file, () => sourceRef.current === source);
         const now = layersRef.current;
         if (!hasRoom(now, frameRef.current)) return false;
         const most = Math.min(1, pictureWidth / width, pictureHeight / height);
@@ -602,6 +605,7 @@ export const useLayerTools = (
     selection,
     selectShape,
     picture,
+    source,
     areaId,
     canAddArea,
     pointedId,

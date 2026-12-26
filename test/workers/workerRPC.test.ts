@@ -186,3 +186,15 @@ describe("workerRPC lifecycle", () => {
     await expect(recovered).resolves.toBe(result);
   });
 });
+
+it("ignores queued errors from a worker that was already replaced", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const { workerRPC, disposeFilterWorker } = await loadRPC();
+  const first = workerRPC(request);
+  disposeFilterWorker();
+  await expect(first).rejects.toThrow("disposed");
+  const next = workerRPC(request);
+  FakeWorker.instances[0].crash();
+  FakeWorker.instances[1].respond({ id: 1, result });
+  await expect(next).resolves.toBe(result);
+});

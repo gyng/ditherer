@@ -75,6 +75,7 @@ describe("realtime MediaRecorder capture", () => {
       getTracks: vi.fn(() => outputTracks),
     } as unknown as MediaStream;
     const videoStream = {
+      getTracks: () => [],
       getAudioTracks: vi.fn(() => [sourceTrack]),
     } as unknown as MediaStream;
     const sourceCanvas = makeCanvas();
@@ -289,4 +290,79 @@ describe("realtime MediaRecorder capture", () => {
     video.dispatchEvent(new Event("timeupdate"));
     expect(recorder.stop).not.toHaveBeenCalled();
   });
+});
+
+it("keeps late data and stop events from one recording out of the next", async () => {
+  const first = { stop: vi.fn() };
+  const second = { stop: vi.fn() };
+  const audio = { stop: vi.fn(), clone: () => ({ stop: vi.fn() }) };
+  const picture = { stop: vi.fn() };
+  const capture = (track: typeof first) => ({ getTracks: () => [track], addTrack: vi.fn() });
+  const sourceCanvas = Object.assign(makeCanvas(), {
+    captureStream: vi.fn().mockReturnValueOnce(capture(first)).mockReturnValueOnce(capture(second)),
+  });
+  const options = {
+    sourceCanvas,
+    sourceVideo: {
+      captureStream: () => ({ getTracks: () => [picture, audio], getAudioTracks: () => [audio] }),
+    } as never,
+    fps: 30,
+    includeVideoAudio: true,
+    recordingFormat: null,
+    autoBitrate: true,
+    bitrateMbps: 1,
+    mediaRecorderRef: { current: null },
+    streamRef: { current: null },
+    chunksRef: { current: [] },
+    onBlobReady: vi.fn(),
+    onStop: vi.fn(),
+  };
+  startCanvasRecording(options);
+  const previous = RecorderStub.instances[0];
+  // stop() changes state synchronously but queues the final data and stop events.
+  previous.state = "inactive";
+  startCanvasRecording(options);
+  previous.ondataavailable?.({ data: new Blob(["old"]) } as BlobEvent);
+  previous.onstop?.();
+  expect(first.stop).toHaveBeenCalledOnce();
+  expect(second.stop).not.toHaveBeenCalled();
+  expect(options.onStop).not.toHaveBeenCalled();
+  const current = RecorderStub.instances[1];
+  current.ondataavailable?.({ data: new Blob(["new"]) } as BlobEvent);
+  current.stop();
+  expect(options.onBlobReady).toHaveBeenCalledOnce();
+  expect(await options.onBlobReady.mock.calls[0][0].text()).toBe("new");
+  expect(picture.stop).toHaveBeenCalledTimes(2);
+  expect(audio.stop).toHaveBeenCalledTimes(2);
+});
+
+it("stops the canvas stream if recorder construction fails", () => {
+  const stop = vi.fn();
+  vi.stubGlobal(
+    "MediaRecorder",
+    class {
+      constructor() {
+        throw new Error("unsupported");
+      }
+    },
+  );
+  const sourceCanvas = Object.assign(makeCanvas(), {
+    captureStream: vi.fn(() => ({ getTracks: () => [{ stop }] })),
+  });
+  expect(() =>
+    startCanvasRecording({
+      sourceCanvas,
+      sourceVideo: null,
+      fps: 30,
+      includeVideoAudio: false,
+      recordingFormat: null,
+      autoBitrate: true,
+      bitrateMbps: 1,
+      mediaRecorderRef: { current: null },
+      streamRef: { current: null },
+      chunksRef: { current: [] },
+      onBlobReady: vi.fn(),
+    }),
+  ).toThrow("unsupported");
+  expect(stop).toHaveBeenCalledOnce();
 });

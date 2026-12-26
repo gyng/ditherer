@@ -541,3 +541,23 @@ describe("FilterProvider cache dependency invalidation", () => {
     },
   );
 });
+
+it("releases a camera replaced between metadata and the first frame", async () => {
+  const video = document.createElement("video");
+  video.play = vi.fn().mockResolvedValue(undefined);
+  video.pause = vi.fn();
+  video.load = vi.fn();
+  const create = document.createElement.bind(document);
+  vi.spyOn(document, "createElement").mockImplementation(((name: string) =>
+    name === "video" ? video : create(name)) as typeof document.createElement);
+  const stop = vi.fn();
+  const loading = latest.actions.loadLiveAsync({
+    getTracks: () => [{ stop }],
+  } as unknown as MediaStream);
+  video.onloadedmetadata?.(new Event("loadedmetadata"));
+  await loading;
+  latest.actions.cancelLoading();
+  expect(stop).toHaveBeenCalledOnce();
+  expect(video.srcObject).toBeNull();
+  expect(video.onloadeddata).toBeNull();
+});

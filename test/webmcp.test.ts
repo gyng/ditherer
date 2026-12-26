@@ -83,6 +83,7 @@ const makeHarness = async () => {
     chainSetMix: vi.fn(),
     chainSetKeys: vi.fn(),
     setLayers: vi.fn(),
+    setAnimation: vi.fn(),
     loadMediaAsync: vi.fn().mockResolvedValue(undefined),
   };
   const waitForMediaReady = vi.fn().mockResolvedValue(undefined);
@@ -112,7 +113,7 @@ const makeHarness = async () => {
   });
   const cleanup = setupWebMCP(
     {
-      getState: () => state as never,
+      getState: () => ({ ...state }) as never,
       getActions: () => actions as never,
       getFilterList: () => filterList as never,
       getOutputCanvas: () => canvas,
@@ -803,6 +804,30 @@ describe("drawing for agents", () => {
     expect(actions.setLayers).not.toHaveBeenCalled();
   });
 
+  it("does not overwrite edits made while a picture layer is loading", async () => {
+    const { execute, state, actions } = await withPicture();
+    const decoded = Promise.withResolvers<ImageBitmap>();
+    const started = Promise.withResolvers<void>();
+    vi.stubGlobal("createImageBitmap", () => {
+      started.resolve();
+      return decoded.promise;
+    });
+    try {
+      const loading = execute("setLayer", { dataUrl: "data:image/png;base64,AA==" });
+      await started.promise;
+      Object.assign(state, { layers: [{ kind: "paint", id: "recent", x: 0, y: 0, strokes: [] }] });
+      decoded.resolve(
+        Object.assign(document.createElement("canvas"), {
+          close: vi.fn(),
+        }) as unknown as ImageBitmap,
+      );
+      await expect(loading).rejects.toThrow(/changed/);
+      expect(actions.setLayers).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("adds, changes and removes a text", async () => {
     const { execute, actions, state } = await withPicture();
     await execute("setLayer", { text: "Hi", x: 10, y: 5, fontSize: 20 });
@@ -816,8 +841,60 @@ describe("drawing for agents", () => {
     expect(actions.setLayers.mock.calls[2][0]).toEqual([]);
   });
 
+  it("reports and keeps the frame shown over a video", async () => {
+    const { execute, state, actions } = await withPicture();
+    Object.assign(state, {
+      animation: { frames: 2, fps: 8 },
+      frame: 0,
+      video: {},
+      time: 0.125,
+      layers: [0, 1].map((frame) => ({
+        kind: "paint",
+        id: String(frame),
+        x: 0,
+        y: 0,
+        frame,
+        strokes: [],
+      })),
+    });
+    await expect(execute("getCurrentChain")).resolves.toMatchObject({ animation: { shown: 2 } });
+    await execute("setFrames", { stop: true });
+    expect(actions.setAnimation).toHaveBeenCalledWith(
+      null,
+      [expect.objectContaining({ id: "1" })],
+      0,
+    );
+  });
+
   it("needs a picture to draw on", async () => {
     const { execute } = await makeHarness();
     await expect(execute("draw", { strokes: [{}] })).rejects.toThrow("Use newCanvas");
   });
+});
+
+it("ends the WebMCP canvas capture and its timers on a recorder error", async () => {
+  const { recordCanvas } = await import("../src/webmcp/media");
+  const stop = vi.fn();
+  const canvas = Object.assign(document.createElement("canvas"), {
+    captureStream: vi.fn(() => ({ getTracks: () => [{ stop }], getVideoTracks: () => [] })),
+  });
+  vi.useFakeTimers();
+  vi.stubGlobal(
+    "MediaRecorder",
+    class {
+      static isTypeSupported = () => true;
+      onerror?: () => void;
+      start() {
+        queueMicrotask(() => this.onerror?.());
+      }
+    },
+  );
+  try {
+    await expect(recordCanvas(canvas, 10, 30)).rejects.toThrow("MediaRecorder failed");
+    expect(stop).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
 });

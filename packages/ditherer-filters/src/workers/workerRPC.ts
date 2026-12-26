@@ -39,6 +39,8 @@ export const createFilterWorker = (timeoutMs = WORKER_TIMEOUT_MS): FilterWorker 
 
   const resetWorker = (reason: Error): void => {
     if (worker) {
+      worker.onmessage = null;
+      worker.onerror = null;
       try {
         worker.terminate();
       } catch {

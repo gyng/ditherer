@@ -3,7 +3,7 @@ import { MAX_CHAIN_LENGTH } from "reducers/filters";
 import { SHAPES, type Finish } from "utils/bling";
 import { TIPS } from "utils/brushes";
 import { PATTERNS } from "utils/ditherPattern";
-import { endFrames, MOST_FPS, MOST_FRAMES, START, startFrames } from "utils/frames";
+import { endFrames, frameNow, MOST_FPS, MOST_FRAMES, START, startFrames } from "utils/frames";
 import { addLayerImage } from "utils/layerImages";
 import {
   BLENDS,
@@ -89,8 +89,8 @@ export const describeLayers = (state: FilterState) => {
 };
 
 /** Counted from one, as the app shows them. */
-export const describeAnimation = ({ animation, frame }: FilterState) =>
-  animation && { frames: animation.frames, fps: animation.fps, shown: frame + 1 };
+export const describeAnimation = (state: FilterState) =>
+  state.animation && { ...state.animation, shown: (frameNow(state) ?? 0) + 1 };
 
 const STROKE_SCHEMA = {
   type: "object",
@@ -466,7 +466,14 @@ export const drawingTools = (bindings: WebMCPBindings, prefix: string): WebMCPTo
               if (!response.ok) throw new Error(`Failed to fetch the picture: ${response.status}`);
               file = await response.blob();
             } else file = dataUrlToFile(String(args.dataUrl), "layer");
-            const added = await addLayerImage(file);
+            const added = await addLayerImage(file, () => {
+              const now = bindings.getState();
+              return (
+                (now.video ?? now.inputImage) === (state.video ?? state.inputImage) &&
+                now.layers === state.layers &&
+                now.animation === state.animation
+              );
+            });
             const wide = Math.min(1, added.width / width);
             layer = {
               ...base,
@@ -673,7 +680,7 @@ export const drawingTools = (bindings: WebMCPBindings, prefix: string): WebMCPTo
         });
         if (args.stop) {
           if (!animation) throw new Error("There are no frames to stop");
-          return result(apply(endFrames(layers, frame), undefined, 0, null));
+          return result(apply(endFrames(layers, frameNow(state) ?? frame), undefined, 0, null));
         }
         const next = {
           frames:

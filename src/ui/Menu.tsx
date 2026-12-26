@@ -1,6 +1,6 @@
 import { createPortal } from "react-dom";
 import { createContext, useContext, useRef, useState } from "react";
-import type { MouseEvent, ReactElement, ReactNode, RefObject } from "react";
+import type { MouseEvent, PointerEvent, ReactElement, ReactNode, RefObject } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { cx } from "./cx";
 import { usePortalContainer } from "./usePortalContainer";
@@ -163,6 +163,18 @@ export const MenuItem = ({ onSelect, children, disabled, danger, shortcut }: Men
   );
 };
 
+// A single pointer update can land in the popup before Radix has seen the
+// direction of travel. Focusing the parent menu on leave would close the popup.
+const enteringSubmenu = (event: PointerEvent<HTMLElement>) => {
+  const id = event.currentTarget.getAttribute("aria-controls");
+  if (
+    id &&
+    event.relatedTarget instanceof Node &&
+    document.getElementById(id)?.contains(event.relatedTarget)
+  )
+    event.preventDefault();
+};
+
 /** One of several, in a menu of its own. The item shows the choice. */
 export const MenuChoice = ({
   label,
@@ -178,7 +190,11 @@ export const MenuChoice = ({
   const container = usePortalContainer();
   return (
     <DropdownMenu.Sub>
-      <DropdownMenu.SubTrigger data-part="item" className={surface.item}>
+      <DropdownMenu.SubTrigger
+        data-part="item"
+        className={surface.item}
+        onPointerLeave={enteringSubmenu}
+      >
         <span className={s.label}>{label}</span>
         <span className={s.shortcut}>
           {options.find((option) => option.value === value)?.label}
@@ -218,7 +234,11 @@ export const MenuSub = ({ label, children }: { label: string; children: ReactNod
   const container = usePortalContainer();
   return (
     <DropdownMenu.Sub>
-      <DropdownMenu.SubTrigger data-part="item" className={surface.item}>
+      <DropdownMenu.SubTrigger
+        data-part="item"
+        className={surface.item}
+        onPointerLeave={enteringSubmenu}
+      >
         <span className={s.label}>{label}</span>
         <span className={s.more} aria-hidden="true" />
       </DropdownMenu.SubTrigger>

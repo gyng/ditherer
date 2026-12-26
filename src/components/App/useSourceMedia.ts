@@ -556,7 +556,10 @@ export const useSourceMedia = ({
     claim: () => boolean,
     isAnother = false,
   ) => {
+    const { turn } = openingRef.current;
     const opened = await openCamera(which);
+    const canSwitch =
+      openingRef.current.turn === turn && (await hasMoreCameras().catch(() => false));
     if (!claim()) {
       for (const track of opened.stream.getTracks()) track.stop();
       return;
@@ -564,7 +567,6 @@ export const useSourceMedia = ({
     if (isAnother) startAnother();
     // As in a mirror, which people expect of a camera that looks at them.
     const mirrored = opened.facing === "user";
-    const canSwitch = await hasMoreCameras().catch(() => false);
     await showLive(opened.stream, opened.name, {
       preserveScale: preserveInputWidthOnNewMedia,
       camera: {
@@ -591,6 +593,7 @@ export const useSourceMedia = ({
         const { video } = latestRef.current.state;
         const { facing, deviceId, knowsFacing } = camera;
         const next = knowsFacing ? null : await nextCamera(deviceId);
+        if (!isLatest()) return;
         // Phones have only one of them on at a time.
         if (isLiveVideo(video))
           for (const track of (video?.srcObject as MediaStream).getTracks()) track.stop();
@@ -616,7 +619,9 @@ export const useSourceMedia = ({
     // loop of the source video, then load it back as a new video input.
     // This bakes the current filter chain into the video.
     if (state.video && outputCanvasRef.current) {
+      const { turn } = openingRef.current;
       const release = await holdQuality();
+      if (openingRef.current.turn !== turn) return release();
       let stream: MediaStream | null = null;
       try {
         const canvas = outputCanvasRef.current;
@@ -632,12 +637,16 @@ export const useSourceMedia = ({
         };
         recorder.onstop = () => {
           release();
+          if (openingRef.current.turn !== turn) return;
           const blob = new Blob(chunks, { type: mimeType });
           const file = new File([blob], "filtered.webm", { type: mimeType });
-          void withInputLoading("LOADING VIDEO", async () => {
+          void withInputLoading("LOADING VIDEO", async (isLatest) => {
             // First, or what is saved last of the old one has the new picture.
             startAnother();
-            await actions.loadMediaAsync(file, state.videoVolume, state.videoPlaybackRate);
+            // The recording already plays at the chosen speed.
+            await actions.loadMediaAsync(file, state.videoVolume, 1);
+            if (!isLatest()) return;
+            actions.setInputPlaybackRate(1);
             // The new picture has them already.
             forgetLayers();
             setInputFilename(file.name);
@@ -653,9 +662,14 @@ export const useSourceMedia = ({
         } catch {
           /* ignore */
         }
-        if (wasPaused) await v.play().catch(() => {});
+        if (wasPaused) await v.play();
+        if (openingRef.current.turn !== turn) {
+          stream.getTracks().forEach((track) => track.stop());
+          return release();
+        }
 
-        const duration = isFinite(v.duration) && v.duration > 0 ? v.duration : 5;
+        const duration =
+          isFinite(v.duration) && v.duration > 0 ? v.duration / (v.playbackRate || 1) : 5;
         recorder.start();
         window.setTimeout(
           () => {

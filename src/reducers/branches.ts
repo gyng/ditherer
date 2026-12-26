@@ -56,12 +56,19 @@ export const arrangeBranches = (
 ): ChainEntry[] => {
   if (!chain.some(({ branch }) => branch)) return chain;
   const seen: ChainEntry[] = [];
-  const joined = chain.map((entry, index) => {
-    if (!entry.branch || (index > 0 && sameTrack(chain[index - 1], entry))) return entry;
-    if (seen.some((one) => sameTrack(one, entry))) return withBranch(entry, null);
-    seen.push(entry);
-    return entry;
-  });
+  const joined: ChainEntry[] = [];
+  for (const entry of chain) {
+    const previous = joined[joined.length - 1];
+    if (!entry.branch || (previous && sameTrack(previous, entry))) {
+      joined.push(entry);
+      continue;
+    }
+    if (seen.some((one) => sameTrack(one, entry))) joined.push(withBranch(entry, null));
+    else {
+      seen.push(entry);
+      joined.push(entry);
+    }
+  }
   const old = branchesOf(before);
   let next = joined;
   for (const { branch, first, last } of branchesOf(joined)) {

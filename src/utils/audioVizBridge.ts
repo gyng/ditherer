@@ -221,9 +221,7 @@ const stopRuntime = async (channel: AudioVizChannel) => {
   runtime.rightAnalyser?.disconnect();
   runtime.splitter?.disconnect();
   runtime.opened?.close();
-  if (runtime.audioContext) {
-    await runtime.audioContext.close().catch(() => {});
-  }
+  // Detach before waiting. A second request can already be starting the next input.
   const source = runtime.snapshot.source;
   const normalize = runtime.snapshot.normalize;
   const autoGainInput = runtime.snapshot.autoGainInput;
@@ -245,6 +243,7 @@ const stopRuntime = async (channel: AudioVizChannel) => {
       status: "idle",
     },
   };
+  if (runtime.audioContext) await runtime.audioContext.close().catch(() => {});
 };
 
 export const tapDownbeat = (channel: AudioVizChannel) => {
@@ -376,6 +375,10 @@ const startRuntime = async (channel: AudioVizChannel) => {
       void audioContext.close().catch(() => {});
       return;
     }
+    // stopRuntime also owns cleanup if any of the connections below fail.
+    const runtime = runtimes[channel];
+    runtime.opened = opened;
+    runtime.audioContext = audioContext;
     const analyser = audioContext.createAnalyser();
     analyser.fftSize = 2048;
     analyser.minDecibels = SPECTRUM_MIN_DB;
@@ -400,9 +403,6 @@ const startRuntime = async (channel: AudioVizChannel) => {
     splitter.connect(leftAnalyser, 0);
     splitter.connect(rightAnalyser, 1);
 
-    const runtime = runtimes[channel];
-    runtime.opened = opened;
-    runtime.audioContext = audioContext;
     runtime.analyser = analyser;
     runtime.leftAnalyser = leftAnalyser;
     runtime.rightAnalyser = rightAnalyser;
@@ -423,7 +423,7 @@ const startRuntime = async (channel: AudioVizChannel) => {
       track.addEventListener(
         "ended",
         () => {
-          if (!runtimes[channel].snapshot.enabled) return;
+          if (runtimes[channel] !== runtime || !runtime.snapshot.enabled) return;
           void updateAudioVizChannel(channel, { enabled: false });
         },
         { once: true },

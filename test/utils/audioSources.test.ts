@@ -115,3 +115,22 @@ it("opens no audio context for a missing or silent video", async () => {
   await expect(open({ source: "video", video: playingVideo([]) })).rejects.toThrow("no sound");
   expect(createContext).not.toHaveBeenCalled();
 });
+
+it("releases the file URL when the audio node cannot be made", async () => {
+  context.createMediaElementSource.mockImplementationOnce(() => {
+    throw new Error("no node");
+  });
+  await expect(open({ source: "file", file: new File(["x"], "song.mp3") })).rejects.toThrow();
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:file");
+  expect(context.close).toHaveBeenCalledOnce();
+});
+
+it("closes the context and captured tracks if a stream cannot be connected", async () => {
+  const sound = track();
+  context.createMediaStreamSource.mockImplementationOnce(() => {
+    throw new Error("no node");
+  });
+  await expect(open({ source: "video", video: playingVideo([sound]) })).rejects.toThrow("no node");
+  expect(sound.copy.stop).toHaveBeenCalledOnce();
+  expect(context.close).toHaveBeenCalledOnce();
+});

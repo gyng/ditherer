@@ -1,5 +1,6 @@
 import { strToU8, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
+import reducer, { initialState } from "reducers/filters";
 import type { Drawing } from "utils/drawings";
 import { fileNameOf, fitScales, readProjectFile, writeProjectFile } from "utils/projectFile";
 
@@ -84,4 +85,37 @@ describe("a project file", () => {
     expect(fileNameOf('A/B: "C"?')).toBe("A B C.ditherer");
     expect(fileNameOf("//")).toBe("Project.ditherer");
   });
+});
+
+it("opens a drawing without filters as a project with a pass-through step", async () => {
+  const y = [{ id: "ink", kind: "paint", strokes: [] }];
+  const { drawings } = await readProjectFile(pack({ project: { v: 2, chain: [], y } }));
+  const loaded = reducer(initialState, {
+    type: "LOAD_STATE",
+    data: JSON.parse(drawings[0].project),
+  });
+  expect(loaded.layers).toMatchObject(y);
+  expect(loaded.chain.map((entry) => entry.filter.name)).toEqual(["None"]);
+});
+
+it("never writes or opens just part of an oversized project", async () => {
+  const many = Array.from({ length: 201 }, () => drawing);
+  await expect(writeProjectFile(many)).rejects.toThrow("pictures");
+  const pictures = many.map(() => ({ project: { v: 2, chain: [] } }));
+  await expect(readProjectFile(pack({ pictures }))).rejects.toThrow("pictures");
+});
+
+it.each([
+  { kind: "image", image: "lost" },
+  { kind: "paint", strokes: [{ kind: "stamp", image: "lost", points: [0, 0] }] },
+])("recovers the source and intact layers alongside missing pixels", async (layer) => {
+  const ink = { id: "ink", kind: "paint", strokes: [] };
+  const project = { v: 2, chain: [], y: [layer, ink] };
+  const {
+    drawings: [read],
+  } = await readProjectFile(pack({ project }));
+  expect(await bytes(read.source)).toEqual([1]);
+  expect(JSON.parse(read.project)).toEqual(project);
+  const loaded = reducer(initialState, { type: "LOAD_STATE", data: JSON.parse(read.project) });
+  expect(loaded.layers).toMatchObject([layer, ink]);
 });

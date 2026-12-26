@@ -293,7 +293,7 @@ export const useSlideshow = ({
         // Sharing may have ended meanwhile.
         if (media.stream.active) {
           await showLive(media.stream, media.filename ?? "Shared screen", {
-            camera,
+            camera: media.camera,
           });
         } else {
           actions.loadImage(media.still);
@@ -551,7 +551,14 @@ export const useSlideshow = ({
       volume: state.videoVolume,
       playbackRate: state.videoPlaybackRate,
     };
-  }, [inputFilename, state.inputImage, state.video, state.videoPlaybackRate, state.videoVolume]);
+  }, [
+    camera,
+    inputFilename,
+    state.inputImage,
+    state.video,
+    state.videoPlaybackRate,
+    state.videoVolume,
+  ]);
 
   const videoSwapsOnBeatRef = useRef(screensaverVideoBpmSwapEnabled);
   videoSwapsOnBeatRef.current = screensaverVideoBpmSwapEnabled;

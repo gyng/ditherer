@@ -26,6 +26,7 @@ vi.mock("context/useFilter", () => ({
 }));
 
 import { useChainEditor } from "components/ChainList/useChainEditor";
+import * as preview from "utils/renderPreview";
 import { SlideshowPreview } from "components/Shell/SlideshowPreview";
 import { initialState } from "reducers/filters";
 import { dispatchScreensaverCycleSeconds } from "utils/randomCycleBridge";
@@ -130,4 +131,95 @@ it("replaces blank looks in the preview, but not when the picture itself is blan
   );
   settle();
   expect(looks.pickSlideshowLook).toHaveBeenCalledTimes(settled + 1);
+});
+
+it("shows slow preview frames even when the look interval is shorter than the worker render", async () => {
+  const first = Promise.withResolvers<HTMLCanvasElement>();
+  const second = Promise.withResolvers<HTMLCanvasElement>();
+  const render = vi
+    .spyOn(preview, "renderPreview")
+    .mockReturnValueOnce(first.promise)
+    .mockReturnValue(second.promise);
+  const swap = { synced: false, setSynced: vi.fn(), beats: "4", setBeats: vi.fn() };
+  try {
+    act(() =>
+      root.render(
+        <SlideshowPreview
+          source={canvas()}
+          video={null}
+          looks={{ seconds: "0.5", swap }}
+          videos={null}
+          mix={null}
+        />,
+      ),
+    );
+    const shown = container.querySelector("canvas")!;
+    const finish = async (work: typeof first, width: number) => {
+      const result = canvas();
+      result.width = width;
+      await act(async () => {
+        work.resolve(result);
+        await work.promise;
+      });
+      expect(shown.width).toBe(width);
+    };
+    pass(2000);
+    await finish(first, 120);
+    expect(render).toHaveBeenCalledOnce();
+    pass(550);
+    expect(render).toHaveBeenCalledTimes(2);
+    pass(1100);
+    await finish(second, 140);
+    expect(render).toHaveBeenCalledTimes(2);
+  } finally {
+    render.mockRestore();
+  }
+});
+
+it("holds the displayed preview when paused, including late animated frames, and draws the next look on request", async () => {
+  const source = canvas();
+  const result = canvas();
+  result.width = 125;
+  const late = Promise.withResolvers<HTMLCanvasElement>();
+  const render = vi
+    .spyOn(preview, "renderPreview")
+    .mockReturnValueOnce(result)
+    .mockReturnValueOnce(late.promise)
+    .mockReturnValue(canvas());
+  const swap = { synced: false, setSynced: vi.fn(), beats: "4", setBeats: vi.fn() };
+  const click = (name: string) =>
+    act(() =>
+      Array.from(container.querySelectorAll("button"))
+        .find((button) => button.textContent === name)!
+        .click(),
+    );
+  try {
+    looks.pickSlideshowLook.mockReturnValue([{ displayName: "After-image", filter: {} }]);
+    act(() =>
+      root.render(
+        <SlideshowPreview
+          source={source}
+          video={null}
+          looks={{ seconds: "10", swap }}
+          videos={null}
+          mix={null}
+        />,
+      ),
+    );
+    const shown = container.querySelector("canvas")!;
+    pass(150);
+    expect(shown.width).toBe(125);
+    expect(render).toHaveBeenCalledTimes(2);
+    click("Pause");
+    await act(async () => {
+      late.resolve(canvas());
+      await late.promise;
+    });
+    pass(20000);
+    expect(shown.width).toBe(125);
+    click("Next look");
+    expect(shown.width).toBe(300);
+  } finally {
+    render.mockRestore();
+  }
 });

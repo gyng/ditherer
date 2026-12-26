@@ -40,6 +40,15 @@ export const DrawingOffer = ({ drawings }: { drawings: Drawings }) => {
         <IconButton icon="close" label="Dismiss" tip="" onClick={() => setHidden(true)} />
       </aside>
     );
+  if (drawings.missingImages)
+    return (
+      <aside className={s.offer} data-part="surface" role="status">
+        <span className={s.failure}>
+          Some layer pictures or stamps could not be restored. You can still edit and save the rest.
+        </span>
+        <IconButton icon="close" label="Dismiss" tip="" onClick={drawings.dismissMissingImages} />
+      </aside>
+    );
   if (olderFile)
     return (
       <aside className={s.offer} data-part="surface" role="status">

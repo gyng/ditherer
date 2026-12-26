@@ -71,33 +71,45 @@ export const startCanvasRecording = ({
   onStop,
 }: StartCanvasRecordingOptions) => {
   const stream = fps != null ? sourceCanvas.captureStream(fps) : sourceCanvas.captureStream();
-  streamRef.current = stream;
-
-  if (includeVideoAudio && sourceVideo?.captureStream) {
-    const videoStream =
-      fps != null ? sourceVideo.captureStream?.(fps) : sourceVideo.captureStream?.();
-    if (videoStream) {
-      videoStream.getAudioTracks().forEach((track) => stream.addTrack(track.clone()));
-    }
-  }
-
-  const recorder = new MediaRecorder(
-    stream,
-    buildRecorderOptions(recordingFormat, autoBitrate, bitrateMbps),
-  );
-  mediaRecorderRef.current = recorder;
-  chunksRef.current = [];
-
-  recorder.ondataavailable = (event) => chunksRef.current.push(event.data);
-  recorder.onstop = () => {
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((track) => track.stop());
-    }
-    onBlobReady(new Blob(chunksRef.current, { type: recordingFormat?.mimeType || "video/webm" }));
-    onStop?.();
+  const release = () => {
+    stream.getTracks().forEach((track) => track.stop());
+    if (streamRef.current === stream) streamRef.current = null;
   };
-
-  recorder.start(100);
+  let recorder: MediaRecorder;
+  try {
+    if (includeVideoAudio && sourceVideo?.captureStream) {
+      const videoStream =
+        fps != null ? sourceVideo.captureStream(fps) : sourceVideo.captureStream();
+      if (videoStream) {
+        try {
+          videoStream.getAudioTracks().forEach((track) => stream.addTrack(track.clone()));
+        } finally {
+          videoStream.getTracks().forEach((track) => track.stop());
+        }
+      }
+    }
+    recorder = new MediaRecorder(
+      stream,
+      buildRecorderOptions(recordingFormat, autoBitrate, bitrateMbps),
+    );
+    const chunks: BlobPart[] = [];
+    recorder.ondataavailable = (event) => chunks.push(event.data);
+    recorder.onstop = () => {
+      release();
+      // The last data and stop events may arrive after another recording started.
+      if (mediaRecorderRef.current !== recorder) return;
+      mediaRecorderRef.current = null;
+      onBlobReady(new Blob(chunks, { type: recordingFormat?.mimeType || "video/webm" }));
+      onStop?.();
+    };
+    recorder.start(100);
+    mediaRecorderRef.current = recorder;
+    streamRef.current = stream;
+    chunksRef.current = chunks;
+  } catch (error) {
+    release();
+    throw error;
+  }
   onStart?.();
   return recorder;
 };

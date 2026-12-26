@@ -35,29 +35,45 @@ export const putLayerImage = (canvas: HTMLCanvasElement) => {
 };
 
 /** Reads a picture and gives the id it is kept by. */
-export const addLayerImage = async (file: Blob) => {
+export const addLayerImage = async (file: Blob, stillWanted?: () => boolean) => {
   const bitmap = await createImageBitmap(file);
-  const id = crypto.randomUUID();
-  const { width, height } = keep(id, bitmap, bitmap.width, bitmap.height, MOST);
-  bitmap.close();
-  return { id, width, height };
+  try {
+    if (stillWanted && !stillWanted())
+      throw new Error("The drawing changed while the picture was loading");
+    const id = crypto.randomUUID();
+    const { width, height } = keep(id, bitmap, bitmap.width, bitmap.height, MOST);
+    return { id, width, height };
+  } finally {
+    bitmap.close();
+  }
 };
 
 /** One that was kept in this browser, under the id it had. */
 export const keepLayerImage = async (id: string, blob: Blob) => {
   if (images.has(id)) return;
   const bitmap = await createImageBitmap(blob);
-  keep(id, bitmap, bitmap.width, bitmap.height);
-  bitmap.close();
+  try {
+    keep(id, bitmap, bitmap.width, bitmap.height);
+  } finally {
+    bitmap.close();
+  }
 };
 
-const blobs = new WeakMap<HTMLCanvasElement, Promise<Blob | null>>();
+const blobs = new WeakMap<HTMLCanvasElement, Promise<Blob>>();
+/** A missing picture is already lost. A failed encode must leave the last good save intact. */
 export const layerImageBlob = (id: string) => {
   const canvas = images.get(id);
   if (!canvas) return Promise.resolve(null);
-  const blob =
-    blobs.get(canvas) ?? new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+  const cached = blobs.get(canvas);
+  if (cached) return cached;
+  const blob = new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((value) => {
+      if (value) resolve(value);
+      else reject(new Error("Could not save the picture of a layer"));
+    }, "image/png");
+  });
   blobs.set(canvas, blob);
+  void blob.catch(() => blobs.delete(canvas));
   return blob;
 };
 
