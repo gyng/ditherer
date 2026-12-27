@@ -1,6 +1,6 @@
 # Releasing `@gyng/ditherer-filters`
 
-Releases are published to GitHub Packages from a merged, green `master`
+Releases are published to GitHub Packages from a merged, green `main`
 commit. Do not publish from a developer machine.
 
 ## Prepare
@@ -35,8 +35,8 @@ Open a pull request and wait for both the main CI and WebGL shader gate to pass.
 After merging, tag the exact merge commit with the package version:
 
 ```sh
-git fetch origin master
-git tag -a filters-v0.2.0 origin/master -m "Release @gyng/ditherer-filters 0.2.0"
+git fetch origin main
+git tag -a filters-v0.2.0 origin/main -m "Release @gyng/ditherer-filters 0.2.0"
 git push origin filters-v0.2.0
 ```
 

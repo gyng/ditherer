@@ -2,7 +2,7 @@
   "name": "@gyng/ditherer-filters",
   "version": "0.6.0",
   "description": "Ditherer's browser-native Canvas2D, WebGL2, and WASM image filter engine",
-  "homepage": "https://github.com/gyng/ditherer/tree/master/packages/ditherer-filters#readme",
+  "homepage": "https://github.com/gyng/ditherer/tree/main/packages/ditherer-filters#readme",
   "bugs": {
     "url": "https://github.com/gyng/ditherer/issues"
   },

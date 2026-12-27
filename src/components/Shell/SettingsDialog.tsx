@@ -10,7 +10,7 @@ import s from "./SettingsDialog.module.css";
 
 export const REPOSITORY_URL = "https://github.com/gyng/ditherer/";
 /** There is no changelog file, so the history of changes stands in for it. */
-const CHANGES_URL = `${REPOSITORY_URL}commits/master/`;
+const CHANGES_URL = `${REPOSITORY_URL}commits/main/`;
 
 const groups = [...new Set(THEMES.map((theme) => theme.group))];
 

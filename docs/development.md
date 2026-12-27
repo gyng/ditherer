@@ -33,7 +33,7 @@ Extra repo utilities:
 
 ## Build output and deployment
 
-A push to `master` runs CI, and once that passes the site is deployed to GitHub Pages.
+A push to `main` runs CI, and once that passes the site is deployed to GitHub Pages.
 
 `npm run build` writes a static build to `build/`. The app uses `base: "./"` in Vite, so the output can be hosted from a subdirectory or copied to a static host without extra routing setup.
 
