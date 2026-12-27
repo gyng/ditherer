@@ -1,5 +1,10 @@
 import { filterIndex, getFilterHistory } from "./filters/index";
-import type { FilterCanvas, FilterDefinition, FilterOptionValues } from "./filters/types";
+import type {
+  FilterCanvas,
+  FilterDefinition,
+  FilterOptionValues,
+  FrameTiming,
+} from "./filters/types";
 import { graphicsFrame, checkGraphics } from "./gl/lifetime";
 import { releasePooledTextures, glAvailable, glUnavailableStub } from "./gl/index";
 import { releaseFloatTextures } from "./gl/fft2d";
@@ -65,7 +70,7 @@ export interface FilterStepResult {
   error?: string;
 }
 
-export interface ProcessFrameOptions {
+export interface ProcessFrameOptions extends FrameTiming {
   frameIndex?: number;
   isAnimating?: boolean;
   linearize?: boolean;
@@ -242,6 +247,8 @@ export const runFilterChain = async (
         _prevInput: ofSize(temporal.prevInputs.get(entry.id), work),
         _ema: ofSize(temporal.ema.get(entry.id), work),
         _frameIndex: frameIndex,
+        _mediaTime: frame.mediaTime,
+        _playbackTime: frame.playbackTime,
         _degaussFrame: frame.degaussFrame ?? -2147483648,
         _isAnimating: isAnimating,
       };

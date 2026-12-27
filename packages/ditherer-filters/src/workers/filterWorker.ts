@@ -77,6 +77,8 @@ export const runWorkerFilterRequest = async (
     height,
     chain,
     frameIndex,
+    mediaTime,
+    playbackTime,
     isAnimating,
     stepOutputs = true,
     hasVideoInput = false,
@@ -160,6 +162,8 @@ export const runWorkerFilterRequest = async (
       const opts = deserializeOptions(entry.options);
       opts._chainIndex = entry.place ?? index;
       opts._frameIndex = frameIndex;
+      opts._mediaTime = mediaTime;
+      opts._playbackTime = playbackTime;
       opts._isAnimating = isAnimating;
       opts._hasVideoInput = hasVideoInput;
       opts._linearize = linearize;

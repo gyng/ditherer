@@ -231,6 +231,8 @@ Filters can read state from previous frames via injected options:
 | `_prevOutput`       | `Uint8ClampedArray \| null` | This filter's output pixels from the previous frame                  |
 | `_prevInput`        | `Uint8ClampedArray \| null` | This filter's input pixels from the previous frame                   |
 | `_ema`              | `Float32Array \| null`      | Exponential moving average of input pixels (α=0.1, ~10-frame window) |
+| `_mediaTime`        | `number`                    | Source frame timestamp in seconds, or frame number for capture       |
+| `_playbackTime`     | `number`                    | Playhead or animation clock in seconds, sampled with the input       |
 | `_frameIndex`       | `number`                    | Global frame counter                                                 |
 | `_isAnimating`      | `boolean`                   | Whether the animation loop is running                                |
 | `_linearize`        | `boolean`                   | User has gamma-correct mode on                                       |

@@ -1,3 +1,4 @@
+import { frameTiming } from "utils/videoTiming";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { renderPreview } from "utils/renderPreview";
 import type {
@@ -148,6 +149,7 @@ const renderThumbnail = async (
           : [];
       }),
       history: new Map(),
+      ...frameTiming(source),
       frameIndex: 0,
       isAnimating: false,
       hasVideoInput: false,

@@ -1,3 +1,4 @@
+import { damageDefaults, damageOptions, damageRandom, damageTick } from "../utils/glitchDamage";
 import { ACTION, RANGE, PALETTE } from "../constants/controlTypes";
 import { nearest } from "../palettes/index";
 import {
@@ -46,13 +47,14 @@ export const optionTypes = {
     default: 0.5,
     desc: "Intensity of color/offset corruption",
   },
+  ...damageOptions,
   animSpeed: {
     type: RANGE,
     rate: true,
     range: [1, 30],
     step: 1,
     default: 8,
-    desc: "Preview animation frame rate",
+    desc: "How often to redraw an animated still",
   },
   animate: {
     type: ACTION,
@@ -74,6 +76,7 @@ export const defaults = {
   blockCount: optionTypes.blockCount.default,
   maxBlockSize: optionTypes.maxBlockSize.default,
   corruption: optionTypes.corruption.default,
+  ...damageDefaults,
   animSpeed: optionTypes.animSpeed.default,
   palette: { ...optionTypes.palette.default, options: { levels: 256 } },
 };
@@ -166,25 +169,14 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
   return _cache;
 };
 
-const mulberry32 = (seed: number) => {
-  let s = seed | 0;
-  return () => {
-    s = (s + 0x6d2b79f5) | 0;
-    let t = Math.imul(s ^ (s >>> 15), 1 | s);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-};
-
 const glitchBlocks = (input: any, options = defaults) => {
   const { blockCount, maxBlockSize, corruption, palette } = options;
-  const frameIndex = (options as { _frameIndex?: number })._frameIndex || 0;
   const W = input.width,
     H = input.height;
 
   // Precompute block list — same RNG order as the original CPU path, so
   // the GL output lines up with the reference frame for reproducibility.
-  const rng = mulberry32(frameIndex * 7919 + 31337);
+  const rng = damageRandom(options);
   const n = Math.max(0, Math.min(MAX_BLOCKS, Math.round(blockCount)));
   const blockA = new Float32Array(MAX_BLOCKS * 4);
   const blockB = new Float32Array(MAX_BLOCKS * 4);
@@ -315,4 +307,5 @@ export default defineFilter({
   options: defaults,
   defaults,
   temporal: true,
+  cacheTick: damageTick,
 });

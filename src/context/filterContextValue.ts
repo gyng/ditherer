@@ -13,6 +13,7 @@ export type FilterState = FilterReducerState;
 export type AnimatedVideoElement = HTMLVideoElement & {
   __objectUrl?: string;
   __manualPause?: boolean;
+  __stopFrames?: () => void;
   __drawErrorLogged?: boolean;
   /** Drawn the other way around, as in a mirror. */
   __mirrored?: boolean;
@@ -26,6 +27,7 @@ export interface ExportFrameOptions {
   /** A picture other than the open one, so its layers are not on it yet. */
   isOther?: boolean;
   sessionId: string;
+  mediaTime?: number;
   time?: number;
   video?: AnimatedVideoElement | null;
 }

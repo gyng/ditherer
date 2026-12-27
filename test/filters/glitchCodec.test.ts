@@ -8,6 +8,7 @@ vi.mock("utils", async (importOriginal) => {
 import dataBend, { defaults as dataBendDefaults } from "filters/dataBend";
 import datamosh, { defaults as datamoshDefaults } from "filters/datamosh";
 import analogStatic, { defaults as analogStaticDefaults } from "filters/analogStatic";
+import glitchBlocks from "filters/glitchBlocks";
 import nearest from "palettes/nearest";
 
 const identityPalette = { ...nearest, options: { levels: 256 } };
@@ -164,4 +165,26 @@ describe("Analog Static persistence stays on-palette (CPU)", () => {
       for (let c = 0; c < 3; c++) expect([0, 255]).toContain(out[i + c]);
     }
   });
+});
+
+it("Glitch blocks moves the same pieces of a changing picture until the next tick", () => {
+  const draw = (time: number, offset: number) => {
+    const data = Uint8ClampedArray.from({ length: 40 * 40 * 4 }, (_, i) =>
+      i % 4 === 3 ? 255 : (i % 111) + offset,
+    );
+    const image = makeCanvas(40, 40, data);
+    glitchBlocks.func(image.canvas, {
+      ...glitchBlocks.defaults,
+      maxBlockSize: 16,
+      newDamage: "rate",
+      rate: 2,
+      _playbackTime: time,
+      _frameIndex: time * 100,
+      _webglAcceleration: false,
+    } as never);
+    return image.output();
+  };
+  const first = draw(0, 0);
+  expect(draw(0.25, 20)).toEqual(first.map((v, i) => (i % 4 === 3 ? v : v + 20)));
+  expect(draw(0.5, 0)).not.toEqual(first);
 });

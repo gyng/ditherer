@@ -14,6 +14,13 @@ import type {
 
 export type FilterOptionValues = Record<string, unknown>;
 
+export interface FrameTiming {
+  /** Presentation time of the source frame in seconds, including repeated frames. */
+  mediaTime?: number;
+  /** Position in the clip or animation in seconds, independent of the render speed. */
+  playbackTime?: number;
+}
+
 export type FilterCanvas = HTMLCanvasElement | OffscreenCanvas;
 
 type BivariantCallback<TArgs extends unknown[], TResult> = {
@@ -162,6 +169,8 @@ export interface FilterDefinition<TOptions extends FilterOptionValues = FilterOp
   // after-image trails, VHS ghosting, …). Used by the library browser to
   // show a "temporal" badge and by the chain preview to animate the pill.
   temporal?: boolean;
+  /** Cache a step on unchanged input only while this tick stays the same. */
+  cacheTick?: (options: FilterOptionValues) => number;
   // When true, adding this filter to the chain also kicks off the animation
   // loop. Intended for filters whose "interesting" state is a transient burst
   // (CRT Degauss's decaying wobble, etc.) that a first-time user won't see

@@ -1,3 +1,4 @@
+import { frameTiming } from "utils/videoTiming";
 import { checkShaders } from "utils/checkShader";
 import { shaderHelp, shaderExamples } from "@gyng/ditherer-filters";
 import { requireReview } from "utils/codeReview";
@@ -147,6 +148,7 @@ const drawPreview = async (source: CanvasImageSource, steps: Step[], size: numbe
       Object.values(getFilterHistory(filter)).some(Boolean),
   );
   const history: PreviewHistory = new Map();
+  const timing = frameTiming(source);
   let output = input;
   for (let frameIndex = 0; frameIndex < (moves ? PREVIEW_FRAMES : 1); frameIndex += 1) {
     output = await renderPreview({
@@ -160,6 +162,7 @@ const drawPreview = async (source: CanvasImageSource, steps: Step[], size: numbe
         mix,
       })),
       history,
+      ...timing,
       frameIndex,
       isAnimating: moves,
       hasVideoInput: false,

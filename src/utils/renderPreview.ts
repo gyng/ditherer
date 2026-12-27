@@ -8,6 +8,7 @@ import {
   mixWithInput,
   trackAreas,
   type FilterArea,
+  type FrameTiming,
   type FilterBranch,
   type FilterMix,
 } from "@gyng/ditherer-filters";
@@ -37,7 +38,7 @@ type StepHistory = {
 /** What each step saw and drew last, by its place. */
 export type PreviewHistory = Map<number, StepHistory>;
 
-export type PreviewFrame = {
+export type PreviewFrame = FrameTiming & {
   transition?: boolean;
   input: HTMLCanvasElement;
   steps: PreviewRunStep[];
@@ -61,23 +62,39 @@ const updateEma = (previous: Float32Array | undefined, pixels: Uint8ClampedArray
 };
 
 const runHere = (
-  { input, steps, history, frameIndex, isAnimating, hasVideoInput }: PreviewFrame,
+  {
+    input,
+    steps,
+    history,
+    frameIndex,
+    mediaTime,
+    playbackTime,
+    isAnimating,
+    hasVideoInput,
+  }: PreviewFrame,
   timings?: Timing[],
 ) => {
   const areas = trackAreas(steps, input);
-  return steps.reduce((before, { name, filter, options, mix, place }, index) => {
+  function run(
+    index: number,
+    before: HTMLCanvasElement,
+  ): HTMLCanvasElement | Promise<HTMLCanvasElement> {
+    if (index === steps.length) return before;
+    const { name, filter, options, mix, place } = steps[index];
     const started = timings ? performance.now() : 0;
     const current = areas.enter(index, before) as HTMLCanvasElement;
     const finish = (canvas: HTMLCanvasElement) =>
-      (areas.leave(index, canvas)?.canvas ?? canvas) as HTMLCanvasElement;
+      run(index + 1, (areas.leave(index, canvas)?.canvas ?? canvas) as HTMLCanvasElement);
     const pixels = hasTemporalBehavior({ filter } as never) ? readPixels(current) : undefined;
     const previous = history.get(place ?? index);
-    const output = (filter.func as FilterFunction)(
+    const result = (filter.func as FilterFunction)(
       current,
       {
         ...shaderInputs(filter.name, options),
         _chainIndex: place ?? index,
         _frameIndex: frameIndex,
+        _mediaTime: mediaTime,
+        _playbackTime: playbackTime,
         _isAnimating: isAnimating,
         _hasVideoInput: hasVideoInput,
         _prevInput: previous?.input ?? null,
@@ -86,21 +103,26 @@ const runHere = (
       },
       undefined,
     );
-    if (timings) timings.push({ name, ms: performance.now() - started });
-    if (!(output instanceof HTMLCanvasElement)) {
-      if (timings) throw new Error("Live filter unavailable");
-      return finish(current);
-    }
-    const outputPixels = pixels && readPixels(output);
-    if (outputPixels) {
-      history.set(place ?? index, {
-        input: pixels,
-        output: outputPixels,
-        ema: updateEma(previous?.ema, pixels),
-      });
-    }
-    return finish(mixWithInput(current, output, mix ?? null) as HTMLCanvasElement);
-  }, input);
+    const complete = (output: HTMLCanvasElement | OffscreenCanvas) => {
+      if (timings) timings.push({ name, ms: performance.now() - started });
+      if (!(output instanceof HTMLCanvasElement)) {
+        if (timings) throw new Error("Live filter unavailable");
+        return finish(current);
+      }
+      const outputPixels = pixels && readPixels(output);
+      if (outputPixels) {
+        history.set(place ?? index, {
+          input: pixels,
+          output: outputPixels,
+          ema: updateEma(previous?.ema, pixels),
+        });
+      }
+      return finish(mixWithInput(current, output, mix ?? null) as HTMLCanvasElement);
+    };
+    // Glitch waits for a codec round trip. Keep synchronous previews synchronous.
+    return result instanceof Promise ? result.then(complete) : complete(result);
+  }
+  return run(0, input);
 };
 
 // Apart from the worker that draws the picture, which previews must not hold up.
@@ -127,7 +149,17 @@ const buffersOf = (
 };
 
 const runInWorker = async (
-  { input, steps, history, frameIndex, isAnimating, hasVideoInput, transition }: PreviewFrame,
+  {
+    input,
+    steps,
+    history,
+    frameIndex,
+    mediaTime,
+    playbackTime,
+    isAnimating,
+    hasVideoInput,
+    transition,
+  }: PreviewFrame,
   client = worker,
   timings?: Timing[],
   stats?: { textures: number },
@@ -163,6 +195,8 @@ const runInWorker = async (
         ...(branch && { branch }),
       })),
       frameIndex,
+      ...(mediaTime !== undefined && { mediaTime }),
+      ...(playbackTime !== undefined && { playbackTime }),
       isAnimating,
       stepOutputs: false,
       hasVideoInput,
@@ -270,7 +304,7 @@ export function liveRenderer(previewOnly = false) {
       checkGraphics(ticket);
       if (frame.steps.some((s) => s.filter.requiresGL) && !glAvailable())
         throw new Error("This look requires WebGL");
-      const canvas = runHere(frame, steps);
+      const canvas = await runHere(frame, steps);
       checkGraphics(ticket);
       return { canvas, steps };
     },

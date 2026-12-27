@@ -6,6 +6,8 @@ import {
   openApp,
   openReplace,
   pickFilter,
+  playback,
+  settledPixels,
   result,
   setSlider,
   stepSettings,
@@ -34,6 +36,36 @@ test("choices reveal the settings that depend on them", async ({ page }) => {
   await expect(settings.getByRole("combobox", { name: "Error strategy" })).toBeVisible();
   await choose(settings, "Scan order", "Horizontal");
   await expect(settings.getByRole("switch", { name: "Serpentine" })).toBeVisible();
+});
+
+test("Glitch repeats a video frame after seeking and offers a separate damage rate", async ({
+  page,
+}) => {
+  await openApp(page, "video:akiyo.mp4");
+  await playback(page).getByRole("button", { name: "Pause", exact: true }).click();
+  await openReplace(page, "Floyd-Steinberg");
+  await pickFilter(page, "Glitch");
+  const settings = stepSettings(page, "Glitch");
+  await choose(settings, "Format", "BMP");
+  const mode = settings.getByRole("combobox", { name: "New damage" });
+  const rate = settings.getByRole("slider", { name: "Rate", exact: true });
+  await expect(mode).toContainText("Every video frame");
+  await expect(rate).toHaveCount(0);
+
+  const position = playback(page).getByRole("slider", { name: "Position" });
+  await position.press("Home");
+  await expect(position).toHaveAttribute("aria-valuenow", "0");
+  const first = await settledPixels(page);
+  await position.press("End");
+  await expect.poll(() => canvasPixels(result(page))).not.toBe(first);
+  await position.press("Home");
+  await expect.poll(() => canvasPixels(result(page))).toBe(first);
+
+  await choose(settings, "New damage", "At a set rate");
+  await expect(rate).toHaveAttribute("aria-valuenow", "12");
+  await settings.getByRole("switch", { name: "Hold still" }).click();
+  await expect(mode).toHaveCount(0);
+  await expect(rate).toHaveCount(0);
 });
 
 test("a number can be typed, slid, limited to its range, explained and reset", async ({ page }) => {

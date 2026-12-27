@@ -7,6 +7,11 @@ package follows semantic versioning.
 
 ### Added
 
+- **Glitch** and **Glitch blocks** change damage with each source frame by default.
+  Choose a fixed rate from 1 to 60 fps or change on every redraw. Pass `mediaTime`
+  (source frame timestamp) and `playbackTime` (playhead position) in seconds when
+  processing a frame to reproduce the same damage after a seek or during export.
+
 - **Strength and masks**: a chain entry takes `mix`, which shows part of a filter, or only on dark,
   light or one-colored parts of the picture.
 - **Areas**: a chain entry takes `area`, the painted part of the picture it is for. The filters of an

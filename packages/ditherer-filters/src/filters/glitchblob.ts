@@ -1,5 +1,10 @@
-// lots of mutation
-
+import {
+  damageDefaults,
+  damageOptions,
+  damageRandom,
+  damageTick,
+  mulberry32,
+} from "../utils/glitchDamage";
 import { BOOL, ENUM, RANGE } from "../constants/controlTypes";
 import { cloneCanvas } from "../utils/index";
 import { unzlibSync, zlibSync } from "fflate";
@@ -11,16 +16,6 @@ export const IMAGE_WEBP = "IMAGE_WEBP";
 export const IMAGE_BMP = "IMAGE_BMP";
 
 type Random = () => number;
-
-const mulberry32 = (seed: number): Random => {
-  let state = seed | 0;
-  return () => {
-    state = (state + 0x6d2b79f5) | 0;
-    let value = Math.imul(state ^ (state >>> 15), 1 | state);
-    value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
-    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
-  };
-};
 
 const AREA = {
   ANYWHERE: "ANYWHERE",
@@ -142,6 +137,7 @@ export const optionTypes = {
     default: false,
     desc: "Keeps the same damage on every frame, instead of new damage each time",
   },
+  ...damageOptions,
   seed: {
     type: RANGE,
     range: [0, 9999],
@@ -169,6 +165,7 @@ const defaults = {
   errShift: optionTypes.errShift.default,
   errSwap: optionTypes.errSwap.default,
   hold: optionTypes.hold.default,
+  ...damageDefaults,
   seed: optionTypes.seed.default,
   errRepeat: optionTypes.errRepeat.default,
   errTranspose: optionTypes.errTranspose.default,
@@ -657,7 +654,9 @@ const glitchblob = async (
   const { errRepeat, errSubstitute, errTranspose, errDrop, errShift, errSwap, errors } = options;
   const area = options.area ?? defaults.area;
   const hitSize = options.hitSize ?? defaults.hitSize;
-  const random: Random = options.hold ? mulberry32(options.seed ?? defaults.seed) : Math.random;
+  const random: Random = options.hold
+    ? mulberry32(options.seed ?? defaults.seed)
+    : damageRandom(options);
   // Chains saved with a format that never worked get a real one.
   const format = options.format in formatMap ? options.format : IMAGE_BMP;
   const quality = options.jpegQuality ?? defaults.jpegQuality;
@@ -768,6 +767,7 @@ export default defineFilter({
   optionTypes,
   defaults,
   temporal: true,
+  cacheTick: damageTick,
   noGL: "JPEG bitstream corruption; needs Blob encode/decode roundtrip, not pixel math",
   noWASM: "Hot path is Canvas2D + Blob encode/decode, no shared kernel for WASM to accelerate",
 });

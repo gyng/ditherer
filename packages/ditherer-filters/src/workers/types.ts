@@ -1,3 +1,4 @@
+import type { FrameTiming } from "../filters/types";
 import type { FilterArea } from "../utils/area";
 import type { FilterBranch } from "../utils/branch";
 import type { FilterMix } from "../utils/mix";
@@ -18,7 +19,7 @@ export interface WorkerChainEntry {
   branch?: FilterBranch;
 }
 
-export interface WorkerFilterRequest {
+export interface WorkerFilterRequest extends FrameTiming {
   /** Report step boundaries and wait for graphics recovery on this frame. */
   progress?: boolean;
   /** One more attempt with the longer startup allowance per step. */

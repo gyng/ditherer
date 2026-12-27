@@ -1,3 +1,4 @@
+import { frameTiming } from "utils/videoTiming";
 import type { Deck, Effect } from "./fader";
 import { requireReview } from "utils/codeReview";
 import { stableStringify } from "components/ChainList/presets";
@@ -180,6 +181,7 @@ export class Program {
         input,
         steps,
         history,
+        ...frameTiming(source),
         frameIndex: samples.length,
         isAnimating: true,
         hasVideoInput: video || (!media && editor.source instanceof HTMLVideoElement),
@@ -387,6 +389,7 @@ export class Program {
         input,
         steps,
         history: new Map(),
+        ...frameTiming(source),
         frameIndex: 0,
         isAnimating: true,
         hasVideoInput: video,
@@ -588,6 +591,7 @@ export class Program {
             input,
             steps,
             history: scene.history,
+            ...frameTiming(source),
             frameIndex: scene.frame++,
             isAnimating: true,
             hasVideoInput: video || (!media && editor.source instanceof HTMLVideoElement),

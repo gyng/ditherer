@@ -1,3 +1,4 @@
+import { watchVideoFrames } from "utils/videoTiming";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SCALING_ALGORITHM, type FilterOptionValues } from "@gyng/ditherer-filters";
 import useMediaQuery from "@src/hooks/useMediaQuery";
@@ -70,8 +71,10 @@ const useRandomVideo = (on: boolean, interval: Interval, paused: boolean) => {
     element.loop = true;
     element.playsInline = true;
     element.onloadeddata = () => setVideo(element);
+    const stop = watchVideoFrames(element);
     element.src = src;
     return () => {
+      stop();
       element.onloadeddata = null;
       element.pause();
       element.removeAttribute("src");

@@ -11,6 +11,7 @@ vi.mock("@gyng/ditherer-filters/client", async () => {
 
 import { FilterProvider } from "context/FilterContext";
 import { FilterContext, type FilterContextValue } from "context/filterContextValue";
+import blocks from "filters/glitchBlocks";
 import type { FilterDefinition } from "filters/types";
 import { setGlobalAudioVizModulation } from "utils/audioVizBridge";
 import {
@@ -94,6 +95,50 @@ afterEach(async () => {
 });
 
 describe("FilterProvider cache dependency invalidation", () => {
+  it("reuses a still within one Glitch tick and refreshes the chain on the next", async () => {
+    let clock = 1000;
+    vi.spyOn(performance, "now").mockImplementation(() => clock);
+    const before = vi.fn(() => makeCanvas(8));
+    const damage = vi.fn(() => makeCanvas(8));
+    const stage = {
+      ...blocks,
+      options: { ...blocks.options, newDamage: "rate", rate: 2 },
+      func: damage,
+    };
+    await flush(() => {
+      latest.actions.selectFilter("Before", filter("Before", before));
+      latest.actions.chainAdd("Glitch blocks", stage);
+      latest.actions.chainAdd(
+        "After",
+        filter("After", () => makeCanvas(8)),
+      );
+    });
+    const input = makeCanvas(8);
+    await render(input);
+    clock = 1300;
+    await render(input);
+    expect(damage).toHaveBeenCalledTimes(1);
+    clock = 1500;
+    await render(input);
+    expect(damage).toHaveBeenCalledTimes(2);
+    expect(before).toHaveBeenCalledOnce();
+  });
+
+  it("passes both source and slot time through the export session", async () => {
+    const seen: unknown[] = [];
+    const capture = filter("Capture", (canvas, options) => {
+      seen.push([options?._mediaTime, options?._playbackTime]);
+      return canvas;
+    });
+    await flush(() => latest.actions.selectFilter("Capture", capture));
+    await latest.actions.renderFrameForExport(makeCanvas(8), {
+      sessionId: "clip",
+      time: 0.045,
+      mediaTime: 0.04,
+    });
+    expect(seen).toEqual([[0.04, 0.045]]);
+  });
+
   it("defers a displayed aliased cache canvas until output handoff", async () => {
     const width = 227;
     const height = 31;

@@ -1,3 +1,4 @@
+import { presentedTime, watchVideoFrames } from "utils/videoTiming";
 import { readSourceFrames, type SourceFrame } from "./sourceFrames";
 import { buildOfflineTimeline } from "./offlineRender";
 
@@ -27,7 +28,7 @@ export type SinkInfo = {
 
 export type RenderFrameForExport = (
   sourceCanvas: HTMLCanvasElement,
-  frame: { sessionId: string; time: number; video: null },
+  frame: { sessionId: string; time: number; mediaTime?: number; video: null },
 ) => Promise<HTMLCanvasElement | OffscreenCanvas | null>;
 
 export type VideoFrameSource = {
@@ -170,10 +171,11 @@ export const renderVideoFrames = async <Sink extends FrameSink>({
     return {
       draw: (frame: CanvasImageSource, rotation = 0) =>
         drawSourceFrame(inputContext, frame, rotation),
-      add: async (timeUs: number, durationUs: number) => {
+      add: async (timeUs: number, durationUs: number, sourceUs = timeUs) => {
         const rendered = await renderFrameForExport(input, {
           sessionId,
           time: timeUs / 1_000_000,
+          mediaTime: sourceUs / 1_000_000,
           video: null,
         });
         if (isAborted()) return;
@@ -242,7 +244,7 @@ export const renderVideoFrames = async <Sink extends FrameSink>({
           if (!last) return true;
           if (count === null) return false;
         }
-        await exact.add(timeUs, slotUs(slot + 1) - slotUs(slot));
+        await exact.add(timeUs, slotUs(slot + 1) - slotUs(slot), timestampUs);
         slot += 1;
       }
       return false;
@@ -268,7 +270,7 @@ export const renderVideoFrames = async <Sink extends FrameSink>({
           const part = whole ? sourceFrame : framePartInRange(sourceFrame, startUs, endUs);
           if (part) {
             exact.draw(frame, rotation);
-            await exact.add(part.timestampUs, part.durationUs);
+            await exact.add(part.timestampUs, part.durationUs, sourceFrame.timestampUs);
           }
           return whole || sourceFrame.timestampUs < endUs;
         } catch (error) {
@@ -295,6 +297,7 @@ export const renderVideoFrames = async <Sink extends FrameSink>({
 
   const seeked = startPass();
   const seekVideo = await createHiddenExportVideo(video);
+  const stop = watchVideoFrames(seekVideo);
   try {
     const seekFps = fps ?? sourceFps ?? FALLBACK_FPS;
     for (const slot of timeline(seekFps)) {
@@ -307,13 +310,19 @@ export const renderVideoFrames = async <Sink extends FrameSink>({
       );
       await waitForVideoSeekSettled(seekVideo, middleSec, 1000 / seekFps);
       seeked.draw(seekVideo);
-      await seeked.add(slotUs, slot.durationUs);
+      const timestamp = presentedTime(seekVideo);
+      await seeked.add(
+        slotUs,
+        slot.durationUs,
+        timestamp === undefined ? slotUs : timestamp * 1_000_000,
+      );
     }
     return seeked.finish(inexact);
   } catch (error) {
     seeked.dispose();
     throw error;
   } finally {
+    stop();
     seeked.end();
     seekVideo.pause();
     seekVideo.removeAttribute("src");

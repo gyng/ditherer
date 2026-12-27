@@ -39,6 +39,12 @@ beforeEach(() => {
   step.mockReset();
 });
 
+it("sends the source timestamp and playback position to the preview worker", async () => {
+  run.mockResolvedValueOnce(result);
+  await renderPreview({ ...preview(), mediaTime: 0.25, playbackTime: 0.26 });
+  expect(run.mock.calls[0][0]).toMatchObject({ mediaTime: 0.25, playbackTime: 0.26 });
+});
+
 it("rebuilds transferred input once after a crash and requests per-step progress", async () => {
   run.mockRejectedValueOnce(crash).mockResolvedValueOnce(result);
   await expect(renderPreview(preview())).resolves.toBeInstanceOf(HTMLCanvasElement);

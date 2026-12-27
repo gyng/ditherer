@@ -74,6 +74,28 @@ beforeEach(() => {
 });
 
 describe("renderVideoFrames", () => {
+  it("keeps the source timestamp for repeated slots and a trimmed first frame", async () => {
+    const frames: number[][] = [];
+    await render({
+      startSec: 0.025,
+      endSec: 0.2,
+      rate: { fps: 20 },
+      renderFrameForExport: async (
+        canvas: HTMLCanvasElement,
+        frame: { time: number; mediaTime: number },
+      ) => {
+        frames.push([frame.time, frame.mediaTime]);
+        return canvas;
+      },
+    });
+    expect(frames).toEqual([
+      [0.025, 0],
+      [0.075, 0],
+      [0.125, 0.1],
+      [0.175, 0.1],
+    ]);
+  });
+
   it("renders every frame of the file once, at the size on the stage", async () => {
     const { result, times, infos, clearExportSession } = await render();
     expect(times).toEqual([0, 100, 200, 300, 400, 500, 600, 700, 800, 900]);
@@ -118,6 +140,33 @@ describe("renderVideoFrames", () => {
     });
     expect(times).toHaveLength(3);
     expect(result).toMatchObject({ frameCount: 3, aborted: true });
+  });
+
+  it("uses timestamps from the fallback player when available and slots otherwise", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    let present: VideoFrameRequestCallback;
+    const player = document.createElement("video");
+    player.requestVideoFrameCallback = (callback) => {
+      present = callback;
+      return 1;
+    };
+    player.cancelVideoFrameCallback = vi.fn();
+    const times: number[] = [];
+    await render({
+      sourceUrl: null,
+      rate: { fps: 4 },
+      createHiddenExportVideo: async () => player,
+      waitForVideoSeekSettled: async () => {
+        player.dispatchEvent(new Event("seeking"));
+        if (times.length < 2) present?.(0, { mediaTime: 0.1 } as VideoFrameCallbackMetadata);
+      },
+      renderFrameForExport: async (canvas: HTMLCanvasElement, frame: { mediaTime: number }) => {
+        times.push(frame.mediaTime);
+        return canvas;
+      },
+    });
+    expect(times).toEqual([0.1, 0.1, 0.5, 0.75]);
+    expect(player.cancelVideoFrameCallback).toHaveBeenCalledOnce();
   });
 
   it("seeks through a file it cannot read, from the start, and says so", async () => {

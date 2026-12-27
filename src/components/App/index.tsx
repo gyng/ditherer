@@ -1,3 +1,4 @@
+import { stampFrame } from "utils/videoTiming";
 import { pictureFrame, cancelPictureFrame } from "utils/pictureFrames";
 import { LiveSession } from "@src/live/session";
 import {
@@ -398,6 +399,7 @@ const App = () => {
       (newTime || newInput || newScale || newLayers || newScaling || glint !== prev.glint)
     ) {
       drawToCanvas(inputCanvasRef.current, state.inputImage, state.scale, onPicture(layers));
+      stampFrame(inputCanvasRef.current, state.inputImage);
     }
 
     // With every filter off, the result is the input canvas itself, which was just drawn anew.

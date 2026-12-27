@@ -61,6 +61,22 @@ describe.each([1, 2] as const)("filters reducer — LOAD_STATE v%s cycle interva
 });
 
 describe("filters reducer — LOAD_STATE v2 (chain format)", () => {
+  it("opens pre-rate Glitch steps on the video frame setting and preserves held damage", () => {
+    const loaded = reducer(initialState, {
+      type: "LOAD_STATE",
+      data: {
+        v: 2,
+        g: false,
+        l: true,
+        w: true,
+        chain: [{ n: "Glitch", o: { hold: true, seed: 23 } }, { n: "Glitch Blocks" }],
+      },
+    });
+    const [glitch, blocks] = loaded.chain.map((e) => e.filter.options);
+    expect(glitch).toMatchObject({ newDamage: "frame", hold: true, seed: 23 });
+    expect(blocks).toMatchObject({ newDamage: "frame", rate: 12 });
+  });
+
   it("falls back to canonical names for malformed display labels", () => {
     const loaded = reducer(initialState, {
       type: "LOAD_STATE",

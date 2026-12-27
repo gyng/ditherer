@@ -1,3 +1,4 @@
+import { frameTiming } from "utils/videoTiming";
 import { useEffect, useRef, useState } from "react";
 import { hasTemporalBehavior } from "@gyng/ditherer-filters";
 import type { FilterOptionValues } from "@gyng/ditherer-filters";
@@ -100,6 +101,7 @@ export const usePreview = ({
             mix: mix ?? null,
           })),
           history,
+          ...frameTiming(input),
           frameIndex,
           isAnimating: animate,
           hasVideoInput: video !== null,

@@ -1171,7 +1171,9 @@ const filterReducer = (
         const oldVideo = state.video as HTMLVideoElement & {
           __objectUrl?: string;
           __manualPause?: boolean;
+          __stopFrames?: () => void;
         };
+        oldVideo.__stopFrames?.();
         oldVideo.__manualPause = true;
         oldVideo.onplaying = null;
         oldVideo.onpause = null;

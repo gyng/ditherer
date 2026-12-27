@@ -1,3 +1,4 @@
+import { watchVideoFrames } from "utils/videoTiming";
 import { TEST_IMAGE_ASSETS, TEST_VIDEO_ASSETS, basename } from "components/App/bundledMedia";
 import { readDrawing } from "utils/drawings";
 import { captureScreen, openCamera } from "utils/liveVideo";
@@ -134,6 +135,7 @@ async function decode(slot: Slot, item: Item) {
   const image = video ?? new Image();
   slot.picture = image;
   if (video) {
+    signal.addEventListener("abort", watchVideoFrames(video), { once: true });
     video.playsInline = true;
     video.preload = "auto";
     video.muted = true;

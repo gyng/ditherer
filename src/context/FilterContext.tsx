@@ -1,3 +1,4 @@
+import { frameTiming, stampFrame, watchVideoFrames } from "utils/videoTiming";
 import { shaderInputs } from "utils/shaderInputs";
 import { renderPreview } from "utils/renderPreview";
 import { pictureFrame, cancelPictureFrame } from "utils/pictureFrames";
@@ -17,6 +18,7 @@ import { areasOf, drawLayers, onPicture, onResult, sameLayers, type Layer } from
 import { serializeOptions } from "utils/serializeOptions";
 import {
   type FilterDefinition,
+  type FrameTiming,
   SCALING_ALGORITHM,
   clearMotionVectorsState,
   createReadbackCanvas,
@@ -82,6 +84,7 @@ import { isShareStateV2, type SerializedFilterState } from "./shareStateTypes";
 import { readLayerImages } from "utils/layerImages";
 
 const releaseVideo = (video: AnimatedVideoElement) => {
+  video.__stopFrames?.();
   video.__manualPause = true;
   video.onplaying = null;
   video.onpause = null;
@@ -202,6 +205,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
   const sourceCanvasIdsRef = useRef<WeakMap<object, number>>(new WeakMap());
   const nextSourceCanvasIdRef = useRef(1);
   const frameCountRef = useRef(0);
+  const cacheTicksRef = useRef<number[]>([]);
   const degaussFrameRef = useRef(-Infinity);
   const degaussAnimRef = useRef<number | null>(null);
   const animLoopRef = useRef<number | null>(null);
@@ -561,6 +565,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
             if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
               if (video.__mirrored) ctx.setTransform(-1, 0, 0, 1, canvas.width, 0);
               ctx.drawImage(video, 0, 0);
+              stampFrame(canvas, video);
               ctx.setTransform(1, 0, 0, 1, 0, 0);
               if (
                 autoScale !== null &&
@@ -615,6 +620,21 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
           }
         };
 
+        // A paused seek can dispatch seeked before the decoder reports its timestamp.
+        video.__stopFrames = watchVideoFrames(video, () => {
+          if (video.seeking || generation !== mediaLoadGenerationRef.current) return;
+          if (frameTiming(canvas).mediaTime === frameTiming(video).mediaTime) return;
+          stampFrame(canvas, video);
+          const current = stateRef.current;
+          if (current.video !== video || !current.inputCanvas || current.time !== video.currentTime)
+            return;
+          stampFrame(current.inputCanvas, canvas);
+          if (
+            current.realtimeFiltering &&
+            current.chain.some((e) => e.enabled && e.filter.cacheTick)
+          )
+            filterImageAsyncRef.current?.(current.inputCanvas);
+        });
         let hasLoggedFirstFrame = false;
         video.onerror = () => settleReject(new Error("Failed to decode video"));
         video.onloadedmetadata = () => {
@@ -794,6 +814,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     startIdx: number,
     isAnimating: boolean,
     curState: FilterReducerState,
+    timing: FrameTiming,
     temporalState = {
       prevOutputMap: prevOutputMapRef.current,
       prevInputMap: prevInputMapRef.current,
@@ -860,6 +881,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
           },
         },
         {
+          ...timing,
           frameIndex: temporalState.frameIndex,
           isAnimating,
           hasVideoInput: !!curState.video,
@@ -986,6 +1008,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     const curState = stateRef.current;
     const sourceFrameToken = curState.inputFrameToken ?? 0;
     const sourceTime = curState.time ?? 0;
+    const timing = frameTiming(input);
     const chain = curState.areaDraft ? [...curState.chain, curState.areaDraft] : curState.chain;
     const allLayers = curState.layersDraft ?? curState.layers;
     const frame = frameNow(curState);
@@ -1038,7 +1061,22 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
 
     let startIdx = 0;
     let pinnedPrefixCanvas: HTMLCanvasElement | null = null;
-    if (!isAnimating && enabledEntries.length > 1) {
+    if (isAnimating) cacheTicksRef.current.length = 0;
+    else if (enabledEntries.length > 1 || enabledEntries[0]?.filter.cacheTick) {
+      // A tick invalidates the damage and what follows, never an expensive prefix.
+      const ticks = cacheTicksRef.current;
+      for (const [index, entry] of chain.entries()) {
+        if (!entry.enabled || !entry.filter.cacheTick) continue;
+        const tick = entry.filter.cacheTick({
+          ...entry.filter.options,
+          _frameIndex: frameCountRef.current,
+          _mediaTime: timing.mediaTime,
+          _playbackTime: timing.playbackTime,
+        });
+        if (tick !== ticks[index] && cachedOutputsRef.current.has(entry.id))
+          evictCachedOutputsFromChainIndex(index, chain);
+        ticks[index] = tick;
+      }
       for (let i = enabledEntries.length - 1; i >= 0; i--) {
         const cached = cachedOutputsRef.current.get(enabledEntries[i].id);
         // In the middle of an area or a branch it would not be known what lies below.
@@ -1173,6 +1211,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
             width: canvas.width,
             height: canvas.height,
             chain: chainConfig,
+            ...timing,
             frameIndex: frameCountRef.current,
             isAnimating,
             hasVideoInput: !!curState.video,
@@ -1377,6 +1416,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
             startIdx,
             Boolean(isAnimating),
             curState,
+            timing,
             fallbackTemporalState,
             undefined,
             true,
@@ -1430,6 +1470,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
             startIdx,
             Boolean(isAnimating),
             curState,
+            timing,
             mainTemporalState,
             undefined,
             true,
@@ -1573,7 +1614,14 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
 
   const renderFrameForExport = async (
     inputCanvas: HTMLCanvasElement | null,
-    { sessionId, time = 0, video = null, withLayers = false, isOther = false }: ExportFrameOptions,
+    {
+      sessionId,
+      time = 0,
+      mediaTime,
+      video = null,
+      withLayers = false,
+      isOther = false,
+    }: ExportFrameOptions,
   ) => {
     if (!inputCanvas) return null;
     // Exports run on the page, so never replay a suspected hang here.
@@ -1647,6 +1695,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
         0,
         true,
         exportState,
+        { playbackTime: time, ...(mediaTime !== undefined && { mediaTime }) },
         session,
         () => {},
         false,
