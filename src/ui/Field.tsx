@@ -19,6 +19,7 @@ const HOVER_CLOSE_MS = 120;
 const useExplanation = (hoverable: boolean) => {
   const [open, setOpen] = useState<false | "hovered" | "clicked">(false);
   const timer = useRef(0);
+  const enteredAt = useRef<[number, number] | null>(null);
   useEffect(() => () => window.clearTimeout(timer.current), []);
   const later = (next: typeof open, ms: number) => {
     window.clearTimeout(timer.current);
@@ -41,10 +42,21 @@ const useExplanation = (hoverable: boolean) => {
     },
     label: {
       onPointerEnter: (event: PointerEvent) => {
-        if (hoverable && event.pointerType === "mouse") later("hovered", HOVER_OPEN_MS);
+        if (!hoverable || event.pointerType !== "mouse") return;
+        window.clearTimeout(timer.current);
+        // Layout can move the label under a stationary mouse, even sending a pointermove.
+        enteredAt.current = [event.screenX, event.screenY];
+      },
+      onPointerMove: (event: PointerEvent) => {
+        const start = enteredAt.current;
+        if (!start || event.pointerType !== "mouse") return;
+        if (event.screenX === start[0] && event.screenY === start[1]) return;
+        enteredAt.current = null;
+        if (!open && hoverable) later("hovered", HOVER_OPEN_MS);
       },
       onPointerLeave: close,
       onClick: (event: { preventDefault: () => void }) => {
+        enteredAt.current = null;
         window.clearTimeout(timer.current);
         if (open !== "hovered") return;
         // A click would close it, but the text was only just asked for.

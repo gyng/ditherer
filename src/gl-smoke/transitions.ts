@@ -120,7 +120,7 @@ export async function checkTransitions(record: ContractRecorder) {
       if (effect.type === "luma" && (pixels[2] < 250 || pixels[4 * (a.width - 1)] < 48))
         throw new Error("Luma did not reveal the bright half first");
       if (effect.type === "fade" && Math.abs(pixels[0] - 128) > 1)
-        throw new Error("Incorrect fade midpoint");
+        throw new Error(`Incorrect fade midpoint, red=${pixels[0]}, expected 128`);
       const snapshot = mid.toDataURL();
       await draw(0.85);
       if ((await draw(0.5)).toDataURL() !== snapshot)
@@ -154,10 +154,16 @@ export async function checkTransitions(record: ContractRecorder) {
           if (mid.width !== 64 || mid.height !== 32)
             throw new Error("Mix changed shape on reversal");
           const row = mid.getContext("2d")!.getImageData(0, 16, 64, 1).data;
+          // Canvas2D can round a half-strength channel down to 126 on the CPU.
+          const tolerance = path === "plain" ? 3 : 1;
           for (let x = 0; x < 64; x++) {
-            const blue = x >= 16 && x < 48 ? 128 : 0;
-            if (Math.abs(row[x * 4] - 128) > 1 || Math.abs(row[x * 4 + 2] - blue) > 1)
-              throw new Error("Incorrect square fit at x=" + x);
+            const red = row[x * 4];
+            const blue = row[x * 4 + 2];
+            const expectedBlue = x >= 16 && x < 48 ? 128 : 0;
+            if (Math.abs(red - 128) > tolerance || Math.abs(blue - expectedBlue) > tolerance)
+              throw new Error(
+                `Incorrect square fit at x=${x}, red=${red}, blue=${blue}, expected 128 and ${expectedBlue}`,
+              );
           }
         }
       } finally {

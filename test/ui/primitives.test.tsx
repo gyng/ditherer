@@ -184,6 +184,39 @@ describe("Dialog", () => {
 });
 
 describe("Field", () => {
+  it("waits for mouse movement when the label moves under a stationary pointer", () => {
+    vi.useFakeTimers();
+    try {
+      render(
+        <Field label="Amount" hint="How much.">
+          <input aria-label="Amount" />
+        </Field>,
+      );
+      const label = container.querySelector("button")!;
+      const pointer = (type: string, screenX: number) =>
+        act(() => {
+          label.dispatchEvent(
+            new PointerEvent(type, { bubbles: true, pointerType: "mouse", screenX, screenY: 80 }),
+          );
+        });
+      pointer("pointerover", 100);
+      pointer("pointermove", 100);
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      expect(byRole("dialog")).toBeUndefined();
+
+      pointer("pointermove", 101);
+      expect(byRole("dialog")).toBeUndefined();
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      expect(byRole("dialog").textContent).toContain("How much.");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("offers the hint and reset from its label", () => {
     const onReset = vi.fn();
     render(
