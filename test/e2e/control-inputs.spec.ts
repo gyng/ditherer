@@ -134,7 +134,12 @@ test("a palette can be chosen, edited, extracted, imported, saved, exported and 
 
 for (const { filter, setting, text } of [
   { filter: "ASCII", setting: "Background", text: "navy" },
-  { filter: "Program", setting: "Program", text: "r = 255 - r; g = 255 - g; b = 255 - b;" },
+  {
+    filter: "Custom shader",
+    setting: "Custom shader code",
+    text: "vec3 shade(vec2 p) { return 1.0 - src(p); }",
+  },
+  { filter: "Program", setting: "Program code", text: "r = 255 - r; g = 255 - g; b = 255 - b;" },
 ]) {
   test(`${filter} text can be edited and reset`, async ({ page }) => {
     const settings = await openSettings(page, filter);
@@ -142,9 +147,16 @@ for (const { filter, setting, text } of [
     const initial = await field.inputValue();
     await field.fill(text);
     await expect(field).toHaveValue(text);
+    if (filter !== "ASCII")
+      await expect(settings.getByRole("button", { name: "Allow and run" })).toBeVisible();
     await settings.getByRole("button", { name: setting, exact: true }).click();
     await page.getByRole("button", { name: `Reset ${setting}` }).click();
     await expect(field).toHaveValue(initial);
+    if (filter !== "ASCII") {
+      await expect(settings.getByRole("button", { name: "Run code", exact: true })).toBeVisible();
+      await field.fill(text);
+      await expect(settings.getByRole("button", { name: "Allow and run" })).toBeVisible();
+    }
   });
 }
 

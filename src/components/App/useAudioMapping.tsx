@@ -1,3 +1,4 @@
+import { readLiveTab, rememberLiveTab, type LiveTab } from "../Shell/liveTabs";
 import { mixTargets } from "./mixTargets";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {
@@ -17,7 +18,8 @@ import type {
   GlobalAudioVizModulation,
 } from "utils/audioVizBridge";
 import {
-  getAudioVizSnapshot as getChannelAudioVizSnapshot,
+  getAudioVizSnapshot,
+  getSignalSnapshot,
   getGlobalAudioVizModulation,
   hasTarget,
   setGlobalAudioVizModulation,
@@ -70,6 +72,13 @@ export const useAudioMapping = ({
 }: AudioMappingInputs) => {
   const [editingAudioEntryId, setEditingAudioEntryId] = useState<string | null>(null);
 
+  const [tab, setTab] = useState<LiveTab>("Play");
+  const selectTab = useCallback((next: LiveTab) => {
+    setTab(next);
+    rememberLiveTab(next);
+  }, []);
+  const [focusMappings, setFocusMappings] = useState(false);
+  const edited = useRef(false);
   const [showChainAudioGlobalEditor, setShowChainAudioGlobalEditor] = useState(false);
 
   const [audioModConnectionsDraft, setAudioModConnectionsDraft] = useState<AudioVizConnection[]>(
@@ -101,7 +110,7 @@ export const useAudioMapping = ({
   const audioStartedRef = useRef(new Set<string>());
   /** Listens when a mixer first opens. After that the Listen switch decides. */
   const requestAudioVizPermissions = useCallback((channel: "chain" | "screensaver") => {
-    const snapshot = getChannelAudioVizSnapshot(channel);
+    const snapshot = getAudioVizSnapshot(channel);
     if (audioStartedRef.current.has(channel)) return;
     audioStartedRef.current.add(channel);
     // Someone who only uses a MIDI controller has no need of the microphone.
@@ -131,7 +140,7 @@ export const useAudioMapping = ({
     }
 
     const syncBpmSwap = () => {
-      const snapshot = getChannelAudioVizSnapshot("chain");
+      const snapshot = getSignalSnapshot("chain");
       if (
         !snapshot.enabled ||
         snapshot.status !== "live" ||
@@ -155,6 +164,8 @@ export const useAudioMapping = ({
     (entryId: string) => {
       const entry = state.chain.find((item) => item.id === entryId);
       if (!entry) return;
+      setTab("Sound");
+      setFocusMappings(true);
       setShowChainAudioGlobalEditor(false);
       setEditingAudioEntryId(entryId);
       setAudioModConnectionsDraft(buildAudioConnectionDraft(entry.audioMod));
@@ -165,7 +176,8 @@ export const useAudioMapping = ({
   );
 
   useEffect(() => {
-    if (!editingAudioEntryId) return;
+    if (!editingAudioEntryId || !edited.current) return;
+    edited.current = false;
     // Through the ref: actions changes with the state this sets, which would never settle.
     actionsRef.current.setChainAudioModulation(
       editingAudioEntryId,
@@ -173,14 +185,19 @@ export const useAudioMapping = ({
     );
   }, [audioModConnectionsDraft, audioModNormalizedMetricsDraft, editingAudioEntryId]);
 
-  const openChainAudioGlobalEditor = useCallback(() => {
-    const modulation = getGlobalAudioVizModulation("chain");
-    setEditingAudioEntryId(null);
-    setShowChainAudioGlobalEditor(true);
-    setChainAudioGlobalConnectionsDraft(buildAudioConnectionDraft(modulation));
-    setChainAudioGlobalNormalizedMetricsDraft(buildNormalizedMetricsDraft(modulation));
-    requestAudioVizPermissions("chain");
-  }, [requestAudioVizPermissions]);
+  const openChainAudioGlobalEditor = useCallback(
+    (listen = true) => {
+      const modulation = getGlobalAudioVizModulation("chain");
+      setEditingAudioEntryId(null);
+      setTab(listen ? "Sound" : readLiveTab());
+      setFocusMappings(listen);
+      setShowChainAudioGlobalEditor(true);
+      setChainAudioGlobalConnectionsDraft(buildAudioConnectionDraft(modulation));
+      setChainAudioGlobalNormalizedMetricsDraft(buildNormalizedMetricsDraft(modulation));
+      if (listen) requestAudioVizPermissions("chain");
+    },
+    [requestAudioVizPermissions],
+  );
 
   const writingChainMixRef = useRef(false);
   const writeChainMix = useCallback((mix: GlobalAudioVizModulation | null) => {
@@ -207,7 +224,8 @@ export const useAudioMapping = ({
   );
 
   useEffect(() => {
-    if (!showChainAudioGlobalEditor) return;
+    if (!showChainAudioGlobalEditor || !edited.current) return;
+    edited.current = false;
     writeChainMix(
       buildGlobalModulation(
         chainAudioGlobalConnectionsDraft,
@@ -224,6 +242,14 @@ export const useAudioMapping = ({
   const editingAudioEntry = editingAudioEntryId
     ? (state.chain.find((entry) => entry.id === editingAudioEntryId) ?? null)
     : null;
+
+  // Agent edits and undo can arrive while a filter is open. Show the reducer's
+  // copy without writing the draft back on mount or on external changes.
+  useEffect(() => {
+    if (!editingAudioEntry) return;
+    setAudioModConnectionsDraft(buildAudioConnectionDraft(editingAudioEntry.audioMod));
+    setAudioModNormalizedMetricsDraft(buildNormalizedMetricsDraft(editingAudioEntry.audioMod));
+  }, [editingAudioEntry?.audioMod]);
 
   const editingAudioRangeOptions = useMemo(
     () =>
@@ -343,14 +369,16 @@ export const useAudioMapping = ({
       normalizedMetrics={
         editingAudioEntry ? audioModNormalizedMetricsDraft : chainAudioGlobalNormalizedMetricsDraft
       }
-      onNormalizedMetricsChange={
-        editingAudioEntry
-          ? setAudioModNormalizedMetricsDraft
-          : setChainAudioGlobalNormalizedMetricsDraft
-      }
-      onConnectionsChange={
-        editingAudioEntry ? setAudioModConnectionsDraft : setChainAudioGlobalConnectionsDraft
-      }
+      onNormalizedMetricsChange={(metrics) => {
+        edited.current = true;
+        if (editingAudioEntry) setAudioModNormalizedMetricsDraft(metrics);
+        else setChainAudioGlobalNormalizedMetricsDraft(metrics);
+      }}
+      onConnectionsChange={(connections) => {
+        edited.current = true;
+        if (editingAudioEntry) setAudioModConnectionsDraft(connections);
+        else setChainAudioGlobalConnectionsDraft(connections);
+      }}
       {...(editingAudioEntry
         ? {}
         : {
@@ -379,8 +407,11 @@ export const useAudioMapping = ({
       : showChainAudioGlobalEditor
         ? "chain"
         : null,
+    focusMappings,
+    tab,
+    selectTab,
     openFilter: (entryId) => openAudioModEditor(entryId),
-    openChain: () => openChainAudioGlobalEditor(),
+    openChain: openChainAudioGlobalEditor,
     chainMapped: Boolean(
       getGlobalAudioVizModulation("chain")?.connections.some((connection) =>
         hasTarget(state.chain, connection.target),

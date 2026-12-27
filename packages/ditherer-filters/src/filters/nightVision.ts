@@ -1,3 +1,4 @@
+import { resetWithGL } from "../gl/lifetime";
 import { ACTION, RANGE, PALETTE } from "../constants/controlTypes";
 import { nearest } from "../palettes/index";
 import { defineFilter } from "./types";
@@ -597,4 +598,8 @@ export default defineFilter({
   description:
     "Visible-luminance image-intensifier proxy with MCP-like gain, signal-dependent noise, green phosphor bloom, and tube vignette",
   temporal: true,
+});
+
+resetWithGL(() => {
+  _cache = null;
 });

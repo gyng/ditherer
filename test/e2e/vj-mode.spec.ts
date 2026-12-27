@@ -85,7 +85,7 @@ test("slideshow timing can follow the beat, and wrong values are explained", asy
     await field(name).fill(value);
     await expect(field(name)).toHaveAttribute("aria-invalid", "true");
     // The mistake is on the other tab, so Start has to bring it back.
-    await dialog.getByRole("tab", { name: "Sound" }).click();
+    await dialog.getByRole("tab", { name: "Live" }).click();
     await start.click();
     await expect(dialog.getByRole("alert")).toContainText(name);
     await expect(field(name)).toBeVisible();
@@ -145,7 +145,7 @@ test("leaving a slideshow set to the beat ends its swaps and its sound", async (
   await openApp(page);
   await page.getByRole("button", { name: "Slideshow", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Slideshow" });
-  await dialog.getByRole("tab", { name: "Sound" }).click();
+  await dialog.getByRole("tab", { name: "Live" }).click();
   await choose(dialog, "Source", "Steady beat");
   await dialog.getByRole("tab", { name: "Settings" }).click();
   await choose(dialog, "New look every, unit", "beats");
@@ -164,7 +164,7 @@ test("leaving a slideshow set to the beat ends its swaps and its sound", async (
     expect(await stepNames(page)).toEqual(names);
     await page.getByRole("button", { name: "Slideshow", exact: true }).click();
     // It listens again, as it did before.
-    await dialog.getByRole("tab", { name: "Sound" }).click();
+    await dialog.getByRole("tab", { name: "Live" }).click();
     await expect(dialog.getByRole("status")).toHaveText("Listening to Steady beat");
   }
 });

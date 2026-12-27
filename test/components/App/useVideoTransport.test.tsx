@@ -1,6 +1,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { setKey } from "utils/keyframes";
 import { useVideoTransport } from "components/App/useVideoTransport";
 
 let transport: ReturnType<typeof useVideoTransport>;
@@ -29,6 +30,12 @@ describe("useVideoTransport", () => {
   afterEach(() => {
     act(() => root.unmount());
     vi.useRealTimers();
+  });
+
+  it("keeps the first key when an edit follows a keyboard seek before another frame", () => {
+    const first = setKey([], video.currentTime, 0);
+    act(() => transport.seekVideo(video.duration));
+    expect(setKey(first, video.currentTime, 1)).toHaveLength(2);
   });
 
   it("keeps the chosen position until a small seek has happened", () => {

@@ -1,3 +1,4 @@
+import { resetWithGL } from "../gl/lifetime";
 import { ACTION, RANGE, PALETTE } from "../constants/controlTypes";
 import { nearest } from "../palettes/index";
 import {
@@ -252,4 +253,8 @@ export default defineFilter({
   optionTypes,
   defaults,
   temporal: true,
+});
+
+resetWithGL(() => {
+  _cache = null;
 });

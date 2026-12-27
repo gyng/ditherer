@@ -1,3 +1,4 @@
+import { pictureFrame, cancelPictureFrame } from "utils/pictureFrames";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChainEntry } from "reducers/filters";
 import { snapToRange } from "utils/autoViz";
@@ -147,11 +148,11 @@ export const useMidiLinks = (
         setLinks(next);
       }
       moved.set(control, amount);
-      frame ||= requestAnimationFrame(apply);
+      frame ||= pictureFrame(apply);
     });
     return () => {
       unsubscribe();
-      cancelAnimationFrame(frame);
+      cancelPictureFrame(frame);
     };
   }, []);
 

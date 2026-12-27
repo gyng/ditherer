@@ -574,3 +574,51 @@ describe("fullscreen quad composite ownership", () => {
     expect(gl.deleteVertexArray).not.toHaveBeenCalled();
   });
 });
+
+it("restores cached programs, uniforms and targets and rejects interrupted frames", async () => {
+  const { getGLCtx } = await import("gl/index");
+  const { graphicsFrame, checkGraphics, onGraphicsRestored } = await import("gl/lifetime");
+  const gl = Object.assign(makeTextureGl(), makeProgramGl(), {
+    pixelStorei: vi.fn(),
+    isContextLost: vi.fn(() => false),
+  });
+  const canvas = Object.assign(new EventTarget(), { getContext: () => gl });
+  vi.stubGlobal(
+    "OffscreenCanvas",
+    class {
+      constructor() {
+        return canvas;
+      }
+    },
+  );
+  try {
+    expect(getGLCtx()?.gl).toBe(gl);
+    const redraw = vi.fn();
+    const off = onGraphicsRestored(redraw);
+    const program = linkProgram(gl, "frag", ["u"]);
+    const before = program.prog,
+      uniform = program.uniforms.u;
+    const old = ensureTexture(gl, "restore", 8, 8);
+    const ticket = graphicsFrame();
+    gl.isContextLost.mockReturnValue(true);
+    expect(() => checkGraphics(ticket)).toThrow();
+    const lost = new Event("webglcontextlost", { cancelable: true });
+    canvas.dispatchEvent(lost);
+    expect(lost.defaultPrevented).toBe(true);
+    expect(getGLCtx()).toBeNull();
+    gl.isContextLost.mockReturnValue(false);
+    canvas.dispatchEvent(new Event("webglcontextrestored"));
+    expect(() => checkGraphics(ticket)).toThrow();
+    checkGraphics(graphicsFrame());
+    expect(program.prog).not.toBe(before);
+    expect(program.uniforms.u).not.toBe(uniform);
+    expect(ensureTexture(gl, "restore", 8, 8)).not.toBe(old);
+    expect(redraw).toHaveBeenCalledOnce();
+    off();
+    canvas.dispatchEvent(new Event("webglcontextlost", { cancelable: true }));
+    canvas.dispatchEvent(new Event("webglcontextrestored"));
+    expect(redraw).toHaveBeenCalledOnce();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

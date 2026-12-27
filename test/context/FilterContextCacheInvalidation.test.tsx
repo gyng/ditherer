@@ -561,3 +561,20 @@ it("releases a camera replaced between metadata and the first frame", async () =
   expect(video.srcObject).toBeNull();
   expect(video.onloadeddata).toBeNull();
 });
+
+it("keeps a slideshow restore pending through metadata and reports a failed first frame", async () => {
+  const video = document.createElement("video");
+  video.play = vi.fn().mockResolvedValue(undefined);
+  video.pause = vi.fn();
+  video.load = vi.fn();
+  const create = document.createElement.bind(document);
+  vi.spyOn(document, "createElement").mockImplementation(((name: string) =>
+    name === "video" ? video : create(name)) as typeof document.createElement);
+  const loading = latest.actions.loadVideoFromUrlAsync("test://restore", 0, 1, {
+    waitForFrame: true,
+  });
+  video.onloadedmetadata?.(new Event("loadedmetadata"));
+  video.onerror?.(new Event("error"));
+  await expect(loading).rejects.toThrow("Failed to decode video");
+  expect(video.getAttribute("src")).toBeNull();
+});

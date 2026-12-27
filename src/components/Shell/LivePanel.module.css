@@ -1,0 +1,303 @@
+.panel,
+.section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.section + .section {
+  margin-top: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--ui-line);
+}
+
+.reading,
+.buttons {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.buttons {
+  justify-content: flex-start;
+}
+
+.panel p {
+  margin: 0;
+  color: var(--ui-mute);
+}
+
+.monitor {
+  width: 100%;
+  height: 112px;
+  object-fit: contain;
+  background: var(--ui-fill);
+}
+
+.safety[aria-pressed="true"] {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
+.queue {
+  max-height: 180px;
+  overflow: auto;
+}
+
+@media (pointer: coarse) {
+  .panel button:not([role="switch"]),
+  .panel input {
+    min-height: 44px;
+  }
+}
+
+.pads {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+.pads button {
+  display: grid;
+  align-content: center;
+  gap: 4px;
+  min-height: 60px;
+  padding: 4px;
+  min-width: 0;
+}
+.pads span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.panel {
+  overflow-wrap: anywhere;
+}
+
+.decks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.fader [data-part="slider"] {
+  min-height: 52px;
+}
+.fader [data-part="slider-thumb"] {
+  min-height: 32px;
+  min-width: 22px;
+}
+.fader [data-part="slider-track"] {
+  min-height: 6px;
+}
+.previewDeck {
+  position: relative;
+}
+.air {
+  position: absolute;
+  left: 4px;
+  top: 4px;
+  background: var(--ui-raised);
+  color: var(--ui-fg);
+  border: 2px solid currentColor;
+  padding: 1px 4px;
+  display: inline-block;
+}
+.board {
+  position: relative;
+  margin: 24px;
+}
+.board canvas {
+  display: block;
+  width: 100%;
+}
+.board .pin {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  touch-action: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+}
+.board .pin:focus {
+  z-index: 1;
+}
+
+/* Keep the operator controls in view. Only the selected pane scrolls. */
+[data-part="dialog-body"]:has(> .workspace) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  flex: 1;
+  padding-block: 4px;
+}
+
+.workspace,
+.workspace > [data-part="tabs-root"] {
+  min-height: 0;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+.workspace {
+  gap: 6px;
+}
+
+.workspace .section + .section {
+  margin-top: 0;
+  padding-top: 8px;
+}
+
+.workspace .pads button {
+  min-height: 60px;
+}
+
+.workspace .pads span {
+  max-width: 100%;
+}
+
+.workspace > [data-part="tabs-root"] > [role="tabpanel"] {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 6px 3px 12px;
+  scroll-padding-block: 8px;
+}
+
+.workspace > [data-part="tabs-root"] > [role="tablist"],
+.performance {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.workspace > [data-part="tabs-root"] > [role="tablist"] {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 2px;
+  border-block: 1px solid var(--ui-line);
+}
+
+.workspace > [data-part="tabs-root"] > [role="tablist"] > [data-part="tab"] {
+  min-height: 44px;
+  min-width: 0;
+  padding-inline: 2px;
+  text-align: center;
+  background: var(--ui-bg);
+  color: var(--ui-fg);
+  text-shadow: none;
+}
+
+.panel.workspace
+  > [data-part="tabs-root"]
+  > [role="tablist"]
+  > [data-part="tab"][aria-selected="true"] {
+  background: var(--ui-fg);
+  color: var(--ui-bg);
+  font-weight: bold;
+  text-decoration: none;
+}
+
+.overview {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+}
+
+.overview .monitor {
+  width: 29%;
+  height: 84px;
+}
+
+.details {
+  min-width: 0;
+  flex: 1;
+}
+
+.details .reading {
+  gap: 0 6px;
+}
+
+.details > strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.warnings {
+  border-left: 3px solid currentColor;
+  padding-left: 6px;
+  max-height: 4lh;
+  overflow: auto;
+  flex: none;
+}
+
+.padHead {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.workspace .padHead > button {
+  max-width: 128px;
+  white-space: normal;
+}
+
+.workspace .details button,
+.workspace .performance button,
+.workspace .padHead button {
+  min-height: 44px;
+}
+
+.workspace .performance button {
+  padding-inline: 3px;
+  white-space: normal;
+  text-align: center;
+  border: 1px solid var(--ui-line);
+}
+
+.workspace .previewDeck .monitor {
+  height: 76px;
+}
+
+.previewDeck {
+  min-width: 0;
+}
+.previewDeck strong,
+.previewDeck p {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 960px) {
+  [data-part="dialog"]:has(.workspace) {
+    height: 92dvh;
+    --ui-row: 44px;
+  }
+  .workspace [data-part="slider"] {
+    min-height: 44px;
+  }
+  .workspace .previewDeck .monitor {
+    height: 56px;
+  }
+  .workspace .section {
+    gap: 5px;
+  }
+}
+
+/* Leave controls reachable with a short landscape viewport or a large text size. */
+@media (max-height: 620px) {
+  [data-part="dialog-body"]:has(> .workspace) {
+    display: block;
+    overflow: auto;
+  }
+  .workspace > [data-part="tabs-root"] > [role="tabpanel"] {
+    overflow: visible;
+  }
+}

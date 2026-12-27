@@ -1,3 +1,4 @@
+import { resetWithGL } from "../gl/lifetime";
 import {
   drawPass,
   ensureTexture,
@@ -211,3 +212,7 @@ export const renderClaheGL = (
   gl.deleteTexture(cdfTex.tex);
   return out;
 };
+
+resetWithGL(() => {
+  _cache = null;
+});

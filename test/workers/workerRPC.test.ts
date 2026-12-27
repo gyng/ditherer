@@ -2,10 +2,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkerFilterRequest, WorkerFilterResult, WorkerResponseMessage } from "workers/types";
 
+type Reply = WorkerResponseMessage | { ready: true };
+
 class FakeWorker {
   static instances: FakeWorker[] = [];
 
-  onmessage: ((event: MessageEvent<WorkerResponseMessage>) => void) | null = null;
+  onmessage: ((event: MessageEvent<Reply>) => void) | null = null;
   onerror: ((event: ErrorEvent) => void) | null = null;
   postMessage = vi.fn();
   terminate = vi.fn();
@@ -14,8 +16,8 @@ class FakeWorker {
     FakeWorker.instances.push(this);
   }
 
-  respond(data: WorkerResponseMessage) {
-    this.onmessage?.({ data } as MessageEvent<WorkerResponseMessage>);
+  respond(data: Reply) {
+    this.onmessage?.({ data } as MessageEvent<Reply>);
   }
 
   crash(message = "boom") {
@@ -198,3 +200,188 @@ it("ignores queued errors from a worker that was already replaced", async () => 
   FakeWorker.instances[1].respond({ id: 1, result });
   await expect(next).resolves.toBe(result);
 });
+
+it("bounds the cold step and ignores late errors from its worker", async () => {
+  vi.useFakeTimers();
+  const { createFilterWorker } = await loadRPC();
+  const client = createFilterWorker(500);
+  const first = client.run({
+    ...request,
+    monitor: true,
+    chain: ["Ordered", "Scanline", "Bloom"].map((name, i) => ({
+      id: String(i),
+      filterName: name,
+      displayName: name,
+      options: undefined,
+    })),
+  });
+  const stale = FakeWorker.instances[0].onerror!;
+  FakeWorker.instances[0].respond({ id: 0, step: 2 } as never);
+  const failed = expect(first).rejects.toMatchObject({ name: "WorkerFailure", step: 2 });
+  await vi.advanceTimersByTimeAsync(10000);
+  await failed;
+  const next = client.run(request);
+  stale({} as ErrorEvent);
+  FakeWorker.instances[1].respond({ id: 1, result });
+  await expect(next).resolves.toBe(result);
+  client.dispose();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it("allows a driver reset but replaces a worker that stays without graphics", async () => {
+  vi.useFakeTimers();
+  const { createFilterWorker } = await loadRPC();
+  const client = createFilterWorker();
+  for (const id of [0, 1]) {
+    const frame = client.run(request);
+    FakeWorker.instances[0].respond({ id, error: "Graphics context interrupted" });
+    await expect(frame).rejects.toThrow("Graphics context interrupted");
+    if (!id) {
+      expect(FakeWorker.instances[0].terminate).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(3100);
+    }
+  }
+  expect(FakeWorker.instances[0].terminate).toHaveBeenCalledOnce();
+  const next = client.run(request);
+  FakeWorker.instances[1].respond({ id: 2, result });
+  await expect(next).resolves.toBe(result);
+  client.dispose();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it("allows a progressing editor chain to exceed the whole warm worker deadline", async () => {
+  vi.useFakeTimers();
+  const { workerRPC } = await loadRPC();
+  const warm = workerRPC(request);
+  const worker = FakeWorker.instances[0];
+  worker.respond({ id: 0, result });
+  await warm;
+  const frame = workerRPC({ ...request, progress: true });
+  for (const step of [0, 1, 2]) {
+    worker.respond({ id: 1, step });
+    await vi.advanceTimersByTimeAsync(4500);
+  }
+  worker.respond({ id: 1, result });
+  await expect(frame).resolves.toBe(result);
+  expect(worker.terminate).not.toHaveBeenCalled();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it("distinguishes failure to load from a crash in a running filter", async () => {
+  vi.useFakeTimers();
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const { workerRPC } = await loadRPC();
+  const cold = workerRPC({ ...request, progress: true });
+  const failed = expect(cold).rejects.toMatchObject({ name: "WorkerFailure", startup: true });
+  await vi.advanceTimersByTimeAsync(30000);
+  await failed;
+  const next = workerRPC({ ...request, progress: true });
+  const worker = FakeWorker.instances[1];
+  worker.respond({ id: 1, step: 0 });
+  worker.crash();
+  await expect(next).rejects.toMatchObject({ name: "WorkerFailure", startup: false, step: 0 });
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it("waits through a multi-second graphics reset then resumes the step watchdog", async () => {
+  vi.useFakeTimers();
+  const { workerRPC } = await loadRPC();
+  const frame = workerRPC({ ...request, progress: true });
+  const worker = FakeWorker.instances[0];
+  worker.respond({ id: 0, step: 0 });
+  worker.respond({ id: 0, waiting: true });
+  await vi.advanceTimersByTimeAsync(9000);
+  expect(worker.terminate).not.toHaveBeenCalled();
+  worker.respond({ id: 0, step: 0 });
+  const failed = expect(frame).rejects.toMatchObject({ name: "WorkerFailure", step: 0 });
+  await vi.advanceTimersByTimeAsync(5000);
+  await failed;
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it("ends startup grace on the warm acknowledgement even if the first live request is lost", async () => {
+  vi.useFakeTimers();
+  const { createFilterWorker } = await loadRPC();
+  const client = createFilterWorker(1000);
+  client.warm({ confirm: true });
+  const worker = FakeWorker.instances[0];
+  const pending = client.run({ ...request, monitor: true, firstFrame: true });
+  const failed = expect(pending).rejects.toMatchObject({ startup: false, name: "WorkerFailure" });
+  await vi.advanceTimersByTimeAsync(6000);
+  expect(worker.terminate).not.toHaveBeenCalled();
+  worker.respond({ ready: true });
+  await vi.advanceTimersByTimeAsync(4999);
+  expect(worker.terminate).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(worker.terminate).toHaveBeenCalledOnce();
+  await failed;
+});
+
+it("derives worker grants only from the approved filter and exact source", async () => {
+  const { workerRPC } = await loadRPC();
+  const { allowCode } = await import("../../packages/ditherer-filters/src/utils/codePolicy");
+  const grant = { kind: "Program", text: "r = 37;" } as const;
+  const send = async (program: string) => {
+    const payload = {
+      ...request,
+      grants: [grant],
+      chain: [
+        {
+          id: "p",
+          displayName: "Program",
+          filterName: "Program",
+          options: { program, approved: true },
+        },
+      ],
+    };
+    const resultPromise = workerRPC(payload);
+    const worker = FakeWorker.instances[0];
+    const [{ id, grants }] = worker.postMessage.mock.lastCall!;
+    worker.respond({ id, result });
+    await resultPromise;
+    return grants;
+  };
+  expect(await send(grant.text)).toEqual([]);
+  allowCode(grant);
+  expect(await send(grant.text)).toEqual([grant]);
+  expect(await send(grant.text + " g = 83;")).toEqual([]);
+});
+
+it.each(["editor", "show"])(
+  "times the first render separately on a fresh worker or changed %s chain",
+  async (mode) => {
+    vi.useFakeTimers();
+    const { createFilterWorker } = await loadRPC();
+    const limit = mode === "editor" ? 5000 : 1000;
+    const client = createFilterWorker(limit);
+    const run = (name: string, amount: number) =>
+      client.run({
+        ...request,
+        monitor: mode === "show",
+        progress: mode === "editor",
+        chain: [{ id: "0", filterName: name, displayName: name, options: { amount } }],
+      });
+    const cold = async (id: number, name: string) => {
+      const frame = run(name, 1);
+      const worker = FakeWorker.instances.at(-1)!;
+      worker.respond({ id, step: 0 });
+      await vi.advanceTimersByTimeAsync(limit + 500);
+      expect(worker.terminate).not.toHaveBeenCalled();
+      worker.respond({ id, result });
+      await frame;
+    };
+    await cold(0, "Invert");
+    await cold(1, "Bloom");
+    const hung = expect(run("Bloom", 0.3)).rejects.toMatchObject({
+      name: "WorkerFailure",
+      step: 0,
+    });
+    FakeWorker.instances[0].respond({ id: 2, step: 0 });
+    await vi.advanceTimersByTimeAsync(limit);
+    expect(FakeWorker.instances[0].terminate).toHaveBeenCalledOnce();
+    await hung;
+    await cold(3, "Bloom");
+    client.dispose();
+    expect(vi.getTimerCount()).toBe(0);
+  },
+);

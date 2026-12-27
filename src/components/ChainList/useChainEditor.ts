@@ -24,22 +24,16 @@ import {
   subscribeRandomCycleSeconds,
   subscribeScreensaverCycleSeconds,
 } from "utils/randomCycleBridge";
-import { getAudioVizSnapshot, subscribeAudioViz } from "utils/audioVizBridge";
+import { getSignalSnapshot, subscribeAudioViz } from "utils/audioVizBridge";
 import { isFlatImage } from "utils/flatImage";
 
 const BLANK_CHECK_MS = 300;
 const MAX_BLANK_RETRIES = 3;
-const USER_CHAIN_PREFIX = "_chain_";
+import { loadUserChains, USER_CHAIN_PREFIX, type SavedChain } from "./saved";
 const SAVED_CHAINS_EVENT = "ditherer-saved-chains-change";
 const DEFAULT_CYCLE_SECONDS = 2;
 
-export interface SavedChain {
-  name: string;
-  desc: string;
-  filters: string[];
-  stateJson: string; // full serialized state with options
-}
-
+export type { SavedChain } from "./saved";
 export type { FilterChoice };
 
 export interface ChainEditor {
@@ -119,21 +113,6 @@ export interface ChainEditor {
   /** Alt+arrows reorder, arrows select, Space toggles, Delete removes. */
   handleKeyDown: (event: KeyboardEvent, index?: number) => void;
 }
-
-const loadUserChains = (): SavedChain[] => {
-  const chains: SavedChain[] = [];
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i);
-    if (key?.startsWith(USER_CHAIN_PREFIX)) {
-      try {
-        chains.push(JSON.parse(localStorage.getItem(key) || ""));
-      } catch {
-        /* ignore */
-      }
-    }
-  }
-  return chains;
-};
 
 const resolveDefaults = (name: string) => {
   const match = findFilter(name);
@@ -301,7 +280,7 @@ export const useChainEditor = (): ChainEditor => {
   const loadSavedChain = (name: string) => {
     const saved = savedChains.find((candidate) => candidate.name === name);
     if (!saved) return;
-    actions.importState(saved.stateJson);
+    actions.importState(saved.stateJson, "saved look");
     setLoadedSavedName(saved.name);
   };
 
@@ -453,7 +432,7 @@ export const useChainEditor = (): ChainEditor => {
     }, 100);
     const unsubscribe = subscribeAudioViz((channel) => {
       if (channel !== getCycleBeatChannel()) return;
-      const { detectedBpm, rawMetrics } = getAudioVizSnapshot(channel);
+      const { detectedBpm, rawMetrics } = getSignalSnapshot(channel);
       if (detectedBpm && rawMetrics.beat === 1) swapWhenDue(-30000 / detectedBpm);
     });
     return () => {

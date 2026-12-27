@@ -15,6 +15,7 @@
 // page's status node; the Playwright spec reads both.
 
 import {
+  shaderExamples,
   filterIndex,
   getGLCtx,
   glAvailable,
@@ -33,9 +34,10 @@ import {
   runSpectrumAttributeContract,
   runTeletextRepeatConcealment,
 } from "./contracts/standards";
-import { acquireGradientCanvas, makeSmoothRamp, runtimeOptions } from "./fixtures";
+import { acquireGradientCanvas, makeSolidCanvas, makeSmoothRamp, runtimeOptions } from "./fixtures";
 import { glCalls, installGLCallTracking } from "./instrumentation";
 import { runEquivalent, runIdentity, runOne } from "./harness";
+import { checkTransitions } from "./transitions";
 import { runContractSuites } from "./contractRunner";
 import { numericalContractSuites } from "./suites";
 import {
@@ -333,6 +335,73 @@ const main = async () => {
       );
     }
 
+    if (name === "Strobe" || name === "Transform" || name === "Chroma key") {
+      const pixel = (changes: Record<string, unknown>) => {
+        const source = makeSolidCanvas(16, 16, 64);
+        const output = f.func(source, {
+          ...defaults,
+          ...runtimeOptions(),
+          ...changes,
+        }) as HTMLCanvasElement;
+        return output.getContext("2d")!.getImageData(1, 1, 1, 1).data;
+      };
+      try {
+        if (name === "Strobe") {
+          const lit = pixel({ _beats: 0 }),
+            dark = pixel({ _beats: 1 });
+          record(
+            name,
+            "beat gate",
+            lit[0] > dark[0] + 50 && dark[0] === 64
+              ? { ok: true }
+              : { ok: false, reason: "Strobe did not track the clock" },
+          );
+        } else if (name === "Transform") {
+          for (const edges of ["Mirror", "Repeat", "Stretch", "Empty"]) {
+            const alpha = pixel({ zoom: 0.5, edges })[3];
+            record(
+              name,
+              edges + " outside",
+              alpha === (edges === "Empty" ? 0 : 255)
+                ? { ok: true }
+                : { ok: false, reason: "Unexpected edge alpha " + alpha },
+            );
+          }
+        } else {
+          for (const invert of [true, false]) {
+            const alpha = pixel({ keyColor: [64, 64, 64, 255], invert })[3];
+            record(
+              name,
+              "key invert=" + invert,
+              alpha === (invert ? 255 : 0)
+                ? { ok: true }
+                : { ok: false, reason: "Unexpected key alpha " + alpha },
+            );
+          }
+        }
+      } catch (error) {
+        record(name, "pixel check", { ok: false, reason: String(error) });
+      }
+    }
+    if (name === "Custom shader") {
+      for (const [label, shader] of Object.entries(shaderExamples))
+        record(
+          name,
+          label,
+          runOne(
+            f,
+            {
+              ...defaults,
+              ...runtimeOptions(),
+              shader,
+              _prevOutput: new Uint8ClampedArray(16 * 16 * 4),
+            },
+            requireDynamicRange,
+            true,
+            scale,
+          ),
+        );
+    }
     for (const branch of enumBranches(f)) {
       const options = {
         ...defaults,
@@ -464,6 +533,7 @@ const main = async () => {
   const registryMs = performance.now() - registryStartedAt;
   const contractsStartedAt = performance.now();
   const suitesMs = await runContractSuites(numericalContractSuites(), record);
+  Object.assign(suitesMs, await checkTransitions(record));
 
   const contractsMs = performance.now() - contractsStartedAt;
 

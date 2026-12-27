@@ -264,11 +264,12 @@ export const drawingTools = (bindings: WebMCPBindings, prefix: string): WebMCPTo
     newArea?: NewArea,
   ) => {
     const previous = bindings.getState();
+    bindings.signal?.throwIfAborted();
     if (newArea) bindings.getActions().setLayers(stacked(layers), false, newArea);
     else if (animation || previous.animation)
       bindings.getActions().setAnimation(animation, stacked(layers), frame);
     else bindings.getActions().setLayers(stacked(layers));
-    const rendered = await bindings.waitForResult?.(previous);
+    const rendered = await bindings.waitForResult?.(previous, bindings.signal);
     return {
       ...(id && { layer: id }),
       layers: describeLayers(bindings.getState()),
@@ -309,7 +310,7 @@ export const drawingTools = (bindings: WebMCPBindings, prefix: string): WebMCPTo
         if (!bindings.newCanvas) throw new Error("A new canvas cannot be opened here");
         const { inputImage, outputImage, video } = bindings.getState();
         bindings.newCanvas({ width, height, color });
-        await bindings.waitForMediaReady?.({ inputImage, outputImage, video });
+        await bindings.waitForMediaReady?.({ inputImage, outputImage, video }, bindings.signal);
         return { width, height };
       },
     },
@@ -462,11 +463,13 @@ export const drawingTools = (bindings: WebMCPBindings, prefix: string): WebMCPTo
           else {
             let file: Blob;
             if (args.url !== undefined) {
-              const response = await fetch(String(args.url));
+              const response = await fetch(String(args.url), { signal: bindings.signal ?? null });
               if (!response.ok) throw new Error(`Failed to fetch the picture: ${response.status}`);
               file = await response.blob();
             } else file = dataUrlToFile(String(args.dataUrl), "layer");
+            bindings.signal?.throwIfAborted();
             const added = await addLayerImage(file, () => {
+              if (bindings.signal?.aborted) return false;
               const now = bindings.getState();
               return (
                 (now.video ?? now.inputImage) === (state.video ?? state.inputImage) &&
@@ -585,7 +588,7 @@ export const drawingTools = (bindings: WebMCPBindings, prefix: string): WebMCPTo
         if (mode === "scale")
           bindings.replacePicture(scaled(inputImage, width, height), rescale(layers, from, to));
         else bindings.replacePicture(cutPicture(inputImage, to, color), reframe(layers, from, to));
-        await bindings.waitForMediaReady?.({ inputImage, outputImage, video });
+        await bindings.waitForMediaReady?.({ inputImage, outputImage, video }, bindings.signal);
         return { width, height, layers: describeLayers(bindings.getState()) };
       },
     },
@@ -613,8 +616,10 @@ export const drawingTools = (bindings: WebMCPBindings, prefix: string): WebMCPTo
         if (!projects) throw new Error("Projects cannot be used here");
         const go = async (id: string) => {
           const { inputImage, outputImage, video } = bindings.getState();
-          if (!(await projects.open(id))) throw new Error("That picture could not be opened");
-          await bindings.waitForMediaReady?.({ inputImage, outputImage, video });
+          bindings.signal?.throwIfAborted();
+          if (!(await projects.open(id, bindings.signal)))
+            throw new Error("That picture could not be opened");
+          await bindings.waitForMediaReady?.({ inputImage, outputImage, video }, bindings.signal);
         };
         if (args.close) await projects.close();
         else if (args.name !== undefined) {
@@ -625,8 +630,10 @@ export const drawingTools = (bindings: WebMCPBindings, prefix: string): WebMCPTo
             if (kept) await go(kept.first);
             else if (await projects.current())
               throw new Error("Another project is open. Close it first with close.");
-            else if (!(await projects.save(name)))
-              throw new Error("There is no room to keep it here");
+            else {
+              bindings.signal?.throwIfAborted();
+              if (!(await projects.save(name))) throw new Error("There is no room to keep it here");
+            }
           }
         }
         if (args.picture !== undefined) {

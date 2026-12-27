@@ -211,8 +211,9 @@ test("a shared screen is filtered live, heard by the mixer, and kept as a still 
     .toBe(320);
   await expectDrawn(result(page));
 
-  await page.getByRole("button", { name: "Mixer", exact: true }).click();
-  const mixer = page.getByRole("dialog", { name: "Mixer", exact: true });
+  await page.getByRole("button", { name: "Live", exact: true }).click();
+  const mixer = page.getByRole("dialog", { name: "Live", exact: true });
+  await mixer.getByRole("tab", { name: "Sound" }).click();
   await choose(mixer, "Source", "The open video");
   await expect(mixer.getByRole("status")).toHaveText("Listening to Video sound");
   await mixer.getByRole("button", { name: "Close" }).click();

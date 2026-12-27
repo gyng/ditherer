@@ -1,4 +1,14 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { pictureFrame, cancelPictureFrame } from "utils/pictureFrames";
+import { LiveSession } from "@src/live/session";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { SCALING_ALGORITHM } from "@gyng/ditherer-filters";
 
 import Shell from "components/Shell";
@@ -7,7 +17,7 @@ import { useFilter } from "context/useFilter";
 import { setAudioVizVideo } from "utils/audioVizBridge";
 import { setCycleBeatChannel, getCurrentScreensaverCycleSeconds } from "utils/randomCycleBridge";
 import { applyTheme, readStoredTheme, THEME_STORAGE_KEY } from "@src/ui/skin";
-import { getWebMCPAvailability, setupWebMCP, type WebMCPStatus } from "@src/webmcp";
+import { WebMCPAccess } from "@src/webmcp";
 import { useStayAwake } from "@src/pwa/attention";
 import { TEST_IMAGE_OPTIONS, TEST_VIDEO_OPTIONS } from "./bundledMedia";
 import { useAudioMapping } from "./useAudioMapping";
@@ -19,6 +29,7 @@ import { TooltipLayer } from "@src/ui/Tooltip";
 import { withViewTransition } from "@src/ui/viewTransition";
 import { useAdaptiveQuality } from "./useAdaptiveQuality";
 import useSlowFrameWarning from "./useSlowFrameWarning";
+import { projectResult } from "./projectResult";
 import { useAutosave } from "./useAutosave";
 import { type Opening, useSourceMedia, type SourceMedia } from "./useSourceMedia";
 import { useVideoTransport } from "./useVideoTransport";
@@ -51,7 +62,7 @@ type PreviousCanvasProps = {
 };
 
 const App = () => {
-  const { state, actions, filterList } = useFilter();
+  const { state, actions, filterList, filterError } = useFilter();
 
   const [theme, setTheme] = useState(readStoredTheme);
 
@@ -95,12 +106,12 @@ const App = () => {
   const adaptiveRef = useRef(adaptive);
   adaptiveRef.current = adaptive;
   /** Waits for a result at full quality, and keeps it there until the returned call. */
-  const holdQuality = useCallback(async () => {
+  const holdQuality = useCallback(async (signal?: AbortSignal) => {
     setHolds((count) => count + 1);
     const deadline = performance.now() + 5000;
     const nextFrame = () => new Promise((resolve) => setTimeout(resolve, 30));
     do await nextFrame();
-    while (adaptiveRef.current.reduced && performance.now() < deadline);
+    while (!signal?.aborted && adaptiveRef.current.reduced && performance.now() < deadline);
     return () => setHolds((count) => count - 1);
   }, []);
 
@@ -108,7 +119,8 @@ const App = () => {
 
   const [menuOpen, setMenuOpen] = useState(false);
 
-  const [webMCPStatus, setWebMCPStatus] = useState<WebMCPStatus>(getWebMCPAvailability);
+  const [access] = useState(() => new WebMCPAccess());
+  const webMCPStatus = useSyncExternalStore(access.subscribe, access.read);
 
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
@@ -136,12 +148,36 @@ const App = () => {
 
   const outputCanvasRefCb = bindReadbackCanvasRef(outputCanvasRef);
 
-  const latestRef = useRef({ state, actions, filterList });
+  const latestRef = useRef({ state, actions, filterList, filterError });
 
-  latestRef.current = { state, actions, filterList };
+  latestRef.current = { state, actions, filterList, filterError };
+  const [live] = useState(
+    () =>
+      new LiveSession(
+        () => {
+          const current = latestRef.current.state;
+          return {
+            canvas: current.outputImage ? outputCanvasRef.current : null,
+            source: current.video ?? current.inputImage,
+            steps: current.stepTimes,
+            input: current.inputImage ? inputCanvasRef.current : null,
+            chain: current.chain,
+            time: current.time,
+            layers: layersAt(current.layers, frameNow(current)),
+          };
+        },
+        undefined,
+        () => autosaveRef.current.projectNow(false),
+      ),
+  );
+  const showing = useSyncExternalStore(live.subscribe, live.active);
+  useEffect(live.connect, [live]);
 
   const waitForWebMCPMediaReady = useCallback(
-    (previousState: Pick<typeof state, "inputImage" | "outputImage" | "video">) =>
+    (
+      previousState: Pick<typeof state, "inputImage" | "outputImage" | "video">,
+      signal?: AbortSignal,
+    ) =>
       new Promise<void>((resolve, reject) => {
         const deadline = performance.now() + 10_000;
         let filterRequested = false;
@@ -149,6 +185,7 @@ const App = () => {
         let started: { output: unknown; frameToken: number } | null = null;
         const check = () => {
           const { state: current } = latestRef.current;
+          if (signal?.aborted) return resolve();
           const inputReady =
             Boolean(current.inputImage) &&
             current.inputImage !== previousState.inputImage &&
@@ -172,7 +209,7 @@ const App = () => {
           if (inputReady && !started)
             started = { output: current.outputImage, frameToken: current.inputFrameToken };
           if (inputCanvasReady && outputReady) {
-            requestAnimationFrame(() => resolve());
+            pictureFrame(() => resolve());
             return;
           }
           if (performance.now() >= deadline) {
@@ -198,9 +235,9 @@ const App = () => {
             filterRequested = true;
             latestRef.current.actions.filterImageAsync(inputCanvasRef.current);
           }
-          requestAnimationFrame(check);
+          pictureFrame(check);
         };
-        requestAnimationFrame(check);
+        pictureFrame(check);
       }),
     [],
   );
@@ -226,12 +263,13 @@ const App = () => {
   }, []);
 
   const waitForResult = useCallback(
-    (previous: typeof state) =>
+    (previous: typeof state, signal?: AbortSignal) =>
       new Promise<boolean>((resolve) => {
         const started = performance.now();
         let asked = false;
         const check = () => {
           const { state: current } = latestRef.current;
+          if (signal?.aborted) return resolve(false);
           const framed =
             current.frame !== previous.frame || current.animation !== previous.animation;
           const drawn = framed || current.layers !== previous.layers;
@@ -242,7 +280,7 @@ const App = () => {
               (current.outputLayers === current.layers &&
                 current.outputFrame === frameNow(current)));
           if (changed && isShown) {
-            requestAnimationFrame(() => resolve(true));
+            pictureFrame(() => resolve(true));
             return;
           }
           const waited = performance.now() - started;
@@ -259,50 +297,51 @@ const App = () => {
     [],
   );
 
-  // Register WebMCP tools once (current document API, with a legacy navigator fallback).
+  // Keep registration and the device preference independent of panel lifetimes.
   // Tool handlers read latest app state/actions via refs.
   useEffect(() => {
-    return setupWebMCP(
-      {
-        getState: () => latestRef.current.state,
-        getActions: () => latestRef.current.actions,
-        getFilterList: () => latestRef.current.filterList,
-        getOutputCanvas: () => outputCanvasRef.current,
-        getSource: () =>
-          latestRef.current.state.layers.length > 0
-            ? inputCanvasRef.current
-            : (latestRef.current.state.inputImage as CanvasImageSource | null),
-        waitForResult,
-        newCanvas: (size) => mediaRef.current?.newCanvas(size),
-        openFile: async (file, volume, playbackRate) =>
-          mediaRef.current?.openForAgent(file, volume, playbackRate),
-        undo: () => restoreHistory(-1),
-        replacePicture: (picture, layers) => mediaRef.current?.replacePicture(picture, layers),
-        projects: {
-          current: async () => {
-            const { projectNow } = autosaveRef.current;
-            return projectNow();
-          },
-          list: async () => {
-            const kept = (await listProjects()).filter(({ title }) => title);
-            return Promise.all(
-              kept.map(async ({ key, title, pictures }) => ({
-                name: title!,
-                pictures,
-                first: (await picturesOf(key))[0].id,
-              })),
-            );
-          },
-          save: async (name) => (await autosaveRef.current.saveProject(name)) !== "failed",
-          open: async (id) => (await autosaveRef.current.open(id)) === true,
-          close: () => autosaveRef.current.closeProject(),
-        },
-        holdQuality,
-        waitForMediaReady: waitForWebMCPMediaReady,
+    return access.connect({
+      live,
+      getState: () => latestRef.current.state,
+      getActions: () => latestRef.current.actions,
+      getFilterList: () => latestRef.current.filterList,
+      getOutputCanvas: () => {
+        if (latestRef.current.filterError) throw new Error(latestRef.current.filterError);
+        return outputCanvasRef.current;
       },
-      { onStatus: setWebMCPStatus },
-    );
-  }, [waitForWebMCPMediaReady, waitForResult, holdQuality, restoreHistory]);
+      getSource: () =>
+        latestRef.current.state.layers.length > 0
+          ? inputCanvasRef.current
+          : (latestRef.current.state.inputImage as CanvasImageSource | null),
+      waitForResult,
+      newCanvas: (size) => mediaRef.current?.newCanvas(size),
+      openFile: async (file, volume, playbackRate, signal) =>
+        mediaRef.current?.openForAgent(file, volume, playbackRate, signal),
+      undo: () => restoreHistory(-1),
+      replacePicture: (picture, layers) => mediaRef.current?.replacePicture(picture, layers),
+      projects: {
+        current: async () => {
+          const { projectNow } = autosaveRef.current;
+          return projectNow();
+        },
+        list: async () => {
+          const kept = (await listProjects()).filter(({ title }) => title);
+          return Promise.all(
+            kept.map(async ({ key, title, pictures }) => ({
+              name: title!,
+              pictures,
+              first: (await picturesOf(key))[0].id,
+            })),
+          );
+        },
+        save: async (name) => (await autosaveRef.current.saveProject(name)) !== "failed",
+        open: async (id, signal) => (await autosaveRef.current.open(id, signal)) === true,
+        close: () => autosaveRef.current.closeProject(),
+      },
+      holdQuality,
+      waitForMediaReady: waitForWebMCPMediaReady,
+    });
+  }, [access, live, waitForWebMCPMediaReady, waitForResult, holdQuality, restoreHistory]);
 
   // Register input canvas with state
   useEffect(() => {
@@ -370,6 +409,7 @@ const App = () => {
       (top.length > 0 && glint !== prev.glint);
     if (outputCanvasRef.current && state.outputImage && newOutput) {
       drawToCanvas(outputCanvasRef.current, state.outputImage, state.outputScale, top);
+      if (live.output) live.frame();
     }
 
     if (comparisonCanvasRef.current && inputCanvasRef.current) {
@@ -414,10 +454,16 @@ const App = () => {
     state.scalingAlgorithm,
   ]);
 
+  // A render can precede the layout effect that updates the mounted canvases.
+  const committed = useRef({ state, filterError });
+  useLayoutEffect(() => {
+    committed.current = { state, filterError };
+  }, [state, filterError]);
+
   // Auto-filter when settings change and realtimeFiltering is on
   useEffect(() => {
     if (!state.realtimeFiltering || !inputCanvasRef.current || !state.inputImage) return;
-    requestAnimationFrame(() => {
+    pictureFrame(() => {
       actions.filterImageAsync(inputCanvasRef.current);
     });
   }, [
@@ -453,7 +499,8 @@ const App = () => {
     outputCanvasRef,
     filename,
     openFile: useCallback(
-      async (file: File, href: string) => mediaRef.current?.reopenFile(file, href),
+      async (file: File, href: string, signal?: AbortSignal) =>
+        mediaRef.current?.reopenFile(file, href, signal),
       [],
     ),
     forgetHistory,
@@ -498,7 +545,7 @@ const App = () => {
   slideshowRunsRef.current = screensaverActive;
   // Until the picture from before is back as well.
   pausedRef.current = screensaverActive || slideshow.isPuttingBack;
-  useStayAwake(screensaverActive);
+  useStayAwake(screensaverActive || showing);
   useEffect(() => {
     // The slideshow keeps its own time, so it goes first while its switch is on.
     if (screensaverBpmSwapEnabled && getCurrentScreensaverCycleSeconds()) {
@@ -545,16 +592,16 @@ const App = () => {
   useEffect(() => {
     if (!state.outputReduced || autoReduces) return;
     setAppliedInputs(renderInputs);
-    const frame = requestAnimationFrame(() => {
+    const frame = pictureFrame(() => {
       actions.filterImageAsync(inputCanvasRef.current);
     });
-    return () => cancelAnimationFrame(frame);
+    return () => cancelPictureFrame(frame);
   }, [autoReduces, state.outputReduced, state.realtimeFiltering]);
 
   const applyChain = useCallback(() => {
     setFiltering(true);
     document.body.style.cursor = "wait";
-    requestAnimationFrame(() => {
+    pictureFrame(() => {
       actions.filterImageAsync(inputCanvasRef.current);
       setFiltering(false);
       document.body.style.cursor = "";
@@ -567,24 +614,31 @@ const App = () => {
     localStorage.setItem("ditherer-mute", volume === 0 ? "1" : "0");
   };
 
+  const snapshotPNG = () =>
+    new Promise<Blob>((resolve, reject) => {
+      const output = outputCanvasRef.current;
+      if (!output?.width || !output.height) throw new Error("No picture");
+      output.toBlob(
+        (blob) => (blob ? resolve(blob) : reject(new Error("No picture"))),
+        "image/png",
+      );
+    });
   const resultImage = async () => {
     const release = await holdQuality();
     try {
-      return await new Promise<Blob>((resolve, reject) =>
-        outputCanvasRef.current?.toBlob(
-          (blob) => (blob ? resolve(blob) : reject(new Error("No picture"))),
-          "image/png",
-        ),
-      );
+      if (latestRef.current.filterError) throw new Error(latestRef.current.filterError);
+      return await snapshotPNG();
     } finally {
       release();
     }
   };
 
   const shellApp: ShellApp = {
+    live,
     theme,
     changeTheme,
     webMCPStatus,
+    setWebMCP: access.setEnabled,
     slowFrames: slowFrameWarning,
     adaptive,
     media: {
@@ -668,13 +722,31 @@ const App = () => {
     shareUrl: () => actions.getExportUrl(state),
     exporting: {
       open: showSaveAs,
-      show: () => setShowSaveAs(true),
+      show: () => {
+        if (!latestRef.current.filterError) setShowSaveAs(true);
+      },
       close: () => setShowSaveAs(false),
       image: resultImage,
-      imageAfter: async (open) => {
-        const { state: before } = latestRef.current;
-        if (!(await open()) || !(await waitForResult(before))) return null;
-        return resultImage();
+      imageAfter: async (open, cancelled) => {
+        const before = committed.current.state;
+        const opened = await open();
+        if (opened === null || cancelled()) return null;
+        if (!opened) throw new Error("Could not open the saved picture");
+        const turn = openingRef.current.turn;
+        const interrupted = () => cancelled() || turn !== openingRef.current.turn;
+        const release = await holdQuality();
+        try {
+          const blob = await projectResult(
+            before,
+            () => ({ ...committed.current, input: inputCanvasRef.current }),
+            (input) => actionsRef.current.filterImageAsync(input),
+            snapshotPNG,
+            interrupted,
+          );
+          return interrupted() ? null : blob;
+        } finally {
+          release();
+        }
       },
       hold: holdQuality,
       // Given at once and filled in later, as Safari only allows it right after a click.

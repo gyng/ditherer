@@ -1,3 +1,4 @@
+import { pictureFrame, cancelPictureFrame } from "utils/pictureFrames";
 import {
   SPECTRUM_MAX_DB,
   SPECTRUM_MIN_DB,
@@ -73,11 +74,12 @@ export type AudioVizChannelConfig = {
   bpmOverride: number | null;
 };
 
-type AudioVizMetricValues = Record<AudioVizMetric, number>;
+export type AudioVizMetricValues = Record<AudioVizMetric, number>;
 
 export type TempoStatus = "idle" | "warmup" | "silent" | "searching" | "locked";
 
 export type AudioVizSnapshot = AudioVizChannelConfig & {
+  showClock?: { bpm: number; limit: number; seconds: number; beats: number; bar: number };
   status: "idle" | "connecting" | "live" | "error";
   error: string | null;
   deviceLabel: string | null;
@@ -104,7 +106,7 @@ type ChannelRuntime = {
   requestToken: number;
 };
 
-const METRIC_KEYS: AudioVizMetric[] = [
+export const METRIC_KEYS: AudioVizMetric[] = [
   "level",
   "bass",
   "mid",
@@ -186,8 +188,19 @@ const emitChange = (channel: AudioVizChannel) => {
   eventTarget.dispatchEvent(new CustomEvent<AudioVizChannel>("change", { detail: channel }));
 };
 
+// Run the signal layer before notifying mapping consumers. A synthetic clock
+// frame must never feed itself back into the analyser.
+let onInput: (() => void) | undefined;
+export function connectSignals(read: () => void) {
+  onInput = read;
+  read();
+  return () => {
+    if (onInput === read) onInput = undefined;
+  };
+}
 const updateSnapshot = (channel: AudioVizChannel, partial: Partial<AudioVizSnapshot>) => {
   runtimes[channel].snapshot = { ...runtimes[channel].snapshot, ...partial };
+  if (channel === activeChannel) onInput?.();
   emitChange(channel);
 };
 
@@ -213,7 +226,7 @@ const normalizeMetric = (
 const stopRuntime = async (channel: AudioVizChannel) => {
   const runtime = runtimes[channel];
   if (runtime.frameHandle != null) {
-    cancelAnimationFrame(runtime.frameHandle);
+    cancelPictureFrame(runtime.frameHandle);
     runtime.frameHandle = null;
   }
   runtime.analyser?.disconnect();
@@ -318,10 +331,10 @@ const startMeterLoop = (channel: AudioVizChannel) => {
       metrics: current.snapshot.normalize ? normalizedMetrics : rawMetrics,
     });
 
-    current.frameHandle = requestAnimationFrame(frame);
+    current.frameHandle = pictureFrame(frame);
   };
 
-  runtimes[channel].frameHandle = requestAnimationFrame(frame);
+  runtimes[channel].frameHandle = pictureFrame(frame);
 };
 
 const startRuntime = async (channel: AudioVizChannel) => {
@@ -679,12 +692,25 @@ export const resetAudioVizTempo = async (
 };
 
 export const setActiveAudioVizChannel = (channel: AudioVizChannel) => {
+  if (activeChannel === channel) return;
   activeChannel = channel;
+  onInput?.();
+  emitChange(channel);
 };
 
 export const getActiveAudioVizChannel = () => activeChannel;
 
-export const getActiveAudioVizSnapshot = () => getAudioVizSnapshot(activeChannel);
+// Only signal consumers see overrides. Input configuration, analysis and serialization
+// keep reading the unmodified channel, even while the show overrides a signal.
+let showSnapshot: AudioVizSnapshot | null = null;
+export const setShowSnapshot = (next: AudioVizSnapshot | null, notify = false) => {
+  const changed = Boolean(showSnapshot) !== Boolean(next);
+  showSnapshot = next;
+  if (changed || notify) emitChange(activeChannel);
+};
+export const getSignalSnapshot = (channel: AudioVizChannel) =>
+  channel === activeChannel && showSnapshot ? showSnapshot : getAudioVizSnapshot(channel);
+export const getActiveAudioVizSnapshot = () => getSignalSnapshot(activeChannel);
 
 export const getAudioVizMetricValue = (snapshot: AudioVizSnapshot, metric: AudioVizMetric) =>
   snapshot.metrics[metric] ?? 0;
@@ -739,7 +765,7 @@ export const followsSound = (entry: {
 /** Resolves on the next beat a channel hears, or at once when there is none to wait for. */
 export const nextBeat = (channel: AudioVizChannel) =>
   new Promise<void>((resolve) => {
-    const { detectedBpm, status } = runtimes[channel].snapshot;
+    const { detectedBpm, status } = getSignalSnapshot(channel);
     if (status !== "live" || !detectedBpm) {
       resolve();
       return;
@@ -751,6 +777,6 @@ export const nextBeat = (channel: AudioVizChannel) =>
     };
     const timer = setTimeout(finish, 1500);
     const unsubscribe = subscribeAudioViz((changed) => {
-      if (changed === channel && runtimes[channel].snapshot.rawMetrics.beat === 1) finish();
+      if (changed === channel && getSignalSnapshot(channel).rawMetrics.beat === 1) finish();
     });
   });

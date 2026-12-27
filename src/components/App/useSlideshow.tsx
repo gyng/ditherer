@@ -13,7 +13,8 @@ import type { FilterActions, FilterState } from "context/filterContextValue";
 import { buildAutoVizConnections } from "utils/autoViz";
 import type { AudioVizConnection, AudioVizMetric } from "utils/audioVizBridge";
 import {
-  getAudioVizSnapshot as getChannelAudioVizSnapshot,
+  getAudioVizSnapshot,
+  getSignalSnapshot,
   getGlobalAudioVizModulation,
   setActiveAudioVizChannel,
   setGlobalAudioVizModulation,
@@ -90,6 +91,7 @@ export const useSlideshow = ({
   media: {
     inputFilename,
     setInputFilename,
+    setInputLoadError,
     currentInputIsRandomTestVideoRef,
     lastTestImageAssetRef,
     lastTestVideoAssetRef,
@@ -117,6 +119,10 @@ export const useSlideshow = ({
 }: SlideshowInputs) => {
   /** After it ends, until the picture from before is back. */
   const [isPuttingBack, setIsPuttingBack] = useState(false);
+  const [failedVideo, setFailedVideo] = useState<HTMLVideoElement | null>(null);
+  useEffect(() => {
+    if (failedVideo && failedVideo !== state.video) setFailedVideo(null);
+  }, [failedVideo, state.video]);
   const [screensaverActive, setScreensaverActive] = useState(false);
 
   const [showScreensaverDialog, setShowScreensaverDialog] = useState(false);
@@ -237,7 +243,7 @@ export const useSlideshow = ({
   // back with them. A shared tab does not, because that would ask again.
   const resumeListeningRef = useRef(false);
   const stopListening = useCallback(() => {
-    const { enabled, source } = getChannelAudioVizSnapshot("screensaver");
+    const { enabled, source } = getAudioVizSnapshot("screensaver");
     resumeListeningRef.current = enabled && source !== "display";
     if (enabled) void updateAudioVizChannel("screensaver", { enabled: false });
   }, []);
@@ -250,8 +256,8 @@ export const useSlideshow = ({
   );
 
   useEffect(() => {
-    setActiveAudioVizChannel(screensaverActive ? "screensaver" : "chain");
-  }, [screensaverActive]);
+    setActiveAudioVizChannel(screensaverActive || showScreensaverDialog ? "screensaver" : "chain");
+  }, [screensaverActive, showScreensaverDialog]);
 
   useEffect(() => {
     if (screensaverActive && outputFullscreen) {
@@ -304,14 +310,17 @@ export const useSlideshow = ({
         if (typeof media.source === "string") {
           await actions.loadVideoFromUrlAsync(media.source, media.volume, media.playbackRate, {
             preserveScale: true,
+            waitForFrame: true,
           });
         } else {
           await actions.loadMediaAsync(media.source, media.volume, media.playbackRate, {
             preserveScale: true,
+            waitForFrame: true,
           });
         }
         const restoredVideo = await playingVideo(slideshowVideo);
-        if (!restoredVideo || openingRef.current.turn !== turn) return;
+        if (openingRef.current.turn !== turn) return;
+        if (!restoredVideo) throw new Error("The restored video did not appear");
         if (Number.isFinite(media.time) && media.time > 0) {
           try {
             restoredVideo.currentTime = media.time;
@@ -344,7 +353,12 @@ export const useSlideshow = ({
     };
     void putBack()
       .catch((error: unknown) => {
-        if (error instanceof DOMException && error.name === "AbortError") return;
+        if (openingRef.current.turn !== turn) return;
+        setFailedVideo(latestRef.current.state.video);
+        setInputLoadError({
+          message: "Could not restore the video. Reopen it before saving.",
+          detail: String(error),
+        });
         console.error("Failed to put back what was open before the slideshow:", error);
       })
       .finally(() =>
@@ -565,7 +579,7 @@ export const useSlideshow = ({
   /** Seconds between videos at the tempo being heard, or null without one. */
   const videoBeatSecondsRef = useRef<() => number | null>(() => null);
   videoBeatSecondsRef.current = () => {
-    const { enabled, status, detectedBpm } = getChannelAudioVizSnapshot("screensaver");
+    const { enabled, status, detectedBpm } = getSignalSnapshot("screensaver");
     const beats = Number.parseFloat(screensaverVideoBpmSwapBeats);
     if (!videoSwapsOnBeatRef.current || !enabled || status !== "live") return null;
     return detectedBpm && beats > 0 ? (60 / detectedBpm) * beats : null;
@@ -585,7 +599,7 @@ export const useSlideshow = ({
         const interval = Math.max(0.05, screensaverVideoSwapSecondsRef.current) * 1000;
         // Half a beat early, so that the wait below ends on the beat that is due.
         const bpm = videoSwapsOnBeatRef.current
-          ? getChannelAudioVizSnapshot("screensaver").detectedBpm
+          ? getSignalSnapshot("screensaver").detectedBpm
           : null;
         const lead = bpm ? 30000 / bpm : 0;
         const wait = Math.max(50, lastSwapAt + interval - lead - performance.now());
@@ -707,7 +721,7 @@ export const useSlideshow = ({
     const syncBpmSwap = () => {
       // Sound still arrives between leaving the slideshow and the next render.
       if (getCurrentScreensaverCycleSeconds() === null) return;
-      const snapshot = getChannelAudioVizSnapshot("screensaver");
+      const snapshot = getSignalSnapshot("screensaver");
       if (
         !snapshot.enabled ||
         snapshot.status !== "live" ||
@@ -776,13 +790,15 @@ export const useSlideshow = ({
   );
 
   const listenToSlideshow = () => requestAudioVizPermissions("screensaver");
-  // Beats can only come from the audio input.
+  // The shared clock can already be running without an audio input.
   const syncToBeats = (setSynced: (on: boolean) => void) => (on: boolean) => {
     setSynced(on);
-    if (on) listenToSlideshow();
+    if (on && !getSignalSnapshot("screensaver").enabled) listenToSlideshow();
   };
 
   const startConfiguredScreensaver = useCallback((): string | null => {
+    if (isPuttingBack) return "Wait for the previous slideshow to finish restoring the picture.";
+    if (failedVideo) return "Reopen the original video before starting another slideshow.";
     const config = buildScreensaverConfig();
     if (typeof config === "string") return config;
     screensaverConfigRef.current = config;
@@ -797,6 +813,8 @@ export const useSlideshow = ({
     void startScreensaver(config);
     return null;
   }, [
+    failedVideo,
+    isPuttingBack,
     buildScreensaverConfig,
     screensaverAudioGlobalConnectionsDraft,
     screensaverAudioGlobalNormalizedMetricsDraft,
@@ -897,7 +915,7 @@ export const useSlideshow = ({
 
   return {
     screensaverActive,
-    isPuttingBack,
+    isPuttingBack: isPuttingBack || (failedVideo !== null && failedVideo === state.video),
     screensaverBpmSwapEnabled,
     screensaverOverlay,
     shell,

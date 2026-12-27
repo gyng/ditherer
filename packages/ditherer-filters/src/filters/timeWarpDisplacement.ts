@@ -1,3 +1,4 @@
+import { resetWithGL } from "../gl/lifetime";
 import { RANGE, ENUM } from "../constants/controlTypes";
 import { cloneCanvas, getBufferIndex, logFilterBackend, logFilterWasmStatus } from "../utils/index";
 import { defineFilter } from "./types";
@@ -290,4 +291,8 @@ export default defineFilter({
   description:
     "Sample different moments from recent history on a per-pixel basis for surreal time-sliced motion warping",
   temporal: true,
+});
+
+resetWithGL(() => {
+  rings.clear();
 });

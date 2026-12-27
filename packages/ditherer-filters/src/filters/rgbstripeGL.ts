@@ -15,6 +15,7 @@
 // Bit-parity with the JS path is NOT a goal — float vs double precision and
 // shader transcendentals will drift by ±1-2 per channel. Visual parity is.
 
+import { watchGL, unavailable } from "../gl/lifetime";
 import nearestPalette from "../palettes/nearest";
 
 type RenderOpts = {
@@ -87,7 +88,7 @@ const createCanvas = (width = 1, height = 1): RgbStripeCanvas | null => {
 };
 
 const getCtx = (): WebGL2RenderingContext | null => {
-  if (_gl) return _gl;
+  if (_gl) return unavailable(_gl) ? null : _gl;
   if (_supportChecked && !_supported) return null;
   _supportChecked = true;
   const c = createCanvas();
@@ -104,6 +105,15 @@ const getCtx = (): WebGL2RenderingContext | null => {
   _supported = true;
   _gl = gl;
   _glCanvas = c;
+  watchGL(
+    c,
+    gl,
+    () => {
+      _cache = null;
+      for (const name in _texPool) delete _texPool[name];
+    },
+    false,
+  );
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
   return gl;
 };

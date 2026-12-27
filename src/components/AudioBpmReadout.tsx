@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 import {
-  getAudioVizSnapshot,
+  getSignalSnapshot,
   subscribeAudioViz,
   type AudioVizChannel,
   type AudioVizSnapshot,
@@ -25,12 +25,12 @@ const AudioBpmReadout = ({
   snapshot: externalSnapshot,
 }: Props) => {
   const [localSnapshot, setLocalSnapshot] = useState(
-    () => externalSnapshot ?? getAudioVizSnapshot(channel),
+    () => externalSnapshot ?? getSignalSnapshot(channel),
   );
   useEffect(() => {
     if (externalSnapshot) return undefined;
     return subscribeAudioViz((ch) => {
-      if (ch === channel) setLocalSnapshot(getAudioVizSnapshot(channel));
+      if (ch === channel) setLocalSnapshot(getSignalSnapshot(channel));
     });
   }, [channel, externalSnapshot]);
 

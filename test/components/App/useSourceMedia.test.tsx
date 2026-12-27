@@ -127,3 +127,48 @@ it.each([true, false])(
     }
   },
 );
+
+it("can revoke an agent video after metadata arrives but before its first picture", async () => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  const root = createRoot(document.createElement("div"));
+  const controller = new AbortController();
+  const frame = Promise.withResolvers<void>();
+  const actions = {
+    loadMediaAsync: vi.fn((_file, _volume, _rate, options) =>
+      options?.waitForFrame ? frame.promise : Promise.resolve(),
+    ),
+    cancelLoading: vi.fn(() => frame.reject(controller.signal.reason)),
+  };
+  const props = {
+    state: { inputImage: document.createElement("canvas") },
+    latestRef: { current: { state: { inputImage: null } } },
+    actions,
+    inputCanvasRef: { current: null },
+    openingRef: { current: { turn: 0, busy: 0 } },
+    setInputFilename: vi.fn(),
+    startAnother: vi.fn(),
+  } as unknown as Parameters<typeof useSourceMedia>[0];
+  let media!: SourceMedia;
+  const Probe = () => {
+    media = useSourceMedia(props);
+    return null;
+  };
+  try {
+    act(() => root.render(<Probe />));
+    await act(async () => {
+      const pending = media.openForAgent(
+        new File(["clip"], "clip.mp4", { type: "video/mp4" }),
+        0,
+        1,
+        controller.signal,
+      );
+      await Promise.resolve();
+      controller.abort();
+      await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    });
+    expect(actions.cancelLoading).toHaveBeenCalledOnce();
+    expect(props.setInputFilename).not.toHaveBeenCalled();
+  } finally {
+    act(() => root.unmount());
+  }
+});

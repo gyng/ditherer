@@ -16,3 +16,15 @@ tests. Keep the existing pointer and canvas assertions in the browser suite.
 For drawings, recover everything available when a layer or stamp was already
 missing or cannot be decoded. Warn on restore and keep later edits saveable.
 If pixels are present and encoding fails, protect the previous save and retry.
+
+## Slideshow saves
+
+Hold the restore at the video element in the file test, independent of the media cache.
+Protect the gap between metadata and the first restored frame. If decoding fails,
+keep the slideshow picture out of the project and explain how to continue.
+
+## Preview submenu follow-up
+
+Test focus moving back to the parent menu while crossing the gap to Preview.
+Keep the destination still as it opens and preserve dismissal by another item,
+keyboard navigation or leaving the menu. Keep the workflow spec unchanged.

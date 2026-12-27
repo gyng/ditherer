@@ -159,7 +159,7 @@ export const useHistory = (state: FilterState, actionsRef: RefObject<FilterActio
       if (picture && picture !== pictureRef.current) actionsRef.current.loadImage(picture);
     }
     const slideshowMix = getGlobalAudioVizModulation("screensaver");
-    actionsRef.current.importState(snapshot);
+    actionsRef.current.importState(snapshot, "undo history");
     setGlobalAudioVizModulation("screensaver", slideshowMix);
     setHistoryVersion((version) => version + 1);
     return true;

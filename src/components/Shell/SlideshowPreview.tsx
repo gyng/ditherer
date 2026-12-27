@@ -12,7 +12,7 @@ import {
   buildAutoVizConnections,
   type AutoVizMode,
 } from "utils/autoViz";
-import { getAudioVizSnapshot, nextBeat, subscribeAudioViz } from "utils/audioVizBridge";
+import { getSignalSnapshot, nextBeat, subscribeAudioViz } from "utils/audioVizBridge";
 import { isFlatImage } from "utils/flatImage";
 import type { SwapTiming } from "./types";
 import s from "./SlideshowPreview.module.css";
@@ -42,7 +42,7 @@ const useSwap = (interval: Interval, shown: unknown, paused: boolean, swap: () =
     // Checked as it goes, because the tempo and the settings change meanwhile.
     const timer = setInterval(async () => {
       const { seconds, swap: timing } = latest.current.interval;
-      const bpm = timing.synced ? getAudioVizSnapshot("screensaver").detectedBpm : null;
+      const bpm = timing.synced ? getSignalSnapshot("screensaver").detectedBpm : null;
       const beat = bpm ? 60_000 / bpm : 0;
       const wait = beat ? Number(timing.beats) * beat : Number(seconds) * 1000;
       if (!(wait > 0) || performance.now() - since < wait - beat / 2) return;
@@ -88,7 +88,7 @@ const useRandomVideo = (on: boolean, interval: Interval, paused: boolean) => {
 };
 
 const useListening = () => {
-  const read = () => getAudioVizSnapshot("screensaver").status === "live";
+  const read = () => getSignalSnapshot("screensaver").status === "live";
   const [listening, setListening] = useState(read);
   useEffect(() => subscribeAudioViz(() => setListening(read())), []);
   return listening;
@@ -137,13 +137,15 @@ export const SlideshowPreview = ({ source, video, looks, videos, mix }: Slidesho
         options,
         (steps[index].entry.filter.optionTypes ?? {}) as never,
         connected,
-        getAudioVizSnapshot("screensaver"),
+        getSignalSnapshot("screensaver"),
         String(index),
       ) as FilterOptionValues;
   }, [steps, mix, listening]);
 
   const waitingForVideo = videos !== null && !randomVideo;
+  const [previewFailed, setPreviewFailed] = useState(false);
   const setCanvas = usePreview({
+    onFailure: setPreviewFailed,
     // Pause keeps the frame on screen, even for a look with a random first frame.
     steps: waitingForVideo || (paused && drawn === steps) ? null : steps,
     source,
@@ -189,7 +191,11 @@ export const SlideshowPreview = ({ source, video, looks, videos, mix }: Slidesho
         }}
       />
       <div className={s.controls}>
-        <span className={s.names}>{steps.map(({ entry }) => entry.displayName).join(", ")}</span>
+        <span className={s.names}>
+          {previewFailed
+            ? "Preview unavailable. Try Next look."
+            : steps.map(({ entry }) => entry.displayName).join(", ")}
+        </span>
         <Button onClick={() => setPaused(!paused)}>{paused ? "Play" : "Pause"}</Button>
         <Button onClick={showNext}>Next look</Button>
       </div>

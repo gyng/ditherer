@@ -1,3 +1,4 @@
+import { resetWithGL } from "../gl/lifetime";
 import {
   drawPass,
   ensureTexture,
@@ -426,3 +427,7 @@ export const renderNCandidateGL = (
 
   return readoutToCanvas(canvas, width, height);
 };
+
+resetWithGL(() => {
+  _thresholdTexCache.clear();
+});

@@ -1,3 +1,4 @@
+import { resetWithGL } from "../gl/lifetime";
 import {
   drawPass,
   ensureTexture,
@@ -174,3 +175,7 @@ export const renderColorGradientNoiseGL = (
 // jsdom), so expose the shader source for a CPU-observable regression
 // check on the alpha-output line.
 export const __testing = { FS };
+
+resetWithGL(() => {
+  _cache = null;
+});

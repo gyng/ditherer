@@ -182,6 +182,207 @@ describe("FilterProvider processing reset", () => {
   const inputPixel = () =>
     Object.assign(document.createElement("canvas"), { width: 1, height: 1 }) as HTMLCanvasElement;
 
+  const success = {
+    imageData: pixel.slice().buffer,
+    width: 1,
+    height: 1,
+    stepTimes: [],
+    prevOutputs: {},
+    prevInputs: {},
+    emaMaps: {},
+  };
+  const crash = Object.assign(new Error("Worker crashed"), {
+    name: "WorkerFailure",
+    startup: false,
+    step: 0,
+  });
+  const stall = Object.assign(new Error("Worker timeout after 5000ms"), {
+    name: "WorkerFailure",
+    startup: false,
+    step: 0,
+  });
+  const startup = Object.assign(new Error("Worker crashed"), {
+    name: "WorkerFailure",
+    startup: true,
+  });
+  const withWorker = async (
+    test: (input: HTMLCanvasElement, main: ReturnType<typeof vi.fn>) => Promise<void>,
+  ) => {
+    const root = await mountProvider();
+    const input = inputPixel();
+    const main = vi.fn((image) => image);
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+    await act(async () =>
+      latest.actions.chainReplace(latest.state.chain[0].id, "Lengthy", {
+        name: "Lengthy",
+        options: {},
+        defaults: {},
+        optionTypes: {},
+        func: main,
+      }),
+    );
+    await act(async () => latest.actions.setInputCanvas(input));
+    vi.useFakeTimers();
+    try {
+      await test(input, main);
+    } finally {
+      await act(async () => root.unmount());
+      vi.useRealTimers();
+    }
+  };
+  const draw = (input: HTMLCanvasElement) =>
+    act(async () => latest.actions.filterImageAsync(input));
+  const elapsed = (ms: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+
+  it("requests progress and recovers a video from one crash, resetting the count on success", () =>
+    withWorker(async (input, main) => {
+      const video = document.createElement("video");
+      await act(async () => latest.actions.loadImage(input, 0, video));
+      for (let i = 1; i <= 2; i++) {
+        resourceMocks.workerRPC.mockRejectedValueOnce(crash).mockResolvedValueOnce(success);
+        const before = latest.state.outputImage;
+        await draw(input);
+        expect(latest.state.outputImage).toBe(before);
+        await elapsed(300);
+        expect(latest.state.outputImage).not.toBe(before);
+        expect(resourceMocks.workerRPC).toHaveBeenCalledTimes(2 * i);
+        expect(resourceMocks.workerRPC.mock.lastCall?.[0]).toMatchObject({
+          progress: true,
+          hasVideoInput: true,
+        });
+      }
+      expect(main).not.toHaveBeenCalled();
+    }));
+
+  it("uses the main thread when the worker never starts, including later video frames", () =>
+    withWorker(async (input, main) => {
+      await act(async () => latest.actions.loadImage(input, 0, document.createElement("video")));
+      resourceMocks.workerRPC.mockRejectedValue(startup);
+      await draw(input);
+      await elapsed(900);
+      expect(main).toHaveBeenCalledOnce();
+      expect(latest.state.outputImage).toBe(input);
+      await draw(input);
+      expect(main).toHaveBeenCalledTimes(2);
+      expect(resourceMocks.workerRPC).toHaveBeenCalledTimes(2);
+    }));
+
+  it.each([
+    [stall, stall],
+    [stall, startup],
+    [crash, crash],
+  ])("stops repeated %s, protects export and resumes after an edit", (first, last) =>
+    withWorker(async (input, main) => {
+      await act(async () => latest.actions.loadImage(input, 0, document.createElement("video")));
+      resourceMocks.workerRPC.mockRejectedValueOnce(first).mockRejectedValue(last);
+      await draw(input);
+      await elapsed(600);
+      for (let i = 0; i < 5; i++) await draw(input);
+      expect(resourceMocks.workerRPC).toHaveBeenCalledTimes(2);
+      expect(latest.filterError).toMatch(/Lengthy.*turn off/i);
+      await expect(
+        latest.actions.renderFrameForExport(input, { sessionId: "export" }),
+      ).rejects.toThrow("Lengthy");
+      expect(main).not.toHaveBeenCalled();
+      await act(async () => latest.actions.setFilterOption("amount", 2));
+      resourceMocks.workerRPC.mockResolvedValue(success);
+      await draw(input);
+      expect(latest.filterError).toBeFalsy();
+      expect(latest.state.outputImage).toBeTruthy();
+    }),
+  );
+
+  it("gives an edit during the retry its own chance to recover", () =>
+    withWorker(async (input, main) => {
+      const retry = pending();
+      resourceMocks.workerRPC
+        .mockRejectedValueOnce(stall)
+        .mockReturnValueOnce(retry.promise)
+        .mockRejectedValueOnce(crash)
+        .mockResolvedValueOnce(success);
+      await draw(input);
+      await elapsed(200);
+      await act(async () => latest.actions.setFilterOption("amount", 3));
+      await draw(input);
+      await act(async () => retry.reject(stall));
+      await elapsed(300);
+      expect(latest.state.outputImage).toBeTruthy();
+      expect(resourceMocks.workerRPC).toHaveBeenCalledTimes(4);
+      expect(main).not.toHaveBeenCalled();
+    }));
+
+  it("drops retry state on a new picture and on chain changes", () =>
+    withWorker(async (input, main) => {
+      resourceMocks.workerRPC.mockRejectedValue(stall);
+      await draw(input);
+      await elapsed(200);
+      await act(async () => latest.actions.loadImage(inputPixel()));
+      await draw(input);
+      await elapsed(200);
+      await act(async () => latest.actions.chainAdd("Invert", filterIndex.Invert));
+      resourceMocks.workerRPC.mockRejectedValueOnce(crash).mockResolvedValue(success);
+      await draw(input);
+      await elapsed(400);
+      expect(resourceMocks.workerRPC).toHaveBeenCalledTimes(6);
+      expect(latest.state.outputImage).toBeTruthy();
+      expect(main).not.toHaveBeenCalled();
+    }));
+
+  it("keeps the previous result while the worker waits for graphics, without spending its crash retry", () =>
+    withWorker(async (input, main) => {
+      resourceMocks.workerRPC.mockResolvedValueOnce(success);
+      await draw(input);
+      const before = latest.state.outputImage;
+      const waiting = pending();
+      resourceMocks.workerRPC.mockRejectedValueOnce(crash).mockReturnValueOnce(waiting.promise);
+      await draw(input);
+      await elapsed(8000);
+      expect(latest.state.outputImage).toBe(before);
+      expect(resourceMocks.workerRPC).toHaveBeenCalledTimes(3);
+      await act(async () => waiting.resolve(success));
+      expect(latest.state.outputImage).not.toBe(before);
+      expect(main).not.toHaveBeenCalled();
+    }));
+  it.each([
+    Object.assign(new Error("Worker timeout"), { name: "WorkerFailure" }),
+    new Error("Graphics context interrupted"),
+  ])(
+    "keeps the last editor pixels and retries %s without running the failed filter here",
+    async (failure) => {
+      const root = await mountProvider();
+      const input = inputPixel();
+      const success = {
+        imageData: pixel.slice().buffer,
+        width: 1,
+        height: 1,
+        stepTimes: [],
+        prevOutputs: {},
+        prevInputs: {},
+        emaMaps: {},
+      };
+      resourceMocks.workerRPC.mockResolvedValueOnce(success);
+      await act(async () => latest.actions.filterImageAsync(input));
+      const first = latest.state.outputImage;
+      expect(first).toBeTruthy();
+      vi.useFakeTimers();
+      try {
+        resourceMocks.workerRPC.mockRejectedValueOnce(failure).mockResolvedValueOnce(success);
+        await act(async () => latest.actions.filterImageAsync(inputPixel()));
+        expect(latest.state.outputImage).toBe(first);
+        await act(async () => vi.advanceTimersByTimeAsync(200));
+        expect(resourceMocks.workerRPC).toHaveBeenCalledTimes(3);
+        expect(latest.state.outputImage).not.toBe(first);
+      } finally {
+        vi.useRealTimers();
+        await act(async () => root.unmount());
+      }
+    },
+  );
+
   it("tells the worker whether the picture is a video", async () => {
     const root = await mountProvider();
     const input = inputPixel();

@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-Ditherer is a browser-based image/video processing tool. Users load an image, select a dithering algorithm (or other effect), adjust parameters via a control panel, and apply the filter. The app also supports video frame processing, palette extraction, and state export/import via URL.
+Ditherer processes pictures and video in the browser with configurable filter chains, palette extraction and URL sharing.
 
 **Stack:** React 19, Vite, TypeScript, Rust/WASM (color space conversions), Radix UI + cmdk behind an in-repo component library (`src/ui`).
 
@@ -51,15 +51,15 @@ into controls, including palettes, colours, curves and threshold previews.
   list of actions behind the Menu
 - `ChainColumn` — the chain list; `ChainList/useChainEditor.ts` has its logic
 - `useSortable` (`src/ui`) — drag to reorder, used by both chain lists
-- `ChainPopover` — the chain without settings, used from the audio mixer
+- `ChainPopover` — the chain without settings, used from Live
 - `FilterPicker` — searchable filter list for adding and replacing
 - `LooksBrowser` — presets, saved looks and filters with live previews
 - `favorites.ts`, `FavoriteStar` — favorite filters and looks. A list option cannot hold a button, so the star is
   for the pointer only; always offer the same for the keyboard
 - `SaveAs` — image and video export. Video files are decoded frame by frame
   (`export/sourceFrames.ts`), never by seeking a player, so that no frame is lost
-- `App/AudioMixer`, `App/AudioGraph`, `App/useMidiLinks`, `AudioVizControls` — audio and MIDI input
-  and mapping; the sound analysis is `src/utils/audioAnalysis.ts`, and the inputs
+- `App/AudioMixer`, `App/AudioGraph`, `App/useMidiLinks`, `AudioVizControls` — sound and MIDI
+  mappings in Live → Sound. Sound analysis is `src/utils/audioAnalysis.ts`, and the inputs
   are opened in `src/utils/audioSources.ts`
 - `ChainColumn/EntrySettings` — a filter's settings, with its strength, mask (`MixControls`) and
   keyframes (`src/utils/keyframes.ts`, `src/ui/controls/RangeField`, `Shell/SeekKeys`)
@@ -69,7 +69,33 @@ into controls, including palettes, colours, curves and threshold previews.
 - `Shell/QualityButton` — scale, frame rates and the resolution each filter works at,
   which `App/useAdaptiveQuality.ts` chooses while it is on Auto. Anything that saves the picture must first await
   `holdQuality`, or it may save a reduced one
-- `Shell/PanelMenu` — the icons at the right edge: Filters, Layers and the Mixer share the column
+- `Shell/PanelMenu` — Filters, Layers, History and Live share the column
+- `Shell/LivePanel` controls the session owned by App (`src/live/session.ts`). It outlives panel
+  switches. Send only completed result pixels to `live/output.ts`. Keep the audience surface
+  free of controls, errors and cursor. End show releases the window, frames and MIDI input.
+  `live/show.ts` owns clock, cues, signal overrides and takeover. Use the same signals for editing and shows.
+  Keep the clock and show out of undo and projects. Only a show needs output and wake lock. Extend `webmcp/live.ts` with each
+  stage so an agent can run it without sound or precise call timing.
+- `LiveDialog` keeps Play, Sound, Media and Setup mounted under the monitor and safety keys.
+  Route commands via `liveTabs.ts`, including `audio-chain` and `audio-filter` to Sound.
+  Read mappings through `getSignalSnapshot`, input through `getAudioVizSnapshot`.
+  `live/mappings.ts` changes copies. Only explicit project edits outside a show persist.
+  Agent pads and files stay temporary until kept by a person. Only a person can explicitly replace unread pads. Protect unread files.
+- `utils/pictureFrames.ts` schedules picture work in the visible output window when available.
+  Use it for video, filter and mapping loops so pending work migrates with the projector.
+- LivePads, WebMCP and MIDI share cues. In live/, notes.ts binds notes, sets.ts stores sets,
+  media.ts bounds decoding, capture and playback. `live/looks.ts` resolves chains and beat ramps using the shared WebMCP chain reader.
+  `live/program.ts` commits only completed frames from its own renderer. Keep editor actions
+  out of this path and dispose all show resources when the session ends.
+  `live/budget.ts` skips slow steps only for the audience. Report them in Live and liveState.
+  `live/automation.ts` handles beat LFOs, bar energy and rotation. Validate `livePassage`
+  before publishing. Auditions use a separate worker. Keep manual overrides above LFOs
+  and preserve personal rotation on takeover.
+  Keep deck draws independent (live/decks.ts, fader.ts). Mix before safety in transitions.ts.
+  Run live/deckProbe.ts on hardware. Gear uses midiClock.ts, lights.ts and setlist.ts.
+  projector.ts and warp.ts map only the output before safety. Keep scan.ts local and opt-in.
+  Select ports explicitly. Protect personal lists and review code before scheduling.
+  Run the WebMCP soak with `LIVE_SOAK_SECONDS` (8 by default).
 - Areas painted with the filter brush are layers with filters of their own. `state.chain` stays one
   flat list, in which an entry names its `area`; `useChainEditor` shows one group of it, and both
   runners lay the areas with `trackAreas` (package, `utils/area.ts`)
@@ -123,8 +149,11 @@ into controls, including palettes, colours, curves and threshold previews.
   Browser specs block it; `pwa.spec.ts` does not. `useLaunchedFiles` opens what other apps share
 - Touch: `src/ui/longPress.ts` opens right-click menus inside `[data-long-press]`. While drawing, two fingers zoom, a
   tap of two undoes and of three redoes, holding takes a color, and after the first use of a pen a finger pans
-- `src/webmcp/` — the tools browser agents use (`npm run test:e2e:webmcp`, Chrome 159+). Drawing is in
-  `drawing.ts`. A new feature that agents could use needs a tool or a field there. Return a failure as
+- `src/webmcp/` — the tools browser agents use (`npm run test:e2e:webmcp`, Chrome with WebMCP testing enabled). Drawing is in
+  `drawing.ts`. `WebMCPAccess` owns the default-on device setting shared by Settings, Menu and Live.
+  Keep it outside agent control. Pass the registration signal to downloads and check it
+  after waits before making changes. Switching off cancels agent work and preserves takeover.
+  A new feature that agents could use needs a tool or a field there. Return a failure as
   `{ error }`: Chrome does not pass on what a thrown error says
 - `ContextMenu` (`src/ui`) — right-click menus; `Shell/StageMenu` is the picture's. Give what a right click offers
   a second way as well, such as a menu button, as phones have none where holding drags
@@ -150,11 +179,12 @@ Key state shape:
 - `video` — video element for realtime filtering
 - Scale, grayscale, playback, linearize, wasmAcceleration
 
-The package runtime owns ordered chain execution and temporal-state semantics. `FilterContext.tsx` bridges its persistent maps (`prevOutputMapRef`, `prevInputMapRef`, `emaMapRef`) into that runtime and owns worker selection, app caching, dispatch, and frame-loop scheduling. The reducer is pure data shape; the context handles side effects.
+The package runtime owns chain order and temporal state. `FilterContext.tsx` supplies persistent maps
+(`prevOutputMapRef`, `prevInputMapRef`, `emaMapRef`) and manages workers, caches, dispatch and frame scheduling. Keep side effects out of the reducer.
 
 ### Filter System
 
-Filters are the core domain (more than 300 catalog entries). Each filter is a self-contained module in `packages/ditherer-filters/src/filters/` exporting:
+The picker has 384 filters (385 catalog entries including `None`). A filter is a module in `packages/ditherer-filters/src/filters/` exporting:
 
 ```typescript
 // Every filter exports this shape
@@ -175,7 +205,7 @@ export default {
   optionTypes,
   defaults,
   description: "One-line user-facing summary",
-  mainThread: true, // optional — only if the filter needs the temporal pipeline (see below)
+  history: { prevOutput: true }, // optional, only if read (see below)
 };
 ```
 
@@ -185,8 +215,12 @@ The `optionTypes` declaration drives the UI — the `FilterControls` component r
 `COLOR_ARRAY`, `CURVE`, `PALETTE`, `ACTION` and `THRESHOLD_MAP_PREVIEW`. Each maps
 to a control in `src/ui/controls/FilterControls.tsx`.
 
-**Adding a new filter:** Create a new file in `packages/ditherer-filters/src/filters/`, define `optionTypes`, `defaults`, and the filter function, then register it in `packages/ditherer-filters/src/filters/index.ts` (both the import and a `filterList` entry with `displayName`/`category`/`description`). If the filter is worker-capable (`mainThread` is not `true`), it must also be present in the `filterIndex` registry in that same file or the browser worker path will silently skip it. A filter that is one shader needs only options and GLSL: use `shaderFilter` (`utils/shaderFilter.ts`), as `kintsugi.ts` does. With `shape: true` it can ask how near a place is
+**Adding a new filter:** Create a new file in `packages/ditherer-filters/src/filters/`, define `optionTypes`, `defaults`, and the filter function, then import it and add a `catalog` entry with `displayName`/`category`/`description` in `packages/ditherer-filters/src/filters/index.ts`. This builds both `filterList` and the worker registry `filterIndex`. A filter that is one shader needs only options and GLSL: use `shaderFilter` (`utils/shaderFilter.ts`), as `kintsugi.ts` does. With `shape: true` it can ask how near a place is
 (`nearAt`) and where it faces (`normalAt`), guessed by `utils/shape.ts`; add `SURFACE_OPTION` so that a depth map works too. The UI controls are generated automatically from `optionTypes`. Then run `npm --prefix packages/ditherer-filters run generate`, which lists it for the package, and `npm run looks`, which draws its picture for the filter list (`npm run looks -- --all` after changing how filters look).
+
+Program and Custom shader require exact, in-memory approval in `utils/codePolicy.ts`.
+Only a person may grant it via CodeEditor. Never trust serialized flags or agent requests.
+Keep editable GLSL in workers, including previews and exports.
 
 ### Temporal Pipeline
 
@@ -203,17 +237,17 @@ Filters can read state from previous frames via injected options:
 | `_wasmAcceleration` | `boolean`                   | User has WASM accel on                                               |
 | `_chainIndex`       | `number`                    | Place in the chain: key module-level state by it                     |
 
-These are populated by `FilterContext` and persist across calls in main-thread refs.
-
-**`mainThread: true` flag.** Filters that read `_prevOutput`/`_prevInput`/`_ema`, hold module-level state across calls (ring buffers, accumulators), or use `dispatch` MUST declare `mainThread: true` on their default export. Without it the filter chain runs in a Web Worker where the temporal state and module state don't persist, and the filter silently does nothing.
-
-`FilterContext.chainNeedsMainThread` checks this flag — there is no central name list. Adding a new temporal filter only requires setting the flag on its export.
-
-Existing temporal filters: motion detect, motion heatmap, motion pixelate, long exposure, frame blend, temporal edge, temporal color cycle, phosphor decay, after-image, chronophotography, slit scan, time mosaic, freeze frame glitch, video feedback, wake turbulence, background subtraction, datamosh, e-ink (ghosting), VHS (line persistence), oscilloscope (phosphor), reaction-diffusion, cellular automata, matrix rain, the error-diffusion factory (when `temporalBleed > 0`), and analog static (when `persistence > 0`).
+Declare the buffers a filter reads in `history` (`prevOutput`, `prevInput`, `ema`).
+The runtime uses `getFilterHistory`. The editor carries history across worker
+frames and only commits it with a successful result. A built-in with no history
+declaration gets no history buffers. See Motion Detect and Custom shader.
 
 ### WASM Module
 
 `packages/ditherer-filters/src/wasm/rgba2laba/` contains a Rust crate compiled to WASM for performance-critical color space conversions (RGB to CIE Lab). Loaded via dynamic import with JS fallback if WASM fails to load.
+
+The page and workers use `gl/lifetime.ts` to reject frames interrupted by context loss.
+Use `linkProgram` for lazy restoration and `resetWithGL` for private GL caches.
 
 ### Acceleration capability flags (`noGL` / `noWASM`)
 
@@ -283,35 +317,10 @@ When auditing or pruning presets, run `npm run report:presets` first. The report
 
 ### Directory Structure
 
-```
-packages/ditherer-filters/
-  src/
-    filters/          # Filter modules and canonical registry
-    gl/               # Shared WebGL2 execution and texture pools
-    palettes/         # Palette definitions and registry
-    constants/        # Control and color-space tokens used by the engine
-    utils/            # Core color, canvas, sampling, and buffer helpers
-    wasm/rgba2laba/   # Rust/WASM RGB-to-Lab acceleration
-    workers/          # Worker executor, RPC client, and wire types
-    index.ts          # Public catalog/runtime entry
-src/
-  ui/                 # Component library, theme list, and filter controls
-  components/
-    App/              # App state and logic, audio mixer
-    Shell/            # Layout, menu commands, transport, dialogs
-    ChainColumn/      # Chain list with in-place settings
-    ChainList/        # Chain editing logic, presets, thumbnails
-    FilterPicker/     # Add or replace a filter (cmdk)
-    LooksBrowser/     # Presets, saved chains, and filter browser
-    SaveAs/           # Export dialog
-  context/            # FilterContext — app bridge, scheduling, and dispatch
-  reducers/           # App state reducer
-  utils/              # App-only media, sharing, audio-viz, and policy helpers
-  styles/             # Tokens (ui.css), skins (skins.css), global rules
-docs/plan/            # Numbered implementation plans (010 = filter audit, etc.)
-```
-
----
+`packages/ditherer-filters/src/index.ts` exports the filter catalog and runtime.
+Its siblings cover filters, GL execution and pools, palettes, constants, core utilities,
+WASM and workers (RPC client, wire types and executor). App code lives in `src/`
+under components, ui, context, reducers, live, utils and styles.
 
 ## Best Practices
 
@@ -422,31 +431,14 @@ tests.
 - Memoize expensive conversions (e.g., `wasmRgba2labaMemo`).
 - `requestAnimationFrame` for video frame processing — don't block the main thread.
 - **WebGL2 benchmarks default to swiftshader (software renderer)** — GL numbers are slower than real GPU hardware. When benchmarking GL vs WASM, use `_webglAcceleration: false` to isolate the WASM path. The GL fast path is still correct and will outperform WASM on a real GPU; swiftshader results do not indicate a regression for end users.
-- **A real GPU is reachable** — `PLAYWRIGHT_GPU=1 PLAYWRIGHT_ANGLE=gl` routes Playwright through Mesa's d3d12 driver to the actual adapter, headless, with nothing needed in your shell. Required for any question a software rasterizer can't answer (register pressure, occupancy, "fast enough for video"), because swiftshader and llvmpipe model none of it. **Print `UNMASKED_RENDERER_WEBGL` and read it before trusting a GL number** — limits differ enough to mislead you (`MAX_FRAGMENT_UNIFORM_VECTORS` is 4096 on swiftshader, 1024 on an RTX 3080). Wall-clock GL timing measures the readback, not the shader; use `EXT_disjoint_timer_query_webgl2`, report spread, and reproduce before believing a result. See [docs/gpu-benchmarking.md](docs/gpu-benchmarking.md) for the method, the traps, and a worked example of getting it wrong.
+- **Real GPU** — Use `PLAYWRIGHT_GPU=1 PLAYWRIGHT_ANGLE=gl` (headless Mesa d3d12) for register pressure, occupancy and video speed. **Print and read UNMASKED_RENDERER_WEBGL before trusting numbers**. Limits vary (1024 vs 4096 fragment uniforms). Wall time measures readback. Use `EXT_disjoint_timer_query_webgl2`, report spread and reproduce. See [GPU benchmarking](docs/gpu-benchmarking.md).
 - **WASM load timing**: `wasmIsLoaded()` returns false until the async WASM init resolves. Benchmarks that run immediately after page load will see JS fallback numbers for all WASM-accelerated filters. Always wait for WASM before measuring (see `bench.ts` for the pattern).
 
 ---
 
 ## Plans
 
-Implementation plans live in [docs/plan/](docs/plan/). Numbered chronologically:
-
-- 001 — modernization (complete)
-- 002 — gamma-correct pipeline
-- 003 — wide-gamut color
-- 004 — js → ts migration (complete)
-- 005 — realtime perf
-- 006 — filter list organization
-- 007 — filter chaining
-- 008 — algorithm optimization
-- 009 — temporal filters (pipeline shipped, several filters built)
-- 010 — filter audit (descriptions, blue noise, 11 new temporal filters, presets)
-- 011 — export dialog (SaveAs)
-- 125 — modern UI: component library, single layout, and skins
-- 126 — iteration speed: prebuilt browser suite, cheaper checks, App split into hooks
-- 127 to 129 — paint and text, filter areas, drawing
-- 130 — camera, history, projects, batch export, print separations
-- 131 — branching chains (complete)
-- 132 — live shows: output window, pads, decks, mapping (queued)
+[docs/plan/](docs/plan/) is chronological. In 132, output, pads, the Live/Mixer
+merge, Staying up, AI VJ, the VJ kit, decks, gear, projection mapping and Live tabs passed review.
 
 When making non-trivial changes, write a plan first under `docs/plan/NNN-name.md` and reference it from the commit.

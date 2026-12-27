@@ -1,5 +1,6 @@
 import { filterIndex, getFilterHistory } from "./filters/index";
 import type { FilterCanvas, FilterDefinition, FilterOptionValues } from "./filters/types";
+import { graphicsFrame, checkGraphics } from "./gl/lifetime";
 import { releasePooledTextures, glAvailable, glUnavailableStub } from "./gl/index";
 import { releaseFloatTextures } from "./gl/fft2d";
 import {
@@ -161,6 +162,8 @@ export const runFilterChain = async (
   frame: ProcessFrameOptions = {},
 ): Promise<FilterChainResult> => {
   const temporal = frame.temporalState ?? createTemporalState();
+  const ticket = graphicsFrame();
+  checkGraphics(ticket);
   const frameIndex = frame.frameIndex ?? temporal.frameIndex;
   const enabled = withoutOff(chain, (entry) => entry.enabled !== false);
   const startIndex = Math.max(0, frame.startIndex ?? 0);
@@ -354,6 +357,7 @@ export const runFilterChain = async (
       releaseAll();
       canvas = input;
     }
+    checkGraphics(ticket);
     if (!aborted) temporal.frameIndex = frameIndex + 1;
     releaseIdleEntries();
     return { canvas, steps, totalTime, frameIndex };

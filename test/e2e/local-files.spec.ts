@@ -326,19 +326,39 @@ test("a save right after a slideshow does not take its video", async ({ page }) 
   await saveShortcut(page);
   await status(page, "End the slideshow first to save the project");
 
-  // The video from before takes its time to come back.
-  let letGo = () => {};
-  const held = new Promise<void>((resolve) => (letGo = resolve));
-  await page.route(/akiyo/, async (route) => {
+  // Give only the restore a fresh media cache key. A warm-up during the
+  // slideshow must not satisfy the wait, even if it also chose akiyo.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(/akiyo.*restore-test/, async (route) => {
     await held;
     await route.continue();
   });
-  await page.evaluate(() => document.exitFullscreen());
+  const restoring = page.waitForRequest(/akiyo.*restore-test/);
+  await page.evaluate(async () => {
+    const proto = HTMLMediaElement.prototype;
+    const src = Object.getOwnPropertyDescriptor(proto, "src")!;
+    Object.defineProperty(proto, "src", {
+      ...src,
+      set(this: HTMLMediaElement, url: string) {
+        if (document.fullscreenElement || !url.includes("akiyo")) {
+          src.set!.call(this, url);
+          return;
+        }
+        Object.defineProperty(proto, "src", src);
+        const fresh = new URL(url, location.href);
+        fresh.searchParams.set("restore-test", "1");
+        src.set!.call(this, fresh.href);
+      },
+    });
+    await document.exitFullscreen();
+  });
+  await restoring;
   await expect(page.getByRole("button", { name: "Slideshow" })).toBeVisible();
   await saveShortcut(page);
   await status(page, "Something is still opening. Save again in a moment");
   expect(await sizeOf(page, "akiyo.mp4.ditherer")).toBe(size);
-  letGo();
+  release();
   await expect(source(page)).toHaveText("akiyo.mp4");
 });
 

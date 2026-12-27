@@ -27,30 +27,55 @@ export const useProjectExport = (app: ShellApp, say: (message: string) => void) 
     stopRef.current = false;
     setProgress({ done: 0, total: pictures.length });
     const taken = new Set<string>();
+    const failed: string[] = [];
     const images: { name: string; blob: Blob }[] = [];
     const session = drawings.session();
     const isGone = () => drawings.session() !== session;
     try {
       for (const [index, { id, name }] of pictures.entries()) {
         if (stopRef.current || isGone()) break;
-        const blob = await app.exporting
-          .imageAfter(async () => (await drawings.open(id)) === true)
-          .catch(() => null);
-        // Files can still be dropped on the page, and the picture must be the one of the name.
-        if (isGone() || (blob && !drawings.isShown(id))) return say(GONE);
-        if (blob) images.push({ name: nameFor(name, taken), blob });
+        for (let attempt = 0; attempt < 2; attempt++) {
+          let opened = false;
+          const replaced = () => isGone() || (opened && !drawings.isShown(id));
+          try {
+            const blob = await app.exporting.imageAfter(
+              async () => {
+                const result = await drawings.open(id);
+                opened = result === true;
+                return result;
+              },
+              () => stopRef.current || replaced(),
+            );
+            // Even another picture from this project can supersede us.
+            if (replaced() || (!blob && !stopRef.current)) return say(GONE);
+            if (blob) images.push({ name: nameFor(name, taken), blob });
+            break;
+          } catch (error) {
+            if (replaced()) return say(GONE);
+            if (stopRef.current) break;
+            if (attempt === 1) {
+              console.error("Could not export picture", name, error);
+              failed.push(name);
+            }
+          }
+        }
         setProgress({ done: index + 1, total: pictures.length });
       }
       if (isGone()) return say(GONE);
-      if (openId) await drawings.open(openId);
-      if (images.length === 0) return say("Nothing was exported");
-      downloadBlob(await zipImages(images), `${title ?? "project"}.zip`);
-      const missing = pictures.length - images.length;
-      say(
-        missing > 0
-          ? `Exported ${images.length} of ${pictures.length} pictures`
-          : `Exported ${images.length === 1 ? "1 picture" : `${images.length} pictures`}`,
-      );
+      if (openId && (await drawings.open(openId)) === null) return say(GONE);
+      if (isGone()) return say(GONE);
+      const note = failed.length ? ". Could not export " + failed.join(", ") : "";
+      if (images.length === 0) return say("Nothing was exported" + note);
+      const zip = await zipImages(images);
+      if (isGone()) return say(GONE);
+      downloadBlob(zip, `${title ?? "project"}.zip`);
+      const count =
+        images.length < pictures.length
+          ? `${images.length} of ${pictures.length} pictures`
+          : images.length === 1
+            ? "1 picture"
+            : `${images.length} pictures`;
+      say("Exported " + count + note);
     } catch (error) {
       console.error("Could not export the project:", error);
       say("The pictures could not be exported");

@@ -1,3 +1,4 @@
+import { resetWithGL } from "../gl/lifetime";
 import {
   drawPass,
   ensureTexture,
@@ -199,3 +200,7 @@ export const renderFreezeFrameGlitchGL = (
   gl.deleteTexture(gridTex);
   return out;
 };
+
+resetWithGL(() => {
+  _cache = null;
+});

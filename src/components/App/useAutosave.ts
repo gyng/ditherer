@@ -89,7 +89,7 @@ type AutosaveInputs = {
   outputCanvasRef: RefObject<HTMLCanvasElement | null>;
   filename: string | null;
   /** Opens the file that lay under a drawing, which was made at an address. */
-  openFile: (file: File, href: string) => Promise<void>;
+  openFile: (file: File, href: string, signal?: AbortSignal) => Promise<void>;
   forgetHistory: () => void;
   /** Also takes away what is drawn. */
   forgetLayers: () => void;
@@ -396,8 +396,8 @@ export const useAutosave = ({
   }, [save, actionsRef, pausedRef, isPending]);
 
   const restore = useCallback(
-    async (drawing: Drawing, turn: number, isAsKept = true) => {
-      const isWanted = () => openingRef.current.turn === turn;
+    async (drawing: Drawing, turn: number, isAsKept = true, signal?: AbortSignal) => {
+      const isWanted = () => !signal?.aborted && openingRef.current.turn === turn;
       restoringRef.current += 1;
       const set = drawing.title === undefined ? null : setOf(drawing);
       if (set === null || set !== setRef.current) sessionRef.current += 1;
@@ -420,6 +420,7 @@ export const useAutosave = ({
           await openFile(
             new File([drawing.source], drawing.name, { type: drawing.source.type }),
             drawing.href,
+            signal,
           );
         } catch (error) {
           if (isReplaced()) return;
@@ -445,7 +446,7 @@ export const useAutosave = ({
         actions.setScale(drawing.scale);
         actions.setOutputScale(drawing.outputScale);
         forgetHistory();
-        actions.importState(drawing.project);
+        actions.importState(drawing.project, "project");
         const saved = JSON.parse(drawing.project) as { y?: unknown };
         setMissingImages(imagesOf(validLayers(saved.y)).some((id) => !layerImage(id)));
       } finally {
@@ -524,7 +525,7 @@ export const useAutosave = ({
 
   /** Null if something else was chosen before it was there, and false if it cannot open. */
   const open = useCallback(
-    async (id: string): Promise<boolean | null> => {
+    async (id: string, signal?: AbortSignal): Promise<boolean | null> => {
       const opening = openingRef.current;
       const before = opening.turn;
       wantRef.current += 1;
@@ -540,9 +541,9 @@ export const useAutosave = ({
         return false;
       }
       // Something else was chosen meanwhile.
-      if (opening.turn !== before || wantRef.current !== want) return null;
+      if (signal?.aborted || opening.turn !== before || wantRef.current !== want) return null;
       opening.turn += 1;
-      await restore(drawing, opening.turn);
+      await restore(drawing, opening.turn, true, signal);
       return idRef.current === id ? true : null;
     },
     [restore, save, isPending, openingRef],
@@ -609,6 +610,9 @@ export const useAutosave = ({
     async (key?: string) => {
       const set = key ?? setRef.current;
       const isOpen = !key || key === setRef.current || key === idRef.current;
+      // Projects can request a file directly, bypassing the Save shortcut.
+      if (isOpen && pausedRef.current)
+        throw new Error("The slideshow is running or its original picture is still opening");
       const openId = isOpen ? idRef.current : null;
       const at = isOpen ? snapshot() : null;
       if (set !== null && isOpen && (isPending() || openId === null)) await save();
@@ -631,7 +635,7 @@ export const useAutosave = ({
         isFrame: drawings.some((drawing) => drawing.isFrame),
       };
     },
-    [collect, snapshot, save, isPending],
+    [collect, snapshot, save, isPending, pausedRef],
   );
   const openProjectFile = useCallback(
     async (file: File, handle: FileSystemFileHandle | null = null, asSaved = false) => {
@@ -899,18 +903,21 @@ export const useAutosave = ({
     failed,
     open,
     /** Read afresh, for one who does not wait for the screen. */
-    projectNow: useCallback(async () => {
-      if (isPending()) await save();
-      await savingRef.current;
-      const set = setRef.current;
-      if (set === null) return null;
-      const all = await picturesOf(set);
-      return {
-        name: titleRef.current ?? "",
-        pictures: all.map(({ id, name }) => ({ id, name })),
-        shown: all.findIndex(({ id }) => id === idRef.current),
-      };
-    }, [isPending, save]),
+    projectNow: useCallback(
+      async (flush = true) => {
+        if (flush && isPending()) await save();
+        await savingRef.current;
+        const set = setRef.current;
+        if (set === null) return null;
+        const all = await picturesOf(set);
+        return {
+          name: titleRef.current ?? "",
+          pictures: all.map(({ id, name }) => ({ id, name })),
+          shown: all.findIndex(({ id }) => id === idRef.current),
+        };
+      },
+      [isPending, save],
+    ),
     restoreAtStart,
     startAnother,
   };

@@ -485,3 +485,28 @@ describe("FilterControls", () => {
     });
   });
 });
+
+it.each(["Program", "Custom shader"] as const)(
+  "can reset a %s draft without approving or applying it",
+  async (kind) => {
+    const { CodeEditor } = await import("@src/ui/controls/CodeEditor");
+    const { customShader, program, codeAllowed } = await import("@gyng/ditherer-filters");
+    const initial = String(
+      kind === "Program" ? program.defaults?.program : customShader.defaults.shader,
+    );
+    const apply = vi.fn();
+    act(() =>
+      root.render(<CodeEditor code={{ kind, text: initial }} origin="editor" apply={apply} />),
+    );
+    const label = kind + " code";
+    const field = labelled<HTMLTextAreaElement>(label);
+    const text = initial + "\n// unchecked draft";
+    type(field, text);
+    expect(button("Allow and run")).toBeTruthy();
+    act(() => button(label).click());
+    act(() => labelled("Reset " + label).click());
+    expect(field.value).toBe(initial);
+    expect(apply).not.toHaveBeenCalled();
+    expect(codeAllowed({ kind, text })).toBe(false);
+  },
+);

@@ -1,3 +1,5 @@
+import type { LiveTab } from "./liveTabs";
+import type { LiveSession } from "@src/live/session";
 import type { useAutosave } from "components/App/useAutosave";
 import type { useAdaptiveQuality } from "components/App/useAdaptiveQuality";
 import type { AutoVizMode } from "utils/autoViz";
@@ -19,9 +21,11 @@ export interface SwapTiming {
 
 /** What App hands to the modern interface. Filter state comes from useFilter. */
 export interface ShellApp {
+  live: LiveSession;
   theme: string;
   changeTheme: (theme: string) => void;
   webMCPStatus: WebMCPStatus;
+  setWebMCP: (on: boolean) => void;
   slowFrames: boolean;
   adaptive: ReturnType<typeof useAdaptiveQuality>;
 
@@ -121,8 +125,11 @@ export interface ShellApp {
     close: () => void;
     /** The result at full quality, as a PNG. */
     image: () => Promise<Blob>;
-    /** The same of what `open` opens, or null if that did not work. */
-    imageAfter: (open: () => Promise<boolean>) => Promise<Blob | null>;
+    /** A restored picture. Null means interrupted. Export errors reject so the caller can retry. */
+    imageAfter: (
+      open: () => Promise<boolean | null>,
+      cancelled: () => boolean,
+    ) => Promise<Blob | null>;
     copyImage: () => Promise<void>;
     /** Waits for full quality, and keeps it until the returned call. */
     hold: () => Promise<() => void>;
@@ -132,8 +139,11 @@ export interface ShellApp {
   audio: {
     /** The filter being mapped, "chain" for the whole chain, or null when closed. */
     editing: { name: string } | "chain" | null;
+    focusMappings: boolean;
+    tab: LiveTab;
+    selectTab: (tab: LiveTab) => void;
     openFilter: (entryId: string) => void;
-    openChain: () => void;
+    openChain: (listen?: boolean) => void;
     /** Whether audio drives the whole chain. */
     chainMapped: boolean;
     close: () => void;

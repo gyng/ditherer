@@ -1,4 +1,8 @@
+import { shaderInputs } from "./shaderInputs";
 import {
+  checkGraphics,
+  graphicsFrame,
+  glAvailable,
   getFilterHistory,
   hasTemporalBehavior,
   mixWithInput,
@@ -16,6 +20,7 @@ const EMA_ALPHA = 0.1;
 const NEVER = -2147483648;
 
 export type PreviewRunStep = {
+  place?: number;
   name: string;
   filter: FilterDefinition;
   options: FilterOptionValues;
@@ -33,6 +38,7 @@ type StepHistory = {
 export type PreviewHistory = Map<number, StepHistory>;
 
 export type PreviewFrame = {
+  transition?: boolean;
   input: HTMLCanvasElement;
   steps: PreviewRunStep[];
   history: PreviewHistory;
@@ -54,25 +60,23 @@ const updateEma = (previous: Float32Array | undefined, pixels: Uint8ClampedArray
   return previous;
 };
 
-const runHere = ({
-  input,
-  steps,
-  history,
-  frameIndex,
-  isAnimating,
-  hasVideoInput,
-}: PreviewFrame) => {
+const runHere = (
+  { input, steps, history, frameIndex, isAnimating, hasVideoInput }: PreviewFrame,
+  timings?: Timing[],
+) => {
   const areas = trackAreas(steps, input);
-  return steps.reduce((before, { filter, options, mix }, index) => {
+  return steps.reduce((before, { name, filter, options, mix, place }, index) => {
+    const started = timings ? performance.now() : 0;
     const current = areas.enter(index, before) as HTMLCanvasElement;
     const finish = (canvas: HTMLCanvasElement) =>
       (areas.leave(index, canvas)?.canvas ?? canvas) as HTMLCanvasElement;
     const pixels = hasTemporalBehavior({ filter } as never) ? readPixels(current) : undefined;
-    const previous = history.get(index);
+    const previous = history.get(place ?? index);
     const output = (filter.func as FilterFunction)(
       current,
       {
-        ...options,
+        ...shaderInputs(filter.name, options),
+        _chainIndex: place ?? index,
         _frameIndex: frameIndex,
         _isAnimating: isAnimating,
         _hasVideoInput: hasVideoInput,
@@ -82,10 +86,14 @@ const runHere = ({
       },
       undefined,
     );
-    if (!(output instanceof HTMLCanvasElement)) return finish(current);
+    if (timings) timings.push({ name, ms: performance.now() - started });
+    if (!(output instanceof HTMLCanvasElement)) {
+      if (timings) throw new Error("Live filter unavailable");
+      return finish(current);
+    }
     const outputPixels = pixels && readPixels(output);
     if (outputPixels) {
-      history.set(index, {
+      history.set(place ?? index, {
         input: pixels,
         output: outputPixels,
         ema: updateEma(previous?.ema, pixels),
@@ -100,6 +108,7 @@ const runHere = ({
 // and stopping it there would only make it start over.
 const TIME_LIMIT_MS = 20_000;
 const worker = USE_WORKER ? createFilterWorker(TIME_LIMIT_MS) : null;
+let unavailable = false;
 let last: Promise<unknown> = Promise.resolve();
 
 const buffersOf = (
@@ -109,35 +118,46 @@ const buffersOf = (
   wanted: "prevInput" | "prevOutput" | "ema",
 ) => {
   const buffers: Record<string, ArrayBuffer> = {};
-  steps.forEach(({ filter }, index) => {
-    const pixels = history.get(index)?.[field];
+  steps.forEach(({ filter, place }, index) => {
+    const pixels = history.get(place ?? index)?.[field];
     if (pixels && getFilterHistory(filter)[wanted])
       buffers[index] = pixels.slice().buffer as ArrayBuffer;
   });
   return buffers;
 };
 
-const runInWorker = async ({
-  input,
-  steps,
-  history,
-  frameIndex,
-  isAnimating,
-  hasVideoInput,
-}: PreviewFrame) => {
+const runInWorker = async (
+  { input, steps, history, frameIndex, isAnimating, hasVideoInput, transition }: PreviewFrame,
+  client = worker,
+  timings?: Timing[],
+  stats?: { textures: number },
+) => {
   const pixels = readPixels(input);
-  if (!pixels || !worker) return input;
+  if (!pixels || !client) {
+    if (timings) throw new Error("Cannot read the live picture");
+    return input;
+  }
   const imageData = pixels.buffer as ArrayBuffer;
-  const result = await worker.run(
+  const result = await client.run(
     {
       imageData,
       width: input.width,
       height: input.height,
-      chain: steps.map(({ name, filter, options, mix, area, branch }, index) => ({
+      ...(timings ? { monitor: true, firstFrame: history.size === 0 } : { progress: true }),
+      chain: steps.map(({ name, filter, options, mix, area, branch, place }, index) => ({
+        ...(place !== undefined && { place }),
         id: String(index),
         filterName: filter.name,
         displayName: name,
-        options: serializeOptions(options),
+        options: serializeOptions(
+          transition
+            ? options
+            : shaderInputs(
+                filter.name,
+                options,
+                typeof options._seconds === "number" ? options._seconds : null,
+              ),
+        ),
         ...(mix && { mix }),
         ...(area && { area }),
         ...(branch && { branch }),
@@ -157,11 +177,16 @@ const runInWorker = async ({
     },
     [imageData],
   );
+  if (stats) stats.textures = result.textures ?? 0;
+  if (timings) {
+    if (result.stepTimes.length !== steps.length) throw new Error("A live filter is unavailable");
+    timings.push(...result.stepTimes);
+  }
   steps.forEach((_, index) => {
     const output = result.prevOutputs[index];
     const previous = result.prevInputs[index];
     const ema = result.emaMaps[index];
-    history.set(index, {
+    history.set(steps[index].place ?? index, {
       ...(output && { output: new Uint8ClampedArray(output.imageData) }),
       ...(previous && { input: new Uint8ClampedArray(previous) }),
       ...(ema && { ema: new Float32Array(ema) }),
@@ -189,7 +214,66 @@ export const renderPreview = (
   frame: PreviewFrame,
 ): HTMLCanvasElement | Promise<HTMLCanvasElement> => {
   if (!worker) return runHere(frame);
-  const run = last.then(() => runInWorker(frame));
+  const run = last.then(async () => {
+    if (unavailable) throw new Error("Preview worker unavailable. Reload to try again.");
+    try {
+      return await runInWorker(frame);
+    } catch (first) {
+      if (!(first instanceof Error && first.name === "WorkerFailure")) throw first;
+      // Read fresh pixels: postMessage transferred the first buffer.
+      try {
+        return await runInWorker(frame);
+      } catch (second) {
+        if (
+          "startup" in first &&
+          first.startup &&
+          second instanceof Error &&
+          "startup" in second &&
+          second.startup
+        )
+          unavailable = true;
+        throw second;
+      }
+    }
+  });
   last = run.catch(() => {});
   return run;
 };
+
+type Timing = { name: string; ms: number; backend?: string };
+// Live owns its worker and its temporal buffers. Previews must never queue
+// ahead of a show or leave GPU resources behind when it ends.
+export function liveRenderer(previewOnly = false) {
+  if (previewOnly && !USE_WORKER)
+    throw new Error("Live preview needs worker support. Use the bin thumbnail.");
+  const client = USE_WORKER ? createFilterWorker(1000) : null;
+  try {
+    client?.warm({ confirm: true });
+  } catch {
+    // If workers are blocked, report a failed startup through the normal
+    // cue path. The editor and safety controls must still be available.
+  }
+  const stats = { textures: 0 };
+  return {
+    get starting() {
+      return client?.starting;
+    },
+    async draw(frame: PreviewFrame) {
+      const steps: Timing[] = [];
+      if (client)
+        return {
+          canvas: await runInWorker(frame, client, steps, stats),
+          steps,
+          textures: stats.textures,
+        };
+      const ticket = graphicsFrame();
+      checkGraphics(ticket);
+      if (frame.steps.some((s) => s.filter.requiresGL) && !glAvailable())
+        throw new Error("This look requires WebGL");
+      const canvas = runHere(frame, steps);
+      checkGraphics(ticket);
+      return { canvas, steps };
+    },
+    dispose: () => client?.dispose(),
+  };
+}

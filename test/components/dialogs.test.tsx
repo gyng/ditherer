@@ -104,7 +104,8 @@ describe("AgentsDialog", () => {
     [status("registering", 0), "Starting"],
     [status("ready", 12), "12 tools are ready"],
     [status("partial", 7, "one was refused"), "7 of 12 tools are ready. one was refused"],
-    [status("failed", 0, "all were refused"), "0 of 12 tools are ready. all were refused"],
+    [status("off", 0), "WebMCP is off"],
+    [status("error", 0, "all were refused"), "0 of 12 tools are ready. all were refused"],
   ])("explains %o", (value, text) => {
     render(<AgentsDialog status={value} onClose={onClose} />);
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain(text);

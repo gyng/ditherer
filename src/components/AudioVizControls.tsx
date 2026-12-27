@@ -1,12 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useSyncExternalStore, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   getAudioVizSnapshot,
   getAudioVizVideo,
   listAudioInputDevices,
   requestMicPermissionAndList,
-  resetAudioVizTempo,
   subscribeAudioViz,
-  tapDownbeat,
   updateAudioVizChannel,
   type AudioVizChannel,
   type AudioVizSnapshot,
@@ -16,7 +14,7 @@ import { canHearVideo } from "utils/audioSources";
 import AudioBeatStrip from "./AudioBeatStrip";
 import AudioBpmReadout from "./AudioBpmReadout";
 
-import { Button, Field, IconButton, Select, Slider, Switch } from "@src/ui";
+import { Button, Field, IconButton, Select, Switch } from "@src/ui";
 import s from "./AudioVizControls.module.css";
 
 const SOURCE_LABELS: Record<AudioVizSource, string> = {
@@ -28,10 +26,6 @@ const SOURCE_LABELS: Record<AudioVizSource, string> = {
 };
 
 const isFirefox = typeof navigator !== "undefined" && /firefox/i.test(navigator.userAgent);
-
-const TEMPO_MIN = 40;
-const TEMPO_MAX = 240;
-const TEMPO_DEFAULT = 120;
 
 /** Why there is no detected tempo, or null when there is nothing to explain. */
 const tempoNotice = (snapshot: AudioVizSnapshot) => {
@@ -169,11 +163,14 @@ const useAudioVizControls = (channel: AudioVizChannel) => {
   };
 };
 
+const noopSubscribe = () => () => {};
 const AudioVizControls = ({
   channel,
   children,
+  session,
 }: {
   channel: AudioVizChannel;
+  session?: import("@src/live/session").LiveSession;
   /** More rows for Options. */
   children?: ReactNode;
 }) => {
@@ -190,8 +187,13 @@ const AudioVizControls = ({
     setSource,
     setMicrophone,
   } = useAudioVizControls(channel);
-  const usesMicrophone = snapshot.source === "microphone";
-  const steady = snapshot.source === "beat";
+  const feed = useSyncExternalStore(
+    session?.subscribe ?? noopSubscribe,
+    () => session?.show.source,
+  );
+  const selected = feed && feed !== "audio" ? feed : snapshot.source;
+  const usesMicrophone = selected === "microphone";
+
   const fileInputRef = useRef<HTMLInputElement>(null);
   const update = (changes: Parameters<typeof updateAudioVizChannel>[1]) =>
     void updateAudioVizChannel(channel, changes);
@@ -205,14 +207,6 @@ const AudioVizControls = ({
   const [optionsOpen, setOptionsOpen] = useState(false);
   const live = snapshot.enabled && snapshot.status === "live";
   const notice = tempoNotice(snapshot);
-  const byHand = snapshot.bpmOverride != null && snapshot.bpmOverride > 0;
-  const tempo = Math.round(
-    Math.min(
-      TEMPO_MAX,
-      Math.max(TEMPO_MIN, snapshot.bpmOverride ?? snapshot.detectedBpm ?? TEMPO_DEFAULT),
-    ),
-  );
-
   return (
     <div className={s.panel}>
       <div className={s.line}>
@@ -223,8 +217,14 @@ const AudioVizControls = ({
         />
         <Select
           label="Source"
-          value={snapshot.source}
+          value={selected}
           options={[
+            ...(session
+              ? [
+                  { value: "none", label: "None" },
+                  { value: "clock", label: "Clock pulse" },
+                ]
+              : []),
             { value: "microphone", label: SOURCE_LABELS.microphone },
             { value: "display", label: SOURCE_LABELS.display, disabled: isFirefox },
             {
@@ -236,8 +236,16 @@ const AudioVizControls = ({
             { value: "beat", label: SOURCE_LABELS.beat },
           ]}
           onChange={(value) => {
+            if (session && (value === "none" || value === "clock")) {
+              if (snapshot.enabled) update({ enabled: false });
+              session.cue({ action: "source", source: value });
+              return;
+            }
             if (value === "file" && !snapshot.file) fileInputRef.current?.click();
-            else setSource(value as AudioVizSource);
+            else {
+              session?.cue({ action: "source", source: "audio" });
+              setSource(value as AudioVizSource);
+            }
           }}
         />
         <input
@@ -272,9 +280,10 @@ const AudioVizControls = ({
           role="status"
         >
           {statusText}
+          {session && snapshot.status === "error" ? " Choose Clock pulse or a file instead." : ""}
         </p>
       ) : null}
-      {snapshot.source === "file" ? (
+      {selected === "file" ? (
         <Field label={snapshot.file?.name ?? SOURCE_LABELS.file}>
           <Button onClick={() => fileInputRef.current?.click()}>Choose file</Button>
         </Field>
@@ -309,39 +318,12 @@ const AudioVizControls = ({
               />
             </Field>
           ) : null}
-          <Field
-            label="Beat"
-            hint="Tap on the first beat of a bar to line it up. Reset detects the tempo again."
-          >
+          <Field label="Beat" hint="Use Downbeat in Clock to line up the first beat of a bar.">
             <div className={s.beats}>
-              <AudioBeatStrip channel={channel} boxes={4} height={4} />
+              <AudioBeatStrip channel={channel} boxes={session?.show.beatsPerBar ?? 4} height={4} />
             </div>
-            <Button onClick={() => tapDownbeat(channel)}>Tap</Button>
-            <Button onClick={() => void resetAudioVizTempo(channel, { clearOverride: true })}>
-              Reset
-            </Button>
           </Field>
           {notice ? <p className={s.status}>{notice}</p> : null}
-          <Field label={steady ? "Tempo" : "Set tempo by hand"}>
-            {byHand || steady ? (
-              <div className={s.tempo}>
-                <Slider
-                  label="Tempo"
-                  min={TEMPO_MIN}
-                  max={TEMPO_MAX}
-                  value={tempo}
-                  onChange={(bpmOverride) => update({ bpmOverride })}
-                />
-              </div>
-            ) : null}
-            {steady ? null : (
-              <Switch
-                label="Set tempo by hand"
-                checked={byHand}
-                onChange={(on) => update({ bpmOverride: on ? tempo : null })}
-              />
-            )}
-          </Field>
           <Field
             label="Normalize sounds"
             hint="Scales every sound to its recent range, so quiet or uneven audio still uses all of it. You can also set this for one sound at a time."

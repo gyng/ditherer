@@ -1,4 +1,6 @@
+export * from "./utils/codePolicy";
 export * from "./filters/index";
+export { graphicsFrame, checkGraphics, onGraphicsRestored } from "./gl/lifetime";
 export { defineFilter } from "./filters/types";
 export type * from "./filters/types";
 export { createFilterSession, disposeSharedFilterResources, runFilterChain } from "./runtime";

@@ -97,3 +97,11 @@
   text-decoration: underline 1px;
   text-underline-offset: 4px;
 }
+
+.access {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}

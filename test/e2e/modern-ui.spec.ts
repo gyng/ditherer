@@ -148,6 +148,36 @@ test.describe("menu", () => {
     await expect(page.getByRole("dialog", { name: "WebMCP" })).toContainText(
       "chrome://flags/#enable-webmcp-testing",
     );
+    const help = page.getByRole("dialog", { name: "WebMCP", exact: true });
+    await help.getByRole("button", { name: "Close" }).click();
+    await page.setViewportSize(PHONE);
+    for (const name of ["Settings", "Live"]) {
+      if (name === "Settings") await runCommand(page, "Theme");
+      else await page.keyboard.press("Shift+J");
+      const panel = page.getByRole("dialog", { name, exact: true });
+      if (name === "Live") await panel.getByRole("tab", { name: "Setup" }).click();
+      const access = panel.getByRole("switch", { name: "WebMCP" });
+      await expect(access).toBeDisabled();
+      await expect(access).not.toBeChecked();
+      await expect(panel.getByText("Off · Unavailable in this browser")).toBeVisible();
+      if (name === "Settings") {
+        await panel.getByRole("button", { name: "About WebMCP" }).click();
+      } else {
+        const info = panel.getByRole("button", { name: "WebMCP", exact: true });
+        await expect(info.locator('[data-icon="info"]')).toBeVisible();
+        const target = (await info.boundingBox())!;
+        expect(Math.min(target.width, target.height)).toBeGreaterThanOrEqual(44);
+        await info.press("Enter");
+        const guide = page.getByRole("dialog", { name: "About WebMCP" });
+        await expect(guide).toContainText("without sound");
+        await expect(guide).toContainText("Take over");
+        await expect(access).toBeDisabled();
+        await guide.getByRole("button", { name: "Full WebMCP help" }).click();
+      }
+      await expect(help).toContainText("chrome://flags/#enable-webmcp-testing");
+      await help.getByRole("button", { name: "Close" }).click();
+      await expect(help).toHaveCount(0);
+    }
   });
 });
 

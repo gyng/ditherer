@@ -1,4 +1,4 @@
-import { expect } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import {
   addButton,
   canvasPixels,
@@ -6,11 +6,15 @@ import {
   expectSteps,
   filterSearch,
   openApp,
+  openReplace,
   original,
+  pickFilter,
   result,
   runCommand,
   sharedMedia,
   source,
+  stepAction,
+  stepOff,
   test,
 } from "./app";
 
@@ -81,4 +85,104 @@ test("filters that need WebGL say so on devices without it, and cannot be added"
   await expect(option).toHaveAttribute("aria-disabled", "true");
   await page.keyboard.press("Escape");
   await expectSteps(page, ["Floyd-Steinberg"]);
+});
+
+async function replaceWithInvert(page: Page) {
+  await openReplace(page, "Floyd-Steinberg");
+  await pickFilter(page, "Invert");
+}
+
+async function expectInverted(page: Page) {
+  const patch = (picture: Locator) =>
+    picture.evaluate((canvas: HTMLCanvasElement) =>
+      Array.from(canvas.getContext("2d")!.getImageData(0, 0, 4, 4).data),
+    );
+  const pixels = await patch(original(page));
+  await expect
+    .poll(() => patch(result(page)))
+    .toEqual(pixels.map((value, i) => (i % 4 === 3 ? value : 255 - value)));
+}
+
+test("a filter worker script that cannot load still leaves a working editor", async ({ page }) => {
+  let blocked = 0;
+  await page.context().route(/\/filterWorker(?:-[^/?]+\.js|\.ts)(?:\?|$)/, (route) => {
+    blocked++;
+    return route.abort();
+  });
+  await openApp(page);
+  expect(blocked).toBeGreaterThanOrEqual(2);
+  await replaceWithInvert(page);
+  await expectInverted(page);
+});
+
+async function failInvert(page: Page, fault: "crash" | "hang") {
+  await page.addInitScript((fault) => {
+    const post = Worker.prototype.postMessage;
+    const workers = new WeakSet<Worker>();
+    const stats = { workers: 0, attempts: 0 };
+    Object.assign(window, { invertStats: stats });
+    Worker.prototype.postMessage = function (message, transfer) {
+      // Only the still editor asks for intermediate pictures. Leave previews alone.
+      if (message.progress && message.stepOutputs && message.chain[0]?.displayName === "Invert") {
+        if (!workers.has(this)) {
+          workers.add(this);
+          stats.workers++;
+        }
+        stats.attempts++;
+        if (fault === "hang" || stats.attempts === 1) {
+          // Announce the step, then never answer. Shorten only the watchdog
+          // armed during this notification, including on the second attempt.
+          const timeout = window.setTimeout;
+          try {
+            window.setTimeout = ((fn: TimerHandler) =>
+              timeout(fn, 100)) as typeof window.setTimeout;
+            this.dispatchEvent(new MessageEvent("message", { data: { id: message.id, step: 0 } }));
+          } finally {
+            window.setTimeout = timeout;
+          }
+          if (fault === "crash")
+            this.dispatchEvent(
+              new ErrorEvent("error", { cancelable: true, message: "Filter crash" }),
+            );
+          return;
+        }
+      }
+      return Reflect.apply(post, this, [message, transfer]);
+    };
+  }, fault);
+  return () =>
+    page.evaluate(
+      () =>
+        (window as unknown as { invertStats: { workers: number; attempts: number } }).invertStats,
+    );
+}
+
+test("one filter worker crash recovers in a fresh worker without another edit", async ({
+  page,
+}) => {
+  const stats = await failInvert(page, "crash");
+  await openApp(page);
+  await replaceWithInvert(page);
+  await expectInverted(page);
+  expect(await stats()).toEqual({ workers: 2, attempts: 2 });
+});
+
+test("a repeatedly hung step keeps the last picture until the step is turned off", async ({
+  page,
+}) => {
+  const stats = await failInvert(page, "hang");
+  await openApp(page);
+  const before = await canvasPixels(result(page));
+  const plain = await canvasPixels(original(page));
+  expect(before).not.toBe(plain);
+  await replaceWithInvert(page);
+  const alert = page.getByRole("alert");
+  await expect(alert).toHaveText(/Invert stopped responding.*turn off/i);
+  await expect(alert).toBeVisible();
+  expect(await canvasPixels(result(page))).toBe(before);
+  await stepAction(page, "Invert", "Turn off");
+  await expect(stepOff(page, "Invert")).toBeVisible();
+  await expect(alert).toHaveCount(0);
+  await expect.poll(() => canvasPixels(result(page))).toBe(plain);
+  expect(await stats()).toEqual({ workers: 2, attempts: 2 });
 });

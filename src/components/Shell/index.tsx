@@ -12,7 +12,7 @@ import { BarActions } from "./BarActions";
 import { useCommands, type ShellDialog, type ShellView } from "./commands";
 import {
   AgentsDialog,
-  AudioDialog,
+  LiveDialog,
   CopyDialog,
   CycleDialog,
   ImportDialog,
@@ -21,7 +21,7 @@ import {
 } from "./dialogs";
 import { QualityButton } from "./QualityButton";
 import { actualSize, Readout, type Shown } from "./Readout";
-import { SettingsDialog } from "./SettingsDialog";
+import { SettingsDialog, WebMCPSwitch, webMCPLabel } from "./SettingsDialog";
 import { SeekBar } from "./SeekBar";
 import { SourceMenu } from "./SourceMenu";
 import { useLocalFiles } from "./useLocalFiles";
@@ -74,7 +74,7 @@ const canShareImages =
 const NOTICE_MS = 3000;
 
 const Shell = ({ app }: { app: ShellApp }) => {
-  const { state, actions } = useFilter();
+  const { state, actions, filterError } = useFilter();
   const editor = useChainEditor();
   const [noticed, setNoticed] = useState<{ notice: string | null }>({ notice: null });
   const setNotice = useCallback((notice: string | null) => setNoticed({ notice }), []);
@@ -89,7 +89,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
   const [pictures, setPictures] = useState(() => localStorage.getItem(PICTURES_KEY) === "on");
   /** Several pictures that were dropped together. */
   const [batchFiles, setBatchFiles] = useState(NO_FILES);
-  const [panel, setPanel] = useState<Exclude<Panel, "mixer"> | null>("filters");
+  const [panel, setPanel] = useState<Exclude<Panel, "live"> | null>("filters");
   const [dialog, setDialog] = useState<ShellDialog | null>(null);
   useEffect(() => {
     // From the menu of the installed app's icon.
@@ -269,6 +269,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
         if (next) void open(next.id);
       },
       exportProject: projectExport.start,
+      showLive: () => openPanel("live"),
       showHistory: () => {
         if (panel !== "history") openPanel("history");
       },
@@ -352,10 +353,10 @@ const Shell = ({ app }: { app: ShellApp }) => {
     return () => window.removeEventListener("paste", onPaste, true);
   }, [drawing]);
 
-  useShortcutKeys([
-    ...commands,
-    { id: "menu", group: "Edit", label: "Menu", run: () => openMenu(true) },
-  ]);
+  useShortcutKeys(
+    [...commands, { id: "menu", group: "Edit", label: "Menu", run: () => openMenu(true) }],
+    app.live,
+  );
 
   // The pictures of a project are read after its layers, which then need drawing again.
   useEffect(
@@ -390,7 +391,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
   const slowStep = useSlowStep(slow, state.stepTimes);
   const canApply = app.needsApply || app.applying;
   // On phones, a message or an extra button takes the place of the tools.
-  const crowded = Boolean(media.loading || notice || media.error || canApply);
+  const crowded = Boolean(media.loading || notice || media.error || filterError || canApply);
 
   // Frames of a video come through here, and the column need not be drawn again for each.
   const slowedTimes = useSlowed(state.stepTimes, 250);
@@ -425,12 +426,12 @@ const Shell = ({ app }: { app: ShellApp }) => {
   } as const);
   const panelsRef = useDockBottom<HTMLElement>();
   const { audio } = app;
-  const shownPanel: Panel | null = audio.editing ? "mixer" : panel;
+  const shownPanel: Panel | null = audio.editing ? "live" : panel;
   const openPanel = useSteady({
     open: (next: Panel) => {
       if (audio.editing) audio.close();
-      if (next === "mixer") {
-        if (!audio.editing) audio.openChain();
+      if (next === "live") {
+        if (!audio.editing) audio.openChain(false);
         return;
       }
       // Docked over the column, it would hide what was asked for.
@@ -556,12 +557,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
             )}
           </aside>
         ) : null}
-        <PanelMenu
-          rootRef={panelsRef}
-          open={shownPanel}
-          onOpen={openPanel}
-          canMix={editor.canMix}
-        />
+        <PanelMenu rootRef={panelsRef} open={shownPanel} onOpen={openPanel} />
 
         {hasProject && !canvas.fullscreen ? (
           <div className={s.pictures}>
@@ -658,6 +654,11 @@ const Shell = ({ app }: { app: ShellApp }) => {
           <span className={s.notice} role="status">
             {notice ?? (media.loading ? "Loading…" : null)}
           </span>
+          {filterError && !media.error && (
+            <span className={s.notice} data-tone="error" role="alert">
+              {filterError}
+            </span>
+          )}
           {media.error ? (
             <>
               <span
@@ -775,9 +776,22 @@ const Shell = ({ app }: { app: ShellApp }) => {
         {blockedLink ? (
           <CopyDialog title="Link" text={blockedLink} onClose={() => setBlockedLink(null)} />
         ) : null}
-        {app.audio.editing ? <AudioDialog audio={app.audio} editor={editor} /> : null}
+        {app.audio.editing && !app.slideshow.open ? (
+          <LiveDialog
+            agentWarning={
+              ["partial", "error"].includes(app.webMCPStatus.phase)
+                ? "WebMCP · " + webMCPLabel(app.webMCPStatus)
+                : ""
+            }
+            agents={<WebMCPSwitch live app={app} onAbout={() => setDialog("about-agents")} />}
+            live={app.live}
+            audio={app.audio}
+            editor={editor}
+          />
+        ) : null}
         {app.slideshow.open ? (
           <SlideshowDialog
+            live={app.live}
             slideshow={app.slideshow}
             adaptive={app.adaptive}
             source={state.inputImage as HTMLCanvasElement | HTMLImageElement | null}

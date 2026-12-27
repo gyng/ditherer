@@ -1,6 +1,8 @@
+import { withKey } from "utils/shortcuts";
+import { LivePanel } from "./LivePanel";
 import { adaptiveChoice } from "components/App/useAdaptiveQuality";
-import { useEffect, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import { useSyncExternalStore, useEffect, useRef, useState } from "react";
+import type { FormEvent, ReactNode } from "react";
 import { SCALING_ALGORITHM_OPTIONS } from "@gyng/ditherer-filters";
 import AudioVizControls from "components/AudioVizControls";
 import type { ChainEditor } from "components/ChainList/useChainEditor";
@@ -9,7 +11,7 @@ import { assertProject } from "context/shareStateTypes";
 import { useFilter } from "context/useFilter";
 import { Button, Dialog, Field, Select, Switch, Tabs, TextField } from "@src/ui";
 import { cx } from "@src/ui/cx";
-import { getAudioVizSnapshot, subscribeAudioViz } from "utils/audioVizBridge";
+import { getSignalSnapshot, subscribeAudioViz } from "utils/audioVizBridge";
 import type { ShellApp, SwapTiming } from "./types";
 import { SlideshowPreview, type SlideshowPreviewProps } from "./SlideshowPreview";
 import s from "./dialogs.module.css";
@@ -218,12 +220,22 @@ export const AgentsDialog = ({
   <Dialog title="WebMCP" size="small" onClose={onClose}>
     <p>
       {status.phase === "unsupported"
-        ? "Lets browser agents use Ditherer. This browser does not support it. In Chrome 150 or later, turn on chrome://flags/#enable-webmcp-testing."
-        : status.phase === "ready"
-          ? `Browser agents can draw, find looks, edit the chain, load files and export. ${status.registered} tools are ready.`
-          : status.phase === "registering"
-            ? "Starting…"
-            : `${status.registered} of ${status.total} tools are ready. ${status.error ?? ""}`}
+        ? "WebMCP is unavailable. This browser does not support it or the feature is disabled. In Chrome, open chrome://flags/#enable-webmcp-testing. If available, enable WebMCP testing, relaunch Chrome and reopen this page."
+        : status.phase === "off"
+          ? "WebMCP is off. Turn it on in Settings or Live to let browser agents use Ditherer."
+          : status.phase === "ready"
+            ? `Browser agents can draw, find looks, edit the chain, load files and export. ${status.registered} tools are ready.`
+            : status.phase === "registering"
+              ? "Starting…"
+              : `${status.registered} of ${status.total} tools are ready. ${status.error ?? ""}`}
+    </p>
+    <p>
+      Ready means the tools are available. Ditherer can only tell that an agent has used them once
+      it makes a call.
+    </p>
+    <p>
+      Switching WebMCP off removes all tools and cancels pending agent cues. Take over in Live
+      blocks agent control of the show only.
     </p>
   </Dialog>
 );
@@ -251,11 +263,11 @@ const NumberField = ({
 );
 
 const useDetectedBpm = (channel: "chain" | "screensaver") => {
-  const [bpm, setBpm] = useState(() => getAudioVizSnapshot(channel).detectedBpm);
+  const [bpm, setBpm] = useState(() => getSignalSnapshot(channel).detectedBpm);
   useEffect(
     () =>
       subscribeAudioViz((changed) => {
-        if (changed === channel) setBpm(getAudioVizSnapshot(channel).detectedBpm);
+        if (changed === channel) setBpm(getSignalSnapshot(channel).detectedBpm);
       }),
     [channel],
   );
@@ -306,68 +318,99 @@ const IntervalField = ({
   </>
 );
 
-export const AudioDialog = ({
+export const LiveDialog = ({
+  agents,
+  agentWarning,
+  live,
   audio,
   editor,
 }: {
+  agents: ReactNode;
+  agentWarning: string;
+  live: ShellApp["live"];
   audio: ShellApp["audio"];
   editor: ChainEditor;
 }) => {
+  const signalSection = useRef<HTMLDivElement>(null);
+  const where = useSyncExternalStore(live.subscribe, () => live.output?.where);
+  const here = where === "here";
+  if (here) return null;
   const chain = audio.editing === "chain";
-  const title = audio.editing === "chain" ? "Mixer" : `Mixer, ${audio.editing?.name}`;
+  const title = audio.editing === "chain" ? "Live" : `Live, ${audio.editing?.name}`;
   return (
     <Dialog
       title={title}
+      initialFocusRef={audio.tab === "Sound" && audio.focusMappings ? signalSection : undefined}
       size="medium"
       docked
       onClose={audio.close}
       footer={
-        <>
-          {chain ? (
-            <div className={s.footerStart}>
-              <ChainPopover editor={editor} />
-            </div>
-          ) : null}
-          <Button onClick={audio.clear}>Clear mix</Button>
-        </>
+        audio.tab === "Sound" || where ? (
+          <>
+            {audio.tab === "Sound" && chain ? (
+              <div className={s.footerStart}>
+                <ChainPopover editor={editor} />
+              </div>
+            ) : null}
+            {audio.tab === "Sound" && <Button onClick={audio.clear}>Clear mix</Button>}
+            {where && (
+              <Button data-tip={withKey("End show", "live-end")} onClick={live.end}>
+                End show
+              </Button>
+            )}
+          </>
+        ) : null
       }
     >
-      <AudioVizControls channel="chain">
-        {chain ? (
-          <>
-            <Field label="Swap chains on the beat">
-              <Switch
-                label="Swap chains on the beat"
-                checked={audio.swap.synced}
-                onChange={audio.swap.setSynced}
-              />
-            </Field>
-            {audio.swap.synced ? (
-              <>
-                <Field label="Beats per swap">
-                  <NumberField
-                    label="Beats per swap"
-                    value={audio.swap.beats}
-                    onChange={audio.swap.setBeats}
-                  />
-                </Field>
-                <BeatNote channel="chain" beats={audio.swap.beats} />
-              </>
-            ) : null}
-          </>
-        ) : null}
-      </AudioVizControls>
-      {audio.panel}
+      <LivePanel
+        tab={audio.tab}
+        selectTab={audio.selectTab}
+        agentWarning={agentWarning}
+        agents={agents}
+        live={live}
+        source={
+          <div tabIndex={-1} ref={signalSection}>
+            <AudioVizControls session={live} channel="chain">
+              {chain ? (
+                <>
+                  <Field label="Swap chains on the beat">
+                    <Switch
+                      label="Swap chains on the beat"
+                      checked={audio.swap.synced}
+                      onChange={audio.swap.setSynced}
+                    />
+                  </Field>
+                  {audio.swap.synced ? (
+                    <>
+                      <Field label="Beats per swap">
+                        <NumberField
+                          label="Beats per swap"
+                          value={audio.swap.beats}
+                          onChange={audio.swap.setBeats}
+                        />
+                      </Field>
+                      <BeatNote channel="chain" beats={audio.swap.beats} />
+                    </>
+                  ) : null}
+                </>
+              ) : null}
+            </AudioVizControls>
+          </div>
+        }
+        mappings={audio.panel}
+      />
     </Dialog>
   );
 };
 
 export const SlideshowDialog = ({
+  live,
   slideshow,
   source,
   video,
   adaptive,
 }: {
+  live: ShellApp["live"];
   slideshow: ShellApp["slideshow"];
   adaptive: ShellApp["adaptive"];
   source: SlideshowPreviewProps["source"];
@@ -493,16 +536,24 @@ export const SlideshowDialog = ({
             { value: "settings", label: "Settings", content: settings },
             {
               value: "sound",
-              label: "Sound",
+              label: "Live",
               content: (
                 <>
-                  <AudioVizControls channel="screensaver" />
-                  {slideshow.mix ? (
-                    <p className={s.note}>
-                      Each new look gets its own mix. Below is the one for your chain.
-                    </p>
-                  ) : null}
-                  {slideshow.panel}
+                  <LivePanel
+                    live={live}
+                    slideshow
+                    source={<AudioVizControls session={live} channel="screensaver" />}
+                    mappings={
+                      <>
+                        {slideshow.mix ? (
+                          <p className={s.note}>
+                            Each new look gets its own mix. Below is the one for your chain.
+                          </p>
+                        ) : null}
+                        {slideshow.panel}
+                      </>
+                    }
+                  />
                 </>
               ),
             },

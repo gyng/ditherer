@@ -1,3 +1,4 @@
+import { resetWithGL } from "../gl/lifetime";
 import { ENUM, CURVE, PALETTE } from "../constants/controlTypes";
 import { nearest } from "../palettes/index";
 import { logFilterBackend } from "../utils/index";
@@ -244,4 +245,8 @@ export default defineFilter({
   options: defaults,
   defaults,
   requiresGL: true,
+});
+
+resetWithGL(() => {
+  _lutTex = null;
 });

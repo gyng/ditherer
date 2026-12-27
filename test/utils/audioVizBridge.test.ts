@@ -410,6 +410,43 @@ describe("audio channel configuration", () => {
     });
   });
 
+  it("shares signals between sound editing and a show and holds them when a microphone ends", async () => {
+    const { LiveSession } = await import("@src/live/session");
+    const runtime = installRuntime();
+    const live = new LiveSession(() => ({ canvas: null, source: null, steps: null }));
+    const off = live.connect();
+    try {
+      expect(runtime.callbacks).toHaveLength(0);
+      await updateAudioVizChannel("chain", { enabled: true, source: "microphone" });
+      runtime.callbacks.shift()?.(100);
+      const raw = getAudioVizSnapshot("chain").rawMetrics.level;
+      expect(raw).toBeGreaterThan(0);
+      expect(getActiveAudioVizSnapshot().rawMetrics.level).toBe(raw);
+      live.cue({ action: "hold", signal: "level", value: 0.12 });
+      live.cue({ action: "tempo", bpm: 132 }, "midi");
+      runtime.callbacks.shift()?.(200);
+      expect(live.active()).toBe(false);
+      expect(getActiveAudioVizSnapshot()).toMatchObject({
+        detectedBpm: 132,
+        rawMetrics: { level: 0.12 },
+      });
+      expect(getAudioVizSnapshot("chain").rawMetrics.level).not.toBe(0.12);
+      expect(getAudioVizSnapshot("chain").bpmOverride).toBe(132);
+      live.enable();
+      runtime.endedListeners[0]?.();
+      await vi.waitFor(() => expect(getAudioVizSnapshot("chain").enabled).toBe(false));
+      expect(live.read()).toMatchObject({
+        clock: { bpm: 132, tempoFrom: "midi" },
+        signals: { level: { driver: "person", value: 0.12 } },
+      });
+      live.cue({ action: "release", signal: "level" });
+      expect(getActiveAudioVizSnapshot().rawMetrics.level).toBe(0);
+    } finally {
+      off();
+    }
+    expect(getActiveAudioVizSnapshot().enabled).toBe(false);
+  });
+
   it("starts a microphone analyser, publishes live metrics, and releases every resource", async () => {
     const runtime = installRuntime();
     await updateAudioVizChannel("chain", {

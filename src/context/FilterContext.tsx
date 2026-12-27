@@ -1,3 +1,6 @@
+import { shaderInputs } from "utils/shaderInputs";
+import { renderPreview } from "utils/renderPreview";
+import { pictureFrame, cancelPictureFrame } from "utils/pictureFrames";
 import React, { useReducer, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import filterReducer, {
   initialState,
@@ -18,6 +21,7 @@ import {
   clearMotionVectorsState,
   createReadbackCanvas,
   disposeSharedFilterResources,
+  onGraphicsRestored,
   filterIndex,
   filterList,
   getReadbackContext,
@@ -128,7 +132,8 @@ const optionsNow = (entry: ChainEntry, time: number | null) => {
   const options = optionsAt(entry, time);
   if (!entry.filter.optionTypes || !options) return options;
   const snapshot = getActiveAudioVizSnapshot();
-  if (!snapshot.enabled || snapshot.status !== "live") return options;
+  if (!snapshot.enabled || snapshot.status !== "live")
+    return shaderInputs(entry.filter.name, options, time);
   let nextOptions: Record<string, unknown> = { ...options };
   if (entry.audioMod) {
     nextOptions = applyAudioModulationToOptions(
@@ -147,7 +152,7 @@ const optionsNow = (entry: ChainEntry, time: number | null) => {
       entry.id,
     );
   }
-  return nextOptions;
+  return shaderInputs(entry.filter.name, nextOptions, time);
 };
 const mixNow = (entry: ChainEntry, time: number | null) => {
   const mix = mixAt(entry, time);
@@ -217,6 +222,23 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
   /** A setting changed during the current run, so what it leaves in the cache is out of date. */
   const editedDuringRunRef = useRef(false);
   const workerHasAnsweredRef = useRef(false);
+  const [filterError, setFilterError] = useState<string | null>(null);
+  const workerUnavailable = useRef(false);
+  const recovery = useRef<number | null>(null);
+  // One retry per picture and set of settings. A new video frame alone must
+  // neither replenish the retry nor send a stalled filter to the UI thread.
+  const failure = useRef<{
+    input: HTMLCanvasElement | OffscreenCanvas;
+    startup: boolean;
+    step: string | undefined;
+    blocked?: string;
+  } | null>(null);
+  const clearFailure = useCallback(() => {
+    if (recovery.current !== null) window.clearTimeout(recovery.current);
+    recovery.current = null;
+    if (failure.current?.blocked) setFilterError(null);
+    failure.current = null;
+  }, []);
   /** Counts on from one file to the next, so that a late result of the last one stays older. */
   const videoFrameTokenRef = useRef(0);
   const mediaLoadGenerationRef = useRef(0);
@@ -252,6 +274,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
   } = useOutputCache(stateRef, providerUnmountedRef);
 
   const invalidateProcessingGeneration = useCallback(() => {
+    clearFailure();
     processingGenerationRef.current += 1;
     filteringRef.current = false;
     pendingFilterRef.current = false;
@@ -264,7 +287,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       workerHasAnsweredRef.current = false;
       disposeFilterWorker();
     }
-  }, [clearCachedOutputs]);
+  }, [clearCachedOutputs, clearFailure]);
 
   /**
    * For a changed setting. The worker finishes what it is drawing, and the new value comes next:
@@ -276,6 +299,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       return;
     }
     if (editedDuringRunRef.current) return;
+    clearFailure();
     editedDuringRunRef.current = true;
     // One that has not answered yet may still be loading, and starting over would take longer.
     if (!workerHasAnsweredRef.current) return;
@@ -292,7 +316,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       invalidateProcessingGeneration();
       if (drawAgain) filterImageAsyncRef.current?.(stateRef.current.inputCanvas);
     }, SUPERSEDED_MS);
-  }, [invalidateProcessingGeneration]);
+  }, [invalidateProcessingGeneration, clearFailure]);
 
   const disposeWorkerRealm = useCallback(() => {
     const workerWasActive = workerRequestInFlightRef.current;
@@ -301,6 +325,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
   }, [invalidateProcessingGeneration]);
 
   const resetProcessingState = useCallback(() => {
+    workerUnavailable.current = false;
     filteringRef.current = false;
     pendingFilterRef.current = false;
     prevOutputMapRef.current.clear();
@@ -362,7 +387,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     try {
       const json = decodeShareState(hash.slice(2));
       const data = JSON.parse(json) as SerializedFilterState;
-      dispatch({ type: "LOAD_STATE", data });
+      dispatch({ type: "LOAD_STATE", data, origin: "shared link" });
       restoreAudioVizFromShareState(data);
     } catch (e) {
       console.warn("Failed to restore state from URL hash:", e);
@@ -379,7 +404,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
           clearCachedOutputs();
           const current = stateRef.current;
           if (current.realtimeFiltering && current.inputCanvas) {
-            requestAnimationFrame(() => {
+            pictureFrame(() => {
               const latest = stateRef.current;
               if (latest.realtimeFiltering && latest.inputCanvas) {
                 filterImageAsyncRef.current?.(latest.inputCanvas);
@@ -555,6 +580,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
                 video,
                 dispatch,
               });
+              if (options?.waitForFrame) resolve();
             }
           } catch (error) {
             if (!video.__drawErrorLogged) {
@@ -573,7 +599,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
             // A frame that comes while one is worked on would be replaced before its turn,
             // and drawing it takes time from the one before.
             if (filteringRef.current) {
-              rafId = requestAnimationFrame(loadFrame);
+              rafId = pictureFrame(loadFrame);
               return;
             }
             if (!hasLoggedFirstFrame) {
@@ -583,7 +609,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
             // Some clips can transiently fail drawImage during decode starvation;
             // keep the loop alive instead of silently stalling playback updates.
             dispatchCurrentFrame();
-            rafId = requestAnimationFrame(loadFrame);
+            rafId = pictureFrame(loadFrame);
           } else {
             rafId = null;
           }
@@ -598,7 +624,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
           if (!options?.preserveScale)
             autoScale = roundScale(getAutoScale(video.videoWidth, video.videoHeight));
           logPerf("loadedmetadata");
-          resolve();
+          if (!options?.waitForFrame) resolve();
         };
         video.onseeked = () => {
           dispatchCurrentFrame();
@@ -612,10 +638,11 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
           // Restart the frame loop every time playback resumes
           video.__manualPause = false;
           if (rafId == null) {
-            rafId = requestAnimationFrame(loadFrame);
+            rafId = pictureFrame(loadFrame);
           }
         };
         video.onpause = () => {
+          if (rafId !== null) cancelPictureFrame(rafId);
           rafId = null;
           if (generation !== mediaLoadGenerationRef.current) return;
           // The last frames may have been passed over while one was filtered.
@@ -784,7 +811,28 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     const ownedRunOutputs = new Set<HTMLCanvasElement>();
     const chain: FilterChainEntry[] = enabledEntries.map((entry) => ({
       id: entry.id,
-      filter: entry.filter,
+      filter:
+        entry.filter.name === "Custom shader"
+          ? {
+              ...entry.filter,
+              func: async (input, opts = {}) => {
+                // Export uses the page runtime. Keep editable GLSL in a worker there too.
+                if (!USE_WORKER) throw new Error("Custom shaders require worker support");
+                const { _prevOutput, _frameIndex, ...options } = opts;
+                const history = new Map();
+                if (_prevOutput instanceof Uint8ClampedArray)
+                  history.set(0, { output: _prevOutput });
+                return renderPreview({
+                  input: input as HTMLCanvasElement,
+                  history,
+                  frameIndex: Number(_frameIndex ?? 0),
+                  isAnimating,
+                  hasVideoInput: !!curState.video,
+                  steps: [{ name: entry.displayName, filter: entry.filter, options }],
+                });
+              },
+            }
+          : entry.filter,
       displayName: entry.displayName,
       resolution: resolutionOf(entry),
       ...mixNow(entry, time),
@@ -806,6 +854,8 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
           wasmAcceleration: curState.wasmAcceleration,
           webglAcceleration: curState.webglAcceleration,
           onError: (error, entry) => {
+            if (typeof entry.filter !== "string" && entry.filter.name === "Custom shader")
+              throw error;
             console.error(`Filter "${entry.displayName ?? String(entry.filter)}" threw:`, error);
           },
         },
@@ -881,6 +931,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     layers: Layer[],
     frame: number | null,
   ) => {
+    clearFailure();
     frameCountRef.current += 1;
     filteringRef.current = false;
     dispatch({
@@ -898,7 +949,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     });
     if (pendingFilterRef.current) {
       pendingFilterRef.current = false;
-      requestAnimationFrame(() => {
+      pictureFrame(() => {
         const latestCanvas = stateRef.current.inputCanvas;
         if (latestCanvas) {
           filterImageAsyncRef.current?.(latestCanvas);
@@ -907,8 +958,19 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     }
   };
 
+  useEffect(
+    () =>
+      onGraphicsRestored(() => {
+        clearCachedOutputs();
+        filterImageAsyncRef.current?.(stateRef.current.inputCanvas);
+      }),
+    [clearCachedOutputs],
+  );
+
   const filterImageAsync: FilterRunner = (input) => {
     if (!input) return;
+    if (failure.current && failure.current.input !== input) clearFailure();
+    if (failure.current?.blocked || recovery.current !== null) return;
     // Drop frame if previous filter hasn't finished (prevents queue buildup during video)
     if (filteringRef.current) {
       pendingFilterRef.current = true;
@@ -1026,7 +1088,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
 
     const entriesToRun = enabledEntries.slice(startIdx);
     const time = videoTimeOf(curState);
-    const useWorker = USE_WORKER;
+    const useWorker = USE_WORKER && !workerUnavailable.current;
 
     if (useWorker && entriesToRun.length > 0) {
       // Worker path — async, dispatches output when done
@@ -1098,6 +1160,8 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
 
         workerRequest = workerRPC(
           {
+            progress: true,
+            retry: !!failure.current,
             imageData: imageData.data.buffer,
             ...(sourceImage && sourceData
               ? {
@@ -1262,6 +1326,49 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
             if (drawAgain) filterImageAsyncRef.current?.(stateRef.current.inputCanvas);
             return;
           }
+          if (err?.message?.startsWith("Custom shader:")) {
+            releasePreprocessingCanvas();
+            filteringRef.current = pendingFilterRef.current = false;
+            failure.current = {
+              input,
+              step: "Custom shader",
+              startup: false,
+              blocked: err.message,
+            };
+            setFilterError(err.message);
+            return;
+          }
+          const graphics = err?.message === "Graphics context interrupted";
+          const prior = failure.current;
+          if (err?.name === "WorkerFailure" || graphics || prior) {
+            const step = entriesToRun[err?.step]?.displayName ?? prior?.step;
+            const startup = err?.startup === true;
+            if (prior?.startup && startup) {
+              // Two workers failed before any filter ran. Avoid paying the
+              // startup timeout again for every frame of the same video.
+              workerUnavailable.current = true;
+            } else {
+              releasePreprocessingCanvas();
+              filteringRef.current = false;
+              pendingFilterRef.current = false;
+              if (prior) {
+                const message = graphics
+                  ? "Graphics unavailable. Reload the page or turn off the affected filters."
+                  : (step ?? "Filtering") +
+                    " stopped responding. Change settings or turn off the filter.";
+                prior.blocked = message;
+                setFilterError(message);
+              } else {
+                failure.current = { input, step, startup };
+                recovery.current = window.setTimeout(() => {
+                  recovery.current = null;
+                  if (processingGeneration === processingGenerationRef.current)
+                    filterImageAsyncRef.current?.(stateRef.current.inputCanvas ?? input);
+                }, 150);
+              }
+              return;
+            }
+          }
           console.error("Worker failed, falling back to main thread:", err);
           const fallbackTemporalState = cloneLiveTemporalState();
           const fallback = await filterOnMainThread(
@@ -1307,9 +1414,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
             console.error("Main-thread worker fallback failed:", fallbackError);
             // It was the old setting that failed.
             if (drawAgain)
-              requestAnimationFrame(() =>
-                filterImageAsyncRef.current?.(stateRef.current.inputCanvas),
-              );
+              pictureFrame(() => filterImageAsyncRef.current?.(stateRef.current.inputCanvas));
           }
         })
         .finally(releasePinnedPrefix);
@@ -1358,7 +1463,8 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
           if (processingGeneration === processingGenerationRef.current) {
             filteringRef.current = false;
             pendingFilterRef.current = false;
-            console.error("Main-thread filter chain failed:", error);
+            if (!(error instanceof Error && error.message === "Graphics context interrupted"))
+              console.error("Main-thread filter chain failed:", error);
           }
         } finally {
           releasePinnedPrefix();
@@ -1381,9 +1487,9 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       }
       filterImageAsync(inputCanvas);
       frame += 1;
-      degaussAnimRef.current = requestAnimationFrame(animate);
+      degaussAnimRef.current = pictureFrame(animate);
     };
-    degaussAnimRef.current = requestAnimationFrame(animate);
+    degaussAnimRef.current = pictureFrame(animate);
   };
 
   const triggerBurst = (inputCanvas: HTMLCanvasElement | null, frames: number, fps = 6) => {
@@ -1396,7 +1502,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
         animLoopRef.current = null;
         // Fire one final non-animated render so _isAnimating=false,
         // guaranteeing we end on a normal display phase
-        requestAnimationFrame(() => {
+        pictureFrame(() => {
           filterImageAsync(inputCanvas);
         });
         return;
@@ -1406,9 +1512,9 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
         filterImageAsync(inputCanvas);
         frame += 1;
       }
-      animLoopRef.current = requestAnimationFrame(animate);
+      animLoopRef.current = pictureFrame(animate);
     };
-    animLoopRef.current = requestAnimationFrame(animate);
+    animLoopRef.current = pictureFrame(animate);
   };
 
   const startAnimLoop = (inputCanvas: HTMLCanvasElement | null, fps = 15) => {
@@ -1434,14 +1540,14 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
           filterFn(params.inputCanvas);
         }
       }
-      animLoopRef.current = requestAnimationFrame(animate);
+      animLoopRef.current = pictureFrame(animate);
     };
-    animLoopRef.current = requestAnimationFrame(animate);
+    animLoopRef.current = pictureFrame(animate);
   };
 
   const stopAnimLoop = () => {
     if (animLoopRef.current != null) {
-      cancelAnimationFrame(animLoopRef.current);
+      cancelPictureFrame(animLoopRef.current);
       animLoopRef.current = null;
       // A last pass that keeps the picture after each step, for the next edit to start from.
       const { inputCanvas, realtimeFiltering } = stateRef.current;
@@ -1470,6 +1576,11 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     { sessionId, time = 0, video = null, withLayers = false, isOther = false }: ExportFrameOptions,
   ) => {
     if (!inputCanvas) return null;
+    // Exports run on the page, so never replay a suspected hang here.
+    const issue = failure.current;
+    if (issue?.blocked) throw new Error(issue.blocked);
+    if (issue?.step)
+      throw new Error("Waiting for " + issue.step + " to recover. Try again shortly.");
 
     let session = exportSessionsRef.current.get(sessionId);
     if (!session) {
@@ -1731,7 +1842,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
         ...(chainIndex !== undefined ? { chainIndex } : {}),
       });
     },
-    importState: (json: string) => {
+    importState: (json: string, origin = "imported chain") => {
       const given = JSON.parse(json) as SerializedFilterState;
       const staying = filtersThatStay(stateRef.current, given);
       const deserialized = withFreeIds(given, staying);
@@ -1742,7 +1853,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       emaMapRef.current.clear();
       clearMotionVectorsState();
       clearCachedOutputs();
-      dispatch({ type: "LOAD_STATE", data: deserialized });
+      dispatch({ type: "LOAD_STATE", data: deserialized, origin });
       if (staying.length === 0) restoreAudioVizFromShareState(deserialized);
       else
         setGlobalAudioVizModulation(
@@ -1927,7 +2038,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
         emaMapRef.current.clear();
         clearMotionVectorsState();
         clearCachedOutputs();
-        dispatch({ type: "LOAD_STATE", data });
+        dispatch({ type: "LOAD_STATE", data, origin: "clipboard" });
         maybeStopAutoAnimLoop();
       } catch (e) {
         console.warn("Failed to paste chain:", e);
@@ -1989,10 +2100,13 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     filterList,
     grayscale,
     animating,
+    filterError,
   });
 
   return (
-    <FilterContext.Provider value={{ state, actions, filterList, grayscale, animating }}>
+    <FilterContext.Provider
+      value={{ state, actions, filterList, grayscale, animating, filterError }}
+    >
       <CalmFilterContext.Provider value={calm}>{children}</CalmFilterContext.Provider>
     </FilterContext.Provider>
   );

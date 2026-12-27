@@ -1,6 +1,8 @@
 import { useId, useRef, useState, type RefObject } from "react";
 import { useFilter } from "context/useFilter";
 import { Button, Dialog, Field, Switch } from "@src/ui";
+import { webMCPOn } from "@src/webmcp";
+import { useShortcuts, withKey } from "utils/shortcuts";
 import { THEMES } from "@src/ui/skin";
 import type { ShellApp } from "./types";
 import { version } from "../../../package.json";
@@ -88,11 +90,7 @@ export const SettingsDialog = ({
             Change
           </Button>
         </Field>
-        <Field label="WebMCP">
-          <Button onClick={onAbout} aria-label={`WebMCP, ${webMCPLabel(app.webMCPStatus)}`}>
-            {webMCPLabel(app.webMCPStatus)}
-          </Button>
-        </Field>
+        <WebMCPSwitch app={app} onAbout={onAbout} />
         <Field label="Version">
           <a href={CHANGES_URL} target="_blank" rel="noopener noreferrer" className={s.link}>
             {version}, see what changed
@@ -108,7 +106,53 @@ export const SettingsDialog = ({
   );
 };
 
-export const webMCPLabel = (status: ShellApp["webMCPStatus"]) =>
-  ({ unsupported: "Unavailable", registering: "Starting", ready: "Ready" })[
-    status.phase as string
-  ] ?? "Partly ready";
+export const webMCPLabel = ({ phase, registered, total }: ShellApp["webMCPStatus"]) =>
+  ({
+    unsupported: "Off · Unavailable in this browser",
+    off: "Off",
+    registering: "Connecting…",
+    ready: `Ready · ${registered} tools`,
+    partial: `Partly ready · ${registered} of ${total} tools`,
+    error: "Failed to register tools",
+  })[phase];
+
+const liveHelp = `An AI agent in your browser can set the tempo, switch looks and clips, move filter settings and start automatic play, even without sound.
+
+Turn on WebMCP and ask a compatible browser agent to use this tab. Try “Run a silent show at 120 BPM. Cycle through three presets, changing every four bars.”
+
+Take over stops the agent from running the show. Turning off WebMCP cuts off its access to Ditherer. Live cues leave your project unchanged.`;
+
+export const WebMCPSwitch = ({
+  app,
+  onAbout,
+  live = false,
+}: {
+  app: Pick<ShellApp, "webMCPStatus" | "setWebMCP">;
+  onAbout: () => void;
+  live?: boolean;
+}) => {
+  useShortcuts();
+  const status = app.webMCPStatus;
+  return (
+    <div>
+      <Field
+        label="WebMCP"
+        hint={live ? liveHelp : undefined}
+        extra={live ? { label: "Full WebMCP help", run: onAbout } : undefined}
+      >
+        <div data-tip={status.supported ? withKey("Toggle WebMCP", "webmcp-toggle") : undefined}>
+          <Switch
+            label="WebMCP"
+            checked={webMCPOn(status)}
+            disabled={!status.supported}
+            onChange={app.setWebMCP}
+          />
+        </div>
+      </Field>
+      <div className={s.access}>
+        <span aria-live="polite">{webMCPLabel(status)}</span>
+        {!live && <Button onClick={onAbout}>About WebMCP</Button>}
+      </div>
+    </div>
+  );
+};

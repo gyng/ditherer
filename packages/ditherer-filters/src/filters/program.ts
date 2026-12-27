@@ -1,3 +1,4 @@
+import { allowCode, codeAllowed } from "../utils/codePolicy";
 import { TEXT, PALETTE } from "../constants/controlTypes";
 import * as palettes from "../palettes/index";
 import { cloneCanvas, fillBufferPixel, getBufferIndex, srgbPaletteGetColor } from "../utils/index";
@@ -30,6 +31,8 @@ export const defaults = {
   palette: optionTypes.palette.default,
 };
 
+allowCode({ kind: "Program", text: defaults.program });
+
 type ProgramPalette = typeof defaults.palette;
 type ProgramPixel = [number, number, number, number];
 type ProgramPixelFn = (
@@ -49,6 +52,7 @@ type ProgramPixelFn = (
 
 const programFilter = (input: any, options = defaults) => {
   const { program, palette } = options;
+  if (!codeAllowed({ kind: "Program", text: program })) return input;
   const output = cloneCanvas(input, false);
 
   const inputCtx = input.getContext("2d");

@@ -1,22 +1,31 @@
+import { checkShaders } from "utils/checkShader";
+import { shaderHelp, shaderExamples } from "@gyng/ditherer-filters";
+import { requireReview } from "utils/codeReview";
+import { cueLook } from "@src/live/looks";
+import { liveTools } from "./live";
+import type { LiveSession } from "@src/live/session";
 import { areasOf, layerName, type Layer } from "utils/layers";
 import {
-  BRANCH_BLENDS,
   getFilterHistory,
   hasTemporalBehavior,
-  validBranch,
   validMix,
   withoutOff,
 } from "@gyng/ditherer-filters";
-import type {
-  BranchBlend,
-  FilterArea,
-  FilterBranch,
-  FilterDefinition,
-  FilterListEntry,
-  FilterMix,
-} from "@gyng/ditherer-filters";
+import type { FilterDefinition, FilterListEntry } from "@gyng/ditherer-filters";
 import { CHAIN_PRESETS } from "components/ChainList/presets";
-import type { BranchChange } from "reducers/branches";
+import {
+  type ChainArgs,
+  type Step,
+  BRANCH_PROPERTIES,
+  STEPS_SCHEMA,
+  PRESET_SCHEMA,
+  byWords,
+  readOptions,
+  readStrength,
+  findFilter,
+  readBranchChange,
+  readSteps,
+} from "./chain";
 import type { FilterActions, FilterState } from "context/filterContextValue";
 import { MAX_CHAIN_LENGTH } from "reducers/filters";
 import { mixAt, optionsAt, setKey, STRENGTH, videoTimeOf } from "utils/keyframes";
@@ -29,7 +38,7 @@ import {
   triggerDownload,
 } from "./media";
 import { describeAnimation, describeLayers, drawingTools } from "./drawing";
-import { describeOptionDefinition, describeOptionValue, readOptionValue } from "./options";
+import { describeOptionDefinition, describeOptionValue } from "./options";
 
 export type WebMCPTool = {
   name: string;
@@ -41,6 +50,8 @@ export type WebMCPTool = {
 };
 
 export type WebMCPBindings = {
+  signal?: AbortSignal;
+  live?: LiveSession;
   getState: () => FilterState;
   getActions: () => FilterActions;
   getFilterList: () => FilterListEntry[];
@@ -48,10 +59,15 @@ export type WebMCPBindings = {
   /** The picture the chain starts from. */
   getSource: () => CanvasImageSource | null;
   /** Waits until a change to the chain is on screen. False if that takes too long. */
-  waitForResult?: (previous: FilterState) => Promise<boolean>;
+  waitForResult?: (previous: FilterState, signal?: AbortSignal) => Promise<boolean>;
   newCanvas?: (size: { width: number; height: number; color: string | null }) => void;
   /** As a person opens one, so that it keeps what is open now. */
-  openFile?: (file: File, volume: number, playbackRate: number) => Promise<void> | undefined;
+  openFile?: (
+    file: File,
+    volume: number,
+    playbackRate: number,
+    signal?: AbortSignal,
+  ) => Promise<void> | undefined;
   /** One undo step, with the layers for it. */
   replacePicture?: (picture: HTMLCanvasElement, layers: Layer[]) => void;
   projects?: {
@@ -64,85 +80,20 @@ export type WebMCPBindings = {
     /** The kept ones, with the id of their first picture. */
     list: () => Promise<{ name: string; pictures: number; first: string }[]>;
     save: (name: string) => Promise<boolean>;
-    open: (id: string) => Promise<boolean>;
+    open: (id: string, signal?: AbortSignal) => Promise<boolean>;
     close: () => Promise<void>;
   };
   /** Returns false if there is nothing to undo. */
   undo?: () => boolean;
   /** Keeps a playing video at full quality until the returned call. */
-  holdQuality?: () => Promise<() => void>;
+  holdQuality?: (signal?: AbortSignal) => Promise<() => void>;
   waitForMediaReady?: (
     previousState: Pick<FilterState, "inputImage" | "outputImage" | "video">,
+    signal?: AbortSignal,
   ) => Promise<void>;
 };
 
 const TOOL_PREFIX = "ditherer.";
-
-type Step = {
-  name: string;
-  filter: FilterDefinition;
-  enabled: boolean;
-  mix: FilterMix | null;
-  area?: FilterArea;
-  branch?: FilterBranch | undefined;
-};
-
-const BRANCH_PROPERTIES = {
-  from: {
-    enum: ["split", "original"],
-    description: "The picture it starts from: where it splits off (default), or the original.",
-  },
-  blend: { enum: ["normal", ...BRANCH_BLENDS], description: "How it is laid over the chain." },
-  strength: { type: "number", minimum: 0, maximum: 100, description: "Percent of it that shows." },
-};
-const STEPS_SCHEMA = {
-  type: "array",
-  maxItems: MAX_CHAIN_LENGTH,
-  description: "Filters in the order they run.",
-  items: {
-    type: "object",
-    required: ["name"],
-    properties: {
-      name: { type: "string", description: "Filter name from listFilters." },
-      options: {
-        type: "object",
-        description: "Only what differs from the defaults. See describeFilter.",
-      },
-      enabled: { type: "boolean" },
-      strength: {
-        type: "number",
-        minimum: 0,
-        maximum: 100,
-        description: "Percent. 100 if left out.",
-      },
-      branch: {
-        type: "object",
-        required: ["name"],
-        description:
-          "Puts the filter on a branch, whose result is laid over that of the chain. Give the next filters of the same branch only its name.",
-        properties: {
-          name: { type: "string" },
-          beside: {
-            type: "integer",
-            minimum: 0,
-            description:
-              "How many filters of the chain right before it run beside it. 0 if left out: it starts from their result.",
-          },
-          ...BRANCH_PROPERTIES,
-        },
-      },
-    },
-  },
-};
-const PRESET_SCHEMA = { type: "string", description: "Preset name from listPresets." };
-
-const byWords = <T>(list: T[], query: string | undefined, text: (item: T) => string) => {
-  const words = (query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
-  return list.filter((item) => {
-    const haystack = text(item).toLowerCase();
-    return words.every((word) => haystack.includes(word));
-  });
-};
 
 const optionDefinitions = (filter: FilterDefinition | undefined) =>
   Object.fromEntries(
@@ -150,114 +101,6 @@ const optionDefinitions = (filter: FilterDefinition | undefined) =>
       .filter(([, { type }]) => type !== "ACTION" && type !== "THRESHOLD_MAP_PREVIEW")
       .map(([name, definition]) => [name, describeOptionDefinition(definition)]),
   );
-
-const readOptions = (
-  entry: { displayName: string; filter?: FilterDefinition },
-  options: unknown = {},
-) => {
-  if (typeof options !== "object" || options === null || Array.isArray(options))
-    throw new Error("options must be an object of option names and values");
-  return Object.fromEntries(
-    Object.entries(options).map(([name, value]) => [name, readOptionValue(entry, name, value)]),
-  );
-};
-
-const readStrength = (value: unknown) => {
-  if (value === undefined) return 1;
-  if (typeof value !== "number" || !(value >= 0 && value <= 100))
-    throw new Error("strength must be between 0 and 100");
-  return value / 100;
-};
-
-const findFilter = (list: FilterListEntry[], name: unknown) => {
-  const wanted = String(name ?? "")
-    .trim()
-    .toLowerCase();
-  const found = list.find((entry) => entry.displayName.toLowerCase() === wanted);
-  if (found) return found;
-  const near = byWords(list, wanted, (entry) => entry.displayName).slice(0, 5);
-  const hint = near.length
-    ? `Did you mean ${near.map((entry) => entry.displayName).join(", ")}?`
-    : "Use listFilters to find names.";
-  throw new Error(`No filter is named "${String(name ?? "")}". ${hint}`);
-};
-
-const readBranchChange = (given: Record<string, unknown>): BranchChange => {
-  const { from, blend, strength } = given;
-  if (from !== undefined && from !== "split" && from !== "original")
-    throw new Error('A branch starts from "split" or "original"');
-  if (blend !== undefined && blend !== "normal" && !BRANCH_BLENDS.includes(blend as BranchBlend))
-    throw new Error(`A branch blends as normal, ${BRANCH_BLENDS.join(", ")}`);
-  return {
-    ...(from !== undefined && { from: from === "original" ? "source" : undefined }),
-    ...(blend !== undefined && { blend: blend === "normal" ? undefined : (blend as BranchBlend) }),
-    ...(strength !== undefined && { mix: { strength: readStrength(strength) } }),
-  };
-};
-
-type ChainArgs = { preset?: unknown; filters?: unknown };
-
-const readSteps = (list: FilterListEntry[], { preset, filters }: ChainArgs): Step[] => {
-  if ((preset === undefined) === (filters === undefined))
-    throw new Error("Provide exactly one of preset or filters");
-  let wanted: unknown = filters;
-  if (preset !== undefined) {
-    const name = String(preset).trim();
-    const found = CHAIN_PRESETS.find((candidate) => candidate.name === name);
-    if (!found) throw new Error(`Preset not found: ${name}. Use listPresets to find names.`);
-    wanted = found.filters;
-  }
-  if (!Array.isArray(wanted) || wanted.length === 0 || wanted.length > MAX_CHAIN_LENGTH)
-    throw new Error(`filters must list 1 to ${MAX_CHAIN_LENGTH} filters`);
-  const branches = new Map<string, FilterBranch>();
-  let open = "";
-  const branchOf = (value: unknown) => {
-    if (value === undefined) {
-      open = "";
-      return undefined;
-    }
-    const given = (value ?? {}) as Record<string, unknown>;
-    const name = typeof given.name === "string" ? given.name.trim() : "";
-    if (!name) throw new Error("A branch needs a name");
-    const known = branches.get(name);
-    if (known && open !== name)
-      throw new Error(`The filters of branch "${name}" must follow each other`);
-    open = name;
-    if (known) return known;
-    if (
-      given.beside !== undefined &&
-      !(Number.isInteger(given.beside) && Number(given.beside) >= 0)
-    )
-      throw new Error("beside must be a whole number from 0");
-    const branch = validBranch({
-      id: crypto.randomUUID(),
-      beside: given.beside,
-      ...readBranchChange(given),
-    })!;
-    branches.set(name, branch);
-    return branch;
-  };
-  return wanted.map((raw) => {
-    const step = (raw ?? {}) as Record<string, unknown>;
-    const entry = findFilter(list, step.name);
-    const { filter } = entry;
-    // A preset's options are already as the filter takes them.
-    const options =
-      preset === undefined
-        ? readOptions(entry, step.options)
-        : (step.options as object | undefined);
-    return {
-      name: entry.displayName,
-      filter: { ...filter, options: { ...(filter.defaults ?? filter.options), ...options } },
-      enabled: step.enabled !== false,
-      mix: validMix(
-        preset === undefined ? { strength: readStrength(step.strength) } : (step.mix ?? {}),
-      ),
-      branch:
-        preset === undefined ? branchOf(step.branch) : (step.branch as FilterBranch | undefined),
-    } as Step;
-  });
-};
 
 /** What a picture looks like in numbers, for agents that cannot see it. */
 const measure = (canvas: HTMLCanvasElement) => {
@@ -416,7 +259,17 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
         bindings.getFilterList(),
         (rawArgs as { name?: string } | undefined)?.name,
       );
-      return { name: displayName, category, description, options: optionDefinitions(filter) };
+      return {
+        name: displayName,
+        category,
+        description,
+        options: optionDefinitions(filter),
+        ...(filter.name === "Custom shader" && { shaderHelp, examples: shaderExamples }),
+        ...(["Program", "Custom shader"].includes(filter.name) && {
+          permission:
+            "New source requires a person to allow the exact text in Live. Retry preview (liveState.preview in a show) after approval. Check for errors before cueing.",
+        }),
+      };
     },
   },
   {
@@ -483,10 +336,11 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
     name: `${TOOL_PREFIX}preview`,
     title: "Preview a chain",
     description:
-      "Render a small picture of a chain on the loaded image or current video frame, without changing the editor. Previews the current chain if neither preset nor filters is given. Fine patterns look coarser than in the full result.",
+      "Render a small picture of a chain on the loaded image or current video frame, without changing the editor. Use a preset, saved look or filters, or omit all three for the current chain. Fine patterns look coarser than in the full result. During a show use liveState with preview instead.",
     inputSchema: {
       type: "object",
       properties: {
+        saved: { type: "string", description: "Saved look name from liveBin" },
         preset: PRESET_SCHEMA,
         filters: STEPS_SCHEMA,
         size: {
@@ -499,31 +353,38 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
     },
     annotations: { readOnlyHint: true },
     execute: async (rawArgs) => {
-      const args = (rawArgs || {}) as ChainArgs & { size?: number };
+      if (bindings.live?.active()) throw new Error("Use liveState with preview during a show.");
+      const args = (rawArgs || {}) as ChainArgs & { size?: number; saved?: string };
       const size = args.size ?? PREVIEW_SIZE;
       if (!(size >= 64 && size <= 1024)) throw new Error("size must be between 64 and 1024");
       const isCurrent = args.preset === undefined && args.filters === undefined;
-      const steps = isCurrent
-        ? bindings
-            .getState()
-            .chain.flatMap((entry) => {
-              const area = entry.area && areasOf(bindings.getState().layers).get(entry.area);
-              return entry.area && !area ? [] : [{ entry, area }];
-            })
-            .map(({ entry, area }) => ({
-              ...(area ? { area } : {}),
-              name: entry.displayName,
-              filter: {
-                ...entry.filter,
-                options: optionsAt(entry, videoTimeOf(bindings.getState())),
-              } as FilterDefinition,
-              enabled: entry.enabled !== false,
-              mix: mixAt(entry, videoTimeOf(bindings.getState())) ?? null,
-              branch: entry.branch,
-            }))
-        : readSteps(bindings.getFilterList(), args);
+      if (args.saved !== undefined && (!isCurrent || typeof args.saved !== "string"))
+        throw new Error("Use one saved name, preset or filters");
+      const steps =
+        args.saved !== undefined
+          ? cueLook({ saved: args.saved }).steps
+          : isCurrent
+            ? bindings
+                .getState()
+                .chain.flatMap((entry) => {
+                  const area = entry.area && areasOf(bindings.getState().layers).get(entry.area);
+                  return entry.area && !area ? [] : [{ entry, area }];
+                })
+                .map(({ entry, area }) => ({
+                  ...(area ? { area } : {}),
+                  name: entry.displayName,
+                  filter: {
+                    ...entry.filter,
+                    options: optionsAt(entry, videoTimeOf(bindings.getState())),
+                  } as FilterDefinition,
+                  enabled: entry.enabled !== false,
+                  mix: mixAt(entry, videoTimeOf(bindings.getState())) ?? null,
+                  branch: entry.branch,
+                }))
+            : readSteps(bindings.getFilterList(), args);
       const source = bindings.getSource();
       if (!source) throw new Error("No image or video is loaded. Use loadMedia first.");
+      requireReview(steps);
       const canvas = await drawPreview(source, steps, size);
       return {
         width: canvas.width,
@@ -554,6 +415,12 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
       const args = (rawArgs || {}) as ChainArgs & { area?: unknown };
       // Read in full first, so that a mistake leaves the editor alone.
       const steps = readSteps(bindings.getFilterList(), args);
+      requireReview(steps);
+      if (steps.some((s) => s.filter.name === "Custom shader")) {
+        await checkShaders(steps, bindings.signal);
+        bindings.signal?.throwIfAborted();
+        if (bindings.live?.active()) throw new Error("Live is active. Use liveCue.");
+      }
       const previous = bindings.getState();
       const wanted = args.area === "picture" ? undefined : args.area;
       const at =
@@ -572,7 +439,7 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
         const add = index === 0 ? actions.selectFilter : actions.chainAdd;
         add(name, filter, { enabled, mix, ...(branch && { branch }) });
       });
-      const rendered = await bindings.waitForResult?.(previous);
+      const rendered = await bindings.waitForResult?.(previous, bindings.signal);
       return { filters: steps.map((step) => step.name), rendered: rendered ?? false };
     },
   },
@@ -614,6 +481,16 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
           `No filter at index ${args.index}. The chain has ${previous.chain.length}, from 0.`,
         );
       const options = readOptions(entry, args.options);
+      const changes = [
+        { filter: { ...entry.filter, options: { ...entry.filter.options, ...options } } },
+      ];
+      requireReview(changes);
+      if ("shader" in options) {
+        await checkShaders(changes, bindings.signal);
+        bindings.signal?.throwIfAborted();
+        if (bindings.getState().chain !== previous.chain || bindings.live?.active())
+          throw new Error("The chain changed. Read it again.");
+      }
       const strength = args.strength === undefined ? null : readStrength(args.strength);
       if (args.branch && !entry.branch) throw new Error("This filter is not on a branch");
       const change = args.branch && readBranchChange(args.branch);
@@ -639,7 +516,7 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
       if (strength !== null && !animate(STRENGTH, strength))
         actions.chainSetMix(entry.id, validMix({ ...entry.mix, strength }));
       if (keys && keys !== entry.keys) actions.chainSetKeys(entry.id, keys);
-      const rendered = await bindings.waitForResult?.(previous);
+      const rendered = await bindings.waitForResult?.(previous, bindings.signal);
       return {
         name: entry.displayName,
         changed: Object.keys(options),
@@ -655,7 +532,7 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
     execute: async () => {
       const previous = bindings.getState();
       if (!bindings.undo?.()) throw new Error("There is nothing to undo");
-      const rendered = await bindings.waitForResult?.(previous);
+      const rendered = await bindings.waitForResult?.(previous, bindings.signal);
       const state = bindings.getState();
       return {
         layers: describeLayers(state),
@@ -704,9 +581,11 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
 
       let file: File;
       if (args.url) {
-        const res = await fetch(args.url);
+        const res = await fetch(args.url, { signal: bindings.signal ?? null });
+        bindings.signal?.throwIfAborted();
         if (!res.ok) throw new Error(`Failed to fetch media: ${res.status}`);
         const blob = await res.blob();
+        bindings.signal?.throwIfAborted();
         const inferredName = args.filename || args.url.split("/").pop() || "media";
         file = new File([blob], inferredName, {
           type: args.mimeType || blob.type || "application/octet-stream",
@@ -716,13 +595,16 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
       } else throw new Error("Provide exactly one of url or dataUrl");
 
       const previousState = bindings.getState();
-      if (bindings.openFile) await bindings.openFile(file, volume, playbackRate);
+      if (bindings.openFile) await bindings.openFile(file, volume, playbackRate, bindings.signal);
       else await actions.loadMediaAsync(file, volume, playbackRate);
-      await bindings.waitForMediaReady?.({
-        inputImage: previousState.inputImage,
-        outputImage: previousState.outputImage,
-        video: previousState.video,
-      });
+      await bindings.waitForMediaReady?.(
+        {
+          inputImage: previousState.inputImage,
+          outputImage: previousState.outputImage,
+          video: previousState.video,
+        },
+        bindings.signal,
+      );
       return {
         ok: true,
         filename: file.name,
@@ -764,8 +646,9 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
       const quality = typeof args.quality === "number" ? args.quality : 0.92;
       if (!Number.isFinite(quality) || quality < 0 || quality > 1)
         throw new Error("quality must be between 0 and 1");
-      const release = await bindings.holdQuality?.();
+      const release = await bindings.holdQuality?.(bindings.signal);
       const blob = await new Promise<Blob>((resolve, reject) => {
+        bindings.signal?.throwIfAborted();
         canvas.toBlob(
           (b) => (b ? resolve(b) : reject(new Error("Failed to export image"))),
           mimeType,
@@ -773,6 +656,7 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
         );
       }).finally(() => release?.());
 
+      bindings.signal?.throwIfAborted();
       if (args.download) {
         triggerDownload(blob, args.filename || `ditherer-export.${format}`);
       }
@@ -782,7 +666,7 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
         width: canvas.width,
         height: canvas.height,
         sizeBytes: blob.size,
-        dataUrl: args.returnDataUrl ? await blobToDataUrl(blob) : undefined,
+        dataUrl: args.returnDataUrl ? await blobToDataUrl(blob, bindings.signal) : undefined,
       };
     },
   },
@@ -827,14 +711,18 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
       }
       if (!Number.isFinite(fps) || fps < 5 || fps > 60)
         throw new Error("fps must be between 5 and 60");
-      const release = await bindings.holdQuality?.();
-      const plays = Boolean(state.animation) && !state.video && state.playingFrame === null;
+      const release = await bindings.holdQuality?.(bindings.signal);
+      const plays =
+        !bindings.signal?.aborted &&
+        Boolean(state.animation) &&
+        !state.video &&
+        state.playingFrame === null;
       let blob: Blob;
       try {
         if (plays) bindings.getActions().showFrame(0, true);
-        blob = await recordCanvas(canvas, durationSeconds, fps, args.mimeType);
+        blob = await recordCanvas(canvas, durationSeconds, fps, args.mimeType, bindings.signal);
       } catch (error) {
-        console.error("[webmcp] Video export failed", error);
+        if (!bindings.signal?.aborted) console.error("[webmcp] Video export failed", error);
         throw error;
       } finally {
         if (plays) bindings.getActions().showFrame(state.frame);
@@ -842,6 +730,7 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
       }
 
       const ext = blob.type.includes("mp4") ? "mp4" : "webm";
+      bindings.signal?.throwIfAborted();
       if (args.download) {
         triggerDownload(blob, args.filename || `ditherer-export.${ext}`);
       }
@@ -853,7 +742,7 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
         width: canvas.width,
         height: canvas.height,
         sizeBytes: blob.size,
-        dataUrl: args.returnDataUrl ? await blobToDataUrl(blob) : undefined,
+        dataUrl: args.returnDataUrl ? await blobToDataUrl(blob, bindings.signal) : undefined,
       };
     },
   },
@@ -864,10 +753,25 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
  * so the reason is returned for the agent to act on.
  */
 export const createTools = (bindings: WebMCPBindings): WebMCPTool[] =>
-  [...tools(bindings), ...drawingTools(bindings, TOOL_PREFIX)].map((tool) => ({
+  [
+    ...tools(bindings),
+    ...drawingTools(bindings, TOOL_PREFIX),
+    ...liveTools(bindings, TOOL_PREFIX),
+  ].map((tool) => ({
     ...tool,
     execute: async (args) => {
       try {
+        // An editor write would bypass takeover and persist in the open project.
+        if (
+          bindings.live?.active() &&
+          /\.(setChain|updateFilter|undo|loadMedia|newCanvas|draw|setLayer|resizePicture|setFrames|setProject)$/.test(
+            tool.name,
+          )
+        )
+          return {
+            error:
+              "Live is active. Use liveCue for the show. Ask the person to end Live before editing the project.",
+          };
         return await tool.execute(args);
       } catch (error) {
         return { error: error instanceof Error ? error.message : String(error) };

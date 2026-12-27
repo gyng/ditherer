@@ -26,6 +26,11 @@
     surface-pop var(--ui-quick) var(--ui-spring);
 }
 
+/* Keep the destination under the pointer as a submenu opens. */
+.surface.submenu[data-state="open"] {
+  animation-name: surface-appear;
+}
+
 @keyframes surface-appear {
   from {
     opacity: 0;

@@ -20,6 +20,7 @@ interface PreviewOptions {
   still?: boolean;
   /** Called with the steps each time a frame of theirs is drawn. */
   onShown?: (steps: PreviewStep[]) => void;
+  onFailure?: (failed: boolean) => void;
 }
 
 const sourceSize = (source: Source | HTMLVideoElement) => {
@@ -40,6 +41,7 @@ export const usePreview = ({
   modulate = null,
   still = false,
   onShown,
+  onFailure,
 }: PreviewOptions) => {
   const onShownRef = useRef(onShown);
   onShownRef.current = onShown;
@@ -58,6 +60,8 @@ export const usePreview = ({
     const history: PreviewHistory = new Map();
     let frameIndex = 0;
     let stopped = false;
+    let request = 0;
+    onFailure?.(false);
 
     const show = (result: HTMLCanvasElement) => {
       if (stopped) return;
@@ -80,6 +84,9 @@ export const usePreview = ({
         ?.drawImage(input, 0, 0, work.width, work.height);
 
       const fail = (error: unknown) => {
+        if (stopped) return;
+        cancelAnimationFrame(request);
+        onFailure?.(true);
         console.warn("Preview failed:", error);
         show(work);
       };
@@ -105,7 +112,6 @@ export const usePreview = ({
       }
     };
 
-    let request = 0;
     if (animate) {
       let nextDraw = -Infinity;
       const tick = (time: number) => {
@@ -129,7 +135,7 @@ export const usePreview = ({
       stopped = true;
       cancelAnimationFrame(request);
     };
-  }, [canvas, steps, source, video, maxSize, modulate, still]);
+  }, [canvas, steps, source, video, maxSize, modulate, still, onFailure]);
 
   return setCanvas;
 };

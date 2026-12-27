@@ -1,3 +1,4 @@
+import { resetWithGL } from "../gl/lifetime";
 import {
   drawPass,
   ensureTexture,
@@ -682,3 +683,12 @@ export const renderJpegArtifactGL = (
 
   return readoutToCanvas(canvas, width, height);
 };
+
+resetWithGL(() => {
+  _floatSupported = null;
+  const gl = getExistingGLCtx()?.gl;
+  if (gl)
+    for (const key of Object.keys(gl))
+      if (key.startsWith(JPEG_FLOAT_CACHE_PREFIX))
+        delete (gl as unknown as Record<string, unknown>)[key];
+});

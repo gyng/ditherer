@@ -1,3 +1,4 @@
+import { THEMES } from "../../src/ui/skin";
 import { expect, type Locator, type Page } from "@playwright/test";
 import {
   canvasPixels,
@@ -29,7 +30,7 @@ test.use({
   },
 });
 
-const chainAudio = (page: Page) => page.getByRole("dialog", { name: "Mixer", exact: true });
+const chainAudio = (page: Page) => page.getByRole("dialog", { name: "Live", exact: true });
 /** One Remove button per connection. */
 const connections = (audio: Locator) => audio.getByRole("button", { name: /^Remove .+ from / });
 const suggestion = (page: Page) => page.getByRole("dialog", { name: "Suggest a mix" });
@@ -44,6 +45,7 @@ test("the chain can be mapped to audio, kept, and cleared", async ({ page }) => 
   await loadLook(page, "Amber Terminal");
   await runCommand(page, "Audio mixer");
   const audio = chainAudio(page);
+  await expect(audio.getByRole("tab", { name: "Sound", selected: true })).toBeVisible();
   await expect(connections(audio)).toHaveCount(0);
 
   await audio.getByRole("button", { name: "Suggest a mix" }).click();
@@ -392,7 +394,8 @@ test("the audio dialog leaves the image and shortcuts usable on a wide screen", 
 test("one step can be mapped on its own", async ({ page }) => {
   await openApp(page);
   await stepAction(page, "Floyd-Steinberg", "Audio mixer");
-  const audio = page.getByRole("dialog", { name: "Mixer, Floyd-Steinberg" });
+  const audio = page.getByRole("dialog", { name: "Live, Floyd-Steinberg" });
+  await expect(audio.getByRole("tab", { name: "Sound", selected: true })).toBeVisible();
   await addSound(page, "Temporal bleed", "level");
   await expect(connections(audio)).toHaveCount(1);
   await audio.getByRole("button", { name: "Close" }).click();
@@ -406,8 +409,8 @@ test("the tempo can be set by hand and drive chain swaps", async ({ page }) => {
   const audio = chainAudio(page);
   await expect(audio.getByRole("status")).toContainText("Listening to");
   await audio.getByRole("button", { name: "Options" }).click();
-  await audio.getByRole("switch", { name: "Set tempo by hand" }).click();
-  await setSlider(audio.getByRole("slider", { name: "Tempo" }), 132);
+  await audio.getByRole("button", { name: /^Clock/ }).click();
+  await audio.getByRole("spinbutton", { name: /BPM/ }).fill("132");
   await expect(audio.getByText("132 BPM").first()).toBeVisible();
 
   await audio.getByRole("switch", { name: "Swap chains on the beat" }).click();
@@ -415,9 +418,9 @@ test("the tempo can be set by hand and drive chain swaps", async ({ page }) => {
   await expect(audio).toContainText("About 2.7 s at 132 BPM.");
   await audio.getByRole("switch", { name: "Swap chains on the beat" }).click();
 
-  await audio.getByRole("button", { name: "Tap", exact: true }).click();
-  await audio.getByRole("button", { name: "Reset", exact: true }).click();
-  await expect(audio.getByRole("slider", { name: "Tempo" })).toHaveCount(0);
+  await audio.getByRole("button", { name: "Downbeat", exact: true }).click();
+  await audio.getByRole("button", { name: "Follow source tempo", exact: true }).click();
+  await expect(audio.getByRole("spinbutton", { name: /BPM · (default|source)/ })).toBeVisible();
 });
 
 test("listening starts with the microphone and can be stopped", async ({ page }) => {
@@ -527,6 +530,9 @@ test("a still picture follows the beat, and is as before once the sound stops", 
   const audio = chainAudio(page);
   await choose(audio, "Source", "Steady beat");
   await expect(audio.getByRole("status")).toHaveText("Listening to Steady beat");
+  await audio.getByRole("tab", { name: "Play", exact: true }).click();
+  await audio.getByRole("tab", { name: "Sound", exact: true }).click();
+  await expect(audio.getByRole("status")).toHaveText("Listening to Steady beat");
   await addSound(page, "Strength", "Beat");
   const seen = new Set<string>();
   await expect
@@ -534,7 +540,7 @@ test("a still picture follows the beat, and is as before once the sound stops", 
       timeout: 15_000,
     })
     .toBeGreaterThan(3);
-  await audio.getByRole("switch").first().click();
+  await audio.getByRole("switch", { name: "Listen" }).click();
   await expect.poll(() => canvasPixels(result(page))).toEqual(still);
 });
 
@@ -578,4 +584,102 @@ test("the mixer can run without a microphone, on a steady beat or an audio file"
       return Number(level?.match(/\d+/)?.[0]);
     })
     .toBeGreaterThan(5);
+});
+
+test("Live maps bass and can run a silent clock without starting a show or microphone", async ({
+  page,
+}) => {
+  await openApp(page);
+  await page.getByRole("button", { name: "Live", exact: true }).click();
+  await chainAudio(page).getByRole("tab", { name: "Sound" }).click();
+  const live = chainAudio(page);
+  await expect(live.getByRole("switch", { name: "Listen" })).not.toBeChecked();
+  await addSound(page, "Temporal bleed", "bass");
+  await live.getByRole("button", { name: /^Control signals/ }).click();
+  await choose(live, "Signal", "Bass");
+  await live.getByRole("button", { name: "Hold signal" }).click();
+  await expect(live).toContainText("1.00 · person");
+  const value = live
+    .getByRole("region", { name: "Temporal bleed" })
+    .locator('[data-part="live-value"]');
+  await expect(value).toHaveText("0.5");
+  await expect(live.getByRole("button", { name: "Start show", exact: true })).toBeVisible();
+  await expect(live.getByRole("switch", { name: "Listen" })).not.toBeChecked();
+  await live.getByRole("button", { name: "Release now" }).click();
+  await expect(value).toHaveText("0");
+});
+
+test("the Live tabs and selected mapping view have visible text and AA contrast in every skin", async ({
+  page,
+}) => {
+  await openApp(page);
+  await page.getByRole("button", { name: "Live", exact: true }).click();
+  await chainAudio(page).getByRole("tab", { name: "Sound" }).click();
+  const views = chainAudio(page).getByRole("group", { name: "View", exact: true });
+  for (const name of ["List", "Graph"]) {
+    const selected = views.getByRole("button", { name, exact: true });
+    await selected.click();
+    await page.mouse.move(0, 0);
+    await expect(selected).toHaveAttribute("aria-pressed", "true");
+    await expect(selected).toHaveText(name);
+    for (const { skin, value: theme } of THEMES) {
+      await page.evaluate(
+        ({ skin, theme }) => {
+          Object.assign(document.documentElement.dataset, { skin, theme });
+        },
+        { skin, theme },
+      );
+      await settleMotion(page);
+      await expect(selected).toBeVisible();
+      const contrast = (element: Locator) =>
+        element.evaluate((button) => {
+          const label = document.createRange();
+          label.selectNodeContents(button);
+          const rect = label.getBoundingClientRect();
+          const bounds = button.getBoundingClientRect();
+          if (
+            !rect.width ||
+            !rect.height ||
+            rect.left < bounds.left - 1 ||
+            rect.right > bounds.right + 1
+          )
+            return 0;
+          const luminance = (rgb: string) =>
+            rgb
+              .match(/[\d.]+/g)!
+              .slice(0, 3)
+              .reduce((sum, n, i) => {
+                const c = Number(n) / 255;
+                return (
+                  sum +
+                  [0.2126, 0.7152, 0.0722][i] *
+                    (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
+                );
+              }, 0);
+          const fg = luminance(getComputedStyle(button).color);
+          for (let el: Element | null = button; el; el = el.parentElement) {
+            const style = getComputedStyle(el);
+            if (Number(style.opacity) < 1) return 0;
+            // Check every gradient stop on a skinned button, or the first opaque surface.
+            const colors = style.backgroundImage.match(/rgb\([^)]+\)/g) ?? [style.backgroundColor];
+            if (colors[0] === "rgba(0, 0, 0, 0)") continue;
+            return Math.min(
+              ...colors.map((c) => {
+                const bg = luminance(c);
+                return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
+              }),
+            );
+          }
+          return 0;
+        });
+      expect(await contrast(selected), theme + " " + name).toBeGreaterThanOrEqual(4.5);
+      if (name === "List") {
+        for (const tab of ["Play", "Sound", "Media", "Setup"]) {
+          const control = chainAudio(page).getByRole("tab", { name: tab, exact: true });
+          await expect(control).toHaveAttribute("aria-selected", String(tab === "Sound"));
+          expect(await contrast(control), theme + " " + tab).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    }
+  }
 });

@@ -112,6 +112,15 @@ describe("AudioVizControls state boundaries", () => {
         .click(),
     );
 
+  it("offers microphone access only for the selected source", async () => {
+    audio.listDevices.mockResolvedValue([device("", "")]);
+    for (const source of ["none", "clock", "audio"]) {
+      const session = { show: { source }, subscribe: () => () => {} } as never;
+      await act(async () => root.render(<AudioVizControls session={session} channel="chain" />));
+      expect(container.textContent?.includes("Allow access")).toBe(source === "audio");
+    }
+  });
+
   it("lists labelled microphones, selects a device, and cleans up device listeners", async () => {
     const microphones = [device("mic-1", "Studio mic"), device("mic-2", "")];
     audio.listDevices.mockResolvedValue(microphones);
@@ -214,7 +223,7 @@ describe("AudioVizControls state boundaries", () => {
     expect(await optionLabels("Microphone")).toContain("Granted mic");
   });
 
-  it("explains a missing tempo, and sets one by hand", async () => {
+  it("explains a missing tempo and defers manual input to the shared clock", async () => {
     const live = (overrides: Record<string, unknown>) =>
       snapshot({ enabled: true, status: "live", ...overrides });
     const publish = async (next: Record<string, unknown>) => {
@@ -232,11 +241,8 @@ describe("AudioVizControls state boundaries", () => {
     expect(container.textContent).toContain("No steady beat");
 
     await publish(live({ tempoStatus: "locked", detectedBpm: 300 }));
-    toggle("Set tempo by hand");
-    expect(audio.update).toHaveBeenCalledWith("chain", { bpmOverride: 240 });
-    await publish(live({ tempoStatus: "locked", detectedBpm: 240, bpmOverride: 240 }));
-    toggle("Set tempo by hand");
-    expect(audio.update).toHaveBeenCalledWith("chain", { bpmOverride: null });
+    expect(container.textContent).not.toContain("No steady beat");
+    expect(container.textContent).not.toContain("Set tempo by hand");
   });
 
   it("survives enumeration and permission failures without exposing rejected state", async () => {

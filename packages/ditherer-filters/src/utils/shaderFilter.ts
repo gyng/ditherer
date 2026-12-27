@@ -6,6 +6,35 @@ import { SURFACE } from "./shape";
 import { renderGLSinglePass, type ShaderTable } from "./glSinglePass";
 import { logFilterBackend } from "./index";
 
+export const signalNames = [
+  "level",
+  "bass",
+  "mid",
+  "treble",
+  "pulse",
+  "beat",
+  "bpm",
+  "beatHold",
+  "onset",
+  "spectralCentroid",
+  "spectralFlux",
+  "bandRatio",
+  "stereoWidth",
+  "stereoBalance",
+  "zeroCrossing",
+  "subKick",
+  "bassEnvelope",
+  "midEnvelope",
+  "trebleEnvelope",
+  "peakDecay",
+  "roughness",
+  "harmonic",
+  "percussive",
+  "tempoPhase",
+  "barPhase",
+  "barBeat",
+  "beatConfidence",
+];
 type ShaderOptions = Record<string, FilterOptionDefinition>;
 
 type ShaderFilter = {
@@ -13,7 +42,9 @@ type ShaderFilter = {
   description: string;
   optionTypes: ShaderOptions;
   /** GLSL with `vec3 shade(vec2 p)`, where p is in pixels from the top left. */
-  shader: string;
+  shader: string | ((source: string) => string);
+  clock?: boolean;
+  smooth?: boolean;
   /** Finds the direction of the shapes first, for `flowAt` and `heading`. */
   flow?: boolean;
   /**
@@ -22,7 +53,7 @@ type ShaderFilter = {
    */
   shape?: boolean;
   /** Works out numbers for the shader, which it reads from `uniform sampler2D u_flow`. */
-  table?: (input: FilterCanvas, options: Record<string, unknown>) => ShaderTable;
+  table?: (input: FilterCanvas, options: Record<string, unknown>) => ShaderTable | undefined;
   /**
    * GLSL with `vec3 finish(vec2 p)`, drawn after `shade`. It reads what that painted with
    * `painted(p)`, whose alpha is what `shade` put in `high`, such as the thickness of paint.
@@ -142,6 +173,8 @@ export const shaderFilter = ({
   optionTypes,
   shader,
   animated = false,
+  clock = false,
+  smooth = false,
   flow = false,
   shape = false,
   table,
@@ -155,21 +188,26 @@ export const shaderFilter = ({
   const uniforms = Object.entries(optionTypes).filter(([, { type }]) =>
     [RANGE, BOOL, ENUM, COLOR].includes(type as never),
   );
+  const clockUniforms = clock ? ["beats", "bar", ...signalNames] : [];
   const head = `#version 300 es
 precision highp float;
 in vec2 v_uv; out vec4 fragColor;
 uniform sampler2D u_source; uniform vec2 u_res; uniform float u_time;
 ${uniforms.map(([key, { type }]) => `uniform ${uniformType(type)} u_${key};`).join("\n")}
+${clockUniforms.map((key) => "uniform float u_" + key + ";").join("\n")}
 ${COMMON}
 ${flow ? FLOW_HELPERS : table ? "uniform sampler2D u_flow;" : ""}${shape ? SHAPE_HELPERS : ""}`;
-  const fragmentShader = `${head}
+  const compose = (source: string) => `${head}
 float high = 0.0;
-${shader}
+${source}
 void main() {
   vec2 p = vec2(v_uv.x, 1.0 - v_uv.y) * u_res;
   vec3 c = shade(p);
   fragColor = vec4(clamp(c, 0.0, 1.0), ${finish ? "clamp(high, 0.0, 1.0)" : "seen < 0.0 ? raw(p).a : seen"});
 }`;
+  const fixed = typeof shader === "string" ? compose(shader) : "";
+  let last = "",
+    dynamic = "";
   const flowShader = flow ? `${head.replace(FLOW_HELPERS, "")}${FLOW_MAIN}` : undefined;
   const finishShader =
     finish &&
@@ -194,22 +232,46 @@ void main() {
       ? options.surface
       : types.surface?.default;
     const guesses = shape && surface !== SURFACE.BRIGHTNESS;
+    if (typeof shader === "function") {
+      const text = String(given.shader ?? defaults.shader);
+      if (!dynamic || last !== text) {
+        dynamic = compose(shader(text));
+        last = text;
+      }
+    }
     const rendered = renderGLSinglePass({
       source: input,
       width,
       height,
       key: name,
-      fragmentShader,
+      fragmentShader: fixed || dynamic,
+      variable: typeof shader === "function",
       flowShader,
       table: table?.(input, options),
       fill: true,
       shape: guesses,
       finishShader,
-      smooth: flow || guesses || !!finish,
-      uniformNames: ["u_time", ...uniforms.map(([key]) => `u_${key}`)],
+      smooth: smooth || typeof shader === "function" || flow || guesses || !!finish,
+      uniformNames: [
+        "u_time",
+        ...clockUniforms.map((k) => "u_" + k),
+        ...uniforms.map(([key]) => `u_${key}`),
+      ],
       setUniforms: (gl, at) => {
         const speed = numberOr(options.speed, types.speed?.default);
-        gl.uniform1f(at.u_time ?? null, (options._frameIndex ?? 0) * 0.04 * speed);
+        const elapsed = (options._frameIndex ?? 0) * 0.04;
+        gl.uniform1f(
+          at.u_time ?? null,
+          clock ? numberOr(given._seconds, elapsed) : elapsed * speed,
+        );
+        if (clock) {
+          const values = given._signals as Record<string, unknown> | undefined;
+          const beats = numberOr(given._beats, elapsed * 2);
+          gl.uniform1f(at.u_beats ?? null, beats);
+          gl.uniform1f(at.u_bar ?? null, numberOr(given._bar, 1 + Math.floor(beats / 4)));
+          for (const name of signalNames)
+            gl.uniform1f(at["u_" + name] ?? null, numberOr(values?.[name], 0));
+        }
         for (const [key, definition] of uniforms) {
           const value: unknown = options[key];
           const place = at[`u_${key}`] ?? null;

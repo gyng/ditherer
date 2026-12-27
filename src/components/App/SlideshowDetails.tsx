@@ -3,7 +3,7 @@ import AudioBeatStrip from "components/AudioBeatStrip";
 import AudioBpmReadout from "components/AudioBpmReadout";
 import {
   getAudioVizMetricValueForMode,
-  getAudioVizSnapshot,
+  getSignalSnapshot,
   getGlobalAudioVizModulation,
   subscribeAudioViz,
 } from "utils/audioVizBridge";
@@ -61,11 +61,11 @@ type DetailsProps = {
 };
 
 const Details = ({ chain, settings, lookSeconds, videoSeconds }: DetailsProps) => {
-  const [snapshot, setSnapshot] = useState(() => getAudioVizSnapshot(CHANNEL));
+  const [snapshot, setSnapshot] = useState(() => getSignalSnapshot(CHANNEL));
   useEffect(
     () =>
       subscribeAudioViz((channel) => {
-        if (channel === CHANNEL) setSnapshot(getAudioVizSnapshot(CHANNEL));
+        if (channel === CHANNEL) setSnapshot(getSignalSnapshot(CHANNEL));
       }),
     [],
   );

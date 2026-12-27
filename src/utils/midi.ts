@@ -28,7 +28,8 @@ export const describeMidiControl = (control: string) => {
   return kind === "bend" ? `MIDI fader ${channel}` : `MIDI ${number}, channel ${channel}`;
 };
 
-const isSupported = () => typeof navigator !== "undefined" && "requestMIDIAccess" in navigator;
+const isSupported = () =>
+  typeof navigator !== "undefined" && typeof navigator.requestMIDIAccess === "function";
 
 let status: MidiStatus = isSupported() ? "idle" : "unsupported";
 let access: MIDIAccess | null = null;
@@ -40,14 +41,68 @@ const setStatus = (next: MidiStatus) => {
   for (const listener of changeListeners) listener();
 };
 
-const handleMessage = (event: MIDIMessageEvent) => {
+type ShowListener = (data: Uint8Array, device: string, time: number) => void;
+const liveInputs = new Set<ShowListener>();
+const echoes: { bytes: string; until: number; device: string | undefined }[] = [];
+export function sendLight(port: MIDIOutput, data: number[]) {
+  // Register before sending: some virtual ports echo synchronously.
+  if (echoes.length >= 32) echoes.shift();
+  const device = port.name ? midiPorts().inputs.find((p) => p.name === port.name)?.id : undefined;
+  const echo = { bytes: data.join(), until: performance.now() + 100, device };
+  echoes.push(echo);
+  try {
+    port.send(data);
+  } catch (error) {
+    const index = echoes.indexOf(echo);
+    if (index >= 0) echoes.splice(index, 1);
+    throw error;
+  }
+}
+export function midiPorts() {
+  const list = (ports?: MIDIInputMap | MIDIOutputMap) =>
+    Array.from<[string, MIDIPort]>(ports?.entries() ?? [])
+      .filter(([, p]) => p.state !== "disconnected")
+      .map(([id, p]) => ({ id, name: p.name || id }));
+  return { inputs: list(access?.inputs), outputs: list(access?.outputs) };
+}
+export function midiOutput(id: string) {
+  const port = access?.outputs?.get(id);
+  return port && port.state !== "disconnected" ? port : null;
+}
+let mixerConnected = false;
+const handleMessage = (event: MIDIMessageEvent, id: string) => {
+  if (!event.data) return;
+  if (echoes.length && event.data.length === 3) {
+    const now = performance.now();
+    while (echoes.length && echoes[0].until < now) echoes.shift();
+    const bytes = event.data.join();
+    const index = echoes.findIndex((e) => e.bytes === bytes && (!e.device || e.device === id));
+    if (index !== -1) {
+      echoes.splice(index, 1);
+      return;
+    }
+  }
+  for (const listen of liveInputs) listen(event.data, id, event.timeStamp ?? performance.now());
   const message = parseMidiControl(event.data);
   if (!message) return;
   for (const listener of controlListeners) listener(message.control, message.amount);
 };
 
+let listening = new Set<MIDIInput>();
 const listenToInputs = () => {
-  for (const input of access?.inputs.values() ?? []) input.onmidimessage = handleMessage;
+  const connected = new Set<MIDIInput>();
+  access?.inputs.forEach((input, id) => {
+    if (input.state === "disconnected") return;
+    connected.add(input);
+    if (!listening.has(input)) input.onmidimessage = (event) => handleMessage(event, id);
+  });
+  for (const input of listening) {
+    if (connected.has(input)) continue;
+    input.onmidimessage = null;
+    void input.close?.().catch(() => {});
+  }
+
+  listening = connected;
 };
 
 export const getMidiStatus = () => status;
@@ -64,8 +119,28 @@ export const subscribeMidiControls = (listener: ControlListener) => {
   return () => void controlListeners.delete(listener);
 };
 
-/** The browser asks for permission the first time. */
-export const connectMidi = async () => {
+/** Live can release inputs it opened, while preserving the mixer's connection. */
+const disconnectUnused = () => {
+  if (!access || mixerConnected || liveInputs.size) return;
+  access.onstatechange = null;
+  access = null;
+  echoes.length = 0;
+  listenToInputs();
+  setStatus("idle");
+};
+
+export const subscribeShowMidi = (listen: ShowListener) => {
+  liveInputs.add(listen);
+  void connect(true);
+  return () => {
+    liveInputs.delete(listen);
+    disconnectUnused();
+  };
+};
+
+export const connectMidi = () => connect(false);
+const connect = async (show: boolean) => {
+  if (!show) mixerConnected = true;
   if (status !== "idle" && status !== "blocked") return;
   setStatus("connecting");
   try {
@@ -76,6 +151,7 @@ export const connectMidi = async () => {
     };
     listenToInputs();
     setStatus("ready");
+    disconnectUnused();
   } catch {
     setStatus("blocked");
   }

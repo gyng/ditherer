@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useSyncExternalStore } from "react";
 
-import { getAudioVizSnapshot, subscribeAudioViz, type AudioVizChannel } from "utils/audioVizBridge";
+import { getSignalSnapshot, subscribeAudioViz, type AudioVizChannel } from "utils/audioVizBridge";
 
 type Props = {
   channel: AudioVizChannel;
@@ -11,27 +11,7 @@ type Props = {
 };
 
 const AudioBeatStrip = ({ channel, boxes = 4, height = 10, title, mode = "bar" }: Props) => {
-  const [, setTick] = useState(0);
-  const snapshotRef = useRef(getAudioVizSnapshot(channel));
-
-  useEffect(() => {
-    snapshotRef.current = getAudioVizSnapshot(channel);
-    const unsubscribe = subscribeAudioViz((ch) => {
-      if (ch === channel) snapshotRef.current = getAudioVizSnapshot(channel);
-    });
-    let rafId: number;
-    const tick = () => {
-      setTick((value) => (value + 1) % 1_000_000);
-      rafId = requestAnimationFrame(tick);
-    };
-    rafId = requestAnimationFrame(tick);
-    return () => {
-      unsubscribe();
-      cancelAnimationFrame(rafId);
-    };
-  }, [channel]);
-
-  const snapshot = snapshotRef.current;
+  const snapshot = useSyncExternalStore(subscribeAudioViz, () => getSignalSnapshot(channel));
   const rawPhase =
     mode === "bar"
       ? (snapshot.rawMetrics.barPhase ?? snapshot.rawMetrics.tempoPhase ?? 0)

@@ -1,3 +1,4 @@
+import { resetWithGL } from "../gl/lifetime";
 import { RANGE, ENUM, BOOL } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { logFilterBackend } from "../utils/index";
@@ -242,4 +243,8 @@ export default defineFilter({
   description: "Each column/row shows a different point in time — surreal temporal stretching",
   temporal: true,
   requiresGL: true,
+});
+
+resetWithGL(() => {
+  rings.clear();
 });

@@ -76,7 +76,18 @@ test("a right click never drags the seek bar, and marks the part to export", asy
   const seek = playbackOf(page).getByRole("slider", { name: "Position" });
   const bar = (await playbackOf(page).locator('[data-part="slider"]').boundingBox())!;
   const at = (part: number) => [bar.x + bar.width * part, bar.y + bar.height / 2] as const;
-  const before = await seek.getAttribute("aria-valuenow");
+  // Pause dispatches the last decoded frame, possibly after the click returns.
+  await expect(playbackOf(page).getByRole("button", { name: "Play", exact: true })).toBeVisible();
+  const before = await seek.evaluate(async (thumb) => {
+    let value = thumb.getAttribute("aria-valuenow");
+    for (let stable = 0; stable < 3;) {
+      await new Promise(requestAnimationFrame);
+      const next = thumb.getAttribute("aria-valuenow");
+      stable = next === value ? stable + 1 : 0;
+      value = next;
+    }
+    return value!;
+  });
 
   // The menu takes the release, so the page never hears of it.
   await page.mouse.move(...at(0.8));
@@ -84,13 +95,13 @@ test("a right click never drags the seek bar, and marks the part to export", asy
   await page.mouse.move(...at(0.9), { steps: 4 });
   await page.mouse.up({ button: "right" });
   await page.keyboard.press("Escape");
-  await expect(seek).toHaveAttribute("aria-valuenow", before!);
+  await expect(seek).toHaveAttribute("aria-valuenow", before);
 
   await page.mouse.click(...at(0.2), { button: "right" });
   await page.getByRole("menuitem", { name: "Set start here" }).click();
   await page.mouse.click(...at(0.5), { button: "right" });
   await page.getByRole("menuitem", { name: "Set end here" }).click();
-  await expect(seek).toHaveAttribute("aria-valuenow", before!);
+  await expect(seek).toHaveAttribute("aria-valuenow", before);
 
   // A mark can be dragged, and cleared without the other.
   const start = playbackOf(page).getByRole("slider", { name: "Start mark" });

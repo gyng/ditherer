@@ -5,6 +5,7 @@ vi.mock("utils", async (importOriginal) => {
   return { ...actual, cloneCanvas: (input: HTMLCanvasElement) => input };
 });
 
+import { allowCode } from "@gyng/ditherer-filters";
 import program, { defaults, optionTypes } from "filters/program";
 import nearest from "palettes/nearest";
 import { decodeShareState, encodeShareState } from "@src/utils/shareState";
@@ -57,6 +58,7 @@ const grey = (): [number, number, number, number] => [100, 110, 120, 255];
 
 const run = (src: string, fill = grey, palette: unknown = identityPalette) => {
   const { canvas, written, source } = makeCanvas(fill);
+  allowCode({ kind: "Program", text: src });
   program.func(canvas, { ...defaults, program: src, palette } as any);
   return { out: written(), source };
 };
@@ -140,6 +142,7 @@ describe("bad programs degrade safely", () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       const { canvas, source } = makeCanvas(grey);
+      allowCode({ kind: "Program", text: "this is not ( valid js" });
       const result = program.func(canvas, {
         ...defaults,
         program: "this is not ( valid js",
@@ -204,20 +207,6 @@ describe("the palette still applies after the program", () => {
 
 describe("a Program survives the share-URL round trip", () => {
   it("carries its code intact through encode/decode", () => {
-    // Not a correctness bug in this filter — but worth having on the record.
-    //
-    // Chain state (including every filter's `options`) is serialized into the
-    // `#!` URL hash for sharing, and FilterContext restores it on load via
-    // decodeShareState -> JSON.parse -> LOAD_STATE, with no prompt. Program's
-    // `program` option is a TEXT value, so it round-trips like any other — which
-    // means a shared link carries executable JS that `new Function` will run
-    // against the recipient's image, in the app's origin, with access to
-    // localStorage (saved palettes and chains live there).
-    //
-    // serializeStateJson strips `defaults`, `optionTypes` and functions, but not
-    // `options`, so nothing currently stops this. Whether that's acceptable is a
-    // product call — the filter's entire purpose is running user JS — but it
-    // shouldn't be discovered by accident. This test just pins the fact.
     const payload = "r = 42; /* could be anything, including fetch(...) */";
     const json = JSON.stringify({
       chain: [

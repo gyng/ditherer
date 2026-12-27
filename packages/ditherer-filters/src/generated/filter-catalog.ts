@@ -315,10 +315,16 @@ export const filterCatalog = [
     "description": "Adjust black point, white point, and gamma for precise tonal control"
   },
   {
+    "displayName": "Chroma key",
+    "filterName": "Chroma key",
+    "category": "Color",
+    "description": "Key out a screen color with feathered alpha and spill suppression"
+  },
+  {
     "displayName": "Luma Matte",
     "filterName": "Luma Matte",
     "category": "Color",
-    "description": "Build a cutout matte from luminance and optionally output transparency"
+    "description": "Luma key with adjustable threshold, feather and transparent background"
   },
   {
     "displayName": "Palette Mapper by Hue Bands",
@@ -763,6 +769,12 @@ export const filterCatalog = [
     "filterName": "Picture in Picture",
     "category": "Distort",
     "description": "Lays a small copy over the picture. On a branch it is a window onto other filters"
+  },
+  {
+    "displayName": "Transform",
+    "filterName": "Transform",
+    "category": "Distort",
+    "description": "Pan, zoom, scale and rotate inside the frame"
   },
   {
     "displayName": "Rotate",
@@ -1527,6 +1539,12 @@ export const filterCatalog = [
     "description": "On the third beat, push motion away from the first frame in the triplet for a recoiling ABA judder"
   },
   {
+    "displayName": "Strobe",
+    "filterName": "Strobe",
+    "category": "Stylize",
+    "description": "Flash a color on the show clock. Can trigger photosensitive reactions."
+  },
+  {
     "displayName": "Flicker",
     "filterName": "Flicker",
     "category": "Stylize",
@@ -1903,6 +1921,12 @@ export const filterCatalog = [
     "filterName": "Motion Vectors",
     "category": "Advanced",
     "description": "Estimate local motion between frames and render stable arrows, trails, or heat overlays for debugging and stylized analysis"
+  },
+  {
+    "displayName": "Custom shader",
+    "filterName": "Custom shader",
+    "category": "Advanced",
+    "description": "Write a single-pass GPU effect with clock, signal and feedback controls"
   },
   {
     "displayName": "Program",

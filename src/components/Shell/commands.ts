@@ -1,6 +1,9 @@
+import { tabForCommand } from "./liveTabs";
+import { slots } from "@src/live/looks";
 import { ZOOM_STEP } from "./Readout";
 import type { ZoomControl } from "./useZoom";
 import { useMemo, useRef, useState } from "react";
+import { webMCPOn } from "@src/webmcp";
 import { REPOSITORY_URL, webMCPLabel } from "./SettingsDialog";
 import { useFilter } from "context/useFilter";
 import { filterList, glAvailable, SCALING_ALGORITHM_OPTIONS } from "@gyng/ditherer-filters";
@@ -103,6 +106,7 @@ type Shell = {
   setPictures: (on: boolean) => void;
   openDialog: (dialog: ShellDialog) => void;
   showHistory: () => void;
+  showLive: () => void;
   pickFile: () => void;
   /** With `another`, to a file that is chosen. */
   saveProjectFile: (another: boolean) => void;
@@ -141,6 +145,19 @@ export const useCommands = (shell: Shell): Command[] => {
   const { state, actions } = useFilter();
   const { app, editor, tools, frames } = shell;
   const { media, compare, canvas, history } = app;
+  const liveOn = app.live?.active() ?? false;
+  const { openChain, selectTab } = app.audio;
+  const editing = !!app.audio.editing;
+  const showCommands = useMemo(
+    () =>
+      liveCommands(app.live, liveOn, (id) => {
+        const tab = tabForCommand(id);
+        if (!tab || app.live.output?.where === "here" || app.slideshow.open) return;
+        if (!editing) openChain(false);
+        selectTab(tab);
+      }),
+    [app.live, liveOn, editing, openChain, selectTab, app.slideshow.open],
+  );
   const [hasGL] = useState(glAvailable);
   const install = useInstall();
   const length = state.video?.duration ?? 0;
@@ -654,6 +671,14 @@ export const useCommands = (shell: Shell): Command[] => {
     },
 
     {
+      id: "live-panel",
+      group: "View",
+      label: "Live",
+      keywords: "show vj projector output signals bpm audio mixer mappings automatic play lfo",
+      run: shell.showLive,
+    },
+    ...showCommands,
+    {
       id: "slideshow",
       group: "Slideshow",
       label: "Slideshow",
@@ -814,6 +839,16 @@ export const useCommands = (shell: Shell): Command[] => {
       value: webMCPLabel(app.webMCPStatus),
       keywords: "agent tools",
       run: () => shell.openDialog("about-agents"),
+    },
+    {
+      ...toggle(
+        "Settings",
+        "webmcp-toggle",
+        "Toggle WebMCP",
+        webMCPOn(app.webMCPStatus),
+        app.setWebMCP,
+      ),
+      disabled: !app.webMCPStatus.supported,
     },
     {
       id: "github",
@@ -1013,4 +1048,124 @@ export const useCommands = (shell: Shell): Command[] => {
     const shortcut = shortcutLabel(command.id);
     return shortcut ? { ...command, shortcut } : command;
   });
+};
+
+const liveCommands = (
+  live: ShellApp["live"],
+  active: boolean,
+  navigate: (id: string) => void,
+): Command[] => {
+  const actions: [string, string, () => void][] = [
+    ["window", "Open output", () => live.open()],
+    ["fullscreen", "Fullscreen output", () => void live.output?.requestFullscreen()],
+    ["start", "Start show", () => live.enable()],
+    ["end", "End show", () => live.end()],
+    ["close", "Close output", () => live.output?.close()],
+    ["here", "Use this screen", () => live.open(true)],
+    ["midi", "Connect or disconnect MIDI", () => live.midi(!live.midiOn)],
+    ["surface", "Add projection surface", () => live.output?.projection.add()],
+    ["undo-map", "Undo projection mapping", () => live.output?.projection.undo()],
+    [
+      "reset-map",
+      "Reset projection mapping",
+      () => {
+        const map = live.output?.projection;
+        if (map && !map.scan) map.edit([]);
+      },
+    ],
+    ["section-next", "Next section", () => live.section("next")],
+    ["section-previous", "Previous section", () => live.section("previous")],
+    ["section-jump", "Jump to section", () => live.section(live.sectionTarget)],
+    ["section-stop", "Stop setlist", () => live.section("stop")],
+    ["section-check", "Check setlist", () => void live.inspectList()],
+    ["learn-tempo", "Learn tempo on MIDI", () => live.learnTempo()],
+    ["blackout", "Blackout", () => live.safety("blackout")],
+    ["freeze", "Freeze", () => live.safety("freeze")],
+    ["safe", "Safe look", () => live.safety("safe")],
+    ["takeover", "Take over", () => live.safety("takeover")],
+    ["reset-pads", "Replace stored pads", () => live.resetPads()],
+    ["restore-pads", "Restore my pads", () => live.restorePads()],
+    ["keep-set", "Keep this set", () => void live.keepSet()],
+    ["hold", "Stop automatic play", () => live.cue({ action: "play", mode: "hold" })],
+    [
+      "rotate",
+      "Play assigned pads every four bars",
+      () =>
+        live.cue({
+          action: "play",
+          mode: "rotate",
+          every: 4,
+          pool: slots.filter((n) => live.pads[n - 1]).map((pad) => ({ action: "pad", pad })),
+        }),
+    ],
+    [
+      "lfo",
+      "Cycle level over four beats",
+      () =>
+        live.cue({ action: "lfo", signal: "level", shape: "sine", beats: 4, depth: 1, phase: 0 }),
+    ],
+    ["unlfo", "Remove level LFO", () => live.cue({ action: "unlfo", signal: "level" })],
+    ["auto", "Follow source tempo", () => live.cue({ action: "auto" })],
+    ["tap", "Tap tempo", () => live.cue({ action: "tap" })],
+    [
+      "clock",
+      "Start or stop clock",
+      () => live.cue({ action: live.show.running ? "stop" : "start" }),
+    ],
+    ["downbeat", "Downbeat", () => live.cue({ action: "downbeat" })],
+    ["earlier", "Nudge back", () => live.cue({ action: "nudge", beats: -0.125 })],
+    ["later", "Nudge ahead", () => live.cue({ action: "nudge", beats: 0.125 })],
+    ["remember", "Set safe look", () => live.cue({ action: "remember" })],
+    ["add", "Add file to live bin", () => live.pick("media")],
+    ["camera", "Open live camera", () => void live.capture("camera")],
+    ["screen", "Open live screen capture", () => void live.capture("screen")],
+    ["save-set", "Save live set", () => void live.saveSet()],
+    ["load-set", "Load live set", () => live.pick("set")],
+    ["cut-A", "Cut to A", () => live.move(0)],
+    ["cut-B", "Cut to B", () => live.move(1)],
+    ["mix", "Auto mix", () => live.autoMix()],
+    ["learn-fader", "Learn crossfader on MIDI", () => live.learnFader()],
+    ...slots.map((n): [string, string, () => void] => [
+      "cue-" + n,
+      "Cue pad " + n + " to waiting deck",
+      () => live.cueWaiting(n),
+    ]),
+    ["editor", "Return to editor picture", () => live.cue({ action: "editor" })],
+    ...slots.map((n): [string, string, () => void] => [
+      "pad-" + n,
+      "Play pad " + n,
+      () => live.trigger(n),
+    ]),
+  ];
+  return actions.map(([id, label, run]) => ({
+    id: "live-" + id,
+    group: "View",
+    label,
+    keywords: "live show",
+    searchOnly: true,
+    disabled:
+      id === "reset-pads"
+        ? !live.canResetPads
+        : id === "start"
+          ? active
+          : !active &&
+            ![
+              "window",
+              "here",
+              "lfo",
+              "unlfo",
+              "auto",
+              "tap",
+              "midi",
+              "learn-tempo",
+              "clock",
+              "downbeat",
+              "earlier",
+              "later",
+            ].includes(id),
+    run: () => {
+      navigate(id);
+      run();
+    },
+  }));
 };

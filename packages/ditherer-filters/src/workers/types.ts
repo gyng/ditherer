@@ -19,6 +19,14 @@ export interface WorkerChainEntry {
 }
 
 export interface WorkerFilterRequest {
+  /** Report step boundaries and wait for graphics recovery on this frame. */
+  progress?: boolean;
+  /** One more attempt with the longer startup allowance per step. */
+  retry?: boolean;
+  /** Live also needs resource counts and handles graphics loss on its own clock. */
+  monitor?: boolean;
+  /** A new scene can have the same filter names but different shader variants. */
+  firstFrame?: boolean;
   imageData: ArrayBuffer;
   /** The original picture for areas, where `imageData` is what earlier filters made of it. */
   sourceData?: ArrayBuffer;
@@ -75,6 +83,7 @@ export interface WorkerStepTime {
 }
 
 export interface WorkerFilterResult {
+  textures?: number;
   imageData: ArrayBuffer;
   width: number;
   height: number;
@@ -101,4 +110,8 @@ export interface WorkerErrorMessage {
   error: string;
 }
 
-export type WorkerResponseMessage = WorkerSuccessMessage | WorkerErrorMessage;
+export type WorkerResponseMessage =
+  | WorkerSuccessMessage
+  | WorkerErrorMessage
+  | { id: number; step: number }
+  | { id: number; waiting: true };

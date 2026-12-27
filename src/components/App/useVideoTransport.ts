@@ -14,6 +14,7 @@ export const useVideoTransport = (state: Pick<FilterState, "video" | "time">) =>
   const seekAskedRef = useRef(false);
   useMarkedLoop(state.video, marks, seekAskedRef);
 
+  const dragging = useRef(false);
   const [scrubbing, setScrubbing] = useState(false);
   /** The video to play again when the seek bar is let go. */
   const resumesRef = useRef<HTMLVideoElement | null>(null);
@@ -76,7 +77,7 @@ export const useVideoTransport = (state: Pick<FilterState, "video" | "time">) =>
     if (pendingSeekRef.current !== null) return;
     // A playing video has moved on by the next frame, by more at a higher speed.
     const playing = state.video && !state.video.paused && !state.video.seeking;
-    if (playing || Math.abs(state.time - seekDraftTime) < 0.02) {
+    if (playing || Math.abs(state.time - seekDraftTime) < 0.005) {
       setSeekDraftTime(null);
     }
   }, [seekDraftTime, state.time, state.video]);
@@ -133,6 +134,9 @@ export const useVideoTransport = (state: Pick<FilterState, "video" | "time">) =>
 
   const seekVideo = useCallback(
     (nextTime: number) => {
+      // Keyboard changes have no pointer release to flush the draft.
+      // Keyframe edits read currentTime even before the new frame arrives.
+      if (!dragging.current) return commitSeekVideo(nextTime);
       const video = state.video;
       if (!video || !Number.isFinite(video.duration) || video.duration <= 0) return;
       const clampedTime = Math.max(0, Math.min(video.duration, nextTime));
@@ -161,6 +165,7 @@ export const useVideoTransport = (state: Pick<FilterState, "video" | "time">) =>
   const scrubVideo = useCallback(
     (held: boolean) => {
       const video = state.video as (HTMLVideoElement & { __manualPause?: boolean }) | null;
+      dragging.current = held;
       setScrubbing(held);
       if (held) {
         if (!video || video.paused) return;

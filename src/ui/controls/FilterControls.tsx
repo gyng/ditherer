@@ -1,3 +1,5 @@
+import { CodeEditor } from "./CodeEditor";
+import { filterCode, knobLabels } from "@gyng/ditherer-filters";
 import { memo, useId } from "react";
 import type {
   ActionOptionDefinition,
@@ -81,6 +83,7 @@ export const FilterControls = memo(function FilterControls(props: FilterControls
   const filter = state.selected?.filter;
   const optionTypes: FilterOptionDefinitions = props.optionTypes || filter?.optionTypes || {};
   const options: FilterOptionValues = props.options || filter?.options || {};
+  const names = typeof options.shader === "string" ? knobLabels(options.shader) : {};
   const onSetFilterOption = props.onSetFilterOption || actions.setFilterOption;
   const onSetPaletteOption = props.onSetPaletteOption || actions.setFilterPaletteOption;
   const onAddPaletteColor: (color: number[]) => void =
@@ -94,7 +97,7 @@ export const FilterControls = memo(function FilterControls(props: FilterControls
     <div className={s.controls}>
       {visibleOptionEntries(optionTypes, options, animating).map(([name, option]) => {
         const value = options[name] !== undefined ? options[name] : option.default;
-        const label = rowLabel(option.label || name);
+        const label = names[name] || rowLabel(option.label || name);
         const set = (next: unknown) => onSetFilterOption(name, next);
         const field = {
           label,
@@ -215,6 +218,22 @@ export const FilterControls = memo(function FilterControls(props: FilterControls
               </Field>
             );
           case TEXT:
+            if (!props.options && filter) {
+              const code = filterCode(filter.name, options);
+              const entry = state.chain[state.activeIndex];
+              if (code && entry)
+                return (
+                  <CodeEditor
+                    key={entry.id + code.text}
+                    code={code}
+                    origin={entry.codeOrigin ?? "editor"}
+                    apply={(text) => {
+                      set(text);
+                      if (!entry.enabled) actions.chainToggle(entry.id);
+                    }}
+                  />
+                );
+            }
             return (
               <Field key={name} {...field} stacked>
                 <textarea

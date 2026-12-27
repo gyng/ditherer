@@ -1,3 +1,4 @@
+import { resetWithGL } from "../gl/lifetime";
 // Shared 2D FFT on the GPU, used by the `fft*` filter family.
 //
 // Implementation: Stockham radix-8/4/2, rows then columns. Each pass is a plain
@@ -747,3 +748,8 @@ export const finaliseIFFT = (
     vao,
   );
 };
+
+resetWithGL(() => {
+  _floatSupported = null;
+  for (const name in _floatPool) delete _floatPool[name];
+});

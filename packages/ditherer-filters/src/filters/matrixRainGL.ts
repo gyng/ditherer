@@ -1,3 +1,4 @@
+import { resetWithGL } from "../gl/lifetime";
 import {
   drawPass,
   ensureTexture,
@@ -330,3 +331,7 @@ export const renderMatrixRainGL = (
   gl.deleteTexture(cellTex);
   return result;
 };
+
+resetWithGL(() => {
+  _cache = null;
+});

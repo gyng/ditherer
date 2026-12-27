@@ -50,7 +50,7 @@ const stableValue = (value: unknown): unknown => {
   return value;
 };
 
-const stableStringify = (value: unknown) => JSON.stringify(stableValue(value));
+export const stableStringify = (value: unknown) => JSON.stringify(stableValue(value));
 
 type DefaultsResolver = (name: string) => Record<string, unknown>;
 

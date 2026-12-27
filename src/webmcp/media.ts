@@ -7,9 +7,14 @@ export const triggerDownload = (blob: Blob, filename: string) => {
   URL.revokeObjectURL(url);
 };
 
-export const blobToDataUrl = (blob: Blob): Promise<string> =>
+export const blobToDataUrl = (blob: Blob, signal?: AbortSignal): Promise<string> =>
   new Promise((resolve, reject) => {
+    signal?.throwIfAborted();
     const reader = new FileReader();
+    const abort = () => reader.abort();
+    signal?.addEventListener("abort", abort, { once: true });
+    reader.onloadend = () => signal?.removeEventListener("abort", abort);
+    reader.onabort = () => reject(signal?.reason);
     reader.onerror = () => reject(new Error("Failed to read blob"));
     reader.onload = () => resolve(String(reader.result || ""));
     reader.readAsDataURL(blob);
@@ -41,7 +46,10 @@ export const recordCanvas = async (
   durationSeconds: number,
   fps: number,
   mimeType?: string,
+  signal?: AbortSignal,
 ): Promise<Blob> => {
+  signal?.throwIfAborted();
+  let abort: (() => void) | undefined;
   const stream = canvas.captureStream(Math.max(1, fps));
   let pulses: number | undefined;
   let timeout: number | undefined;
@@ -70,6 +78,11 @@ export const recordCanvas = async (
       };
       recorder.onerror = () => reject(new Error("MediaRecorder failed"));
       recorder.onstop = () => resolve();
+      abort = () => {
+        reject(signal?.reason);
+        if (recorder.state !== "inactive") recorder.stop();
+      };
+      signal?.addEventListener("abort", abort, { once: true });
       recorder.start(100);
       pulseFrame();
       // A still picture sends no frames of its own, and one can come before the encoder is ready.
@@ -90,6 +103,7 @@ export const recordCanvas = async (
     if (blob.size === 0) throw new Error("MediaRecorder produced an empty video");
     return blob;
   } finally {
+    if (abort) signal?.removeEventListener("abort", abort);
     window.clearInterval(pulses);
     window.clearTimeout(timeout);
     if (frame !== undefined) cancelAnimationFrame(frame);

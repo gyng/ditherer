@@ -1,3 +1,4 @@
+import { resetWithGL } from "../gl/lifetime";
 import { ACTION, ENUM, RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { logFilterBackend } from "../utils/index";
@@ -400,4 +401,9 @@ export default defineFilter({
     "Blend, average, or accumulate recent frames for ghost trails, slow-shutter smear, and long-exposure light painting",
   temporal: true,
   requiresGL: true,
+});
+
+resetWithGL(() => {
+  _shutterArrayTex = null;
+  _shutterFilled = _shutterHead = _shutterW = _shutterH = _shutterWindow = 0;
 });

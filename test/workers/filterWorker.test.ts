@@ -313,3 +313,41 @@ describe("runWorkerFilterRequest", () => {
     expect(getCanvasPoolStats().reuses).toBeGreaterThan(0);
   });
 });
+
+it("holds a transferred editor request until the graphics restoration event", async () => {
+  const { watchGL } = await import("gl/lifetime");
+  const canvas = new EventTarget();
+  const gl = { pixelStorei: vi.fn() } as unknown as WebGL2RenderingContext;
+  watchGL(canvas, gl, () => {}, false);
+  const reply = vi.spyOn(self, "postMessage").mockImplementation(() => {});
+  vi.useFakeTimers();
+  vi.stubGlobal("OffscreenCanvas", function (width: number, height: number) {
+    return makeCanvas(width, height);
+  });
+  try {
+    canvas.dispatchEvent(new Event("webglcontextlost", { cancelable: true }));
+    const pending = self.onmessage!(
+      new MessageEvent("message", {
+        data: {
+          ...baseRequest(),
+          id: 123,
+          progress: true,
+          chain: [],
+          width: 1,
+          height: 1,
+          imageData: seedImageData(1, 1),
+        },
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(8000);
+    expect(reply.mock.calls.map((c) => c[0])).toEqual([{ id: 123, waiting: true }]);
+    canvas.dispatchEvent(new Event("webglcontextrestored"));
+    await pending;
+    expect(reply.mock.lastCall?.[0]).toMatchObject({ id: 123, result: { width: 1, height: 1 } });
+  } finally {
+    canvas.dispatchEvent(new Event("webglcontextrestored"));
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    reply.mockRestore();
+  }
+});

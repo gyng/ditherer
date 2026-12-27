@@ -1,3 +1,4 @@
+import { resetWithGL } from "../gl/lifetime";
 import { chainSlot } from "./simulation";
 
 // No chain has as many entries, so what was not used for so many calls is gone.
@@ -5,7 +6,7 @@ const IDLE_CALLS = 32;
 // Other chains, such as previews, run in between.
 const IDLE_RUNS = 240;
 let runs = 0;
-const sweeps: (() => void)[] = [];
+const sweeps: ((reset?: boolean) => void)[] = [];
 
 /** Lets go of what filters remember that are in no chain any more. For after each run of one. */
 export const releaseIdleEntries = () => {
@@ -24,7 +25,11 @@ export const createEntryState = <T>(
 ): ((options: object) => T) => {
   const states = new Map<number, { state: T; used: number; run: number }>();
   let calls = 0;
-  sweeps.push(() => {
+  sweeps.push((reset) => {
+    if (reset) {
+      states.clear();
+      return;
+    }
     for (const [slot, { state, run }] of states) {
       if (runs - run <= IDLE_RUNS) continue;
       states.delete(slot);
@@ -46,3 +51,7 @@ export const createEntryState = <T>(
     return own.state;
   };
 };
+
+resetWithGL(() => {
+  for (const sweep of sweeps) sweep(true);
+});

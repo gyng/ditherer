@@ -114,7 +114,9 @@ const LooksBrowser = (props: LooksBrowserProps) => {
     [selected, overrides],
   );
   const source = previewSource ?? sampleImage;
+  const [previewFailed, setPreviewFailed] = useState(false);
   const canvasRef = usePreview({
+    onFailure: setPreviewFailed,
     steps,
     source,
     video: previewVideo,
@@ -332,6 +334,11 @@ const LooksBrowser = (props: LooksBrowserProps) => {
                   Back
                 </Button>
               ) : null}
+              {previewFailed && (
+                <p role="status">
+                  Preview unavailable. Showing the source. Try another look or reload.
+                </p>
+              )}
               <LookDetails
                 key={selected.id}
                 item={selected}

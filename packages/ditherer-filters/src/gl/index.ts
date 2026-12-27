@@ -10,6 +10,7 @@
 // - Texture pool is keyed by caller-provided names. Namespace with a filter
 //   prefix (e.g., "gaussian:temp") to avoid collisions.
 
+import { watchGL, unavailable } from "./lifetime";
 import { getCanvasPoolStats, releasePooledCanvas, takePooledCanvas } from "../utils/index";
 
 type GLCanvas = HTMLCanvasElement | OffscreenCanvas;
@@ -42,7 +43,7 @@ const createGLCanvas = (w = 1, h = 1): GLCanvas | null => {
 };
 
 export const getGLCtx = (): GLCtx | null => {
-  if (_gl && _glCanvas) return { gl: _gl, canvas: _glCanvas };
+  if (_gl && _glCanvas) return unavailable(_gl) ? null : { gl: _gl, canvas: _glCanvas };
   if (_supportChecked && !_supported) return null;
   _supportChecked = true;
   const c = createGLCanvas();
@@ -58,6 +59,11 @@ export const getGLCtx = (): GLCtx | null => {
   _supported = true;
   _gl = gl;
   _glCanvas = c;
+  watchGL(c, gl, () => {
+    generation++;
+    _quadVao = null;
+    for (const name in _texPool) delete _texPool[name];
+  });
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
   return { gl, canvas: c };
 };
@@ -193,7 +199,33 @@ const compileShader = (gl: WebGL2RenderingContext, type: number, src: string): W
 
 // Compile a fragment shader against STD_VS, link a program, and look up
 // the listed uniforms. Throws on compile/link errors.
-export const linkProgram = (
+let generation = 0;
+// Filters keep Program objects across frames. Rebuild both handles together,
+// on first use after restoration, including cached variants of a shader.
+export function linkProgram(
+  gl: WebGL2RenderingContext,
+  fsSrc: string,
+  uniformNames: readonly string[],
+): Program {
+  let compiled = compileProgram(gl, fsSrc, uniformNames);
+  let epoch = generation;
+  function current() {
+    if (epoch !== generation) {
+      compiled = compileProgram(gl, fsSrc, uniformNames);
+      epoch = generation;
+    }
+    return compiled;
+  }
+  return {
+    get prog() {
+      return current().prog;
+    },
+    get uniforms() {
+      return current().uniforms;
+    },
+  };
+}
+const compileProgram = (
   gl: WebGL2RenderingContext,
   fsSrc: string,
   uniformNames: readonly string[],
@@ -549,6 +581,7 @@ export const resizeGLCanvas = (canvas: GLCanvas, w: number, h: number): void => 
 // that lack `globalThis.window`.
 if (typeof globalThis !== "undefined") {
   (globalThis as Record<string, unknown>).__glDiag = {
+    getContext: () => getExistingGLCtx()?.gl,
     getStats: getGLStats,
     resetStats: resetGLStats,
     getPoolSizes: getGLPoolSizes,

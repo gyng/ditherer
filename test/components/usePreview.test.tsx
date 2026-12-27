@@ -100,3 +100,19 @@ it("applies the sound to the options of every frame, and draws one frame when st
   nextFrame(2000);
   expect(func).toHaveBeenCalledTimes(3);
 });
+
+it("stops a failed animated preview until its settings change", () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  const broken = vi.fn(() => {
+    throw new Error("failed");
+  });
+  act(() => root.render(<Preview steps={[step(broken, { temporal: true })]} />));
+  nextFrame(0);
+  nextFrame(60000);
+  expect(broken).toHaveBeenCalledOnce();
+  expect(frames.size).toBe(0);
+  const fixed = vi.fn((input) => input);
+  act(() => root.render(<Preview steps={[step(fixed, { temporal: true })]} />));
+  nextFrame(61000);
+  expect(fixed).toHaveBeenCalledOnce();
+});

@@ -1,3 +1,4 @@
+import { pictureInterval } from "utils/pictureFrames";
 import { useEffect, useRef, useState } from "react";
 import type { FilterActions, FilterState } from "context/filterContextValue";
 import { followsSound, getActiveAudioVizSnapshot, subscribeAudioViz } from "utils/audioVizBridge";
@@ -25,9 +26,9 @@ export const useSoundOnStill = (state: FilterState, actions: FilterActions) => {
     let moved = false;
     const draw = () =>
       latestRef.current.actions.filterImageAsync(latestRef.current.state.inputCanvas);
-    const timer = window.setInterval(() => {
+    const timer = pictureInterval(() => {
       const { state, actions } = latestRef.current;
-      if (document.hidden || actions.isAnimating()) return;
+      if (actions.isAnimating()) return;
       const follows = state.chain.some(followsSound);
       // Once more after the last connection is gone, to come back to its own settings.
       if (!follows && !moved) return;
@@ -38,7 +39,7 @@ export const useSoundOnStill = (state: FilterState, actions: FilterActions) => {
       draw();
     }, 1000 / PER_SECOND);
     return () => {
-      window.clearInterval(timer);
+      timer();
       if (moved && !latestRef.current.state.video) draw();
     };
   }, [runs]);

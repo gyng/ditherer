@@ -177,7 +177,7 @@ it.each(["missing", "corrupt"])(
       await act(async () => {
         expect(await drawings.restoreAtStart()).toBe(true);
       });
-      expect(actions.importState).toHaveBeenCalledWith(project);
+      expect(actions.importState).toHaveBeenCalledWith(project, "project");
       const edited = [...layers, { id: "later", kind: "paint", strokes: [] }];
       props.state = {
         ...initialState,

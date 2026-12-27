@@ -1,3 +1,4 @@
+import { resetWithGL } from "../gl/lifetime";
 import { RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { cloneCanvas, logFilterBackend, logFilterWasmStatus } from "../utils/index";
@@ -223,4 +224,8 @@ export default defineFilter({
   description:
     "Complementary-colored ghost when bright objects move away — retinal fatigue simulation",
   temporal: true,
+});
+
+resetWithGL(() => {
+  _cache = null;
 });

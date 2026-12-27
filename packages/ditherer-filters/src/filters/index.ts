@@ -23,6 +23,10 @@ import bairdTelevisor from "./bairdTelevisor";
 import cgaComposite from "./cgaComposite";
 import platoPlasma from "./platoPlasma";
 import dlpColorWheel from "./dlpColorWheel";
+import transform from "./transform";
+import chromaKey from "./chromaKey";
+import strobe from "./strobe";
+import customShader from "./customShader";
 import program from "./program";
 import brightnessContrast from "./brightnessContrast";
 import convolve, { LAPLACIAN_3X3 } from "./convolve";
@@ -400,6 +404,14 @@ export { default as cgaComposite } from "./cgaComposite";
 export { default as platoPlasma } from "./platoPlasma";
 export { default as dlpColorWheel } from "./dlpColorWheel";
 export { default as binarize } from "./binarize";
+export { transform, chromaKey, strobe };
+export {
+  default as customShader,
+  examples as shaderExamples,
+  knobLabels,
+  fragment as shaderFragment,
+  shaderHelp,
+} from "./customShader";
 export { default as program } from "./program";
 export { default as brightnessContrast } from "./brightnessContrast";
 export { default as convolve } from "./convolve";
@@ -998,10 +1010,16 @@ const catalog = [
     description: "Adjust black point, white point, and gamma for precise tonal control",
   },
   {
+    displayName: "Chroma key",
+    filter: chromaKey,
+    category: "Color",
+    description: chromaKey.description,
+  },
+  {
     displayName: "Luma Matte",
     filter: lumaMatte,
     category: "Color",
-    description: "Build a cutout matte from luminance and optionally output transparency",
+    description: "Luma key with adjustable threshold, feather and transparent background",
   },
   {
     displayName: "Palette Mapper by Hue Bands",
@@ -1479,6 +1497,12 @@ const catalog = [
     category: "Distort",
     description:
       "Lays a small copy over the picture. On a branch it is a window onto other filters",
+  },
+  {
+    displayName: "Transform",
+    filter: transform,
+    category: "Distort",
+    description: transform.description,
   },
   {
     displayName: "Rotate",
@@ -2342,6 +2366,12 @@ const catalog = [
       "On the third beat, push motion away from the first frame in the triplet for a recoiling ABA judder",
   },
   {
+    displayName: "Strobe",
+    filter: strobe,
+    category: "Stylize",
+    description: strobe.description,
+  },
+  {
     displayName: "Flicker",
     filter: flicker,
     category: "Stylize",
@@ -2747,6 +2777,12 @@ const catalog = [
     category: "Advanced",
     description:
       "Estimate local motion between frames and render stable arrows, trails, or heat overlays for debugging and stylized analysis",
+  },
+  {
+    displayName: "Custom shader",
+    filter: customShader,
+    category: "Advanced",
+    description: "Write a single-pass GPU effect with clock, signal and feedback controls",
   },
   {
     displayName: "Program",

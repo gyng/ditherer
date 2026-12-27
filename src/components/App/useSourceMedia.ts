@@ -1,3 +1,4 @@
+import { pictureFrame } from "utils/pictureFrames";
 import {
   useCallback,
   useEffect,
@@ -170,8 +171,8 @@ export const useSourceMedia = ({
   );
 
   const queueLoadedMediaFilter = useCallback(() => {
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
+    pictureFrame(() => {
+      pictureFrame(() => {
         if (inputCanvasRef.current) {
           actions.filterImageAsync(inputCanvasRef.current);
         }
@@ -295,9 +296,34 @@ export const useSourceMedia = ({
     [actions, notePicture],
   );
 
+  // Metadata alone leaves a video able to replace the picture after revocation.
+  // Only cancel our own load, never one the person started in the meantime.
+  const loadFile = useCallback(
+    async (
+      file: File,
+      volume: number,
+      rate: number,
+      hold: boolean,
+      isLatest: () => boolean,
+      signal?: AbortSignal,
+    ) => {
+      signal?.throwIfAborted();
+      const cancel = () => {
+        if (isLatest()) actions.cancelLoading();
+      };
+      signal?.addEventListener("abort", cancel);
+      try {
+        await actions.loadMediaAsync(file, volume, rate, { hold, waitForFrame: Boolean(signal) });
+      } finally {
+        signal?.removeEventListener("abort", cancel);
+      }
+    },
+    [actions],
+  );
+
   /** The file under a drawing that comes back. */
   const reopenFile = useCallback(
-    async (file: File, href: string) => {
+    async (file: File, href: string, signal?: AbortSignal) => {
       pendingLoadedMediaFilterRef.current = true;
       currentInputIsRandomTestVideoRef.current = false;
       const { videoVolume, videoPlaybackRate } = latestRef.current.state;
@@ -305,8 +331,8 @@ export const useSourceMedia = ({
       // Whoever brings the drawing back has taken the turn for it.
       await withInputLoading(
         "LOADING DRAWING",
-        async () => {
-          await actions.loadMediaAsync(file, videoVolume, videoPlaybackRate, { hold: true });
+        async (isLatest) => {
+          await loadFile(file, videoVolume, videoPlaybackRate, true, isLatest, signal);
           setInputFilename(file.name);
           // A link names the picture that is open, and not the one from before.
           const shared = parseSharedTestMedia(new URL(href).search);
@@ -320,7 +346,7 @@ export const useSourceMedia = ({
       // Or the drawing would be put on the picture from before.
       if (!isOpen) throw new Error("The picture under the drawing did not open");
     },
-    [actions, latestRef, withInputLoading],
+    [loadFile, latestRef, withInputLoading],
   );
 
   useEffect(() => {
@@ -718,14 +744,20 @@ export const useSourceMedia = ({
   };
 
   /** Like a file that a person opens, but fails with the reason. */
-  const openForAgent = async (file: File, volume: number, playbackRate: number) => {
+  const openForAgent = async (
+    file: File,
+    volume: number,
+    playbackRate: number,
+    signal?: AbortSignal,
+  ) => {
     let failure: unknown = new Error("Something else was opened");
     await withInputLoading("LOADING FILE", async (isLatest) => {
       try {
         if (latestRef.current.state.inputImage) await mediaSize(file);
-        if (!isLatest()) return;
+        if (!isLatest() || signal?.aborted) return;
         startAnother();
-        await actions.loadMediaAsync(file, volume, playbackRate);
+        await loadFile(file, volume, playbackRate, false, isLatest, signal);
+        if (!isLatest()) return;
         setInputFilename(file.name);
         syncSharedTestMediaUrl(null);
         failure = null;

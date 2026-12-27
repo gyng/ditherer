@@ -31,6 +31,8 @@ export interface ExportFrameOptions {
 }
 
 export type VideoLoadOptions = {
+  /** A slideshow restore cannot allow saves while the old frame is still showing. */
+  waitForFrame?: boolean;
   preserveScale?: boolean;
   /** Stays on the first frame until the picture has come in, instead of playing at once. */
   hold?: boolean;
@@ -100,7 +102,7 @@ export interface FilterActions {
     chainIndex?: number,
   ) => void;
   addPaletteColor: (color: number[], chainIndex?: number) => void;
-  importState: (json: string) => void;
+  importState: (json: string, origin?: string) => void;
   saveCurrentColorPalette: (name: string, colors: number[][]) => void;
   deleteCurrentColorPalette: (name: string) => void;
   chainAdd: (displayName: string, filter: FilterDefinition, start?: EntryStart) => void;
@@ -148,6 +150,7 @@ export interface FilterActions {
 }
 
 export interface FilterContextValue {
+  filterError?: string | null;
   /** The animation loop runs, which gives a still image new frames. */
   animating?: boolean;
   state: FilterState;

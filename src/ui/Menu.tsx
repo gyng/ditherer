@@ -1,6 +1,6 @@
 import { createPortal } from "react-dom";
 import { createContext, useContext, useRef, useState } from "react";
-import type { MouseEvent, PointerEvent, ReactElement, ReactNode, RefObject } from "react";
+import type { MouseEvent, ReactElement, ReactNode, RefObject } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { cx } from "./cx";
 import { usePortalContainer } from "./usePortalContainer";
@@ -163,16 +163,16 @@ export const MenuItem = ({ onSelect, children, disabled, danger, shortcut }: Men
   );
 };
 
-// A single pointer update can land in the popup before Radix has seen the
-// direction of travel. Focusing the parent menu on leave would close the popup.
-const enteringSubmenu = (event: PointerEvent<HTMLElement>) => {
-  const id = event.currentTarget.getAttribute("aria-controls");
-  if (
-    id &&
-    event.relatedTarget instanceof Node &&
-    document.getElementById(id)?.contains(event.relatedTarget)
-  )
-    event.preventDefault();
+// Radix parks focus on the parent menu when a pointer leaves an item.
+// That includes a first move into the gap before a left-opening popup,
+// when it hasn't seen the direction yet. Only the bare parent is safe:
+// focusing a sibling item or anything outside still dismisses the popup.
+const useSubmenu = () => {
+  const trigger = useRef<HTMLDivElement>(null);
+  const onFocusOutside = (event: Event) => {
+    if (event.target === trigger.current?.closest('[role="menu"]')) event.preventDefault();
+  };
+  return { trigger, onFocusOutside };
 };
 
 /** One of several, in a menu of its own. The item shows the choice. */
@@ -188,13 +188,10 @@ export const MenuChoice = ({
   onChange: (value: string) => void;
 }) => {
   const container = usePortalContainer();
+  const submenu = useSubmenu();
   return (
     <DropdownMenu.Sub>
-      <DropdownMenu.SubTrigger
-        data-part="item"
-        className={surface.item}
-        onPointerLeave={enteringSubmenu}
-      >
+      <DropdownMenu.SubTrigger data-part="item" className={surface.item} ref={submenu.trigger}>
         <span className={s.label}>{label}</span>
         <span className={s.shortcut}>
           {options.find((option) => option.value === value)?.label}
@@ -203,8 +200,9 @@ export const MenuChoice = ({
       </DropdownMenu.SubTrigger>
       <DropdownMenu.Portal container={container}>
         <DropdownMenu.SubContent
+          onFocusOutside={submenu.onFocusOutside}
           data-part="surface"
-          className={cx(surface.surface, s.content, s.choices)}
+          className={cx(surface.surface, surface.submenu, s.content, s.choices)}
           // On a phone there is no room beside it, so it goes partly over.
           sideOffset={window.innerWidth < 480 ? -56 : 4}
           alignOffset={-4}
@@ -232,20 +230,18 @@ export const MenuChoice = ({
 /** More items in a menu of their own. */
 export const MenuSub = ({ label, children }: { label: string; children: ReactNode }) => {
   const container = usePortalContainer();
+  const submenu = useSubmenu();
   return (
     <DropdownMenu.Sub>
-      <DropdownMenu.SubTrigger
-        data-part="item"
-        className={surface.item}
-        onPointerLeave={enteringSubmenu}
-      >
+      <DropdownMenu.SubTrigger data-part="item" className={surface.item} ref={submenu.trigger}>
         <span className={s.label}>{label}</span>
         <span className={s.more} aria-hidden="true" />
       </DropdownMenu.SubTrigger>
       <DropdownMenu.Portal container={container}>
         <DropdownMenu.SubContent
+          onFocusOutside={submenu.onFocusOutside}
           data-part="surface"
-          className={cx(surface.surface, s.content)}
+          className={cx(surface.surface, surface.submenu, s.content)}
           sideOffset={window.innerWidth < 480 ? -56 : 4}
           alignOffset={-4}
           collisionPadding={8}

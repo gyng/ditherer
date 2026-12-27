@@ -1,3 +1,4 @@
+import { resetWithGL } from "../gl/lifetime";
 import {
   drawPass,
   ensureTexture,
@@ -356,3 +357,7 @@ export const renderVHSGL = (
   gl.deleteTexture(rowStateTex);
   return result;
 };
+
+resetWithGL(() => {
+  _cache = null;
+});

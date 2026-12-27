@@ -1,3 +1,4 @@
+import { resetWithGL } from "../gl/lifetime";
 import { BOOL, PALETTE } from "../constants/controlTypes";
 import { nearest } from "../palettes/index";
 import { logFilterBackend } from "../utils/index";
@@ -213,4 +214,8 @@ export default defineFilter({
   optionTypes,
   defaults,
   requiresGL: true,
+});
+
+resetWithGL(() => {
+  _glCache = null;
 });

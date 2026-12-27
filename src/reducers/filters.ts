@@ -1,3 +1,4 @@
+import { blockedCode, filterCode } from "@gyng/ditherer-filters";
 const LOAD_IMAGE = "LOAD_IMAGE";
 const LOAD_STATE = "LOAD_STATE";
 const FILTER_IMAGE = "FILTER_IMAGE";
@@ -76,6 +77,7 @@ type PaletteOptionState = SerializedPaletteState & { options?: FilterOptionMap }
 type DrawableImage = CanvasImageSource & { width: number; height: number };
 
 export type ChainEntry = {
+  codeOrigin?: string;
   id: string;
   displayName: string;
   filter: FilterDefinition;
@@ -157,6 +159,7 @@ export type PastePlace = "line" | "main" | "branch";
 const copyOfEntry = (source: ChainEntry): ChainEntry => ({
   id: crypto.randomUUID(),
   displayName: source.displayName,
+  ...(source.codeOrigin && { codeOrigin: source.codeOrigin }),
   filter: { ...source.filter, options: { ...source.filter.options } },
   enabled: source.enabled,
   ...(source.resolution === undefined ? {} : { resolution: source.resolution }),
@@ -483,6 +486,8 @@ const withSelected = (
   },
 ): FilterReducerState => {
   let { chain, activeIndex } = state;
+  if (chain.some((e) => e.enabled && blockedCode(e.filter)))
+    chain = chain.map((e) => (e.enabled && blockedCode(e.filter) ? { ...e, enabled: false } : e));
   if (chain.some(({ area }) => area)) {
     // First the ones for the whole picture, then area by area as the layers lie. One whose
     // area is gone goes with it.
@@ -502,6 +507,7 @@ const withSelected = (
 
 type LoadStateAction = {
   type: typeof LOAD_STATE;
+  origin?: string;
   data: SerializedFilterState;
 };
 
@@ -763,6 +769,9 @@ const filterReducer = (
             id: resolveImportedChainId(entry.i, usedIds),
             displayName: deserializeDisplayName(localFilter.name, entry.d),
             filter: { ...localFilter, options: migratedOpts },
+            ...(filterCode(localFilter.name, migratedOpts) && {
+              codeOrigin: action.origin ?? (data.y ? "project" : "saved look"),
+            }),
             enabled: entry.e !== false,
             audioMod: deserializeAudioMod(entry.m, entry.n),
             ...(isResolution(entry.s) ? { resolution: entry.s } : {}),
@@ -839,6 +848,8 @@ const filterReducer = (
           deserializedFilter,
         );
         const active = state.chain[state.activeIndex];
+        if (filterCode(entry.filter.name, entry.filter.options))
+          entry.codeOrigin = action.origin ?? "imported chain";
         if (active?.area) entry.area = active.area;
         const others = state.chain.filter((one) => !sameArea(one, active));
         return withSelected({

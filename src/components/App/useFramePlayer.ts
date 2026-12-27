@@ -1,3 +1,4 @@
+import { pictureInterval } from "utils/pictureFrames";
 import { useEffect, useRef } from "react";
 import type { FilterActions, FilterState } from "context/filterContextValue";
 
@@ -13,16 +14,16 @@ export const useFramePlayer = (state: FilterState, actions: FilterActions) => {
   useEffect(() => {
     if (!plays) return;
     let waited = 0;
-    const timer = window.setInterval(() => {
+    const timer = pictureInterval(() => {
       const { state, actions } = latestRef.current;
       const { animation, playingFrame } = state;
-      if (document.hidden || !animation || playingFrame === null) return;
+      if (!animation || playingFrame === null) return;
       // No frame is left out, so a slow chain plays slower.
       if (state.realtimeFiltering && state.outputFrame !== playingFrame && (waited += 1) < PATIENCE)
         return;
       waited = 0;
       actions.showFrame((playingFrame + 1) % animation.frames, true);
     }, 1000 / fps);
-    return () => window.clearInterval(timer);
+    return () => timer();
   }, [plays, fps]);
 };

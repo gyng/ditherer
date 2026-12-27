@@ -1,3 +1,5 @@
+import { allowCode, type SourceCode } from "../utils/codePolicy";
+import { graphicsFrame, checkGraphics, onGraphicsRestored } from "../gl/lifetime";
 import { releaseIdleEntries } from "../utils/entryState";
 import { filterIndex, getFilterHistory } from "../filters/index";
 import type { FilterCanvas, FilterDefinition, FilterOptionValues } from "../filters/types";
@@ -10,7 +12,7 @@ import {
   releasePooledCanvas,
   logFilterBackend,
 } from "../utils/index";
-import { glAvailable, glUnavailableStub } from "../gl/index";
+import { getGLPoolSizes, glAvailable, glUnavailableStub } from "../gl/index";
 import { ofSize, restoreFromFilter, shrinkForFilter, validResolution } from "../utils/resolution";
 import { mixWithInput, validMix } from "../utils/mix";
 import { trackAreas } from "../utils/area";
@@ -88,7 +90,10 @@ export const runWorkerFilterRequest = async (
     degaussFrame,
   }: WorkerFilterRequest,
   createCanvas: WorkerCanvasFactory = defaultCanvasFactory,
+  progress?: (index: number) => void,
 ): Promise<WorkerFilterResult> => {
+  const ticket = graphicsFrame();
+  checkGraphics(ticket);
   let canvas = createCanvas(width, height);
   /** What areas and some branches start from. It stays until the end. */
   let source: WorkerCanvasLike | null = null;
@@ -134,6 +139,7 @@ export const runWorkerFilterRequest = async (
       if (spent !== source && !areas.waiting().includes(spent)) releasePooledCanvas(spent);
     };
     for (const [index, entry] of known.entries()) {
+      progress?.(index);
       const filter: FilterDefinition = filterIndex[entry.filterName];
       canvas = areas.enter(index, canvas) as WorkerCanvasLike;
       /** Lays an area or a branch that ends here over what is below it. */
@@ -213,6 +219,7 @@ export const runWorkerFilterRequest = async (
               ? await (raw as Promise<FilterCanvas>)
               : (raw as FilterCanvas | undefined);
         } catch (err) {
+          if (filter.name === "Custom shader") throw err;
           console.error(`Worker: filter "${entry.displayName}" threw:`, err);
           if (work !== canvas) releasePooledCanvas(work);
           leave();
@@ -299,6 +306,7 @@ export const runWorkerFilterRequest = async (
     if (!resultCtx) throw new Error("Failed to get result context");
     const resultData = resultCtx.getImageData(0, 0, canvas.width, canvas.height).data;
 
+    checkGraphics(ticket);
     return {
       imageData: resultData.buffer as ArrayBuffer,
       width: canvas.width,
@@ -315,12 +323,49 @@ export const runWorkerFilterRequest = async (
 };
 
 if (typeof self !== "undefined") {
-  self.onmessage = async (e: MessageEvent<WorkerRequestMessage>) => {
+  self.onmessage = async (
+    e: MessageEvent<(WorkerRequestMessage & { grants?: SourceCode[] }) | { warm: true }>,
+  ) => {
     const workerScope = self as unknown as WorkerMessageTarget;
-    const { id, ...request } = e.data;
+    if ("warm" in e.data) {
+      workerScope.postMessage({ ready: true }, []);
+      return;
+    }
+    const { id, grants, ...request } = e.data;
+    if (typeof document === "undefined") for (const grant of grants ?? []) allowCode(grant);
 
     try {
-      const result = await runWorkerFilterRequest(request);
+      const render = () =>
+        runWorkerFilterRequest(
+          request,
+          defaultCanvasFactory,
+          request.monitor || request.progress
+            ? (step) => workerScope.postMessage({ id, step }, [])
+            : undefined,
+        );
+      const result = await render().catch(async (error: unknown) => {
+        if (
+          !request.progress ||
+          !(error instanceof Error) ||
+          error.message !== "Graphics context interrupted"
+        )
+          throw error;
+        // Keep the transferred input here. The context may already have been
+        // restored during an async filter, invalidating just this frame.
+        workerScope.postMessage({ id, waiting: true }, []);
+        try {
+          checkGraphics(graphicsFrame());
+        } catch {
+          await new Promise<void>((resolve) => {
+            const off = onGraphicsRestored(() => {
+              off();
+              resolve();
+            });
+          });
+        }
+        return render();
+      });
+      if (request.monitor) result.textures = getGLPoolSizes().texPool;
 
       const transfers: ArrayBuffer[] = [result.imageData];
       for (const frame of Object.values(result.prevOutputs)) {

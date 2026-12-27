@@ -1,3 +1,4 @@
+import { resetWithGL } from "../gl/lifetime";
 import { RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { cloneCanvas, logFilterBackend } from "../utils/index";
@@ -148,4 +149,8 @@ export default defineFilter<AbaBounceOptions>({
     "Store A and B, then turn the emphasized beat into a reflected reverse frame whose cadence can drift off the strict ABA grid",
   temporal: true,
   requiresGL: true,
+});
+
+resetWithGL(() => {
+  _lastA = null;
 });

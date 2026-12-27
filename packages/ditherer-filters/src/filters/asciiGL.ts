@@ -1,3 +1,4 @@
+import { resetWithGL } from "../gl/lifetime";
 import {
   drawPass,
   ensureTexture,
@@ -305,3 +306,8 @@ export const renderAsciiGL = (
   );
   return readoutToCanvas(canvas, width, height);
 };
+
+resetWithGL(() => {
+  atlas = null;
+  refusedKey = "";
+});

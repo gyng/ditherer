@@ -1,3 +1,4 @@
+import { resetWithGL } from "../gl/lifetime";
 import { ACTION, BOOL, ENUM, RANGE, PALETTE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { nearest } from "../palettes/index";
@@ -550,4 +551,8 @@ export default defineFilter({
   description:
     "Reflective Carta/Kaleido proxy with 16 optical states, coarse color cells, waveform clears, and partial-update residuals.",
   temporal: true,
+});
+
+resetWithGL(() => {
+  cacheValue = null;
 });

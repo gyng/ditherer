@@ -1,3 +1,4 @@
+import { resetWithGL } from "../gl/lifetime";
 import {
   drawPass,
   ensureFloatTexture,
@@ -1043,3 +1044,7 @@ export const renderVHSNTSCConformanceGL = (
   lastFloatStatus = "rgba16f";
   return output;
 };
+
+resetWithGL(() => {
+  cache = null;
+});

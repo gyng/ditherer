@@ -33,7 +33,7 @@ import { enter } from "@src/ui/enter";
 import { Icon } from "@src/ui/Icon";
 import { IconButton } from "@src/ui/IconButton";
 import { randomFilter } from "components/filterCatalog";
-import { glAvailable, sameTrack } from "@gyng/ditherer-filters";
+import { blockedCode, glAvailable, sameTrack } from "@gyng/ditherer-filters";
 import { resolutionChoices } from "./resolutionChoices";
 import { BranchControls } from "./BranchControls";
 import { EntrySettings } from "./EntrySettings";
@@ -188,8 +188,16 @@ export const ChainColumn = memo(function ChainColumn({
 
   const signal = useLineMotion(columnRef, chain, showPictures);
 
-  const announceToggle = (index: number) =>
-    setAnnouncement(`${chain[index].displayName} ${chain[index].enabled ? "off" : "on"}.`);
+  const toggle = (index: number) => {
+    const entry = chain[index];
+    if (blockedCode(entry.filter)) {
+      open(index);
+      setAnnouncement("Review the code before turning on " + entry.displayName + ".");
+      return;
+    }
+    setAnnouncement(`${entry.displayName} ${entry.enabled ? "off" : "on"}.`);
+    editor.toggle(entry.id);
+  };
 
   const beforeRemove = (index: number) => {
     setAnnouncement(`${chain[index].displayName} removed.`);
@@ -236,11 +244,10 @@ export const ChainColumn = memo(function ChainColumn({
       <>
         <MenuItem
           onSelect={() => {
-            announceToggle(index);
-            editor.toggle(entryId);
+            toggle(index);
           }}
         >
-          {enabled ? "Turn off" : "Turn on"}
+          {blockedCode(entry.filter) ? "Review code" : enabled ? "Turn off" : "Turn on"}
         </MenuItem>
         {index === activeIndex && collapsedId !== entryId ? (
           <MenuItem onSelect={() => hide(entryId)}>Hide settings</MenuItem>
@@ -358,7 +365,9 @@ export const ChainColumn = memo(function ChainColumn({
         pendingFocusRef.current = chain[index].id;
       }
     } else if (event.key === " ") {
-      announceToggle(index);
+      event.preventDefault();
+      toggle(index);
+      return;
     } else if (event.key === "Delete" || event.key === "Backspace") {
       beforeRemove(index);
     }
@@ -577,7 +586,7 @@ export const ChainColumn = memo(function ChainColumn({
                         }}
                       >
                         <Glitch className={s.label} data-tip={entry.filter.description}>
-                          {name}
+                          {name + (blockedCode(entry.filter) ? " · Review code" : "")}
                         </Glitch>
                         {own ? <span className={s.srOnly}>, on a branch</span> : null}
                         {enabled ? null : <span className={s.srOnly}>, off</span>}
@@ -600,12 +609,15 @@ export const ChainColumn = memo(function ChainColumn({
                       ) : null}
                       <IconButton
                         icon={enabled ? "eye" : "eyeOff"}
-                        label={`Turn ${enabled ? "off" : "on"} ${name}`}
+                        label={
+                          blockedCode(entry.filter)
+                            ? "Review code for " + name
+                            : `Turn ${enabled ? "off" : "on"} ${name}`
+                        }
                         tip=""
                         className={cx(s.more, enabled && s.onHover)}
                         onClick={() => {
-                          announceToggle(index);
-                          editor.toggle(entryId);
+                          toggle(index);
                         }}
                       />
                       <IconButton

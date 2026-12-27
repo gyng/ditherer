@@ -1,7 +1,7 @@
 import { act, useRef, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { Button, Dialog, Field, Menu, MenuItem, MenuSub, Select } from "@src/ui";
+import { Button, Dialog, Field, Menu, MenuItem, MenuSub, Select, Tabs } from "@src/ui";
 import { installDomStubs } from "./domStubs";
 
 beforeAll(installDomStubs);
@@ -30,6 +30,31 @@ const byRole = (role: string, text = "") =>
   [...document.querySelectorAll(`[role="${role}"]`)].find((element) =>
     element.textContent?.includes(text),
   )!;
+
+it("keeps a draft mounted but hidden when switching persistent tabs", () => {
+  const tabs = (value: string) => (
+    <Tabs
+      keepMounted
+      value={value}
+      label="Live"
+      onChange={vi.fn()}
+      tabs={[
+        { value: "play", label: "Play", content: "Playing" },
+        { value: "media", label: "Media", content: <input aria-label="Draft" /> },
+      ]}
+    />
+  );
+  render(tabs("media"));
+  const draft = container.querySelector("input")!;
+  draft.value = "Still editing";
+  render(tabs("play"));
+  expect(draft.isConnected).toBe(true);
+  expect(draft.closest("[hidden]")).not.toBeNull();
+  expect(container.querySelectorAll('[role="tabpanel"]:not([hidden])')).toHaveLength(1);
+  render(tabs("media"));
+  expect(container.querySelector("input")!.value).toBe("Still editing");
+  expect(draft.closest("[hidden]")).toBeNull();
+});
 
 describe("Select", () => {
   const options = [
@@ -190,7 +215,7 @@ describe("Field", () => {
   });
 });
 
-it("keeps a submenu open when the pointer goes directly from the trigger to its first item", async () => {
+const openPreview = async () => {
   const select = vi.fn();
   render(
     <Menu trigger={<Button>More</Button>} label="Actions">
@@ -215,6 +240,11 @@ it("keeps a submenu open when the pointer goes directly from the trigger to its 
   const submenu = pin.closest('[role="menu"]') as HTMLElement;
   submenu.dataset.side = "left";
   submenu.getBoundingClientRect = () => new DOMRect(10, 25, 180, 80);
+  return { trigger, pin, select };
+};
+
+it("keeps a submenu open when the pointer goes directly from the trigger to its first item", async () => {
+  const { trigger, pin, select } = await openPreview();
   // A single pointer update lands inside the portalled submenu, without
   // any intermediate pointermove on the parent menu to establish direction.
   act(() => {
@@ -232,4 +262,38 @@ it("keeps a submenu open when the pointer goes directly from the trigger to its 
   expect(pin.isConnected).toBe(true);
   act(() => pin.click());
   expect(select).toHaveBeenCalledOnce();
+});
+
+it("keeps Preview open when the first movement lands in the gap before the left popup", async () => {
+  const { trigger, pin, select } = await openPreview();
+  const parent = trigger.closest('[role="menu"]')!;
+  expect(document.activeElement).toBe(trigger);
+  // Between the popup's right edge (190) and the parent (194). No
+  // earlier horizontal movement established travel towards the left.
+  act(() => {
+    trigger.dispatchEvent(
+      new PointerEvent("pointerout", {
+        bubbles: true,
+        pointerType: "mouse",
+        relatedTarget: document.body,
+        clientX: 192,
+        clientY: 42,
+      }),
+    );
+  });
+  expect(document.activeElement).toBe(parent);
+  expect(trigger.getAttribute("aria-expanded")).toBe("true");
+  expect(pin.isConnected).toBe(true);
+  act(() => pin.click());
+  expect(select).toHaveBeenCalledOnce();
+});
+
+it("keeps Preview when the parent takes focus but dismisses it on a sibling", async () => {
+  const { trigger, pin } = await openPreview();
+  const parent = trigger.closest<HTMLElement>('[role="menu"]')!;
+  act(() => parent.focus());
+  expect(pin.isConnected).toBe(true);
+  act(() => (byRole("menuitem", "Other") as HTMLElement).focus());
+  expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  expect(pin.isConnected).toBe(false);
 });

@@ -214,9 +214,7 @@ export const Thumbnail = ({
     const doRender = async () => {
       if (cancelled) return;
       obs.disconnect();
-      const render = () => renderThumbnail(chain, filterByName, source, size);
-      // Once more, as one that hangs takes the worker down for the next.
-      const canvas = (await render()) ?? (cancelled ? null : await render());
+      const canvas = await renderThumbnail(chain, filterByName, source, size);
       if (!canvas) return;
       const existing = thumbCache.get(source) || new Map<string, HTMLCanvasElement>();
       existing.set(sizedKey, canvas);

@@ -6,7 +6,7 @@
 
 ![The app turns one photo into one look after another: dithered, risograph, watercolor with ink lines, Gameboy green, neon and stained glass, with the filters of each beside it](docs/screenshots/hero.gif)
 
-Drop in a picture or video, pick a look, change what you like, and export it. Nothing is uploaded: all the work happens on your own device.
+Drop in a picture or video, pick a look, change what you like, and export it. Ditherer processes your pictures on your own device. Only approve code you trust. A Program filter can access your data and the network.
 
 ## What you can make
 
@@ -14,7 +14,7 @@ Drop in a picture or video, pick a look, change what you like, and export it. No
 
 ![One photo of a butterfly in eleven looks, among them blue noise dithering, Gameboy green, risograph, pen and wash, stained glass and snow](docs/screenshots/styles.jpg)
 
-Nearly 200 ready-made looks and more than 350 filters: dithering, old computer palettes, print, film, CRT and VHS, glitches, paint, weather, light and 3D. Stack them, blend them on branching lines, or paint one onto just a part of the picture.
+Choose from 194 ready-made looks and 384 filters, including dithering, old computer palettes, print, film, CRT and VHS, glitches, paint, weather, light and 3D. Stack them, blend them on branching lines, or paint one onto just a part of the picture.
 
 ![A photo as watercolor with ink lines, and the two filters on branching lines beside it](docs/screenshots/editor.jpg)
 
@@ -38,11 +38,15 @@ Layers hold paint, text, pictures and stickers. Blend them, keep some above the 
 - Save as PNG, JPEG, WebP, GIF, animated PNG, WebM or, in browsers that can, MP4. Every frame is kept, even if the filters are too slow to play live.
 - Run the same filters on many pictures at once, or split one into a plate for each ink.
 
-### Visuals that follow music
+### Live visuals, with or without music
 
-![A photo bulges and its colors split on every beat, with the mixer beside it](docs/screenshots/beat.gif)
+![A photo bulges and its colors split on every beat, with its sound mappings beside it](docs/screenshots/beat.gif)
 
-Connect any setting to a microphone, a browser tab, a music file, the video's own sound, a steady beat or MIDI knobs.
+Open **Live → Sound** to connect bass or another signal to a filter setting. Use a microphone, a browser tab, a music file or the video’s sound. You can also tap a tempo, set a steady beat or move settings with MIDI knobs. Editing with sound needs no show.
+
+For a show, press **Start show**. Assign looks and clips to pads in **Media**, then switch to **Play** to launch them, mix two decks or run a setlist. Write your own shader for a filter or transition. In **Setup**, open a clean projector window, line up flat surfaces by hand or with a camera, and connect MIDI gear.
+
+In a browser with WebMCP, an external agent can rehearse and queue a set. **Take over** stops the agent’s control of the show. Turn off WebMCP in **Setup** or **Settings** to disable the tools.
 
 ![A full-screen slideshow in which one random look dissolves into the next](docs/screenshots/slideshow.gif)
 

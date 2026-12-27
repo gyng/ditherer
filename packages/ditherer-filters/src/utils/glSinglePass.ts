@@ -9,6 +9,7 @@ import {
   uploadSourceTexture,
   type Program,
 } from "../gl/index";
+import { resetWithGL } from "../gl/lifetime";
 import { shapeTexture } from "./shape";
 import type { FilterCanvas } from "../filters/types";
 
@@ -26,6 +27,7 @@ type SinglePassOptions = {
   height: number;
   key: string;
   fragmentShader: string;
+  variable?: boolean;
   uniformNames: readonly string[];
   setUniforms?: UniformSetter;
   /** Read between the pixels of the source, for effects that bend or project it. */
@@ -61,6 +63,8 @@ void main() {
   }
 }`;
 
+const variants = new Map<string, Program>();
+resetWithGL(() => variants.clear());
 const programs = new Map<string, Program>();
 
 /**
@@ -77,6 +81,7 @@ export const renderGLSinglePass = ({
   height,
   key,
   fragmentShader,
+  variable = false,
   uniformNames,
   setUniforms,
   smooth = false,
@@ -87,7 +92,10 @@ export const renderGLSinglePass = ({
   if (!context) return null;
   const { gl, canvas } = context;
   const programOf = (name: string, shader: string) => {
-    const known = programs.get(name);
+    const custom = variable && name === key;
+    const pool = custom ? variants : programs;
+    const id = custom ? shader : name;
+    const known = pool.get(id);
     if (known) return known;
     const linked = linkProgram(gl, shader, [
       "u_source",
@@ -98,7 +106,12 @@ export const renderGLSinglePass = ({
       "u_hasShape",
       ...uniformNames,
     ]);
-    programs.set(name, linked);
+    if (custom && pool.size >= 16) {
+      const [old, entry] = pool.entries().next().value!;
+      gl.deleteProgram(entry.prog);
+      pool.delete(old);
+    }
+    pool.set(id, linked);
     return linked;
   };
 

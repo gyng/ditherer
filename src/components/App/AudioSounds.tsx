@@ -1,7 +1,7 @@
 import { Command } from "cmdk";
 import { useSyncExternalStore } from "react";
 import {
-  getAudioVizSnapshot,
+  getSignalSnapshot,
   subscribeAudioViz,
   type AudioVizChannel,
   type AudioVizMetric,
@@ -101,8 +101,8 @@ export const SOUND_HELP: Record<AudioVizMetric, string> = {
   harmonic: "Bias toward more tonal, sustained content.",
   percussive: "Bias toward more transient, percussive content.",
   tempoPhase: "Looping phase between detected beats.",
-  barPhase: "Looping phase across one 4-beat bar, anchored to the detected downbeat.",
-  barBeat: "Which beat of the bar (0, 0.33, 0.66, 1) based on detected downbeat.",
+  barPhase: "Phase across the current bar, anchored to the downbeat.",
+  barBeat: "Beat within the bar, from 0 on the first beat to 1 on the last.",
   beatConfidence: "How stable the current beat detection seems.",
 };
 
@@ -114,7 +114,7 @@ export const soundLabel = (metric: AudioVizMetric) =>
  * that show it subscribe, and the rest of the mixer stays still.
  */
 export const useLive = (channel: AudioVizChannel, read: (snapshot: AudioVizSnapshot) => number) =>
-  useSyncExternalStore(subscribeAudioViz, () => read(getAudioVizSnapshot(channel)));
+  useSyncExternalStore(subscribeAudioViz, () => read(getSignalSnapshot(channel)));
 
 const Meter = ({ value }: { value: number }) => (
   <span className={s.meter} data-part="meter" aria-hidden="true">
@@ -131,7 +131,9 @@ export const LiveValue = ({
   read,
   format,
 }: LiveProps & { format: (v: number) => string }) => (
-  <span className={s.live}>{format(useLive(channel, read))}</span>
+  <span data-part="live-value" className={s.live}>
+    {format(useLive(channel, read))}
+  </span>
 );
 
 /** Whole words, not cmdk's fuzzy match, which finds "Bar phase" for "bass". */
