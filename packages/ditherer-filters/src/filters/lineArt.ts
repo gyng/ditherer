@@ -95,7 +95,7 @@ export const optionTypes = {
   },
   lineColor: { type: COLOR, default: [0, 0, 0], desc: "Ink/line color" },
   bgColor: { type: COLOR, default: [255, 255, 255], desc: "Background paper color" },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

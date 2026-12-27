@@ -51,7 +51,7 @@ export const optionTypes = {
     desc: "How the relit surface color is derived",
   },
   tintColor: { type: COLOR, default: [196, 186, 170], desc: "Stone-like tint used in tinted mode" },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

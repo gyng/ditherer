@@ -7,7 +7,7 @@ import { renderSepiaGL } from "./sepiaGL";
 
 export const optionTypes = {
   intensity: { type: RANGE, range: [0, 1], step: 0.05, default: 0.8, desc: "Sepia tone intensity" },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

@@ -36,6 +36,7 @@ export const optionTypes = {
         desc: "Glows above a share of the brightest pixel.",
       },
     ],
+    desc: "How the threshold is measured",
     default: THRESHOLD_ABSOLUTE,
   },
   threshold: {

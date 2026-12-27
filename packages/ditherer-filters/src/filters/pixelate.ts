@@ -27,7 +27,7 @@ export const optionTypes = {
     default: 0,
     desc: "Override vertical scale (0 = use main scale)",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

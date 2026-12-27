@@ -13,7 +13,7 @@ export const optionTypes = {
     default: 4,
     desc: "Number of distinct color levels per channel",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

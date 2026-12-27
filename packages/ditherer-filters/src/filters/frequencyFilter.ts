@@ -60,7 +60,7 @@ export const optionTypes = {
     default: 1.5,
     desc: "Boost the kept band before remapping back into the image",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

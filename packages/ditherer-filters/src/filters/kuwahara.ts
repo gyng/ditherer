@@ -13,7 +13,7 @@ export const optionTypes = {
     default: 3,
     desc: "Filter kernel radius — larger = more painterly",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

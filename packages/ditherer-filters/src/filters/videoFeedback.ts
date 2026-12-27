@@ -57,7 +57,14 @@ export const optionTypes = {
     default: 5,
     desc: "Hue rotation degrees per iteration",
   },
-  animSpeed: { type: RANGE, rate: true, range: [1, 30], step: 1, default: 15 },
+  animSpeed: {
+    type: RANGE,
+    rate: true,
+    range: [1, 30],
+    step: 1,
+    default: 15,
+    desc: "How often to redraw an animated still",
+  },
   animate: {
     type: ACTION,
     label: "Animate",
@@ -69,6 +76,7 @@ export const optionTypes = {
         actions.startAnimLoop(inputCanvas, options.animSpeed || 15);
       }
     },
+    desc: "Keeps running the filter, so that it moves on a still image too",
   },
 };
 

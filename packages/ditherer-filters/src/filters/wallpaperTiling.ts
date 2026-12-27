@@ -116,7 +116,7 @@ export const optionTypes = {
     desc: "Tiling centre Y (fraction of height)",
   },
   angle: { type: RANGE, range: [0, 360], step: 1, default: 0, desc: "Overall rotation (degrees)" },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

@@ -57,7 +57,7 @@ export const optionTypes = {
     default: [0, 0, 0],
     desc: "Outline color when seam drawing is enabled",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

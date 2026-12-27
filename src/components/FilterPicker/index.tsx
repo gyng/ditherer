@@ -138,6 +138,9 @@ const PickerList = ({
         data-part="item"
         value={`${group}:${entry.displayName}`}
         data-current={isCurrent && group === "all"}
+        data-tip={entry.description || undefined}
+        // Below it would cover the next one.
+        data-tip-side="left"
         disabled={unavailable}
         onSelect={() => {
           rememberRecentName(entry.displayName, readRecentNames());

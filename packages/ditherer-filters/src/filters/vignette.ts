@@ -57,7 +57,7 @@ export const optionTypes = {
     default: SHAPE.ELLIPSE,
     desc: "Vignette shape — ellipse matches the image aspect ratio",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

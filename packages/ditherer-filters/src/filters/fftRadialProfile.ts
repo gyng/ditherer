@@ -116,7 +116,7 @@ export const optionTypes = {
     desc: "Number of angular samples averaged per radial bin",
   },
   showGrid: { type: BOOL, default: true, desc: "Show reference grid" },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

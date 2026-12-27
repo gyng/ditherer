@@ -162,7 +162,7 @@ export const optionTypes = {
     desc: "Rotated sample taps — more = smoother layered flame",
   },
   tint: { type: COLOR, default: [255, 180, 80], desc: "Flame tint colour" },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

@@ -84,7 +84,7 @@ export const optionTypes = {
     desc: "How much source color tints the gradient result",
     visibleWhen: (options: any) => options.style === STYLE.DREAMY,
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "The colors to dither with" },
 };
 
 export const defaults = {

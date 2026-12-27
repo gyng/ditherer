@@ -21,7 +21,7 @@ export const optionTypes = {
     default: 1,
     desc: "Reversal strength (0 = no change, 1 = full tone reversal)",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

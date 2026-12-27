@@ -3192,6 +3192,8 @@ const catalog = [
  */
 export const filterList = catalog.map((entry: FilterListEntry): FilterListEntry => {
   const { filter } = entry;
+  // On the filter itself, as a chain holds that and shows what it does.
+  filter.description ??= entry.description;
   if (!filter.options || filter.options === filter.defaults) return entry;
   return { ...entry, filter: { ...filter, defaults: { ...filter.defaults, ...filter.options } } };
 });

@@ -97,7 +97,7 @@ export const optionTypes = {
     default: 0,
     desc: "Angular twist around the cylinder (degrees)",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

@@ -32,7 +32,7 @@ export const optionTypes = {
     default: 0,
     desc: "Only replace pixels that differ from the median by more than this, which removes specks and keeps detail. 0 replaces every pixel",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

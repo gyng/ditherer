@@ -27,7 +27,7 @@ export const optionTypes = {
     default: 1,
     desc: "Zoom factor to compensate for distortion cropping",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

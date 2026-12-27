@@ -57,7 +57,7 @@ export const optionTypes = {
   },
   inkColor: { type: COLOR, default: [10, 10, 20], desc: "Engraved line color" },
   paperColor: { type: COLOR, default: [250, 245, 235], desc: "Background paper color" },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

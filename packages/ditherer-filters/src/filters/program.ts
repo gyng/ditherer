@@ -23,7 +23,11 @@ g = b;
 b = i % 255;
 a = 255;`,
   },
-  palette: { type: PALETTE, default: palettes.nearest },
+  palette: {
+    type: PALETTE,
+    default: palettes.nearest,
+    desc: "Optional output palette and quantization",
+  },
 };
 
 export const defaults = {

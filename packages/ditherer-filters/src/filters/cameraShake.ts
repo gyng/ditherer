@@ -115,7 +115,14 @@ export const optionTypes = {
     default: 0.18,
     desc: "Blend in a finer handheld tremor on top of the main shake",
   },
-  animSpeed: { type: RANGE, rate: true, range: [1, 30], step: 1, default: 12 },
+  animSpeed: {
+    type: RANGE,
+    rate: true,
+    range: [1, 30],
+    step: 1,
+    default: 12,
+    desc: "How often to redraw an animated still",
+  },
   animate: {
     type: ACTION,
     label: "Animate",
@@ -124,8 +131,9 @@ export const optionTypes = {
       if (actions.isAnimating()) actions.stopAnimLoop();
       else actions.startAnimLoop(inputCanvas, options.animSpeed || 12);
     },
+    desc: "Keeps running the filter, so that it moves on a still image too",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

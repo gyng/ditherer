@@ -22,7 +22,7 @@ export const optionTypes = {
   },
   inkColor: { type: COLOR, default: [0, 0, 0], desc: "Stipple dot color" },
   paperColor: { type: COLOR, default: [255, 250, 240], desc: "Background paper color" },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

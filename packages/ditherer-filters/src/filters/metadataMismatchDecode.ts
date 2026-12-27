@@ -64,7 +64,7 @@ export const optionTypes = {
     default: 0.25,
     desc: "Blend back toward original RGB after mismatch decode",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

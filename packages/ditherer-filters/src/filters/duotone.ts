@@ -57,7 +57,7 @@ export const optionTypes = {
     default: 1,
     desc: "Width of the second-ink midtone density bump",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

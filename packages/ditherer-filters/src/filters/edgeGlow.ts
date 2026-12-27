@@ -30,7 +30,7 @@ export const optionTypes = {
   },
   edgeColor: { type: COLOR, default: [0, 255, 200], desc: "Neon glow color for detected edges" },
   backgroundColor: { type: COLOR, default: [0, 0, 10], desc: "Background fill color" },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

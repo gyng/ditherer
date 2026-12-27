@@ -50,7 +50,7 @@ export const optionTypes = {
     default: 0.65,
     desc: "How far the side wall keeps its color. Lower values darken it sooner.",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

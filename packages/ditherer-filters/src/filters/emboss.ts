@@ -46,7 +46,7 @@ export const optionTypes = {
     default: 0,
     desc: "Blend between embossed result (0) and original image (1)",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

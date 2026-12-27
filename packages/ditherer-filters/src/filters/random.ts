@@ -34,7 +34,7 @@ import {
 
 export const optionTypes = {
   grayscale: { type: BOOL, default: false, desc: "Apply same random value to all channels" },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "The colors to dither with" },
 };
 
 export const defaults = {

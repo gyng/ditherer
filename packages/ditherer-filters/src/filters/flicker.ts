@@ -69,6 +69,7 @@ export const optionTypes = {
       if (actions.isAnimating()) actions.stopAnimLoop();
       else actions.startAnimLoop(inputCanvas, options.animSpeed || 15);
     },
+    desc: "Keeps running the filter, so that it moves on a still image too",
   },
 };
 

@@ -22,7 +22,7 @@ export const optionTypes = {
     default: 42,
     desc: "Random seed for flow pattern",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

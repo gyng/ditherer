@@ -18,7 +18,7 @@ import {
 
 export const optionTypes = {
   perChannel: { type: BOOL, default: false, desc: "Equalize each RGB channel independently" },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

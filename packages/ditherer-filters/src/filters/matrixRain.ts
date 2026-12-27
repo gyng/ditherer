@@ -127,6 +127,7 @@ export const optionTypes = {
       actions.setFilterOption("customCharset", chars);
       actions.setFilterOption("charset", CUSTOM_CHARSET);
     },
+    desc: "Opens a copy of these characters to change",
   },
   customCharset: {
     type: TEXT,
@@ -189,8 +190,9 @@ export const optionTypes = {
         actions.startAnimLoop(inputCanvas, options.animSpeed || 12);
       }
     },
+    desc: "Keeps running the filter, so that it moves on a still image too",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

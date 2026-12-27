@@ -20,7 +20,7 @@ export const optionTypes = {
     default: 90,
     desc: "Smudge direction in degrees",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

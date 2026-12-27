@@ -43,7 +43,14 @@ export const optionTypes = {
     default: false,
     desc: "Freeze R/G/B channels independently for color-split glitches",
   },
-  animSpeed: { type: RANGE, rate: true, range: [1, 30], step: 1, default: 12 },
+  animSpeed: {
+    type: RANGE,
+    rate: true,
+    range: [1, 30],
+    step: 1,
+    default: 12,
+    desc: "How often to redraw an animated still",
+  },
   animate: {
     type: ACTION,
     label: "Animate",
@@ -55,6 +62,7 @@ export const optionTypes = {
         actions.startAnimLoop(inputCanvas, options.animSpeed || 12);
       }
     },
+    desc: "Keeps running the filter, so that it moves on a still image too",
   },
 };
 

@@ -51,7 +51,7 @@ export const optionTypes = {
     default: 255,
     desc: "Maximum output value (clamps highlights)",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

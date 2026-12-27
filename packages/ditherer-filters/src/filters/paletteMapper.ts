@@ -52,7 +52,7 @@ export const optionTypes = {
     default: 1,
     desc: "Boost or reduce the remapped palette color saturation",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

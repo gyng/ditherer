@@ -14,7 +14,7 @@ export const optionTypes = {
     default: 3,
     desc: "Blur radius for grain extraction",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

@@ -44,7 +44,11 @@ export const optionTypes = {
     default: 0,
     desc: "Alpha channel threshold for black/white split",
   },
-  palette: { type: PALETTE, default: palettes.nearest },
+  palette: {
+    type: PALETTE,
+    default: palettes.nearest,
+    desc: "Optional output palette and quantization",
+  },
 };
 
 export const defaults = {

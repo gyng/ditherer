@@ -28,7 +28,7 @@ export const optionTypes = {
     default: 10,
     desc: "Number of pixels sampled along the blur direction",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

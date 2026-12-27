@@ -201,8 +201,15 @@ export const optionTypes = {
     default: true,
     desc: "Inject subtle noise before index lookup to mimic unstable quantizers",
   },
-  palette: { type: PALETTE, default: nearest },
-  animSpeed: { type: RANGE, rate: true, range: [1, 30], step: 1, default: 12 },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
+  animSpeed: {
+    type: RANGE,
+    rate: true,
+    range: [1, 30],
+    step: 1,
+    default: 12,
+    desc: "How often to redraw an animated still",
+  },
   animate: {
     type: ACTION,
     label: "Animate",
@@ -211,6 +218,7 @@ export const optionTypes = {
       if (actions.isAnimating()) actions.stopAnimLoop();
       else actions.startAnimLoop(inputCanvas, options.animSpeed || 12);
     },
+    desc: "Keeps running the filter, so that it moves on a still image too",
   },
 };
 

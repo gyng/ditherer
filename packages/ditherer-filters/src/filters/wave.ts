@@ -53,7 +53,7 @@ export const optionTypes = {
     default: false,
     desc: "Drive waves along diagonal (x+y) instead of axes",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

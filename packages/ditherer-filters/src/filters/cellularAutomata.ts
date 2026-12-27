@@ -44,7 +44,14 @@ export const optionTypes = {
     default: 0,
     desc: "Inject fresh live cells from the source image every N frames; 0 disables periodic injection",
   },
-  animSpeed: { type: RANGE, rate: true, range: [1, 30], step: 1, default: 8 },
+  animSpeed: {
+    type: RANGE,
+    rate: true,
+    range: [1, 30],
+    step: 1,
+    default: 8,
+    desc: "How often to redraw an animated still",
+  },
   animate: {
     type: ACTION,
     label: "Animate",
@@ -56,8 +63,9 @@ export const optionTypes = {
         actions.startAnimLoop(inputCanvas, options.animSpeed || 8);
       }
     },
+    desc: "Keeps running the filter, so that it moves on a still image too",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

@@ -32,7 +32,7 @@ export const optionTypes = {
     default: [255, 60, 40],
     desc: "Halation colour — CineStill 800T's pink-red default emulates the missing anti-halation layer",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

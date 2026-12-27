@@ -77,7 +77,7 @@ export const optionTypes = {
     default: 10,
     desc: "Contrast of the result: the magnitude given to every frequency",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

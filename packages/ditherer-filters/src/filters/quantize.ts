@@ -92,7 +92,7 @@ const sRGBToLinearScalar = (v: number): number => {
 };
 
 export const optionTypes = {
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "The colors to reduce the picture to" },
 };
 
 const defaults = {

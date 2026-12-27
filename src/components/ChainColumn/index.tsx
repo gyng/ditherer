@@ -585,7 +585,12 @@ export const ChainColumn = memo(function ChainColumn({
                           if (event.key === " ") event.preventDefault();
                         }}
                       >
-                        <Glitch className={s.label}>
+                        <Glitch
+                          className={s.label}
+                          data-tip={entry.filter.description}
+                          // Below it would cover the settings, or the search of the open list.
+                          data-tip-side="left"
+                        >
                           {name + (blockedCode(entry.filter) ? " · Review code" : "")}
                         </Glitch>
                         {own ? <span className={s.srOnly}>, on a branch</span> : null}

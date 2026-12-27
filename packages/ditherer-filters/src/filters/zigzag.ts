@@ -15,7 +15,7 @@ export const optionTypes = {
   },
   angle: { type: RANGE, range: [0, 180], step: 1, default: 45, desc: "Line angle in degrees" },
   amplitude: { type: RANGE, range: [1, 10], step: 1, default: 3, desc: "Zigzag wave height" },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

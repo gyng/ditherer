@@ -42,7 +42,7 @@ export const optionTypes = {
     default: CHANNEL.G,
     desc: "Color channel driving vertical displacement",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

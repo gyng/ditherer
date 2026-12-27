@@ -17,7 +17,7 @@ export const optionTypes = {
   },
   edgeWidth: { type: RANGE, range: [1, 4], step: 1, default: 1, desc: "Edge outline thickness" },
   edgeColor: { type: COLOR, default: [0, 0, 0], desc: "Edge outline color" },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

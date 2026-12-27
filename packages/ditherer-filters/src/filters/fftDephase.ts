@@ -63,7 +63,7 @@ export const optionTypes = {
     default: 1,
     desc: "How strongly to zero the phase (0 = passthrough, 1 = full dephase → autocorrelation)",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

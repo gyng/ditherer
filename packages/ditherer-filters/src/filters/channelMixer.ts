@@ -88,7 +88,7 @@ export const optionTypes = {
     default: 1,
     desc: "Blue contribution to output blue",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

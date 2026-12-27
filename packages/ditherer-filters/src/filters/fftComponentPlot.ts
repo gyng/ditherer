@@ -100,7 +100,7 @@ export const optionTypes = {
   },
   scale: { type: RANGE, range: [1, 10000], step: 10, default: 300, desc: "Brightness scale" },
   centred: { type: BOOL, default: true, desc: "fftshift — DC at centre" },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

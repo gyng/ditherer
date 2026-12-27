@@ -79,7 +79,7 @@ export const optionTypes = {
     default: true,
     desc: "Dim low-magnitude bins so noise floor phase doesn't dominate",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

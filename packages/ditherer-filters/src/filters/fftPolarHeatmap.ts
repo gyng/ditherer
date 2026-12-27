@@ -105,7 +105,7 @@ export const optionTypes = {
     default: false,
     desc: "Log-scale radius — gives the low frequencies at the centre more room",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

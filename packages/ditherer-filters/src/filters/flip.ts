@@ -18,7 +18,7 @@ export const optionTypes = {
     default: MODE.HORIZONTAL,
     desc: "Flip axis — horizontal, vertical, or both",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

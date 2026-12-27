@@ -120,7 +120,7 @@ export const optionTypes = {
     default: 0,
     desc: "Pre-grade exposure in stops (2^exposure multiplier)",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

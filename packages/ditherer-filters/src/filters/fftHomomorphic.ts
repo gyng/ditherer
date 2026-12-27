@@ -146,7 +146,7 @@ export const optionTypes = {
     default: 1,
     desc: "Blend between original (0) and filtered (1) image",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

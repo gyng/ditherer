@@ -190,7 +190,7 @@ export const optionTypes = {
     default: NC_BAYER_4X4,
     desc: "Threshold matrix used to pick which candidate a pixel lands on",
   },
-  palette: { type: PALETTE, default: user },
+  palette: { type: PALETTE, default: user, desc: "The colors to dither with" },
 };
 
 const defaults: NCandidateOptions = {

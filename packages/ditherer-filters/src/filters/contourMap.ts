@@ -106,7 +106,7 @@ export const optionTypes = {
     desc: "Contour line thickness in pixels (0 disables lines)",
   },
   lineOpacity: { type: RANGE, range: [0, 1], step: 0.05, default: 1, desc: "Contour line opacity" },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

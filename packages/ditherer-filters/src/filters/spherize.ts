@@ -41,7 +41,7 @@ export const optionTypes = {
     default: 0.8,
     desc: "Affected area radius as fraction of image",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

@@ -52,7 +52,7 @@ export const optionTypes = {
     desc: "How different two colors can be and still count as the same line",
     visibleWhen: (opts: any) => opts.algorithm !== ALGORITHM.NEAREST,
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

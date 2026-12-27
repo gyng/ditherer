@@ -60,7 +60,7 @@ export const optionTypes = {
     default: DEPTH_MODE.HYBRID,
     desc: "How haze depth is estimated from the image",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

@@ -24,7 +24,7 @@ export const optionTypes = {
   },
   inkColor: { type: COLOR, default: [20, 15, 10], desc: "Ink color for printed areas" },
   paperColor: { type: COLOR, default: [240, 230, 210], desc: "Uncarved paper/wood color" },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

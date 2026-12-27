@@ -302,6 +302,7 @@ export const optionTypes = {
     default: 15,
     visibleWhen: (opts: ErrorDiffusingRuntimeOptions) =>
       usesTemporalBleed(opts) && Number(opts.temporalBleed) > 0,
+    desc: "How often to redraw an animated still",
   },
   animate: {
     type: ACTION,
@@ -316,8 +317,13 @@ export const optionTypes = {
     },
     visibleWhen: (opts: ErrorDiffusingRuntimeOptions) =>
       usesTemporalBleed(opts) && Number(opts.temporalBleed) > 0,
+    desc: "Keeps running the filter, so that it moves on a still image too",
   },
-  palette: { type: PALETTE, default: palettes.nearest },
+  palette: {
+    type: PALETTE,
+    default: palettes.nearest,
+    desc: "Optional output palette and quantization",
+  },
 };
 
 export const defaults = {

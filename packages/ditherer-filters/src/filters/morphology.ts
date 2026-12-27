@@ -20,7 +20,7 @@ export const optionTypes = {
     desc: "Morphological operation type",
   },
   radius: { type: RANGE, range: [1, 10], step: 1, default: 2, desc: "Structuring element radius" },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

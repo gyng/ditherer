@@ -48,7 +48,7 @@ export const optionTypes = {
     default: 128,
     desc: "Luminance range affected by dodge/burn",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

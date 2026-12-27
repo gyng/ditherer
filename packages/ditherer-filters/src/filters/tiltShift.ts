@@ -53,7 +53,7 @@ export const optionTypes = {
     default: 0.2,
     desc: "Extra color saturation for a miniature/toy look",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

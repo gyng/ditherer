@@ -106,6 +106,7 @@ export const optionTypes = {
     },
     visibleWhen: (options: LongExposureOptions) =>
       options.mode === MODE.MAX || options.mode === MODE.ADDITIVE,
+    desc: "Keeps running the filter, so that it moves on a still image too",
   },
 };
 

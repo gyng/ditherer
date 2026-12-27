@@ -10,7 +10,7 @@ export const optionTypes = {
   color2: { type: COLOR, default: [200, 50, 50], desc: "Midtone color" },
   color3: { type: COLOR, default: [255, 220, 100], desc: "Highlight color (brightest tones)" },
   mix: { type: RANGE, range: [0, 1], step: 0.05, default: 1, desc: "Blend with original image" },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

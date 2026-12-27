@@ -13,7 +13,7 @@ export const optionTypes = {
     default: 3,
     desc: "Blur radius — higher values produce a softer image",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

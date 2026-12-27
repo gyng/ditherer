@@ -76,7 +76,7 @@ export const optionTypes = {
     default: COLOR_SOURCE.IMAGE,
     desc: "Color fractal from palette or source image",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

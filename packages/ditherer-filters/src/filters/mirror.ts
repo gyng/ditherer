@@ -47,7 +47,7 @@ export const optionTypes = {
     desc: "Horizontal center offset",
   },
   offsetY: { type: RANGE, range: [-1, 1], step: 0.01, default: 0, desc: "Vertical center offset" },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

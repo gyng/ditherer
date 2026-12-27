@@ -34,7 +34,7 @@ export const optionTypes = {
     default: 1,
     desc: "How strongly recent errors influence the next pixel",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "The colors to dither with" },
 };
 
 export const defaults = {

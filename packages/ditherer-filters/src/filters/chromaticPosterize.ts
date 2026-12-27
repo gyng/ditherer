@@ -27,7 +27,7 @@ export const optionTypes = {
     default: 3,
     desc: "Quantization levels for blue channel",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

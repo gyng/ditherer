@@ -71,7 +71,7 @@ export const optionTypes = {
     default: 0,
     desc: "Depth — 0 fully kills the ring, 1 passes it through",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

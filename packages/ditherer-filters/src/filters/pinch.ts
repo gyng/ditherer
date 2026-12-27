@@ -41,7 +41,7 @@ export const optionTypes = {
     default: 0.5,
     desc: "Vertical center of distortion",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

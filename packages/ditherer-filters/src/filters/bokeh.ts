@@ -106,7 +106,7 @@ export const optionTypes = {
     default: 0.85,
     desc: "Mechanical vignetting: shapes near frame edges become crescent-shaped",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

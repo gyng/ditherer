@@ -34,7 +34,7 @@ export const optionTypes = {
     default: 1.2,
     desc: "Saturation multiplier — Orton looks lean a little warmer/richer",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

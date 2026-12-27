@@ -85,7 +85,7 @@ export const optionTypes = {
   rInner: { type: RANGE, range: [1, 200], step: 1, default: 40, desc: "Inner radius (px)" },
   rOuter: { type: RANGE, range: [10, 2048], step: 1, default: 400, desc: "Outer radius (px)" },
   angle: { type: RANGE, range: [0, 360], step: 1, default: 0, desc: "Overall rotation (degrees)" },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

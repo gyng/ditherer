@@ -133,7 +133,7 @@ export const optionTypes = {
     default: true,
     desc: "fftshift — place DC at image centre, along each axis once it is fully transformed",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

@@ -123,7 +123,7 @@ export const optionTypes = {
     desc: "Wiener noise damping λ — higher avoids amplifying noise, lower gives sharper result",
   },
   gain: { type: RANGE, range: [0, 4], step: 0.05, default: 1, desc: "Output gain" },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

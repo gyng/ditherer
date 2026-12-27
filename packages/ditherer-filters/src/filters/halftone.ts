@@ -42,7 +42,7 @@ export const optionTypes = {
     default: 32,
     desc: "Number of distinct dot sizes for quantization",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
   squareDots: { type: BOOL, default: false, desc: "Use square dots instead of circles" },
   background: {
     type: STRING,

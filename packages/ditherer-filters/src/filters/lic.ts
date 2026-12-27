@@ -135,7 +135,7 @@ export const optionTypes = {
     default: true,
     desc: "Modulate the source image by LIC — off = pure monochrome silk",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

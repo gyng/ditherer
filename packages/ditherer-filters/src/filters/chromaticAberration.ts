@@ -95,7 +95,7 @@ export const optionTypes = {
     default: 0,
     desc: "Blue channel vertical offset",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

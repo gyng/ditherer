@@ -101,7 +101,7 @@ export const optionTypes = {
     default: 1,
     desc: "Gain applied to the kept band",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

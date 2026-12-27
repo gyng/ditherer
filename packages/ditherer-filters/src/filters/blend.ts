@@ -78,7 +78,7 @@ export const optionTypes = {
     default: 0.5,
     desc: "Mix amount between original (0) and blended result (1)",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

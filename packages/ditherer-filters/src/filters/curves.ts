@@ -104,7 +104,7 @@ export const optionTypes = {
     default: DEFAULT_POINTS,
     desc: "Tone curve editor. Points are still stored as JSON pairs for saved chains and URLs.",
   },
-  palette: { type: PALETTE, default: nearest },
+  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
 
 export const defaults = {

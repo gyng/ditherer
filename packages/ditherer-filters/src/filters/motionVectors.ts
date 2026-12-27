@@ -370,6 +370,7 @@ export const optionTypes = {
       else actions.startAnimLoop(inputCanvas, options.animSpeed || 15);
     },
     visibleWhen: (options: any) => isTrailDisplay(options.display),
+    desc: "Keeps running the filter, so that it moves on a still image too",
   },
 };
 

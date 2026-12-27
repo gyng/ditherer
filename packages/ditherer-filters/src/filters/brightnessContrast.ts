@@ -44,7 +44,11 @@ export const optionTypes = {
     default: 1,
     desc: "Gamma correction curve (>1 brightens midtones, <1 darkens)",
   },
-  palette: { type: PALETTE, default: palettes.nearest },
+  palette: {
+    type: PALETTE,
+    default: palettes.nearest,
+    desc: "Optional output palette and quantization",
+  },
 };
 
 export const defaults = {
