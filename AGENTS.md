@@ -14,8 +14,11 @@ Ditherer processes pictures and video in the browser with configurable filter ch
 
 Every push to `main` deploys the app. Before each push, review the outgoing changes
 and update [CHANGELOG.md](CHANGELOG.md) in the same push for anything users will
-notice. Put the newest date first, group related changes, and say what people can
-do, where to find it and whether they need to take action. Skip internal-only work.
+notice. Put the newest date first. Keep release highlights short and record additions,
+behavior changes, fixes and removals in the detailed changelog. For catalog changes,
+check the outgoing filter, look and palette names against the previous build.
+Explain where to find new features, how saved work may change and what replaces
+removed options. Skip internal-only work.
 For changes to the published filter library, also update its
 [package changelog](packages/ditherer-filters/CHANGELOG.md) under Unreleased.
 
