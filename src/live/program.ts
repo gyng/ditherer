@@ -6,7 +6,7 @@ import { isSlowFilter } from "utils/slowFilterRegistry";
 import { filterBudgetMs, trialBudget, bypass, measure, type Load } from "./budget";
 import { areasOf, onResult, drawLayers, type Layer } from "utils/layers";
 import { mixAt, optionsAt } from "utils/keyframes";
-import { changeMapping, listMappings } from "./mappings";
+import { changeMapping, editMix, listMappings } from "./mappings";
 import { withoutOff } from "@gyng/ditherer-filters";
 import type { ChainEntry } from "reducers/filters";
 import { applyAudioModulationToOptions } from "utils/autoViz";
@@ -347,8 +347,11 @@ export class Program {
   get busy() {
     return !!this.pending;
   }
+  get showLook() {
+    return this.pending?.look ?? this.live?.look ?? null;
+  }
   get look() {
-    return this.pending?.look ?? this.live?.look ?? editorLook(this.editor().chain ?? []);
+    return this.showLook ?? editorLook(this.editor().chain ?? []);
   }
   matches(p: Pad) {
     return p.action === "look"
@@ -423,6 +426,7 @@ export class Program {
         cue.request.when && cue.request.when !== "now" ? cue.at : Infinity,
       );
     else if (r.action === "look") look = cueLook(r);
+    else if (r.action === "mix") look = editMix(look, r);
     else if (r.action === "mapping") look = changeMapping(look, r);
     else look = parameter(look, r, cue.due, cue.driver === "agent");
     if (r.action === "look" || r.action === "parameter")
@@ -451,7 +455,7 @@ export class Program {
       ...(r.effect || this.pending?.effect ? { effect: r.effect ?? this.pending!.effect! } : {}),
       fade: r.transition ?? this.pending?.fade,
       history:
-        (r.action === "parameter" || r.action === "mapping") && previous
+        (r.action === "parameter" || r.action === "mapping" || r.action === "mix") && previous
           ? previous.history
           : new Map(),
       frame: previous?.frame ?? 0,

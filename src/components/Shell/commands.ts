@@ -1,3 +1,4 @@
+import type { Workspace, Picker } from "components/ChainColumn/workspace";
 import { tabForCommand } from "./liveTabs";
 import { slots } from "@src/live/looks";
 import { ZOOM_STEP } from "./Readout";
@@ -86,6 +87,9 @@ export type ShellDialog =
   | "shortcuts";
 
 type Shell = {
+  workspace: Workspace;
+  setPreference: (key: keyof Workspace, on: boolean) => void;
+  pick: (kind: keyof Picker) => void;
   app: ShellApp;
   editor: ChainEditor;
   view: ShellView;
@@ -146,17 +150,15 @@ export const useCommands = (shell: Shell): Command[] => {
   const { app, editor, tools, frames } = shell;
   const { media, compare, canvas, history } = app;
   const liveOn = app.live?.active() ?? false;
-  const { openChain, selectTab } = app.audio;
-  const editing = !!app.audio.editing;
+  const { openLive } = app.audio;
   const showCommands = useMemo(
     () =>
       liveCommands(app.live, liveOn, (id) => {
         const tab = tabForCommand(id);
         if (!tab || app.live.output?.where === "here" || app.slideshow.open) return;
-        if (!editing) openChain(false);
-        selectTab(tab);
+        openLive(tab);
       }),
-    [app.live, liveOn, editing, openChain, selectTab, app.slideshow.open],
+    [app.live, liveOn, openLive, app.slideshow.open],
   );
   const [hasGL] = useState(glAvailable);
   const install = useInstall();
@@ -255,6 +257,38 @@ export const useCommands = (shell: Shell): Command[] => {
         ...(editor.loadedSavedChain ? { selected: editor.loadedSavedChain.name } : {}),
         pick: editor.loadSavedChain,
       },
+    },
+    {
+      id: "add-filter",
+      group: "Looks",
+      searchOnly: true,
+      label: "Add filter",
+      disabled: editor.isFull,
+      run: () => shell.pick("add"),
+    },
+    {
+      id: "replace-filter",
+      group: "Looks",
+      searchOnly: true,
+      label: "Replace filter",
+      disabled: editor.isEmpty,
+      run: () => shell.pick("replace"),
+    },
+    {
+      id: "duplicate-filter",
+      group: "Looks",
+      searchOnly: true,
+      label: "Duplicate filter",
+      disabled: editor.isEmpty || editor.isFull,
+      run: () => editor.activeEntry && editor.duplicate(editor.activeEntry.id),
+    },
+    {
+      id: "reset-filter",
+      group: "Looks",
+      searchOnly: true,
+      label: "Reset filter",
+      disabled: editor.isEmpty,
+      run: () => editor.activeEntry && editor.reset(editor.activeEntry.id),
     },
     {
       id: "copy-filter",
@@ -624,6 +658,19 @@ export const useCommands = (shell: Shell): Command[] => {
       value: size(state.outputImage),
       disabled: true,
     },
+    toggle("View", "filter-compact", "Compact workspace", shell.workspace.compact, (on) =>
+      shell.setPreference("compact", on),
+    ),
+    toggle("View", "filter-numbers", "Show filter numbers", shell.workspace.numbers, (on) =>
+      shell.setPreference("numbers", on),
+    ),
+    toggle(
+      "View",
+      "filter-eyes",
+      "Always show filter visibility buttons",
+      shell.workspace.eyes,
+      (on) => shell.setPreference("eyes", on),
+    ),
     toggle(
       "View",
       "filter-timings",
@@ -674,7 +721,7 @@ export const useCommands = (shell: Shell): Command[] => {
       id: "live-panel",
       group: "View",
       label: "Live",
-      keywords: "show vj projector output signals bpm audio mixer mappings automatic play lfo",
+      keywords: "show vj projector output signals bpm automatic play lfo",
       run: shell.showLive,
     },
     ...showCommands,

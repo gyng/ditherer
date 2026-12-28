@@ -10,19 +10,27 @@ const CLOSE = { duration: 120, easing: "ease-out" };
 export const Disclosure = ({
   label,
   summary,
+  remember,
   children,
 }: {
   label: string;
+  remember?: string | undefined;
   /** What is set in it, shown while it is closed. */
   summary?: string | undefined;
   children: ReactNode;
 }) => {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(() => {
+    try {
+      return !!remember && localStorage.getItem(remember) === "open";
+    } catch {
+      return false;
+    }
+  });
   /** Stays a moment longer than `open`, to close in sight. */
-  const [present, setPresent] = useState(false);
+  const [present, setPresent] = useState(open);
   const id = useId();
   const clipRef = useRef<HTMLDivElement>(null);
-  const wasOpenRef = useRef(false);
+  const wasOpenRef = useRef(open);
 
   useLayoutEffect(() => {
     const clip = clipRef.current;
@@ -56,6 +64,12 @@ export const Disclosure = ({
         aria-controls={open ? id : undefined}
         onClick={() => {
           setOpen(!open);
+          if (remember)
+            try {
+              localStorage.setItem(remember, open ? "closed" : "open");
+            } catch {
+              /* Storage is optional. */
+            }
           if (!open) setPresent(true);
         }}
       >

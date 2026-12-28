@@ -23,6 +23,8 @@ const Harness = () => {
   editor = useChainEditor();
   return (
     <ChainColumn
+      workspace={{ compact: false, numbers: false, eyes: false }}
+      pickerRef={{ current: null }}
       editor={editor}
       onOpenAudio={onOpenAudio}
       onFindLooks={onFindLooks}

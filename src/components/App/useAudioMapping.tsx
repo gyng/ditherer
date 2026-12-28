@@ -1,12 +1,11 @@
 import { readLiveTab, rememberLiveTab, type LiveTab } from "../Shell/liveTabs";
-import { mixTargets } from "./mixTargets";
+import { filterTargets, mixTargets, otherMix } from "./mixTargets";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {
   AudioMixer,
   buildAudioConnectionDraft,
   buildNormalizedMetricsDraft,
   type AutoVizMode,
-  type OtherMix,
 } from "components/App/AudioMixer";
 import { useMidiLinks } from "components/App/useMidiLinks";
 import type { ShellApp } from "components/Shell/types";
@@ -54,6 +53,7 @@ export const buildGlobalModulation = (
 };
 
 type AudioMappingInputs = {
+  live: ShellApp["live"];
   state: FilterState;
   actions: FilterActions;
   actionsRef: RefObject<FilterActions>;
@@ -64,6 +64,7 @@ type AudioMappingInputs = {
 
 /** What sound and MIDI move in the chain: the drafts, the editor and the mixer. */
 export const useAudioMapping = ({
+  live,
   state,
   actions,
   actionsRef,
@@ -77,7 +78,7 @@ export const useAudioMapping = ({
     setTab(next);
     rememberLiveTab(next);
   }, []);
-  const [focusMappings, setFocusMappings] = useState(false);
+  const [liveOpen, setLiveOpen] = useState(false);
   const edited = useRef(false);
   const [showChainAudioGlobalEditor, setShowChainAudioGlobalEditor] = useState(false);
 
@@ -164,15 +165,14 @@ export const useAudioMapping = ({
     (entryId: string) => {
       const entry = state.chain.find((item) => item.id === entryId);
       if (!entry) return;
-      setTab("Sound");
-      setFocusMappings(true);
+      setLiveOpen(false);
       setShowChainAudioGlobalEditor(false);
       setEditingAudioEntryId(entryId);
       setAudioModConnectionsDraft(buildAudioConnectionDraft(entry.audioMod));
       setAudioModNormalizedMetricsDraft(buildNormalizedMetricsDraft(entry.audioMod));
-      requestAudioVizPermissions("chain");
+      if (!live.active() && live.show.source !== "clock") requestAudioVizPermissions("chain");
     },
-    [requestAudioVizPermissions, state.chain],
+    [requestAudioVizPermissions, state.chain, live],
   );
 
   useEffect(() => {
@@ -189,14 +189,14 @@ export const useAudioMapping = ({
     (listen = true) => {
       const modulation = getGlobalAudioVizModulation("chain");
       setEditingAudioEntryId(null);
-      setTab(listen ? "Sound" : readLiveTab());
-      setFocusMappings(listen);
+      setLiveOpen(false);
       setShowChainAudioGlobalEditor(true);
       setChainAudioGlobalConnectionsDraft(buildAudioConnectionDraft(modulation));
       setChainAudioGlobalNormalizedMetricsDraft(buildNormalizedMetricsDraft(modulation));
-      if (listen) requestAudioVizPermissions("chain");
+      if (listen && !live.active() && live.show.source !== "clock")
+        requestAudioVizPermissions("chain");
     },
-    [requestAudioVizPermissions],
+    [requestAudioVizPermissions, live],
   );
 
   const writingChainMixRef = useRef(false);
@@ -252,16 +252,7 @@ export const useAudioMapping = ({
   }, [editingAudioEntry?.audioMod]);
 
   const editingAudioRangeOptions = useMemo(
-    () =>
-      editingAudioEntry
-        ? Object.entries(editingAudioEntry.filter.optionTypes || {}).filter(
-            ([optionName, optionType]) =>
-              !optionName.startsWith("_") &&
-              optionType.type === "RANGE" &&
-              (typeof optionType.visibleWhen !== "function" ||
-                optionType.visibleWhen(editingAudioEntry.filter.options || {})),
-          )
-        : [],
+    () => (editingAudioEntry ? filterTargets(editingAudioEntry.filter) : []),
     [editingAudioEntry],
   );
 
@@ -272,17 +263,8 @@ export const useAudioMapping = ({
   chainWideRangeOptionsRef.current = chainWideRangeOptions;
 
   const chainWideOptionValues = useMemo(
-    () =>
-      Object.fromEntries(
-        chainWideRangeOptions.map(([targetKey, optionType]) => {
-          const optionName = optionType.optionName || targetKey;
-          const separatorIndex = targetKey.indexOf(":");
-          const entryId = separatorIndex >= 0 ? targetKey.slice(0, separatorIndex) : targetKey;
-          const entry = state.chain.find((item) => item.id === entryId);
-          return [targetKey, entry?.filter.options?.[optionName]];
-        }),
-      ),
-    [chainWideRangeOptions, state.chain],
+    () => Object.fromEntries(chainWideRangeOptions.map(([key, option]) => [key, option.value])),
+    [chainWideRangeOptions],
   );
 
   const chainStructureSignature = useMemo(
@@ -323,32 +305,6 @@ export const useAudioMapping = ({
     mixFollowsChainRef.current = false;
   }, [state.chain]);
 
-  // The chain's mix and a step's own mix both move a setting. Each mixer shows
-  // one, and counts the other in.
-  const otherAudioMix: OtherMix = editingAudioEntry
-    ? (getGlobalAudioVizModulation("chain")?.connections ?? []).flatMap((connection) =>
-        connection.target.startsWith(`${editingAudioEntry.id}:`)
-          ? [
-              {
-                ...connection,
-                target: connection.target.slice(editingAudioEntry.id.length + 1),
-                normalized: Boolean(
-                  getGlobalAudioVizModulation("chain")?.normalizedMetrics?.includes(
-                    connection.metric,
-                  ),
-                ),
-              },
-            ]
-          : [],
-      )
-    : state.chain.flatMap((entry) =>
-        (entry.audioMod?.connections ?? []).map((connection) => ({
-          ...connection,
-          target: `${entry.id}:${connection.target}`,
-          normalized: Boolean(entry.audioMod?.normalizedMetrics?.includes(connection.metric)),
-        })),
-      );
-
   const midi = useMidiLinks(state.chain, actions.setFilterOption);
   midiOnlyRef.current =
     midi.hasLinks &&
@@ -359,7 +315,7 @@ export const useAudioMapping = ({
     <AudioMixer
       channel="chain"
       midi={midi}
-      otherMix={otherAudioMix}
+      otherMix={otherMix(state.chain, getGlobalAudioVizModulation("chain"), editingAudioEntry?.id)}
       midiKeyPrefix={editingAudioEntry ? `${editingAudioEntry.id}:` : ""}
       rangeOptions={editingAudioEntry ? editingAudioRangeOptions : chainWideRangeOptions}
       optionValues={
@@ -390,7 +346,19 @@ export const useAudioMapping = ({
     />
   );
 
+  const openLive = useCallback(
+    (next?: LiveTab) => {
+      setEditingAudioEntryId(null);
+      setShowChainAudioGlobalEditor(false);
+      setLiveOpen(true);
+      if (next) selectTab(next);
+      else setTab(readLiveTab());
+    },
+    [selectTab],
+  );
+
   const closeAudioEditors = () => {
+    setLiveOpen(false);
     setEditingAudioEntryId(null);
     setShowChainAudioGlobalEditor(false);
   };
@@ -403,11 +371,12 @@ export const useAudioMapping = ({
 
   const shell: ShellApp["audio"] = {
     editing: editingAudioEntry
-      ? { name: editingAudioEntry.displayName }
+      ? { id: editingAudioEntry.id, name: editingAudioEntry.displayName }
       : showChainAudioGlobalEditor
         ? "chain"
         : null,
-    focusMappings,
+    liveOpen,
+    openLive,
     tab,
     selectTab,
     openFilter: (entryId) => openAudioModEditor(entryId),

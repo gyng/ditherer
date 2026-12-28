@@ -89,11 +89,11 @@ test("the menu of panels opens one at a time and closes it again", async ({ page
   await openApp(page);
   const button = (name: string) => panels(page).getByRole("button", { name, exact: true });
   const filters = page.getByRole("complementary", { name: "Filters" });
-  const mixer = page.getByRole("dialog", { name: "Live", exact: true });
+  const mixer = page.getByRole("dialog", { name: "Mixer", exact: true });
   await expect(filters).toBeVisible();
   await expect(button("Filters")).toHaveAttribute("aria-expanded", "true");
 
-  await button("Live").click();
+  await button("Mixer").click();
   await expect(mixer).toBeVisible();
   await button("Layers").click();
   await expect(mixer).toHaveCount(0);
@@ -107,7 +107,7 @@ test("the menu of panels opens one at a time and closes it again", async ({ page
   const main = page.getByRole("main");
   expect((await main.boundingBox())!.width).toBeGreaterThan(narrow);
   // The mixer lies beside the picture, not on it.
-  await button("Live").click();
+  await button("Mixer").click();
   await expect(mixer).toBeVisible();
   await expect.poll(async () => (await main.boundingBox())!.width).toBe(narrow);
 });

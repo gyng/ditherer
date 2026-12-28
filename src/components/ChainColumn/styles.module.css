@@ -332,13 +332,20 @@
 }
 
 .adding {
+  container-type: inline-size;
   display: flex;
+  flex-wrap: wrap;
   align-self: stretch;
   align-items: center;
   gap: 12px;
   margin-top: 8px;
 }
 
+@container (max-width: 354px) {
+  .branchSuffix {
+    display: none;
+  }
+}
 /* Two buttons that read as one. */
 .split {
   display: flex;
@@ -552,4 +559,160 @@
   .adding {
     gap: 6px;
   }
+}
+
+.number {
+  color: var(--ui-mute);
+  font-size: var(--ui-small);
+  font-variant-numeric: tabular-nums;
+}
+.column[data-compact] {
+  --row: max(30px, var(--ui-row));
+  flex: 1;
+  min-height: 264px;
+}
+/* Keep the selected step aligned with the other rows. */
+:where(.column[data-compact]) .row[data-open="true"] {
+  background-color: var(--ui-fill);
+  border-radius: var(--ui-radius);
+  margin-inline: -6px 0;
+  padding-inline: 6px 0;
+}
+.column[data-compact] .list {
+  width: calc(100% + 24px);
+  margin-left: -24px;
+  padding-left: 24px;
+  overflow: hidden auto;
+  max-height: 34%;
+  min-height: calc(min(2, var(--stops)) * var(--row));
+}
+.column[data-compact]:has(.pins:not(:empty)) {
+  min-height: 370px;
+}
+@media (max-width: 960px) {
+  .column[data-compact]:has(.pins:not(:empty)) .list {
+    max-height: calc(var(--row) * 2);
+  }
+  .column .inspector {
+    padding-top: 6px;
+    margin-top: 6px;
+  }
+}
+.inspector,
+.pins {
+  overflow: hidden auto;
+  width: 100%;
+}
+.inspector {
+  flex: 1;
+  min-height: calc(2 * var(--ui-row) + 28px);
+  scroll-padding-top: calc(var(--ui-field) + 12px);
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 2px solid color-mix(in srgb, var(--ui-fg) 24%, var(--ui-bg));
+}
+.search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.search button {
+  flex: none;
+}
+.pins {
+  max-height: max(25%, calc(2 * var(--ui-row) + 10px));
+  scroll-padding-top: calc(var(--ui-row) + 10px);
+}
+.heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 8px;
+  border-top: 1px solid var(--ui-line);
+}
+.heading strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.column[data-compact] .row {
+  transition: background-color var(--ui-quick) var(--ui-ease);
+}
+.column[data-compact] .row[data-open="false"]:hover {
+  background-color: var(--ui-fill);
+  border-radius: var(--ui-radius);
+}
+:where([data-skin="modern"]) .column[data-compact] .row[data-open="true"] {
+  background-color: color-mix(in srgb, var(--ui-accent) 9%, var(--ui-bg));
+}
+.column[data-compact] .name[data-open="true"] {
+  font-size: calc(var(--ui-text) + 3px);
+  background: none;
+}
+.column[data-compact] .name[data-open="true"]:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.column[data-compact] .name[data-open="false"] {
+  display: flex;
+  align-items: center;
+}
+.column[data-compact] .rail[data-open="true"]::after {
+  box-shadow:
+    0 0 0 1px var(--ui-bg),
+    0 0 0 2px var(--ui-accent);
+  scale: 1.12;
+}
+.inspector .search {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  padding-bottom: 6px;
+  background: var(--ui-bg);
+}
+.inspector .search > svg {
+  position: absolute;
+  left: 9px;
+  pointer-events: none;
+  color: var(--ui-mute);
+}
+.inspector .search input {
+  padding-inline-start: 32px;
+}
+.pinButton,
+.pinSource {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--ui-small);
+}
+.pinButton {
+  padding-inline: 8px;
+  border-radius: var(--ui-radius);
+  background: var(--ui-fill);
+}
+.pinButton[data-pinned] span {
+  min-width: 18px;
+  border-radius: var(--ui-radius);
+  background: var(--ui-fg);
+  color: var(--ui-bg);
+  font-variant-numeric: tabular-nums;
+}
+.pinSource {
+  min-width: 0;
+  font-size: var(--ui-text);
+}
+.pinSource svg,
+.pinButton[data-pinned] svg {
+  fill: currentcolor;
+}
+.pins .heading {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--ui-bg);
+  padding: 4px 0;
+  margin: 0;
 }

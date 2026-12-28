@@ -23,7 +23,10 @@ export const useSettle = (rows: string) => {
     const list = column?.querySelector("ol");
     if (!column) return;
     // A drag moves the rows itself. Start afresh once it is over.
-    if (list?.dataset.sorting) {
+    if (column.dataset.compact || list?.dataset.sorting) {
+      for (const group of running.current.values())
+        for (const animation of group) animation.cancel();
+      running.current.clear();
       boxes.current.clear();
       return;
     }

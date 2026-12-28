@@ -42,7 +42,9 @@ export const useShortcutKeys = (commands: Command[], live: LiveSession) => {
         (shortcut.id.startsWith("live-") ||
           shortcut.id === "audio-chain" ||
           shortcut.id === "audio-filter") &&
-        target?.closest("[data-part=dialog]")?.querySelector("[data-live-panel]");
+        target
+          ?.closest("[data-part=dialog]")
+          ?.querySelector("[data-live-panel], [data-mixer-panel]");
       if ((inDialog && !safety && !inLive) || !command?.run || command.disabled) return;
       if (
         live.output?.where === "here" &&

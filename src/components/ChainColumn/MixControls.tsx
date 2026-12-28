@@ -117,6 +117,7 @@ export const MaskFields = ({ mask, hint, onChange }: MaskFieldsProps) => {
 };
 
 type MixControlsProps = {
+  remember?: string | undefined;
   mix: FilterMix | undefined;
   /** The strength has keyframes. */
   animated: boolean;
@@ -124,10 +125,15 @@ type MixControlsProps = {
 };
 
 /** How much of a filter shows, and where. Most people never need it, so it starts closed. */
-export const MixControls = ({ mix = { strength: 1 }, animated, onChange }: MixControlsProps) => {
+export const MixControls = ({
+  remember,
+  mix = { strength: 1 },
+  animated,
+  onChange,
+}: MixControlsProps) => {
   const { strength, mask } = mix;
   return (
-    <Disclosure label="Strength and mask" summary={describeMix(mix, animated)}>
+    <Disclosure remember={remember} label="Strength and mask" summary={describeMix(mix, animated)}>
       <RangeField
         name={STRENGTH}
         label="Strength"

@@ -16,18 +16,19 @@ const STARTS = [
 ];
 
 type BranchControlsProps = {
+  remember?: string | undefined;
   branch: FilterBranch;
   onChange: (change: BranchChange) => void;
 };
 
 /** How a branch comes back into the chain, shown where it does. */
-export const BranchControls = ({ branch, onChange }: BranchControlsProps) => {
+export const BranchControls = ({ remember, branch, onChange }: BranchControlsProps) => {
   const { from, blend, mix = { strength: 1 } } = branch;
   const summary = [blend ? BLENDS[blend] : "Normal", describeMix(mix, false)]
     .filter(Boolean)
     .join(", ");
   return (
-    <Disclosure label="Join" summary={summary}>
+    <Disclosure remember={remember} label="Join" summary={summary}>
       <Field
         label="Blend"
         hint="How the branch is laid over the chain."

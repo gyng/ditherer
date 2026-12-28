@@ -2,7 +2,11 @@
 
 [Open Ditherer](https://gyng.github.io/ditherer/) · [Detailed changelog](#detailed-changelog) · [Filter library changelog](packages/ditherer-filters/CHANGELOG.md)
 
-## 2026-12-28 · Wplace palettes
+## 2026-12-28 · Faster filter editing, Mixer and Wplace palettes
+
+**Compact** now opens by default on desktop. Narrow screens keep settings inline. The layout icon beside **Output** switches between the two, and your saved choice takes precedence. **Pin** keeps controls from other steps within reach.
+
+**Mixer** is back beside **Live**. Pick a sound source, connect sounds to settings or swap chains on the beat without starting a show. **Live → Sound** keeps the clock and links to Mixer. During a show, mapping changes apply only to the playing copy.
 
 Making pixel art for Wplace? Open the palette picker in a dithering filter and search for **Wplace**. Under **Pixel Art**, choose **WPLACE_SIMPLE** for the 31 free colors or **WPLACE_COMPLETE** to include unlockable colors. Thanks to [Conobi for both palettes](https://gist.github.com/Conobi/7ecc872804ff13a7c8e4067e3fdd8770/).
 
@@ -44,7 +48,7 @@ For pixel art, GIF now keeps changes as small as a single blinking pixel. Choose
 
 ### Make a still picture move to music
 
-Open **Live → Sound**, choose an audio source and connect the bass to a filter setting. You can try this while editing, before you start a show.
+Open **Mixer**, choose an audio source and connect the bass to a filter setting. You can try this while editing, before you start a show.
 
 ![A still photo pulses and splits into colors on the beat](docs/screenshots/beat.gif)
 
@@ -58,6 +62,15 @@ Ditherer now asks you to review code in **Program** and **Custom shader** filter
 
 ### 2026-12-28
 
+- Restored search inside filter and palette settings. Edit input and output scales directly above the chain.
+- Open the replacement picker from a closed step. Switching between dithers with palette controls keeps the chosen palette and its colors.
+- Added customizable shortcuts for adding, replacing, duplicating and resetting filters. View can show step numbers and keep visibility buttons on screen.
+- Compact opens by default above 960px unless you’ve chosen a layout. A highlighted row identifies the filter in the separately scrolling inspector. The browser remembers the layout, pins, scroll positions and expanded strength and branch controls.
+- The picture icon in Compact toggles thumbnails for each filter. Previews start off. Search and **Pin** stay in reach as you scroll. Click a pinned filter’s name to return to it.
+- Fixed the selected step scrolling out of view when changing layouts and the Clear button getting clipped on narrow branches.
+- Restored **Mixer** for chain and filter mappings, including the graph, suggested mixes and **Clear mix**. The Audio menu and each filter’s **Audio mixer** action open it directly.
+- Moved mapping controls out of **Live → Sound**. Both panels share the input. Switching panels keeps the show running and returns you to the last Live tab.
+- Fixed show mapping edits changing the project mix. Mixer now identifies the temporary copy during a show.
 - Added the two Wplace palettes to **Pixel Art** and linked this changelog from **Menu → GitHub → What’s new** and **Settings → Version**.
 
 ### 2026-12-24 to 2026-12-27

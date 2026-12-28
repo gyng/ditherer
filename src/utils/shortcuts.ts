@@ -31,6 +31,10 @@ export const SHORTCUT_GROUPS: { label: string; shortcuts: Shortcut[] }[] = [
   {
     label: "Edit",
     shortcuts: [
+      { id: "add-filter", label: "Add filter", keys: ["Alt+A"] },
+      { id: "replace-filter", label: "Replace filter", keys: ["Alt+R"] },
+      { id: "duplicate-filter", label: "Duplicate filter", keys: ["Alt+Shift+D"] },
+      { id: "reset-filter", label: "Reset filter", keys: ["Alt+Shift+R"] },
       { id: "undo", label: "Undo", keys: ["Mod+Z"] },
       { id: "redo", label: "Redo", keys: ["Mod+Shift+Z", "Mod+Y"] },
       { id: "history", label: "History", keys: ["Shift+H"] },

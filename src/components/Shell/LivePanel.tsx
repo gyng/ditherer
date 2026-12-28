@@ -296,7 +296,7 @@ const SignalControls = ({ live }: { live: LiveSession }) => {
 type Props = {
   live: LiveSession;
   source: ReactNode;
-  mappings: ReactNode;
+  mappings?: ReactNode;
 } & (
   | { slideshow: true; agents?: never; tab?: never; selectTab?: never; agentWarning?: never }
   | {
@@ -446,15 +446,12 @@ export const LivePanel = memo(function LivePanel({
           <SignalControls live={live} />
         </Disclosure>
       </div>
-      <div className={s.section}>
-        <Heading>Mappings</Heading>
-        {output && live.playing && !slideshow && (
-          <p>
-            These mappings belong to the editor chain. Return to editor to see them on the output.
-          </p>
-        )}
-        {mappings}
-      </div>
+      {slideshow && (
+        <div className={s.section}>
+          <Heading>Mappings</Heading>
+          {mappings}
+        </div>
+      )}
     </div>
   );
   const gear = (

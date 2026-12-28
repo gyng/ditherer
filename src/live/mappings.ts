@@ -1,6 +1,25 @@
 import type { AudioVizMetric, EntryAudioModulation } from "utils/audioVizBridge";
 import type { Look } from "./looks";
 
+/** A person can replace several connections at once from Mixer. */
+export type MixEdit = {
+  action: "mix";
+  entry: string | null;
+  changes: Partial<EntryAudioModulation>;
+};
+
+export function editMix(look: Look, { entry, changes }: MixEdit): Look {
+  const step = entry === null ? null : look.steps.find((s) => s.id === entry);
+  if (step === undefined) throw new Error("The filter is no longer playing.");
+  const previous = step ? step.audioMod : look.global;
+  const connections = changes.connections ?? previous?.connections ?? [];
+  const normalizedMetrics = changes.normalizedMetrics ?? previous?.normalizedMetrics ?? [];
+  const mix =
+    connections.length || normalizedMetrics.length ? { connections, normalizedMetrics } : null;
+  if (!step) return { ...look, global: mix };
+  return { ...look, steps: look.steps.map((s) => (s === step ? { ...s, audioMod: mix } : s)) };
+}
+
 export type Mapping = {
   action: "mapping";
   operation: "add" | "change" | "remove";
@@ -71,12 +90,9 @@ export function changeMapping(look: Look, r: Mapping): Look {
       muted: r.muted ?? previous?.muted ?? false,
     };
   }
-  const mix: EntryAudioModulation | null =
-    connections.length || normalized.size
-      ? { connections, normalizedMetrics: [...normalized] }
-      : null;
-  if (!local) return { ...look, global: mix };
-  const steps = look.steps.slice();
-  steps[r.index] = { ...step, audioMod: mix };
-  return { ...look, steps };
+  return editMix(look, {
+    action: "mix",
+    entry: local ? step.id : null,
+    changes: { connections, normalizedMetrics: [...normalized] },
+  });
 }

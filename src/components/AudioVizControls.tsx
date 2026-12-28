@@ -318,7 +318,10 @@ const AudioVizControls = ({
               />
             </Field>
           ) : null}
-          <Field label="Beat" hint="Use Downbeat in Clock to line up the first beat of a bar.">
+          <Field
+            label="Beat"
+            hint="Use Downbeat in Live → Sound → Clock to line up the first beat of a bar."
+          >
             <div className={s.beats}>
               <AudioBeatStrip channel={channel} boxes={session?.show.beatsPerBar ?? 4} height={4} />
             </div>

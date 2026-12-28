@@ -156,6 +156,7 @@ test("steps can be reordered by dragging and from the More menu", async ({ page 
 
 test("a step below open settings lands where it is dropped", async ({ page }) => {
   await openApp(page);
+  await page.getByRole("button", { name: "Compact", exact: true }).click();
   for (const name of ["Posterize", "Bloom", "Invert"]) await runCommand(page, name);
   await step(page, "Floyd-Steinberg").click();
   await expect(stepSettings(page, "Floyd-Steinberg")).toBeVisible();
@@ -188,6 +189,7 @@ test("the chain keeps its place when another step opens, and does not replay on 
 }) => {
   await page.setViewportSize({ width: 1280, height: 420 });
   await openApp(page);
+  await page.getByRole("button", { name: "Compact", exact: true }).click();
   for (const name of ["Posterize", "Bloom", "Invert"]) await runCommand(page, name);
   await step(page, "Floyd-Steinberg").click();
   await expect(stepSettings(page, "Floyd-Steinberg")).toBeVisible();
@@ -229,7 +231,9 @@ test("a filter that did not run again keeps its last time", async ({ page }) => 
   await runCommand(page, "Halftone");
   const first = chain(page).getByRole("listitem").first();
   // The second time shows only once both have run, so the first is settled.
-  await expect(stepSettings(page, "Halftone")).toContainText(/\d+ ms/);
+  await expect(chain(page).getByRole("listitem").filter({ hasText: "Halftone" })).toContainText(
+    /\d+ ms/,
+  );
   await expect(first).toContainText(/\d+ ms (WASM|GL)/);
   const time = (await first.textContent())!.match(/\d+ ms \w+/)![0];
   const drawn = await canvasPixels(result(page));

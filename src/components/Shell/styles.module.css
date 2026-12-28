@@ -406,7 +406,7 @@
   .panelMark {
     top: 4px;
     right: 12px;
-    translate: calc((max(var(--at), 0) - 3) * 48px) 0;
+    translate: calc((max(var(--at), 0) - var(--last)) * 48px) 0;
   }
 
   .transport {
@@ -492,5 +492,56 @@
 @media (max-width: 370px) {
   .tools {
     display: none;
+  }
+}
+
+.column[data-compact] {
+  display: flex;
+  flex-direction: column;
+}
+.quickScales,
+.quickScales span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--ui-small);
+}
+.quickScales {
+  justify-content: space-between;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+.quickScales input {
+  width: 54px;
+}
+.quickScales button {
+  width: var(--ui-row);
+  border-radius: var(--ui-radius);
+}
+.quickScales button[aria-pressed="true"] {
+  color: var(--ui-fg);
+  background: var(--ui-fill);
+}
+
+.viewButtons {
+  display: flex;
+  gap: 2px;
+}
+.quickScales:has([aria-pressed="true"]) .viewButtons {
+  padding: 2px;
+  border-radius: calc(var(--ui-radius) + 2px);
+  background: var(--ui-fill);
+}
+.quickScales .viewButtons button[aria-pressed="true"] {
+  background: var(--ui-raised);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--ui-fg) 18%, transparent);
+}
+@media (max-width: 390px) {
+  .quickScales input {
+    width: 46px;
+    padding-inline: 3px;
+  }
+  .quickScales span {
+    gap: 2px;
   }
 }

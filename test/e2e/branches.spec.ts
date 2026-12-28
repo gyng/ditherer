@@ -1,5 +1,16 @@
 import { expect, type Page } from "@playwright/test";
-import { PHONE, addButton, expectDrawn, openApp, pickFilter, settleMotion, test } from "./app";
+import {
+  PHONE,
+  choose,
+  runCommand,
+  setSlider,
+  addButton,
+  expectDrawn,
+  openApp,
+  pickFilter,
+  settleMotion,
+  test,
+} from "./app";
 
 const filters = (page: Page) => page.getByRole("list", { name: "Filters" }).getByRole("listitem");
 
@@ -32,6 +43,8 @@ test("a branch is added, blended, survives a reload and goes back into the chain
 
   await page.waitForFunction(() => location.hash.length > 10);
   await page.reload();
+  // Compact shows Join in the selected branch's inspector.
+  await page.getByRole("button", { name: /^Sepia ?, on a branch/ }).click();
   await expect(page.getByRole("button", { name: "Join" })).toContainText("Difference, 50%");
 
   await page.getByRole("button", { name: /^Sepia ?, on a branch/ }).click({ button: "right" });
@@ -43,7 +56,7 @@ test("a branch is added, blended, survives a reload and goes back into the chain
 test("a press on the line puts a filter in between, on the line it is on", async ({ page }) => {
   await startBranch(page);
   const press = async (row: number, x: number) => {
-    await expect(filters(page).nth(row).getByRole("group").first()).toBeVisible();
+    await expect(filters(page).nth(row)).toBeInViewport();
     await settleMotion(page);
     const box = (await filters(page).nth(row).boundingBox())!;
     await page.mouse.click(box.x + x, box.y + box.height - 12);
@@ -110,4 +123,40 @@ test.describe("on a phone", () => {
     expect(width).toBeLessThanOrEqual(PHONE.width);
     await expect(page.getByRole("button", { name: "Join" })).toBeVisible();
   });
+});
+
+test("a copied link restores branch routing, blend, mask and strength without local state", async ({
+  page,
+  browser,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await startBranch(page);
+  await page.getByRole("button", { name: "Add to branch" }).click();
+  await pickFilter(page, "Sepia");
+  await page.getByRole("button", { name: "Join" }).click();
+  await choose(page, "Blend", "Difference");
+  await choose(page, "Starts from", "The original");
+  await choose(page, "Apply to", "Dark parts");
+  await setSlider(page.getByRole("slider", { name: "Branch strength" }), 37);
+  await runCommand(page, "Copy link to filters");
+  await expect(page.getByRole("status").filter({ hasText: "Link copied" })).toBeVisible();
+  const link = await page.evaluate(() => navigator.clipboard.readText());
+  const visitor = await browser.newPage();
+  try {
+    await visitor.goto(link);
+    await expect(filters(visitor)).toHaveCount(3);
+    await expect(filters(visitor).nth(1)).toContainText("on a branch");
+    await expect(filters(visitor).nth(2)).toContainText("on a branch");
+    await visitor.getByRole("button", { name: /^Sepia ?, on a branch/ }).click();
+    const join = visitor.getByRole("button", { name: "Join" });
+    await expect(join).toContainText("Difference, 37%");
+    await join.click();
+    await expect(visitor.getByRole("combobox", { name: "Starts from" })).toContainText(
+      "The original",
+    );
+    await expect(visitor.getByRole("combobox", { name: "Apply to" })).toContainText("Dark parts");
+  } finally {
+    await visitor.close();
+  }
 });

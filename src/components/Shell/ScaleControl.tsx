@@ -9,7 +9,7 @@ const SLIDER_STEP = 0.01;
 type ScaleRange = NonNullable<Command["range"]>;
 
 /** Takes any scale in range, where the slider only offers steps. */
-const ScaleEntry = ({ label, value, min, max, set }: { label: string } & ScaleRange) => {
+export const ScaleEntry = ({ label, value, min, max, set }: { label: string } & ScaleRange) => {
   const [draft, setDraft] = useState<string | null>(null);
   const commit = () => {
     const next = draft?.trim() ? parseRangeEntry(draft, min, max) : null;

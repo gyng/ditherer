@@ -2,7 +2,7 @@ import { filterClipboard, type CopiedFilters } from "./filterClipboard";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useFilter } from "context/useFilter";
 import { MAX_CHAIN_LENGTH, type ChainEntry } from "reducers/filters";
-import { filterIndex, sameTrack, type FilterMix } from "@gyng/ditherer-filters";
+import { PALETTE, filterIndex, sameTrack, type FilterMix } from "@gyng/ditherer-filters";
 import type { BranchChange } from "reducers/branches";
 import { buildPresetSignatureMap, getChainSignature, type ChainPreset } from "./presets";
 import {
@@ -476,7 +476,20 @@ export const useChainEditor = (): ChainEditor => {
 
     setActive,
     add,
-    replace: (id, choice) => actions.chainReplace(id, choice.displayName, choice.filter),
+    replace: (id, { displayName, filter }) => {
+      const old = findEntry(id);
+      const palette = old?.filter.options?.palette;
+      if (
+        palette &&
+        old?.filter.optionTypes?.palette?.type === PALETTE &&
+        filter.optionTypes?.palette?.type === PALETTE &&
+        findFilter(old.displayName)?.category === "Dithering" &&
+        findFilter(displayName)?.category === "Dithering"
+      ) {
+        filter = { ...filter, options: { ...filter.options, palette } };
+      }
+      actions.chainReplace(id, displayName, filter);
+    },
     toggle: (id) => actions.chainToggle(id),
     setResolution: (id, resolution) => actions.chainSetResolution(id, resolution),
     setMix: (id, mix) => actions.chainSetMix(id, mix),

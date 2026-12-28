@@ -209,6 +209,7 @@ const apply = (s: Show, cue: Cue, feed?: Feed): Show => {
     case "pad":
     case "media":
     case "look":
+    case "mix":
     case "mapping":
     case "parameter":
     case "editor":

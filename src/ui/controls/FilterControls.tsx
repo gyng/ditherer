@@ -39,9 +39,13 @@ import { AnimationContext, RangeField } from "./RangeField";
 import { ThresholdPattern } from "./ThresholdPattern";
 import s from "./FilterControls.module.css";
 
-export type FilterControlsProps = NestedControlsProps;
+export type FilterControlsProps = NestedControlsProps & {
+  query?: string;
+  only?: string[];
+  first?: string[] | undefined;
+};
 
-const rowLabel = (name: string) => {
+export const rowLabel = (name: string) => {
   const label = humanizeControlName(name);
   return label.charAt(0).toUpperCase() + label.slice(1);
 };
@@ -93,9 +97,44 @@ export const FilterControls = memo(function FilterControls(props: FilterControls
   const onDeleteColorPalette: (name: string) => void =
     props.onDeleteColorPalette || actions.deleteCurrentColorPalette;
 
+  const query = props.query?.trim().toLowerCase() ?? "";
+  const matches = (name: string, label?: string) =>
+    [name, names[name], rowLabel(label || name)].some((text) =>
+      text?.toLowerCase().includes(query),
+    );
+  const available = visibleOptionEntries(optionTypes, options, animating);
+  const first = props.first;
+  if (first?.length)
+    available.sort(([a], [b]) => Number(first.includes(b)) - Number(first.includes(a)));
+  const rows =
+    !query && !props.only
+      ? available
+      : available.filter(([name, option]) => {
+          if (props.only && !props.only.includes(name)) return false;
+          if (!query) return true;
+          if (option.type === THRESHOLD_MAP_PREVIEW) return false;
+          if (matches(name, option.type === COLOR_ARRAY ? "theme colors" : option.label))
+            return true;
+          if (option.type !== PALETTE) return false;
+          const palette = (options[name] ?? option.default) as PaletteValue;
+          return visibleOptionEntries(
+            palette.optionTypes ?? {},
+            palette.options ?? {},
+            animating,
+          ).some(([key, setting]) =>
+            matches(key, setting.type === COLOR_ARRAY ? "theme colors" : setting.label),
+          );
+        });
   return (
     <div className={s.controls}>
-      {visibleOptionEntries(optionTypes, options, animating).map(([name, option]) => {
+      {query && !rows.length && !"strength and mask".includes(query) ? (
+        <p role="status">No matching settings</p>
+      ) : null}
+      {available.map((row) => {
+        const [name, option] = row;
+        // Searching must never discard an uncommitted program or shader draft.
+        const hidden = rows !== available && !rows.includes(row);
+        if (hidden && (option.type !== TEXT || props.options)) return null;
         const value = options[name] !== undefined ? options[name] : option.default;
         const label = names[name] || rowLabel(option.label || name);
         const set = (next: unknown) => onSetFilterOption(name, next);
@@ -223,17 +262,20 @@ export const FilterControls = memo(function FilterControls(props: FilterControls
               const entry = state.chain[state.activeIndex];
               if (code && entry)
                 return (
-                  <CodeEditor
-                    key={entry.id + code.text}
-                    code={code}
-                    origin={entry.codeOrigin ?? "editor"}
-                    apply={(text) => {
-                      set(text);
-                      if (!entry.enabled) actions.chainToggle(entry.id);
-                    }}
-                  />
+                  <div key={name} hidden={hidden}>
+                    <CodeEditor
+                      key={entry.id + code.text}
+                      code={code}
+                      origin={entry.codeOrigin ?? "editor"}
+                      apply={(text) => {
+                        set(text);
+                        if (!entry.enabled) actions.chainToggle(entry.id);
+                      }}
+                    />
+                  </div>
                 );
             }
+            if (hidden) return null;
             return (
               <Field key={name} {...field} stacked>
                 <textarea
@@ -287,6 +329,7 @@ export const FilterControls = memo(function FilterControls(props: FilterControls
                 <AnimationContext value={null}>
                   <FilterControls
                     {...(inputCanvas !== undefined ? { inputCanvas } : {})}
+                    query={matches(name, option.label) ? "" : query}
                     optionTypes={palette.optionTypes ?? {}}
                     options={palette.options ?? {}}
                     onAddPaletteColor={onAddPaletteColor}

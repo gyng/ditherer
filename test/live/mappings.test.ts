@@ -9,7 +9,7 @@ import {
 import { restoreAudioVizFromShareState, serializeStateJson } from "context/serializeState";
 import reducer, { initialState } from "reducers/filters";
 import { editorLook } from "@src/live/looks";
-import { changeMapping, listMappings } from "@src/live/mappings";
+import { changeMapping, editMix, listMappings } from "@src/live/mappings";
 import fixture from "./mixer-7889ce2.json";
 
 afterEach(() => {
@@ -47,6 +47,31 @@ it.each([0, 1])("loads and round trips a Mixer chain, format %i", (i) => {
   });
   expect(listMappings(after).connections).toHaveLength(1);
   expect(JSON.parse(serializeStateJson(state, false, i === 1))).toEqual(data);
+});
+
+it("clearing one filter in the show preserves its chain mix and the editor copy", () => {
+  const data = fixture[0];
+  restoreAudioVizFromShareState(data);
+  const state = reducer(initialState, { type: "LOAD_STATE", data });
+  const original = editorLook(state.chain);
+  const entry = original.steps[0].id;
+  const changed = editMix(original, {
+    action: "mix",
+    entry,
+    changes: { normalizedMetrics: ["level"] },
+  });
+  expect(listMappings(changed).connections).toContainEqual(
+    expect.objectContaining({ scope: "filter", signal: "level", normalized: true }),
+  );
+  const cleared = editMix(changed, {
+    action: "mix",
+    entry,
+    changes: { connections: [], normalizedMetrics: [] },
+  });
+  expect(listMappings(cleared).connections).toEqual([
+    expect.objectContaining({ scope: "chain", signal: "bass" }),
+  ]);
+  expect(JSON.parse(serializeStateJson(state))).toEqual(data);
 });
 
 it("a silent manual signal drives the editor and releases without starting a show", () => {

@@ -531,7 +531,14 @@ const App = () => {
     setInputFilename: setFilename,
   });
   mediaRef.current = media;
-  const audio = useAudioMapping({ state, actions, actionsRef, mixFollowsChainRef, restoredRef });
+  const audio = useAudioMapping({
+    live,
+    state,
+    actions,
+    actionsRef,
+    mixFollowsChainRef,
+    restoredRef,
+  });
   const slideshow = useSlideshow({
     state,
     actions,

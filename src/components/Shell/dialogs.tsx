@@ -1,3 +1,5 @@
+import { editorLook } from "@src/live/looks";
+import { ShowMixer } from "./ShowMixer";
 import { withKey } from "utils/shortcuts";
 import { LivePanel } from "./LivePanel";
 import { adaptiveChoice } from "components/App/useAdaptiveQuality";
@@ -318,48 +320,109 @@ const IntervalField = ({
   </>
 );
 
+export const MixerDialog = ({
+  live,
+  audio,
+  editor,
+}: {
+  live: ShellApp["live"];
+  audio: ShellApp["audio"];
+  editor: ChainEditor;
+}) => {
+  const where = useSyncExternalStore(live.subscribe, () => live.output?.where);
+  const showLook = useSyncExternalStore(live.subscribe, live.mixerLook);
+  const { state } = useFilter();
+  if (where === "here") return null;
+  const look = where ? (showLook ?? editorLook(state.chain)) : null;
+  const filter = audio.editing === "chain" ? null : audio.editing;
+  const step = look?.steps.find((s) => s.id === filter?.id);
+  const name = look ? step?.name : filter?.name;
+  const clear = () => {
+    if (!look) return audio.clear();
+    if (live.active())
+      live.cue({
+        action: "mix",
+        entry: step?.id ?? null,
+        changes: { connections: [], normalizedMetrics: [] },
+      });
+    audio.close();
+  };
+  const title = name ? `Mixer, ${name}` : "Mixer";
+  return (
+    <Dialog
+      title={title}
+      size="medium"
+      docked
+      onClose={audio.close}
+      footer={
+        <>
+          {!filter && !look ? (
+            <div className={s.footerStart}>
+              <ChainPopover editor={editor} />
+            </div>
+          ) : null}
+          <Button onClick={clear}>Clear mix</Button>
+        </>
+      }
+    >
+      <div data-mixer-panel="">
+        {look && <p className={s.note}>Changes to {look.name} apply to this show only.</p>}
+        <AudioVizControls session={live} channel="chain">
+          {!filter && !look ? (
+            <>
+              <Field label="Swap chains on the beat">
+                <Switch
+                  label="Swap chains on the beat"
+                  checked={audio.swap.synced}
+                  onChange={audio.swap.setSynced}
+                />
+              </Field>
+              {audio.swap.synced ? (
+                <>
+                  <Field label="Beats per swap">
+                    <NumberField
+                      label="Beats per swap"
+                      value={audio.swap.beats}
+                      onChange={audio.swap.setBeats}
+                    />
+                  </Field>
+                  <BeatNote channel="chain" beats={audio.swap.beats} />
+                </>
+              ) : null}
+            </>
+          ) : null}
+        </AudioVizControls>
+        {look ? <ShowMixer live={live} look={look} step={step} /> : audio.panel}
+      </div>
+    </Dialog>
+  );
+};
+
 export const LiveDialog = ({
   agents,
   agentWarning,
   live,
   audio,
-  editor,
 }: {
   agents: ReactNode;
   agentWarning: string;
   live: ShellApp["live"];
   audio: ShellApp["audio"];
-  editor: ChainEditor;
 }) => {
-  const signalSection = useRef<HTMLDivElement>(null);
   const where = useSyncExternalStore(live.subscribe, () => live.output?.where);
-  const here = where === "here";
-  if (here) return null;
-  const chain = audio.editing === "chain";
-  const title = audio.editing === "chain" ? "Live" : `Live, ${audio.editing?.name}`;
+  if (where === "here") return null;
   return (
     <Dialog
-      title={title}
-      initialFocusRef={audio.tab === "Sound" && audio.focusMappings ? signalSection : undefined}
+      title="Live"
       size="medium"
       docked
       onClose={audio.close}
       footer={
-        audio.tab === "Sound" || where ? (
-          <>
-            {audio.tab === "Sound" && chain ? (
-              <div className={s.footerStart}>
-                <ChainPopover editor={editor} />
-              </div>
-            ) : null}
-            {audio.tab === "Sound" && <Button onClick={audio.clear}>Clear mix</Button>}
-            {where && (
-              <Button data-tip={withKey("End show", "live-end")} onClick={live.end}>
-                End show
-              </Button>
-            )}
-          </>
-        ) : null
+        where && (
+          <Button data-tip={withKey("End show", "live-end")} onClick={live.end}>
+            End show
+          </Button>
+        )
       }
     >
       <LivePanel
@@ -369,35 +432,13 @@ export const LiveDialog = ({
         agents={agents}
         live={live}
         source={
-          <div tabIndex={-1} ref={signalSection}>
-            <AudioVizControls session={live} channel="chain">
-              {chain ? (
-                <>
-                  <Field label="Swap chains on the beat">
-                    <Switch
-                      label="Swap chains on the beat"
-                      checked={audio.swap.synced}
-                      onChange={audio.swap.setSynced}
-                    />
-                  </Field>
-                  {audio.swap.synced ? (
-                    <>
-                      <Field label="Beats per swap">
-                        <NumberField
-                          label="Beats per swap"
-                          value={audio.swap.beats}
-                          onChange={audio.swap.setBeats}
-                        />
-                      </Field>
-                      <BeatNote channel="chain" beats={audio.swap.beats} />
-                    </>
-                  ) : null}
-                </>
-              ) : null}
-            </AudioVizControls>
-          </div>
+          <>
+            <AudioVizControls session={live} channel="chain" />
+            <Button variant="outline" onClick={() => audio.openChain(false)}>
+              Open Mixer
+            </Button>
+          </>
         }
-        mappings={audio.panel}
       />
     </Dialog>
   );

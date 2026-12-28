@@ -20,6 +20,12 @@ Choose from 194 ready-made looks and 384 filters, including dithering, old compu
 
 ![A photo as watercolor with ink lines, and the two filters on branching lines beside it](docs/screenshots/editor.jpg)
 
+Search settings inside a filter, or use the arrows on a closed step to replace it. Switching between compatible dithers keeps your palette. Type input and output scales above the chain.
+
+Desktop opens in **Compact** with separate scrolling for the chain and settings. Narrow screens open with settings inline. Use the layout icon beside **Output** to switch. Your browser remembers your choice. In Compact, the picture icon toggles filter thumbnails. Use **Pin** to keep controls from one filter handy while editing another. Click the pinned filter’s name to jump back. **Menu → View** offers step numbers and always-visible eye buttons.
+
+Use **Alt+A** to add, **Alt+R** to replace, **Alt+Shift+D** to duplicate and **Alt+Shift+R** to reset the active filter. On a Mac, use Option for Alt. Remap these in **Keyboard shortcuts**.
+
 ### Drawings and pixel art
 
 ![A boat at sunset is painted stroke by stroke, and then shown in Gameboy green, as a risograph and as stained glass](docs/screenshots/painting.gif)
@@ -44,9 +50,9 @@ Layers hold paint, text, pictures and stickers. Blend them, keep some above the 
 
 ![A photo bulges and its colors split on every beat, with its sound mappings beside it](docs/screenshots/beat.gif)
 
-Open **Live → Sound** to connect bass or another signal to a filter setting. Use a microphone, a browser tab, a music file or the video’s sound. You can also tap a tempo, set a steady beat or move settings with MIDI knobs. Editing with sound needs no show.
+Open **Mixer** beside the filter chain to connect bass or another signal to a setting. For a single filter, choose **Audio mixer** from its menu. Use a microphone, a browser tab, a music file or the video’s sound. Choose a steady beat or move settings with MIDI knobs. To tap a tempo, open **Live → Sound → Clock**. None of this starts a show.
 
-For a show, press **Start show**. Assign looks and clips to pads in **Media**, then switch to **Play** to launch them, mix two decks or run a setlist. Write your own shader for a filter or transition. In **Setup**, open a clean projector window, line up flat surfaces by hand or with a camera, and connect MIDI gear.
+For a show, open **Live** and press **Start show**. **Sound → Open Mixer** edits the playing mix for that show only. Assign looks and clips to pads in **Media**, then switch to **Play** to launch them, mix two decks or run a setlist. Write your own shader for a filter or transition. In **Setup**, open a clean projector window, line up flat surfaces by hand or with a camera, and connect MIDI gear.
 
 In a browser with WebMCP, an external agent can rehearse and queue a set. **Take over** stops the agent’s control of the show. Turn off WebMCP in **Setup** or **Settings** to disable the tools.
 

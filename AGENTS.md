@@ -22,12 +22,27 @@ removed options. Skip internal-only work.
 For changes to the published filter library, also update its
 [package changelog](packages/ditherer-filters/CHANGELOG.md) under Unreleased.
 
+## Compatibility and archives
+
+Prefer backward-compatible changes. Keep shared URLs, saved looks and projects
+readable when options change. Migrate old names and defaults on load and test an
+older example alongside a fresh round trip. Check shared links in a clean browser
+so local state cannot hide a missing field.
+
+Before replacing a major version, prefer archiving the last working build and
+tagging its source commit. Keep its assets together under a versioned path,
+isolate its service worker and storage from the current app, and verify the
+archive opens old links. Document the archive location and any migration limits
+in the changelog. Do not overwrite older archives.
+
 ## Architecture
 
 ### Component Hierarchy
 
-One layout, many skins. The image fills the stage, the filter chain is a list on
-the right with settings opened in place, and a bottom line holds the file name,
+The image fills the stage. The filter column opens settings in a separate
+inspector in Compact or in place in the inline layout. Default to Compact above
+960px and inline on narrower screens. Keep explicit preferences, pins and
+scroll positions local to the browser. The bottom line holds the file name,
 Menu and Export. Everything else is in the searchable Menu.
 
 **Tokens** — `--ui-*` custom properties in `src/styles/ui.css` (modern light and
@@ -61,9 +76,11 @@ into controls, including palettes, colours, curves and threshold previews.
   stops the camera and live screen capture (`src/utils/liveVideo.ts`)
 - `Shell` — stage, transport, bottom line, dialogs, and `commands.ts`, the one
   list of actions behind the Menu
-- `ChainColumn` — the chain list; `ChainList/useChainEditor.ts` has its logic
+- `ChainColumn` — the chain list. `ChainList/useChainEditor.ts` has its logic.
+  `Inspector` shows the selected filter and pinned settings from other steps in
+  Compact. Target pins by entry ID so reordering cannot redirect edits.
 - `useSortable` (`src/ui`) — drag to reorder, used by both chain lists
-- `ChainPopover` — the chain without settings, used from Live
+- `ChainPopover` — the chain without settings, used from Mixer
 - `FilterPicker` — searchable filter list for adding and replacing
 - `LooksBrowser` — presets, saved looks and filters with live previews
 - `favorites.ts`, `FavoriteStar` — favorite filters and looks. A list option cannot hold a button, so the star is
@@ -71,7 +88,7 @@ into controls, including palettes, colours, curves and threshold previews.
 - `SaveAs` — image and video export. Video files are decoded frame by frame
   (`export/sourceFrames.ts`), never by seeking a player, so that no frame is lost
 - `App/AudioMixer`, `App/AudioGraph`, `App/useMidiLinks`, `AudioVizControls` — sound and MIDI
-  mappings in Live → Sound. Sound analysis is `src/utils/audioAnalysis.ts`, and the inputs
+  mappings in Mixer. Sound analysis is `src/utils/audioAnalysis.ts`, and the inputs
   are opened in `src/utils/audioSources.ts`
 - `ChainColumn/EntrySettings` — a filter's settings, with its strength, mask (`MixControls`) and
   keyframes (`src/utils/keyframes.ts`, `src/ui/controls/RangeField`, `Shell/SeekKeys`)
@@ -81,7 +98,7 @@ into controls, including palettes, colours, curves and threshold previews.
 - `Shell/QualityButton` — scale, frame rates and the resolution each filter works at,
   which `App/useAdaptiveQuality.ts` chooses while it is on Auto. Anything that saves the picture must first await
   `holdQuality`, or it may save a reduced one
-- `Shell/PanelMenu` — Filters, Layers, History and Live share the column
+- `Shell/PanelMenu` — Filters, Layers, History, Mixer and Live share the column
 - `Shell/LivePanel` controls the session owned by App (`src/live/session.ts`). It outlives panel
   switches. Send only completed result pixels to `live/output.ts`. Keep the audience surface
   free of controls, errors and cursor. End show releases the window, frames and MIDI input.
@@ -89,7 +106,7 @@ into controls, including palettes, colours, curves and threshold previews.
   Keep the clock and show out of undo and projects. Only a show needs output and wake lock. Extend `webmcp/live.ts` with each
   stage so an agent can run it without sound or precise call timing.
 - `LiveDialog` keeps Play, Sound, Media and Setup mounted under the monitor and safety keys.
-  Route commands via `liveTabs.ts`, including `audio-chain` and `audio-filter` to Sound.
+  Route show commands via `liveTabs.ts`. Send `audio-chain` and `audio-filter` to Mixer.
   Read mappings through `getSignalSnapshot`, input through `getAudioVizSnapshot`.
   `live/mappings.ts` changes copies. Only explicit project edits outside a show persist.
   Agent pads and files stay temporary until kept by a person. Only a person can explicitly replace unread pads. Protect unread files.

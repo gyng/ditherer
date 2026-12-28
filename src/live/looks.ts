@@ -1,5 +1,5 @@
 import { validateEffect, type Effect, type Deck } from "./fader";
-import type { Mapping } from "./mappings";
+import type { Mapping, MixEdit } from "./mappings";
 import { getGlobalAudioVizModulation, getActiveAudioVizChannel } from "utils/audioVizBridge";
 import { restoreMix } from "context/serializeState";
 import { STRENGTH } from "utils/keyframes";
@@ -22,6 +22,7 @@ export type Visual = { deck?: Deck } & (
   | Pad
   | ((
       | Mapping
+      | MixEdit
       | ({ action: "parameter" } & Parameter)
       | { action: "pad"; pad: number }
       | { action: "editor" }
@@ -204,6 +205,7 @@ export function stopAgentRamps(look: Look, beat: number): Look {
 
 type RenderChange = Exclude<Visual, { action: "pad" }>;
 export function supersedes(r: RenderChange, change: RenderChange) {
+  if (r.action === "mix" && change.action === "mix") return r.entry === change.entry;
   if (r.action === "editor" || change.action === "editor") return true;
   return r.action === "look"
     ? change.action !== "media"

@@ -1,5 +1,7 @@
 import {
   useEffect,
+  useImperativeHandle,
+  type RefObject,
   useId,
   useLayoutEffect,
   useRef,
@@ -36,6 +38,9 @@ import { randomFilter } from "components/filterCatalog";
 import { blockedCode, glAvailable, sameTrack } from "@gyng/ditherer-filters";
 import { resolutionChoices } from "./resolutionChoices";
 import { BranchControls } from "./BranchControls";
+import { useShortcuts, withKey, shortcutLabel } from "utils/shortcuts";
+import { rememberScroll, type Workspace, type Picker } from "./workspace";
+import { Inspector } from "./Inspector";
 import { EntrySettings } from "./EntrySettings";
 import { Starters } from "./Starters";
 import { StepPreview } from "./StepPreview";
@@ -56,6 +61,8 @@ const PICKS: Record<Purpose, (name: string) => string> = {
 };
 
 type ChainColumnProps = {
+  workspace: Workspace;
+  pickerRef: RefObject<Picker | null>;
   editor: ChainEditor;
   onOpenAudio: (entryId: string) => void;
   /** Opens the looks, searched for a filter's name unless it is empty. */
@@ -120,6 +127,8 @@ const InsertButton = ({
 /** The chain: one row per filter, with the active one's settings in place. */
 export const ChainColumn = memo(function ChainColumn({
   editor,
+  workspace,
+  pickerRef,
   onOpenAudio,
   onFindLooks,
   onSaveLook,
@@ -131,21 +140,40 @@ export const ChainColumn = memo(function ChainColumn({
   autoResolutions,
 }: ChainColumnProps) {
   const { chain, activeEntry, activeIndex, preview } = editor;
+  useShortcuts();
+  const compact = workspace.compact && !editor.isEmpty;
+  const hasThumbnails =
+    showPictures || (compact && chain.some((entry) => preview.pinned.has(entry.id)));
   const favorites = favoriteFilters.use();
   const id = useId();
   const [collapsedId, setCollapsedId] = useState<string | null>(null);
   const openId = activeEntry?.id === collapsedId ? null : activeEntry?.id;
   const columnRef = useSettle(
-    [...chain.map((entry) => `${entry.id} ${entry.displayName}`), openId].join(),
+    [...chain.map((entry) => `${entry.id} ${entry.displayName}`), openId, compact].join(),
   );
   /** Whose filter list is open, and what the choice is for. */
   const [picking, setPicking] = useState<{ id: string; purpose: Purpose } | null>(null);
+  useLayoutEffect(
+    () =>
+      compact ? rememberScroll(columnRef.current?.querySelector("ol") ?? null, "chain") : undefined,
+    [compact, columnRef],
+  );
   const replacingId = picking?.purpose === "replace" ? picking.id : null;
   const lanes = lanesOf(chain);
   const width = Math.max(0, ...lanes.map(({ lane }) => lane));
   const [announcement, setAnnouncement] = useState("");
   const nameRefs = useRef(new Map<string, HTMLButtonElement>());
   const addRef = useRef<HTMLButtonElement>(null);
+  useImperativeHandle(
+    pickerRef,
+    () => ({
+      add: () => addRef.current?.click(),
+      replace: () => {
+        if (activeEntry) setPicking({ id: activeEntry.id, purpose: "replace" });
+      },
+    }),
+    [activeEntry],
+  );
   const addedRef = useRef(false);
   const insertedRef = useRef(false);
   // Pressing the open picker's name closes it, so the click must not reopen it.
@@ -160,7 +188,25 @@ export const ChainColumn = memo(function ChainColumn({
 
   useLayoutEffect(() => {
     activeIdRef.current = activeEntry?.id;
-  });
+  }, [activeEntry?.id]);
+
+  // A layout change or a new thumbnail can move the selected row outside the list.
+  useLayoutEffect(() => {
+    if (!compact || !openId) return;
+    const row = nameRefs.current.get(openId);
+    const list = row?.closest("ol");
+    if (!row || !list) return;
+    const reveal = () => {
+      const bounds = list.getBoundingClientRect();
+      const item = row.getBoundingClientRect();
+      if (item.top < bounds.top) list.scrollTop -= bounds.top - item.top;
+      else if (item.bottom > bounds.bottom) list.scrollTop += item.bottom - bounds.bottom;
+    };
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [compact, openId, hasThumbnails, activeIndex]);
 
   useLayoutEffect(() => {
     if (pendingFocusRef.current === null) return;
@@ -186,7 +232,7 @@ export const ChainColumn = memo(function ChainColumn({
     },
   );
 
-  const signal = useLineMotion(columnRef, chain, showPictures);
+  const signal = useLineMotion(columnRef, chain, hasThumbnails);
 
   const toggle = (index: number) => {
     const entry = chain[index];
@@ -253,7 +299,9 @@ export const ChainColumn = memo(function ChainColumn({
           <MenuItem onSelect={() => hide(entryId)}>Hide settings</MenuItem>
         ) : null}
         <MenuSeparator />
-        <MenuItem onSelect={() => editor.reset(entryId)}>Reset settings</MenuItem>
+        <MenuItem keyHint={shortcutLabel("reset-filter")} onSelect={() => editor.reset(entryId)}>
+          Reset settings
+        </MenuItem>
         <MenuItem onSelect={() => editor.reroll(entryId)}>Randomize settings</MenuItem>
         <MenuItem onSelect={() => onOpenAudio(entryId)}>Audio mixer</MenuItem>
         <MenuChoice
@@ -313,6 +361,7 @@ export const ChainColumn = memo(function ChainColumn({
             pendingFocusRef.current = "active";
             editor.duplicate(entryId);
           }}
+          keyHint={shortcutLabel("duplicate-filter")}
         >
           Duplicate
         </MenuItem>
@@ -396,6 +445,7 @@ export const ChainColumn = memo(function ChainColumn({
     <div
       ref={columnRef}
       className={s.column}
+      data-compact={compact || undefined}
       onContextMenu={(event) => {
         if (event.currentTarget.contains(event.target as Node)) columnMenu.open(event, null);
       }}
@@ -415,7 +465,7 @@ export const ChainColumn = memo(function ChainColumn({
         <ol
           ref={sortable.listRef}
           className={s.list}
-          data-pictures={showPictures || undefined}
+          data-pictures={hasThumbnails || undefined}
           style={{ "--stops": chain.length, "--lanes": width } as CSSProperties}
           aria-label="Filters"
         >
@@ -463,7 +513,7 @@ export const ChainColumn = memo(function ChainColumn({
                       data-joins={index === last}
                     />
                   ))}
-                  {showPictures && enabled ? (
+                  {(showPictures || (compact && isPinned)) && enabled ? (
                     <StepPreview
                       stop
                       name={name}
@@ -554,6 +604,11 @@ export const ChainColumn = memo(function ChainColumn({
                       {...sortable.handleProps(index)}
                     >
                       <SortGrip />
+                      {workspace.numbers ? (
+                        <span className={s.number} aria-hidden="true">
+                          {index + 1}
+                        </span>
+                      ) : null}
                       <button
                         ref={(element) => {
                           if (element) nameRefs.current.set(entryId, element);
@@ -563,6 +618,7 @@ export const ChainColumn = memo(function ChainColumn({
                         className={s.name}
                         data-open={isOpen}
                         data-off={!enabled}
+                        aria-current={isOpen ? "step" : undefined}
                         aria-haspopup={isOpen ? "dialog" : undefined}
                         aria-expanded={isOpen ? replacingId === entryId : false}
                         aria-describedby={`${id}-keys`}
@@ -587,7 +643,11 @@ export const ChainColumn = memo(function ChainColumn({
                       >
                         <Glitch
                           className={s.label}
-                          data-tip={entry.filter.description}
+                          data-tip={
+                            isOpen
+                              ? withKey(PICKS.replace(name), "replace-filter")
+                              : entry.filter.description
+                          }
                           // Below it would cover the settings, or the search of the open list.
                           data-tip-side="left"
                         >
@@ -597,7 +657,7 @@ export const ChainColumn = memo(function ChainColumn({
                         {enabled ? null : <span className={s.srOnly}>, off</span>}
                         {isOpen ? <Caret /> : null}
                       </button>
-                      {timing && !isOpen ? timing : null}
+                      {timing && (!isOpen || compact) ? timing : null}
                       {isOpen ? (
                         <Menu
                           label={`${name} actions`}
@@ -611,7 +671,19 @@ export const ChainColumn = memo(function ChainColumn({
                         >
                           {actionsOf(entry, index)}
                         </Menu>
-                      ) : null}
+                      ) : (
+                        <IconButton
+                          icon="replace"
+                          className={s.more}
+                          label={PICKS.replace(name)}
+                          tip={
+                            isActive
+                              ? withKey(PICKS.replace(name), "replace-filter")
+                              : PICKS.replace(name)
+                          }
+                          onClick={() => setPicking({ id: entryId, purpose: "replace" })}
+                        />
+                      )}
                       <IconButton
                         icon={enabled ? "eye" : "eyeOff"}
                         label={
@@ -620,7 +692,7 @@ export const ChainColumn = memo(function ChainColumn({
                             : `Turn ${enabled ? "off" : "on"} ${name}`
                         }
                         tip=""
-                        className={cx(s.more, enabled && s.onHover)}
+                        className={cx(s.more, enabled && !workspace.eyes && s.onHover)}
                         onClick={() => {
                           toggle(index);
                         }}
@@ -635,14 +707,14 @@ export const ChainColumn = memo(function ChainColumn({
                     </div>
                   }
                 />
-                {isPinned ? (
+                {isPinned && !compact ? (
                   <StepPreview
                     name={name}
                     like={editor.inputCanvas}
                     getCanvas={() => preview.getCanvas(entryId)}
                   />
                 ) : null}
-                {isOpen ? (
+                {isOpen && !compact ? (
                   <div
                     ref={enter}
                     className={s.settings}
@@ -657,7 +729,7 @@ export const ChainColumn = memo(function ChainColumn({
                     <EntrySettings key={name} entry={entry} editor={editor} />
                   </div>
                 ) : null}
-                {joining ? (
+                {joining && !compact ? (
                   <div className={s.join} role="group" aria-label="Where the branch joins">
                     <BranchControls
                       branch={joining.branch}
@@ -775,13 +847,20 @@ export const ChainColumn = memo(function ChainColumn({
             trigger={
               <Button
                 ref={addRef}
+                data-tip={withKey(
+                  activeEntry?.branch ? "Add to branch" : "Add filter",
+                  "add-filter",
+                )}
                 variant="solid"
                 className={s.add}
-                aria-label={activeEntry?.branch ? undefined : "Add filter"}
+                aria-label={activeEntry?.branch ? "Add to branch" : "Add filter"}
                 disabled={editor.isFull}
                 aria-describedby={editor.isFull ? `${id}-full` : undefined}
               >
-                {activeEntry?.branch ? "Add to branch" : "Add"}
+                <span>
+                  Add
+                  {activeEntry?.branch ? <span className={s.branchSuffix}> to branch</span> : null}
+                </span>
               </Button>
             }
           />
@@ -837,6 +916,16 @@ export const ChainColumn = memo(function ChainColumn({
         <p id={`${id}-full`} className={s.hint}>
           {editor.maxLength} filters is the most a chain can hold. Remove one to add another.
         </p>
+      ) : null}
+      {compact && activeEntry && openId ? (
+        <Inspector
+          editor={editor}
+          entry={activeEntry}
+          onSelect={(index) => {
+            pendingFocusRef.current = "active";
+            open(index);
+          }}
+        />
       ) : null}
       <div className={s.srOnly} aria-live="polite">
         {announcement}

@@ -1,8 +1,11 @@
+import useMediaQuery from "@src/hooks/useMediaQuery";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DragEvent } from "react";
 import { flushSync } from "react-dom";
 import { useChainEditor } from "components/ChainList/useChainEditor";
 import { HandleLayerContext } from "components/ChainColumn/PictureHandles";
+import { ScaleEntry } from "./ScaleControl";
+import { readWorkspace, type Picker, type Workspace } from "components/ChainColumn/workspace";
 import { ChainColumn } from "components/ChainColumn";
 import LooksBrowser from "components/LooksBrowser";
 import SaveAs from "components/SaveAs";
@@ -13,6 +16,7 @@ import { useCommands, type ShellDialog, type ShellView } from "./commands";
 import {
   AgentsDialog,
   LiveDialog,
+  MixerDialog,
   CopyDialog,
   CycleDialog,
   ImportDialog,
@@ -85,11 +89,17 @@ const Shell = ({ app }: { app: ShellApp }) => {
   const [view, setView] = useState<ShellView>(() =>
     localStorage.getItem(VIEW_KEY) === "side" ? "side" : "output",
   );
+  const [preferences, setPreferences] = useState(readWorkspace);
+  const narrow = useMediaQuery("(max-width: 960px)");
+  const workspace = useSteady({ ...preferences, compact: preferences.compact ?? !narrow });
+  const setPreference = (key: keyof Workspace, on: boolean) =>
+    setPreferences((previous) => ({ ...previous, [key]: on }));
+  const pickerRef = useRef<Picker>(null);
   const [timings, setTimings] = useState(() => localStorage.getItem(TIMINGS_KEY) === "on");
   const [pictures, setPictures] = useState(() => localStorage.getItem(PICTURES_KEY) === "on");
   /** Several pictures that were dropped together. */
   const [batchFiles, setBatchFiles] = useState(NO_FILES);
-  const [panel, setPanel] = useState<Exclude<Panel, "live"> | null>("filters");
+  const [panel, setPanel] = useState<Exclude<Panel, "live" | "mixer"> | null>("filters");
   const [dialog, setDialog] = useState<ShellDialog | null>(null);
   useEffect(() => {
     // From the menu of the installed app's icon.
@@ -125,12 +135,13 @@ const Shell = ({ app }: { app: ShellApp }) => {
   useEffect(() => {
     try {
       localStorage.setItem(VIEW_KEY, view);
+      localStorage.setItem("ditherer-workspace", JSON.stringify(preferences));
       localStorage.setItem(TIMINGS_KEY, timings ? "on" : "off");
       localStorage.setItem(PICTURES_KEY, pictures ? "on" : "off");
     } catch {
       // Without storage the choice lasts until the page closes.
     }
-  }, [view, timings, pictures]);
+  }, [view, timings, pictures, preferences]);
 
   useEffect(() => {
     if (!noticed.notice) return;
@@ -254,6 +265,12 @@ const Shell = ({ app }: { app: ShellApp }) => {
         withViewTransition(() => setView(next), {
           parts: [canvas.frame.current],
         });
+      },
+      workspace,
+      setPreference,
+      pick: (kind) => {
+        if (shownPanel !== "filters" || dialog === "settings") openPanel("filters");
+        requestAnimationFrame(() => pickerRef.current?.[kind]());
       },
       timings,
       setTimings,
@@ -400,6 +417,8 @@ const Shell = ({ app }: { app: ShellApp }) => {
     editor: useSteady({ ...editor, preview: useSteady(editor.preview) }),
     // Those of another chain would sit beside the wrong names.
     stepTimes: namesOf(slowedTimes) === namesOf(state.stepTimes) ? slowedTimes : state.stepTimes,
+    workspace,
+    pickerRef,
     showTimings: timings,
     showPictures: pictures,
     onShowPictures: setPictures,
@@ -426,17 +445,21 @@ const Shell = ({ app }: { app: ShellApp }) => {
   } as const);
   const panelsRef = useDockBottom<HTMLElement>();
   const { audio } = app;
-  const shownPanel: Panel | null = audio.editing ? "live" : panel;
+  const docked = audio.liveOpen || !!audio.editing;
+  const shownPanel: Panel | null = audio.liveOpen ? "live" : audio.editing ? "mixer" : panel;
   const openPanel = useSteady({
     open: (next: Panel) => {
-      if (audio.editing) audio.close();
+      const covered = docked || dialog === "settings";
+      if (dialog === "settings") closeDialog();
+      if (docked) audio.close();
       if (next === "live") {
-        if (!audio.editing) audio.openChain(false);
+        if (!audio.liveOpen) audio.openLive();
         return;
       }
-      // Docked over the column, it would hide what was asked for.
-      const covered = audio.editing || dialog === "settings";
-      if (dialog === "settings") closeDialog();
+      if (next === "mixer") {
+        if (!audio.editing) audio.openChain();
+        return;
+      }
       setPanel(covered || next !== panel ? next : null);
     },
   }).open;
@@ -452,7 +475,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
       <div
         className={s.shell}
         // One that docks beside the picture needs the space of the column.
-        data-panel={panel ?? (dialog === "settings" || audio.editing ? "docked" : "none")}
+        data-panel={panel ?? (dialog === "settings" || docked ? "docked" : "none")}
         onDragStart={(event) => {
           // One that is stopped, as on the picture, never ends either.
           if (!event.defaultPrevented) ownDragRef.current = true;
@@ -513,6 +536,9 @@ const Shell = ({ app }: { app: ShellApp }) => {
           <aside
             key={panel}
             className={s.column}
+            data-compact={
+              (panel === "filters" && workspace.compact && !editor.isEmpty) || undefined
+            }
             data-part="panel"
             aria-label={{ layers: "Layers", history: "History", filters: "Filters" }[panel]}
           >
@@ -552,6 +578,38 @@ const Shell = ({ app }: { app: ShellApp }) => {
                     </Field>
                   </div>
                 ) : null}
+                <div className={s.quickScales}>
+                  {scales.map(({ id, label, range, hint }) =>
+                    range ? (
+                      <span key={id} data-tip={hint}>
+                        {id === "input-scale" ? "Input" : "Output"}
+                        <ScaleEntry label={label + " multiplier"} {...range} />×
+                      </span>
+                    ) : null,
+                  )}
+                  <div className={s.viewButtons}>
+                    {workspace.compact ? (
+                      <IconButton
+                        icon="picture"
+                        label="Filter previews"
+                        tip={
+                          pictures ? "Hide filter previews" : "Show a preview beside each filter"
+                        }
+                        aria-pressed={pictures}
+                        onClick={() => setPictures(!pictures)}
+                      />
+                    ) : null}
+                    <IconButton
+                      icon="compact"
+                      label="Compact"
+                      tip={
+                        workspace.compact ? "Turn off compact workspace" : "Use compact workspace"
+                      }
+                      aria-pressed={workspace.compact}
+                      onClick={() => setPreference("compact", !workspace.compact)}
+                    />
+                  </div>
+                </div>
                 <ChainColumn {...column} />
               </>
             )}
@@ -777,6 +835,9 @@ const Shell = ({ app }: { app: ShellApp }) => {
           <CopyDialog title="Link" text={blockedLink} onClose={() => setBlockedLink(null)} />
         ) : null}
         {app.audio.editing && !app.slideshow.open ? (
+          <MixerDialog live={app.live} audio={audio} editor={editor} />
+        ) : null}
+        {audio.liveOpen && !app.slideshow.open ? (
           <LiveDialog
             agentWarning={
               ["partial", "error"].includes(app.webMCPStatus.phase)
@@ -786,7 +847,6 @@ const Shell = ({ app }: { app: ShellApp }) => {
             agents={<WebMCPSwitch live app={app} onAbout={() => setDialog("about-agents")} />}
             live={app.live}
             audio={app.audio}
-            editor={editor}
           />
         ) : null}
         {app.slideshow.open ? (

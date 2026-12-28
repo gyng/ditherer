@@ -138,8 +138,9 @@ export interface ShellApp {
 
   audio: {
     /** The filter being mapped, "chain" for the whole chain, or null when closed. */
-    editing: { name: string } | "chain" | null;
-    focusMappings: boolean;
+    editing: { id: string; name: string } | "chain" | null;
+    liveOpen: boolean;
+    openLive: (tab?: LiveTab) => void;
     tab: LiveTab;
     selectTab: (tab: LiveTab) => void;
     openFilter: (entryId: string) => void;

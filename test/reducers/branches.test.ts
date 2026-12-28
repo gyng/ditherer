@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { filterIndex, withoutOff } from "@gyng/ditherer-filters";
 import { serializeStateJson } from "context/serializeState";
+import { encodeShareState, decodeShareState } from "utils/shareState";
 import { lanesOf } from "reducers/branches";
 import reducer, { initialState } from "reducers/filters";
 
@@ -97,14 +98,35 @@ describe("branches of a chain", () => {
     expect(shape(run(blended, { type: "CHAIN_SET_BRANCH", id, change: null }))).toBe("A B X Y C");
   });
 
-  it("comes back from storage as it was", () => {
+  it("keeps branch steps and their own settings through a compressed link", () => {
     const state = branched();
-    const stored = JSON.parse(serializeStateJson(state));
+    const settings = {
+      resolution: 0.5,
+      mix: {
+        strength: 0.7,
+        mask: {
+          by: "color" as const,
+          at: 0.2,
+          soft: 0.1,
+          color: [255, 0, 0] as [number, number, number],
+        },
+      },
+      keys: {
+        "@strength": [
+          { t: 0, v: 0 },
+          { t: 2, v: 1 },
+        ],
+      },
+    };
+    state.chain[3] = { ...state.chain[3], ...settings };
+    const hash = encodeShareState(serializeStateJson(state));
+    const stored = JSON.parse(decodeShareState(hash));
     const loaded = run(initialState, { type: "LOAD_STATE", data: stored });
     expect(loaded.chain.map(({ branch }) => branch)).toEqual(
       state.chain.map(({ branch }) => branch),
     );
     expect(loaded.chain[2].branch?.mix).toEqual({ strength: 0.5 });
+    expect(loaded.chain[3]).toMatchObject(settings);
   });
 
   it("ignores filters that are off beside it", () => {

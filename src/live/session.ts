@@ -1,7 +1,7 @@
 import { requireReview, dismissReview } from "utils/codeReview";
 import { stableStringify } from "components/ChainList/presets";
 import { nextChoice, sampleEnergy, type Choice } from "./automation";
-import { changeMapping, listMappings } from "./mappings";
+import { changeMapping, editMix, listMappings } from "./mappings";
 import { pictureFrame, cancelPictureFrame } from "utils/pictureFrames";
 import {
   getAudioVizSnapshot,
@@ -403,12 +403,14 @@ export class LiveSession {
         if (r.action === "look") look = cueLook(r);
         if (r.action === "editor") look = editor;
         if (r.action === "parameter") look = parameter(look, r, cue.due);
+        if (r.action === "mix") look = editMix(look, r);
         if (r.action === "mapping") look = changeMapping(look, r);
         if (r.action === "media") validateMedia(r, "status" in cue);
         if (
           r.action === "look" ||
           r.action === "editor" ||
           r.action === "parameter" ||
+          r.action === "mix" ||
           r.action === "mapping" ||
           r.action === "media"
         ) {
@@ -1043,6 +1045,7 @@ export class LiveSession {
         else if (
           r.action === "editor" ||
           r.action === "look" ||
+          r.action === "mix" ||
           r.action === "mapping" ||
           r.action === "parameter" ||
           r.action === "media"
@@ -1183,6 +1186,7 @@ export class LiveSession {
     await this.bin.refresh(this.project, signal);
     this.notify();
   }
+  mixerLook = () => (this.output ? this.program.showLook : null);
   mappings(deck?: Deck) {
     return this.output
       ? (deck && this.decks.ready(deck) ? this.decks.get(deck) : this.program).mappings()

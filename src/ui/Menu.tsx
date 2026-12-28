@@ -142,12 +142,21 @@ export type MenuItemProps = {
   disabled?: boolean | undefined;
   danger?: boolean | undefined;
   shortcut?: string | undefined;
+  keyHint?: string | undefined;
 };
 
-export const MenuItem = ({ onSelect, children, disabled, danger, shortcut }: MenuItemProps) => {
+export const MenuItem = ({
+  onSelect,
+  children,
+  disabled,
+  danger,
+  shortcut,
+  keyHint,
+}: MenuItemProps) => {
   const triggerRef = useContext(TriggerContext);
   return (
     <DropdownMenu.Item
+      aria-description={keyHint}
       data-part="item"
       className={cx(surface.item, danger && s.danger)}
       disabled={disabled ?? false}
@@ -158,6 +167,11 @@ export const MenuItem = ({ onSelect, children, disabled, danger, shortcut }: Men
       }}
     >
       <span className={s.label}>{children}</span>
+      {keyHint ? (
+        <kbd aria-hidden="true" className={s.shortcut}>
+          {keyHint}
+        </kbd>
+      ) : null}
       {shortcut ? <kbd className={s.shortcut}>{shortcut}</kbd> : null}
     </DropdownMenu.Item>
   );

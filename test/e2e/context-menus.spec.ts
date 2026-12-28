@@ -159,7 +159,7 @@ test("a right click on the line and below the filters", async ({ page }) => {
 
   await settleMotion(page);
   const add = (await addButton(page).boundingBox())!;
-  await page.mouse.click(add.x + 40, add.y + add.height + 40, { button: "right" });
+  await page.mouse.click(add.x + 40, add.y + add.height + 6, { button: "right" });
   const menu = page.getByRole("menu", { name: "Chain actions" });
   await menu.getByRole("menuitem", { name: "Add a filter" }).click();
   await pickFilter(page, "Sepia");

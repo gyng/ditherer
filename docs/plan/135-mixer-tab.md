@@ -1,6 +1,6 @@
 # 135 — Mixer tab
 
-Status: Queued, not started
+Status: Implemented and tested locally
 
 Bring back Mixer as its own tab, as a simpler Live.
 
@@ -22,3 +22,14 @@ Mixer is for simply making the picture react to sound while editing. Live is for
 - Live opens through `audio.editing` (`Shell/index.tsx`), so the two panels need open states of their own.
 - Mappings are edited only in Mixer. Live's Sound tab keeps tempo and links to Mixer, and the audio commands and
   the filter menu open Mixer. The accepted cost is leaving Live to change mappings during a show.
+
+## Implementation and checks
+
+The existing UI writes to the editor even with output open. Use the active
+deck's look for show edits, including pending changes, and publish a copy
+through the same rendering path as live mapping cues. Keep the project, undo,
+MIDI links and slideshow mix separate. Check switching, silent operation,
+mapping persistence and show isolation in Chromium.
+
+Check deep links by opening a shared branched chain in a clean context. Prefer
+compatible readers for older options and document how to preserve older builds.
