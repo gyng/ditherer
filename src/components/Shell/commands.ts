@@ -4,7 +4,7 @@ import { ZOOM_STEP } from "./Readout";
 import type { ZoomControl } from "./useZoom";
 import { useMemo, useRef, useState } from "react";
 import { webMCPOn } from "@src/webmcp";
-import { REPOSITORY_URL, webMCPLabel } from "./SettingsDialog";
+import { CHANGES_URL, REPOSITORY_URL, webMCPLabel } from "./SettingsDialog";
 import { useFilter } from "context/useFilter";
 import { filterList, glAvailable, SCALING_ALGORITHM_OPTIONS } from "@gyng/ditherer-filters";
 import { adaptiveChoice } from "components/App/useAdaptiveQuality";
@@ -849,6 +849,13 @@ export const useCommands = (shell: Shell): Command[] => {
         app.setWebMCP,
       ),
       disabled: !app.webMCPStatus.supported,
+    },
+    {
+      id: "changelog",
+      group: "GitHub",
+      label: "What’s new",
+      keywords: "what's new changelog release notes updates changes",
+      run: () => window.open(CHANGES_URL, "_blank", "noopener,noreferrer"),
     },
     {
       id: "github",

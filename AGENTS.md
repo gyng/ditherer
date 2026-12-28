@@ -10,6 +10,15 @@ Ditherer processes pictures and video in the browser with configurable filter ch
 
 ---
 
+## Before pushing
+
+Every push to `main` deploys the app. Before each push, review the outgoing changes
+and update [CHANGELOG.md](CHANGELOG.md) in the same push for anything users will
+notice. Put the newest date first, group related changes, and say what people can
+do, where to find it and whether they need to take action. Skip internal-only work.
+For changes to the published filter library, also update its
+[package changelog](packages/ditherer-filters/CHANGELOG.md) under Unreleased.
+
 ## Architecture
 
 ### Component Hierarchy

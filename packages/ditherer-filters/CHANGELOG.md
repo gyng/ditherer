@@ -7,6 +7,9 @@ package follows semantic versioning.
 
 ### Added
 
+- `THEMES.WPLACE_SIMPLE` and `THEMES.WPLACE_COMPLETE` match
+  [Conobi’s Wplace palettes](https://gist.github.com/Conobi/7ecc872804ff13a7c8e4067e3fdd8770/).
+
 - **Glitch** and **Glitch blocks** change damage with each source frame by default.
   Choose a fixed rate from 1 to 60 fps or change on every redraw. Pass `mediaTime`
   (source frame timestamp) and `playbackTime` (playhead position) in seconds when

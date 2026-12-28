@@ -4,6 +4,8 @@
 
 ### [Open Ditherer →](https://gyng.github.io/ditherer/)
 
+[What’s new in Ditherer](CHANGELOG.md) · Release notes and changelog
+
 ![The app turns one photo into one look after another: dithered, risograph, watercolor with ink lines, Gameboy green, neon and stained glass, with the filters of each beside it](docs/screenshots/hero.gif)
 
 Drop in a picture or video, pick a look, change what you like, and export it. Ditherer processes your pictures on your own device. Only approve code you trust. A Program filter can access your data and the network.

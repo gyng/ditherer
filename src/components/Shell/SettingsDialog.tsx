@@ -9,8 +9,7 @@ import { version } from "../../../package.json";
 import s from "./SettingsDialog.module.css";
 
 export const REPOSITORY_URL = "https://github.com/gyng/ditherer/";
-/** There is no changelog file, so the history of changes stands in for it. */
-const CHANGES_URL = `${REPOSITORY_URL}commits/main/`;
+export const CHANGES_URL = `${REPOSITORY_URL}blob/main/CHANGELOG.md`;
 
 const groups = [...new Set(THEMES.map((theme) => theme.group))];
 
@@ -93,7 +92,7 @@ export const SettingsDialog = ({
         <WebMCPSwitch app={app} onAbout={onAbout} />
         <Field label="Version">
           <a href={CHANGES_URL} target="_blank" rel="noopener noreferrer" className={s.link}>
-            {version}, see what changed
+            {version} · Changelog
           </a>
         </Field>
         <Field label="Source code">
