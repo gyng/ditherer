@@ -88,6 +88,7 @@ export interface ShareStateV2 {
   p?: Record<string, string>;
   // Audio viz global modulations keyed by channel ("chain"|"screensaver")
   av?: {
+    mixer?: unknown;
     chain?: SerializedAudioVizChannel;
     screensaver?: SerializedAudioVizChannel;
   };

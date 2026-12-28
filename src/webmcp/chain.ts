@@ -1,4 +1,5 @@
 import {
+  archivedFilters,
   BRANCH_BLENDS,
   validBranch,
   validMix,
@@ -101,7 +102,8 @@ export const findFilter = (list: FilterListEntry[], name: unknown) => {
   const wanted = String(name ?? "")
     .trim()
     .toLowerCase();
-  const found = list.find((entry) => entry.displayName.toLowerCase() === wanted);
+  const matches = (entry: FilterListEntry) => entry.displayName.toLowerCase() === wanted;
+  const found = list.find(matches) ?? archivedFilters.find(matches);
   if (found) return found;
   const near = byWords(list, wanted, (entry) => entry.displayName).slice(0, 5);
   const hint = near.length

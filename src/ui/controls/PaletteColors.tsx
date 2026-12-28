@@ -35,7 +35,8 @@ export type PaletteColorsProps = {
   colors: PaletteColor[];
   inputCanvas?: HTMLCanvasElement | null | undefined;
   onAdd: (color: PaletteColor) => void;
-  onChange: (colors: PaletteColor[]) => void;
+  archivedTheme?: unknown;
+  onChange: (colors: PaletteColor[], theme?: string) => void;
   onSave: (name: string, colors: PaletteColor[]) => void;
   onDelete: (name: string) => void;
 };
@@ -269,6 +270,7 @@ const SaveDialog = ({
 /** Editor for a palette's color list: swatches, then ways to fill it and to keep it. */
 export const PaletteColors = ({
   colors,
+  archivedTheme,
   inputCanvas,
   onAdd,
   onChange,
@@ -283,7 +285,7 @@ export const PaletteColors = ({
   const [, refresh] = useReducer((count: number) => count + 1, 0);
 
   const swatchesRef = useSwatchMotion(colors);
-  const theme = findMatchingThemeKey(colors);
+  const theme = findMatchingThemeKey(colors, archivedTheme);
   const swatchRef = useRef<HTMLButtonElement | null>(null);
   const edited = editing === null ? undefined : colors[editing];
   const swatchAt = (index: number) =>
@@ -317,10 +319,10 @@ export const PaletteColors = ({
     if (clickedGone) contextMenu.close();
   }, [clickedGone]);
   /** With other colors altogether, so what was selected is gone. */
-  const replace = (next: PaletteColor[]) => {
+  const replace = (next: PaletteColor[], name?: string) => {
     selection.clear();
     setEditing(null);
-    onChange(next);
+    onChange(next, name);
   };
 
   return (
@@ -419,7 +421,7 @@ export const PaletteColors = ({
           recents={recents}
           onSelect={(name) => {
             setRecents(rememberRecentPalette(recents, name));
-            replace(THEMES[name]);
+            replace(THEMES[name], name);
           }}
         />
       </Field>

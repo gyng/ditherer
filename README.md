@@ -20,6 +20,10 @@ Choose from 194 ready-made looks and 384 filters, including dithering, old compu
 
 ![A photo as watercolor with ink lines, and the two filters on branching lines beside it](docs/screenshots/editor.jpg)
 
+**Menu → Settings → Startup picture** lets you start with a local image, video or blank white 1080 × 1080 canvas. Choose **Use sample** to remove the saved file and restore the bundled video. This setting stays in the browser.
+
+Missing a palette or filter from an older version? In **Menu → Settings**, turn on **Show archived palettes** or **Show archived filters**. Both are off by default. Shared links and projects can still use archived entries.
+
 Search settings inside a filter, or use the arrows on a closed step to replace it. Switching between compatible dithers keeps your palette. Type input and output scales above the chain.
 
 Desktop opens in **Compact** with separate scrolling for the chain and settings. Narrow screens open with settings inline. Use the layout icon beside **Output** to switch. Your browser remembers your choice. In Compact, the picture icon toggles filter thumbnails. Use **Pin** to keep controls from one filter handy while editing another. Click the pinned filter’s name to jump back. **Menu → View** offers step numbers and always-visible eye buttons.
@@ -51,6 +55,8 @@ Layers hold paint, text, pictures and stickers. Blend them, keep some above the 
 ![A photo bulges and its colors split on every beat, with its sound mappings beside it](docs/screenshots/beat.gif)
 
 Open **Mixer** beside the filter chain to connect bass or another signal to a setting. For a single filter, choose **Audio mixer** from its menu. Use a microphone, a browser tab, a music file or the video’s sound. Choose a steady beat or move settings with MIDI knobs. To tap a tempo, open **Live → Sound → Clock**. None of this starts a show.
+
+**Copy link to filters** shares the chain, branches, Mixer mappings, normalization, suggestion settings and beat swaps. Choose your own sound source after opening the link. **Save project to a file** includes the picture and layers. Use **Live → Media → Save set** for pads, media, setlist, meter, manual tempo and built-in transitions. Large media may need the original local files.
 
 For a show, open **Live** and press **Start show**. **Sound → Open Mixer** edits the playing mix for that show only. Assign looks and clips to pads in **Media**, then switch to **Play** to launch them, mix two decks or run a setlist. Write your own shader for a filter or transition. In **Setup**, open a clean projector window, line up flat surfaces by hand or with a camera, and connect MIDI gear.
 

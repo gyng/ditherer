@@ -1,3 +1,5 @@
+import { validateEffect, type Effect } from "./fader";
+import type { Show } from "./show";
 import { readLayout, type Layout } from "./projection";
 import { blobToDataUrl, dataUrlToFile } from "@src/webmcp/media";
 import { readPad, slots, type Pad, fields } from "./looks";
@@ -22,11 +24,45 @@ export function references(files: Addition[]) {
   const ids = embedded(files);
   return files.filter((f) => !ids.has(f.id)).map((f) => f.name);
 }
+type Setup = { beatsPerBar: number; transition: number; effect: Effect; bpm?: number };
+
+// Keep clock position, MIDI inputs, show overrides and editable code local.
+export const portableSetup = (show: Show): Setup => ({
+  beatsPerBar: show.beatsPerBar,
+  transition: show.transition,
+  effect: show.effect && show.effect.type !== "custom" ? show.effect : { type: "fade" },
+  ...(show.tempoFrom === "person" || show.tempoFrom === "tap" ? { bpm: show.bpm } : {}),
+});
+function readSetup(raw: unknown): Setup {
+  const { bpm, beatsPerBar, transition, effect } = fields(raw, [
+    "bpm",
+    "beatsPerBar",
+    "transition",
+    "effect",
+  ]);
+  validateEffect(effect);
+  if (
+    effect.type === "custom" ||
+    typeof beatsPerBar !== "number" ||
+    !Number.isInteger(beatsPerBar) ||
+    beatsPerBar < 1 ||
+    beatsPerBar > 16 ||
+    typeof transition !== "number" ||
+    !Number.isFinite(transition) ||
+    transition < 0 ||
+    transition > 16 ||
+    (bpm !== undefined &&
+      (typeof bpm !== "number" || !Number.isFinite(bpm) || bpm < 20 || bpm > 300))
+  )
+    throw new Error("Invalid live setup");
+  return { beatsPerBar, transition, effect, ...(bpm !== undefined && { bpm }) };
+}
 export async function pack(
   pads: (Pad | null)[],
   files: Addition[],
   sections: Section[] = [],
   layout: Layout | null = null,
+  setup?: Setup,
 ) {
   const ids = embedded(files);
   const media = await Promise.all(
@@ -38,10 +74,11 @@ export async function pack(
     [
       JSON.stringify({
         ...(layout && { layout }),
-        version: layout ? 4 : sections.length ? 3 : ids.size === files.length ? 1 : 2,
+        ...(setup && { setup: readSetup(setup) }),
+        version: setup ? 5 : layout ? 4 : sections.length ? 3 : ids.size === files.length ? 1 : 2,
         pads,
         media,
-        ...((layout || sections.length > 0) && { sections }),
+        ...((setup || layout || sections.length > 0) && { sections }),
       }),
     ],
     {
@@ -51,19 +88,25 @@ export async function pack(
 }
 export async function unpack(file: Blob, local: Addition[] = []) {
   if (file.size > MAX_BYTES * 1.4) throw new Error("Set too large");
-  const { version, pads, media, sections, layout } = fields(JSON.parse(await file.text()), [
+  const { version, pads, media, sections, layout, setup } = fields(JSON.parse(await file.text()), [
     "version",
     "pads",
     "media",
     "sections",
     "layout",
+    "setup",
   ]);
-  if ((version !== 1 && version !== 2 && version !== 3 && version !== 4) || !Array.isArray(media))
+  if (
+    (version !== 1 && version !== 2 && version !== 3 && version !== 4 && version !== 5) ||
+    !Array.isArray(media)
+  )
     throw new Error("Invalid live set");
-  if (version !== 4 && layout !== undefined) throw new Error("Unexpected projection");
-  if (version !== 3 && version !== 4 && sections !== undefined)
+  if (version !== 5 && setup !== undefined) throw new Error("Unexpected setup");
+  if (version !== 4 && version !== 5 && layout !== undefined)
+    throw new Error("Unexpected projection");
+  if (version !== 3 && version !== 4 && version !== 5 && sections !== undefined)
     throw new Error("Unexpected sections");
-  const list = version === 3 || version === 4 ? readSections(sections) : [];
+  const list = version === 3 || version === 4 || version === 5 ? readSections(sections) : [];
   const ids = new Set();
   let bytes = 0;
   const files = media.map((entry): Addition => {
@@ -97,7 +140,10 @@ export async function unpack(file: Blob, local: Addition[] = []) {
     pads: readPads(pads),
     files,
     sections: list,
-    ...(version === 4 && { layout: readLayout(layout) }),
+    ...(version === 5 && { setup: readSetup(setup) }),
+    ...((version === 4 || (version === 5 && layout !== undefined)) && {
+      layout: readLayout(layout),
+    }),
   };
 }
 

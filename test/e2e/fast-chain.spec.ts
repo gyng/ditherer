@@ -149,3 +149,19 @@ test("compact keeps search reachable and offers chain previews from the toolbar"
   await previews.click();
   await expect(pictures).toHaveCount(0);
 });
+
+test("the last compact insert button never makes the list scroll", async ({ page }) => {
+  await openApp(page);
+  const list = page.locator("[data-compact] ol").first();
+  const insert = list.locator('li:last-child > button[aria-hidden="true"][data-open]').first();
+  await insert.hover();
+  const overflow = () => list.evaluate((el) => el.scrollHeight - el.clientHeight);
+  await expect(insert.locator("span")).toHaveCSS("opacity", "1");
+  expect(await overflow()).toBe(0);
+  await insert.click();
+  await expect(insert).toHaveAttribute("data-open", "true");
+  await insert.evaluate(async (el) => {
+    await Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished));
+  });
+  expect(await overflow()).toBe(0);
+});

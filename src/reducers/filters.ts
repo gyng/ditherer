@@ -65,7 +65,7 @@ import { validLayers, type Layer } from "utils/layers";
 import { isLiveVideo, stopLiveVideo } from "utils/liveVideo";
 import { RESOLUTIONS } from "utils/adaptiveResolution";
 import { validKeyframes, type Keyframes } from "utils/keyframes";
-import { currentOptionName, resolveRegisteredFilter } from "utils/registeredFilters";
+import { resolveRegisteredFilter } from "utils/registeredFilters";
 
 import { arrangeBranches, trackAt, withBranch, type BranchChange } from "./branches";
 
@@ -127,14 +127,8 @@ const withMix = (value: unknown) => {
   return mix ? { mix } : {};
 };
 
-const withKeyframes = (value: unknown, filter: FilterDefinition, savedName = "") => {
-  const named =
-    typeof value === "object" && value !== null
-      ? Object.fromEntries(
-          Object.entries(value).map(([name, keys]) => [currentOptionName(savedName, name), keys]),
-        )
-      : value;
-  const keys = validKeyframes(named, filter);
+const withKeyframes = (value: unknown, filter: FilterDefinition) => {
+  const keys = validKeyframes(value, filter);
   return keys ? { keys } : {};
 };
 
@@ -218,7 +212,6 @@ const deserializeDisplayName = (fallback: string, ...values: unknown[]): string 
 
 const deserializeAudioMod = (
   value: SerializedAudioVizModulation | null | undefined,
-  savedName: string,
 ): EntryAudioModulation | null => {
   if (!value || typeof value !== "object") return null;
   const connections = Array.isArray(value.c)
@@ -231,7 +224,7 @@ const deserializeAudioMod = (
         )
         .map((connection) => ({
           metric: connection.k as EntryAudioModulation["connections"][number]["metric"],
-          target: currentOptionName(savedName, connection.o),
+          target: connection.o,
           weight: connection.w,
           ...(connection.x ? { muted: true } : {}),
         }))
@@ -258,7 +251,7 @@ const deserializeAudioMod = (
         )
         .map((metric) => ({
           metric: metric.k as EntryAudioModulation["connections"][number]["metric"],
-          target: currentOptionName(savedName, metric.o),
+          target: metric.o,
           weight: metric.w,
         }))
     : [];
@@ -397,23 +390,6 @@ const migrateFilterOptions = (
   options: FilterOptionMap,
   serializedOptions: FilterOptionMap = options,
 ): FilterOptionMap => {
-  if (filterName === "Color Pop") {
-    const {
-      targetHue = 0,
-      hueWidth = 25,
-      desaturateOthers = 1,
-      softness = 0.25,
-    } = serializedOptions;
-    const { palette } = options;
-    return {
-      hueCenter: targetHue,
-      hueRange: hueWidth,
-      saturationMin: 0,
-      softness,
-      mute: desaturateOthers,
-      palette,
-    } as FilterOptionMap;
-  }
   if (filterName !== "Bilateral Blur") return options;
   const migrated = { ...options };
   const hasNewResolution =
@@ -773,10 +749,10 @@ const filterReducer = (
               codeOrigin: action.origin ?? (data.y ? "project" : "saved look"),
             }),
             enabled: entry.e !== false,
-            audioMod: deserializeAudioMod(entry.m, entry.n),
+            audioMod: deserializeAudioMod(entry.m),
             ...(isResolution(entry.s) ? { resolution: entry.s } : {}),
             ...withMix(entry.x),
-            ...withKeyframes(entry.k, localFilter, entry.n),
+            ...withKeyframes(entry.k, localFilter),
             ...(data.y && typeof entry.a === "string" ? { area: entry.a } : {}),
             ...track,
           });

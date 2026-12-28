@@ -7,6 +7,7 @@ import { liveTools } from "./live";
 import type { LiveSession } from "@src/live/session";
 import { areasOf, layerName, type Layer } from "utils/layers";
 import {
+  archivedFilters,
   getFilterHistory,
   hasTemporalBehavior,
   validMix,
@@ -221,7 +222,10 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
       type: "object",
       properties: {
         query: { type: "string", description: "Words that must all match." },
-        category: { type: "string", description: "Exact category. The result lists them." },
+        category: {
+          type: "string",
+          description: "Exact category. Use Archived for retired filters and variants.",
+        },
         limit: { type: "integer", minimum: 1, maximum: 400, description: "30 if left out." },
       },
     },
@@ -229,7 +233,7 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
     execute: async (rawArgs) => {
       const args = (rawArgs || {}) as { category?: string; query?: string; limit?: number };
       const category = args.category?.trim().toLowerCase();
-      const all = bindings.getFilterList();
+      const all = category === "archived" ? archivedFilters : bindings.getFilterList();
       const list = byWords(
         category ? all.filter((entry) => entry.category.toLowerCase() === category) : all,
         args.query,

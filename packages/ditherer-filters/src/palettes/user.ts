@@ -1,3 +1,4 @@
+import { ARCHIVED_THEMES } from "./archived";
 import { COLOR_ARRAY, COLOR_DISTANCE_ALGORITHM } from "../constants/controlTypes";
 import type { PaletteDefinition } from "./types";
 
@@ -2972,6 +2973,11 @@ export const THEMES: Record<string, number[][]> = {
   EMPTY: [],
 };
 
+// Preserve direct name lookups while keeping enumeration and random choices current.
+for (const [key, { colors }] of Object.entries(ARCHIVED_THEMES)) {
+  Object.defineProperty(THEMES, key, { value: colors, enumerable: false });
+}
+
 export const THEME_CATEGORIES: Record<string, Array<{ key: string; desc: string }>> = {
   "CGA / EGA": [
     { key: "CGA", desc: "IBM Color Graphics Adapter — the original 16-color PC palette" },
@@ -3267,17 +3273,26 @@ export const THEME_CATEGORIES: Record<string, Array<{ key: string; desc: string 
 const getPaletteSignature = (colors?: number[][] | null) =>
   Array.isArray(colors) ? JSON.stringify(colors) : "";
 
-export const findMatchingThemeKey = (colors?: number[][] | null) => {
+export const findMatchingThemeKey = (colors?: number[][] | null, preferred?: unknown) => {
   const signature = getPaletteSignature(colors);
   if (!signature) return null;
 
+  if (
+    typeof preferred === "string" &&
+    Object.prototype.hasOwnProperty.call(ARCHIVED_THEMES, preferred) &&
+    getPaletteSignature(THEMES[preferred]) === signature
+  )
+    return preferred;
   for (const [key, palette] of Object.entries(THEMES)) {
     if (getPaletteSignature(palette) === signature) {
       return key;
     }
   }
 
-  return null;
+  return (
+    Object.keys(ARCHIVED_THEMES).find((key) => getPaletteSignature(THEMES[key]) === signature) ??
+    null
+  );
 };
 
 export const getThemeDescription = (themeKey: string) => {
@@ -3286,7 +3301,7 @@ export const getThemeDescription = (themeKey: string) => {
     if (match) return match.desc;
   }
 
-  return null;
+  return ARCHIVED_THEMES[themeKey]?.desc ?? null;
 };
 
 const optionTypes = {

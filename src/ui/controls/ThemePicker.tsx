@@ -1,6 +1,12 @@
+import { showArchivedPalettes } from "../archiveSettings";
 import { useState } from "react";
 import { Command } from "cmdk";
-import { getThemeDescription, THEME_CATEGORIES, THEMES } from "@gyng/ditherer-filters";
+import {
+  ARCHIVED_THEMES,
+  getThemeDescription,
+  THEME_CATEGORIES,
+  THEMES,
+} from "@gyng/ditherer-filters";
 import { SAVED_PALETTE_PREFIX, type PaletteColor } from "./paletteHelpers";
 import { Caret } from "../Caret";
 import { cx } from "../cx";
@@ -34,10 +40,11 @@ const bands = (colors: PaletteColor[]) => {
   return stops.length ? `linear-gradient(to right, ${stops.join(", ")})` : "none";
 };
 
-const themeGroups = (favorites: string[], recents: string[], query: string) => {
+const themeGroups = (favorites: string[], recents: string[], query: string, archived: boolean) => {
   const needle = query.trim().toLowerCase();
   const matches = (key: string) =>
-    Boolean(THEMES[key]) &&
+    Object.prototype.hasOwnProperty.call(THEMES, key) &&
+    (archived || !ARCHIVED_THEMES[key]) &&
     (!needle || `${key} ${getThemeDescription(key) ?? ""}`.toLowerCase().includes(needle));
   return [
     { label: "Favorites", keys: favorites },
@@ -50,12 +57,14 @@ const themeGroups = (favorites: string[], recents: string[], query: string) => {
       label,
       keys: entries.map((entry) => entry.key),
     })),
+    { label: "Archived", keys: Object.keys(ARCHIVED_THEMES) },
   ]
     .map((group) => ({ ...group, keys: group.keys.filter(matches) }))
     .filter((group) => group.keys.length > 0);
 };
 
 export const ThemePicker = ({ current, favorites, recents, onSelect }: ThemePickerProps) => {
+  const archived = showArchivedPalettes.use();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const label = current ? themeLabel(current) : "Custom";
@@ -90,7 +99,7 @@ export const ThemePicker = ({ current, favorites, recents, onSelect }: ThemePick
         />
         <Command.List className={cx(surface.titles, s.list)}>
           <Command.Empty className={s.empty}>No palettes match.</Command.Empty>
-          {themeGroups(favorites, recents, query).map((group) => (
+          {themeGroups(favorites, recents, query, archived).map((group) => (
             <Command.Group key={group.label} heading={group.label} className={surface.titled}>
               {group.keys.map((key) => (
                 <Command.Item

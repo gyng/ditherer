@@ -66,7 +66,8 @@ try {
       import("/src/components/ChainList/lookAtlas.ts"),
     ]);
     await engine.wasmReady;
-    const filterOf = (name) => engine.filterList.find((entry) => entry.displayName === name).filter;
+    const entries = [...engine.filterList, ...engine.archivedFilters];
+    const filterOf = (name) => entries.find((entry) => entry.displayName === name).filter;
     const picture = (key, name, steps) => ({
       key,
       name,
@@ -86,7 +87,7 @@ try {
         ...picture(atlas.lookKey(preset.filters), preset.name, preset.filters),
         moves: preset.category === "Motion",
       })),
-      filters: engine.filterList
+      filters: entries
         .filter((entry) => entry && entry.displayName !== "None")
         .map(({ displayName: name, filter }) =>
           picture(atlas.lookKey([{ name, options: filter.defaults }]), name, [{ name }]),

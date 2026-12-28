@@ -441,3 +441,44 @@ test("a camera that is refused says what to do, and leaves the picture", async (
   await expect(page.getByText("Allow the camera for this page")).toBeVisible();
   await expect(source(page)).toHaveText("pepper.png");
 });
+
+test("startup accepts a local image, video or blank canvas, and explicit media wins", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(source(page)).toHaveText("akiyo.mp4");
+  const settings = page.getByRole("dialog", { name: "Startup picture" });
+  const select = async (path: string) => {
+    await runCommand(page, "Startup picture");
+    await settings.getByLabel("Startup image or video").setInputFiles("public/test-assets/" + path);
+    await expect(settings.getByRole("status")).toContainText(path.split("/")[1]!);
+  };
+  await select("image/lenna.png");
+  await expect(source(page)).toHaveText("akiyo.mp4");
+  await settings.getByLabel("Startup image or video").setInputFiles({
+    name: "broken.png",
+    mimeType: "image/png",
+    buffer: Buffer.from("not a picture"),
+  });
+  await expect(settings.getByRole("alert")).toBeVisible();
+  await page.reload();
+  await expect(source(page)).toHaveText("lenna.png");
+  expect(sharedMedia(page)).toBeNull();
+  await select("video/stefan_sif.mp4");
+  await page.goto("/");
+  await expect(source(page)).toHaveText("stefan_sif.mp4");
+  await expectDrawn(result(page));
+  await openApp(page);
+  await expect(source(page)).toHaveText("pepper.png");
+  await runCommand(page, "Startup picture");
+  await settings.getByRole("button", { name: "Blank canvas" }).click();
+  await expect(settings.getByRole("status")).toContainText("Blank canvas");
+  await page.goto("/");
+  await expect(source(page)).toHaveText("Canvas");
+  await expect(original(page)).toHaveAttribute("width", "1080");
+  await runCommand(page, "Startup picture");
+  await settings.getByRole("button", { name: "Use sample" }).click();
+  await expect(settings.getByRole("status")).toContainText("Sample video");
+  await page.goto("/");
+  await expect(source(page)).toHaveText("akiyo.mp4");
+});

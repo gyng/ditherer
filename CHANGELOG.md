@@ -2,6 +2,12 @@
 
 [Open Ditherer](https://gyng.github.io/ditherer/) · [Detailed changelog](#detailed-changelog) · [Filter library changelog](packages/ditherer-filters/CHANGELOG.md)
 
+## 2026-12-29 · Choose your starting picture and share a mix
+
+In **Menu → Settings → Startup picture**, choose a local image, video or blank canvas. **Use sample** restores the original video. Your choice stays in this browser.
+
+**Copy link to filters** now carries beat swaps and mix suggestions. You can also bring back [archived palettes and filters](#2026-12-29) without changing your usual picker.
+
 ## 2026-12-28 · Faster filter editing, Mixer and Wplace palettes
 
 **Compact** now opens by default on desktop. Narrow screens keep settings inline. The layout icon beside **Output** switches between the two, and your saved choice takes precedence. **Pin** keeps controls from other steps within reach.
@@ -59,6 +65,16 @@ For an audience, choose **Start show**. Put looks and clips on pads in **Media**
 Ditherer now asks you to review code in **Program** and **Custom shader** filters before it runs. Only approve code you trust. A Program filter can access your data and the network.
 
 ## Detailed changelog
+
+### 2026-12-29
+
+- **Startup picture** opens a saved file or a blank white 1080 × 1080 canvas on the next visit. Choosing it leaves your current work alone. Reopening a project or following a link with its own example takes priority.
+- **Copy link to filters** and project files now keep the beat count, swap switch, sound normalization, suggestion style, amount and repeat setting. Beat swaps wait for a signal. Opening a link never starts a microphone or reconnects MIDI.
+- **Live → Media → Save set** includes the meter, manual or tapped tempo, transition length and built-in effect. Loading a set respects an active MIDI clock. The default custom transition falls back to a fade. Older sets still open.
+- Live shows pause editor chain swaps. Mixer changes made on the playing copy stay out of project links.
+- **Archived palettes and filters** are available in **Menu → Settings**. Turn on **Show archived palettes** for 31 palettes, including the film variants, GBA and HyperCard. **Show archived filters** brings back Color Pop, Despeckle, FFT Log-Polar, Watercolor bleed, 18 dithering variants and Woodcut (Ukiyo-e).
+- Shared links and projects can use archived entries with both settings off. Color Pop loads with its original controls. Edits already saved as Color threshold stay there. Older links with colors alone show DawnBringer 16 for the identical TIC80 swatches.
+- Fixed a scrollbar that appeared when the **+** at the bottom of a short Compact chain grew or rotated.
 
 ### 2026-12-28
 
@@ -184,7 +200,7 @@ Search for these names when adding a filter. The groups below describe what you 
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------- |
 | Atkinson (Mac)           | Atkinson                                                                                                         |
 | Named dithering variants | Choose the base filter and its palette, or search **Browse looks**. Saved chains with these variants still load. |
-| Color Pop                | Saved chains open with **Color threshold**. Adjust softness and how much to mute the other colors.               |
+| Color Pop                | This release opened Color Pop as **Color threshold**. The archive restores the original filter.                  |
 | Despeckle                | **Median filter** with a threshold                                                                               |
 | FFT Log-Polar            | **FFT Magnitude Plot** for a similar spectrum view                                                               |
 | Watercolor bleed         | **Kuwahara** followed by **Paper Texture**                                                                       |

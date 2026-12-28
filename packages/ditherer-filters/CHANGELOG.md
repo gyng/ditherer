@@ -7,6 +7,9 @@ package follows semantic versioning.
 
 ### Added
 
+- `archivedFilters` exposes retired filters and variants separately from `filterList`. Workers and `filterIndex` recognize the original filter names.
+- `ARCHIVED_THEMES` includes 31 retired palettes. Their names resolve on `THEMES` without changing its enumerable entries.
+
 - `THEMES.WPLACE_SIMPLE` and `THEMES.WPLACE_COMPLETE` match
   [Conobi’s Wplace palettes](https://gist.github.com/Conobi/7ecc872804ff13a7c8e4067e3fdd8770/).
 

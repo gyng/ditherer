@@ -105,3 +105,8 @@
   flex-wrap: wrap;
   gap: 4px 12px;
 }
+
+.startup {
+  overflow-wrap: anywhere;
+  font-weight: var(--ui-heading-weight);
+}

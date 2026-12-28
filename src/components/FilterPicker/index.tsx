@@ -14,14 +14,10 @@ import { glAvailable } from "@gyng/ditherer-filters";
 import { AtlasThumbnail } from "components/ChainList/AtlasThumbnail";
 import type { FilterChoice } from "components/ChainList/useChainEditor";
 import {
-  allBrowseEntries,
-  allFilters,
-  categoryEntries,
-  filterByName,
+  useFilterCatalog,
   randomFilter,
   readRecentNames,
   rememberRecentName,
-  searchIndex,
   type FilterEntry,
 } from "components/filterCatalog";
 import { normalizeFilterSearchText, searchFilterIndex } from "components/filterSearch";
@@ -65,6 +61,8 @@ const PickerList = ({
   currentValue,
   onSelect,
 }: Pick<FilterPickerProps, "currentValue" | "onSelect">) => {
+  const { allBrowseEntries, allFilters, categoryEntries, filterByName, searchIndex } =
+    useFilterCatalog();
   const hintId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -98,7 +96,7 @@ const PickerList = ({
   const normalizedQuery = normalizeFilterSearchText(query);
   const matches = useMemo(
     () => searchFilterIndex(searchIndex, query, allFilters.length).items,
-    [query],
+    [query, searchIndex, allFilters.length],
   );
   const shown = categoryEntries.find((entry) => entry.name === category);
   const pickCategory = (name: string | null) => {

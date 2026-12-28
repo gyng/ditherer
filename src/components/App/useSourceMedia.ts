@@ -1,3 +1,4 @@
+import { readStartupPicture } from "utils/startupPicture";
 import { pictureFrame } from "utils/pictureFrames";
 import {
   useCallback,
@@ -434,7 +435,10 @@ export const useSourceMedia = ({
   }, [loadImageAsset, prefetchRandomImage]);
 
   const loadTestVideoFromSrc = useCallback(
-    (src: string, options?: { isRandomPick?: boolean; getMaxWidth?: () => number }) => {
+    (
+      src: string,
+      options?: { isRandomPick?: boolean; getMaxWidth?: () => number; fallback?: boolean },
+    ) => {
       hasLoadedTestVideoRef.current = true;
       lastTestVideoAssetRef.current = src;
       pendingLoadedMediaFilterRef.current = true;
@@ -457,8 +461,10 @@ export const useSourceMedia = ({
           // A slideshow gives a width, and must not stand still at each change.
           hold: !options?.getMaxWidth,
         });
+        if (!isLatest()) return;
         setInputFilename(basename(src));
-        syncSharedTestMediaUrl("video", src);
+        // An automatic sample must not turn into an explicit choice on reload.
+        if (!options?.fallback) syncSharedTestMediaUrl("video", src);
         if (options?.getMaxWidth) {
           const loadedVideo = latestRef.current.state.video;
           if (loadedVideo?.videoWidth) {
@@ -495,16 +501,47 @@ export const useSourceMedia = ({
         sharedMedia?.kind === "video"
           ? testAssetUrl("video", sharedMedia.file)
           : DEFAULT_TEST_VIDEO_ASSET;
-      void loadTestVideoFromSrc(src);
+      void loadTestVideoFromSrc(src, { fallback: !sharedMedia });
     };
     const { turn } = openingRef.current;
     const loadUnlessOpened = () => {
-      if (openingRef.current.turn === turn) loadFirst();
+      if (openingRef.current.turn !== turn) return;
+      if (initialSharedTestMediaRef.current) return loadFirst();
+      void withInputLoading("LOADING PICTURE", async (isLatest) => {
+        const picture = await readStartupPicture().catch(() => null);
+        if (!isLatest()) return;
+        if (!picture) return loadFirst();
+        if (picture === "blank") return newCanvas({ width: 1080, height: 1080, color: "#ffffff" });
+        startAnother();
+        pendingLoadedMediaFilterRef.current = true;
+        const { videoVolume, videoPlaybackRate } = latestRef.current.state;
+        try {
+          await loadFile(picture, videoVolume, videoPlaybackRate, true, isLatest);
+          if (!isLatest()) return;
+          setInputFilename(picture.name);
+          queueLoadedMediaFilter();
+        } catch {
+          if (isLatest()) loadFirst();
+        }
+      });
     };
     void restoreAtStartRef.current().then((restored) => {
       if (!restored) loadUnlessOpened();
     }, loadUnlessOpened);
-  }, [loadTestImageFromSrc, loadTestVideoFromSrc, openingRef, state.inputImage, state.video]);
+  }, [
+    loadTestImageFromSrc,
+    loadTestVideoFromSrc,
+    openingRef,
+    state.inputImage,
+    state.video,
+    withInputLoading,
+    newCanvas,
+    startAnother,
+    loadFile,
+    latestRef,
+    setInputFilename,
+    queueLoadedMediaFilter,
+  ]);
 
   const loadRandomTestVideo = useCallback(() => {
     const src = hasLoadedTestVideoRef.current

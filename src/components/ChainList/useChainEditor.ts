@@ -1,3 +1,4 @@
+import { useMixerSettings } from "utils/mixerSettings";
 import { filterClipboard, type CopiedFilters } from "./filterClipboard";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useFilter } from "context/useFilter";
@@ -126,7 +127,8 @@ const logGeneratedChain = (reason: string, names: string[]) =>
  * All chain editing. Mount it exactly once: it owns the random-cycle ticker that
  * slideshow relies on.
  */
-export const useChainEditor = (): ChainEditor => {
+export const useChainEditor = (showing = false): ChainEditor => {
+  const { synced, beats } = useMixerSettings();
   const { state, actions } = useFilter();
   const { chain: allFilters, randomCycleSeconds } = state;
   const activeEntry = allFilters[state.activeIndex] ?? null;
@@ -372,16 +374,32 @@ export const useChainEditor = (): ChainEditor => {
 
   useEffect(() => {
     const inScreensaver = screensaverCycleSeconds != null && screensaverCycleSeconds > 0;
-    const activeCycleSeconds = inScreensaver ? screensaverCycleSeconds : randomCycleSeconds;
-    const seconds =
-      activeCycleSeconds != null && activeCycleSeconds > 0 ? activeCycleSeconds : null;
-    const wasInactive = cycleTickStateRef.current.seconds == null;
-    cycleTickStateRef.current = { seconds, inScreensaver };
-    // Re-anchor when transitioning from inactive → active so the first
-    // swap fires a full period from now rather than immediately.
-    if (seconds != null && wasInactive) cycleLastSwapAtRef.current = performance.now();
-    if (seconds == null) cycleLastSwapAtRef.current = 0;
-  }, [randomCycleSeconds, screensaverCycleSeconds]);
+    const period = (seconds: number | null | undefined) => {
+      const wasInactive = cycleTickStateRef.current.seconds == null;
+      const active = seconds != null && Number.isFinite(seconds) && seconds > 0 ? seconds : null;
+      cycleTickStateRef.current = { seconds: active, inScreensaver };
+      if (active != null && wasInactive) cycleLastSwapAtRef.current = performance.now();
+      if (active == null) cycleLastSwapAtRef.current = 0;
+    };
+    // A show owns its own clock. Never randomize the editor behind it.
+    if (showing) return period(null);
+    if (inScreensaver || !synced)
+      return period(inScreensaver ? screensaverCycleSeconds : randomCycleSeconds);
+    // The derived interval is transient. Saving it as a timer would start a
+    // recipient's chain cycling even with no signal.
+    const sync = () => {
+      const signal = getSignalSnapshot("chain");
+      period(
+        signal.enabled && signal.status === "live" && signal.detectedBpm && signal.detectedBpm > 0
+          ? (60 * Number(beats)) / signal.detectedBpm
+          : null,
+      );
+    };
+    sync();
+    return subscribeAudioViz((channel) => {
+      if (channel === "chain") sync();
+    });
+  }, [randomCycleSeconds, screensaverCycleSeconds, showing, synced, beats]);
 
   // Some random chains leave nothing to see. They are replaced as soon as that
   // shows, a few times at most, without moving the next swap.

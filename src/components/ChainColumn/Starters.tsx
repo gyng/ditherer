@@ -9,7 +9,7 @@ import { CHAIN_PRESETS, type ChainPreset } from "components/ChainList/presets";
 import type { ChainEditor } from "components/ChainList/useChainEditor";
 import { FILTER_ATLAS, filterTile } from "components/FilterPicker/filterAtlas";
 import { favoriteFilters, favoriteLooks } from "components/favorites";
-import { allFilters, canRun, filterByName, type FilterEntry } from "components/filterCatalog";
+import { allFilters, canRun, useFilterCatalog, type FilterEntry } from "components/filterCatalog";
 import s from "./styles.module.css";
 
 const COUNT = 12;
@@ -69,6 +69,7 @@ type Starter = {
 
 /** What to begin an empty chain with: favorites, then looks and filters by chance. */
 export const Starters = ({ editor, onUse }: { editor: ChainEditor; onUse: () => void }) => {
+  const { filterByName } = useFilterCatalog();
   const looks = favoriteLooks.use();
   const filters = favoriteFilters.use();
   const [chance] = useState(pick);

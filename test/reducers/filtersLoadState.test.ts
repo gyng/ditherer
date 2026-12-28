@@ -246,7 +246,7 @@ describe("filters reducer — LOAD_STATE v2 (chain format)", () => {
     ]);
   });
 
-  it("loads the removed Color Pop as Color threshold with the same settings", () => {
+  it("restores archived Color Pop with its original controls and mappings", () => {
     const state = reducer(initialState, {
       type: "LOAD_STATE",
       data: {
@@ -262,15 +262,14 @@ describe("filters reducer — LOAD_STATE v2 (chain format)", () => {
       },
     });
     expect(state.chain).toHaveLength(1);
-    expect(state.chain[0].filter.name).toBe("Color Threshold");
-    expect(Object.keys(state.chain[0].keys ?? {})).toEqual(["hueCenter", "softness"]);
-    expect(state.chain[0].audioMod?.connections[0].target).toBe("hueCenter");
+    expect(state.chain[0].filter.name).toBe("Color Pop");
+    expect(Object.keys(state.chain[0].keys ?? {})).toEqual(["targetHue", "softness"]);
+    expect(state.chain[0].audioMod?.connections[0].target).toBe("targetHue");
     expect(state.chain[0].filter.options).toMatchObject({
-      hueCenter: 200,
-      hueRange: 25,
-      saturationMin: 0,
+      targetHue: 200,
+      hueWidth: 25,
       softness: 0.25,
-      mute: 0.6,
+      desaturateOthers: 0.6,
     });
   });
 

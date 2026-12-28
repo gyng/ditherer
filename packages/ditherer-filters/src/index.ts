@@ -1,5 +1,6 @@
 export * from "./utils/codePolicy";
 export * from "./filters/index";
+export { ARCHIVED_THEMES } from "./palettes/archived";
 export { graphicsFrame, checkGraphics, onGraphicsRestored } from "./gl/lifetime";
 export { defineFilter } from "./filters/types";
 export type * from "./filters/types";

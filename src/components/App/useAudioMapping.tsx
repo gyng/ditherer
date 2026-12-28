@@ -1,3 +1,4 @@
+import { useMixerSettings, updateMixerSettings } from "utils/mixerSettings";
 import { readLiveTab, rememberLiveTab, type LiveTab } from "../Shell/liveTabs";
 import { filterTargets, mixTargets, otherMix } from "./mixTargets";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
@@ -5,7 +6,6 @@ import {
   AudioMixer,
   buildAudioConnectionDraft,
   buildNormalizedMetricsDraft,
-  type AutoVizMode,
 } from "components/App/AudioMixer";
 import { useMidiLinks } from "components/App/useMidiLinks";
 import type { ShellApp } from "components/Shell/types";
@@ -18,20 +18,12 @@ import type {
 } from "utils/audioVizBridge";
 import {
   getAudioVizSnapshot,
-  getSignalSnapshot,
   getGlobalAudioVizModulation,
   hasTarget,
   setGlobalAudioVizModulation,
-  subscribeAudioViz,
   subscribeGlobalAudioVizModulation,
   updateAudioVizChannel,
 } from "utils/audioVizBridge";
-import {
-  dispatchRandomCycleSeconds,
-  getCurrentRandomCycleSeconds,
-  getLastRandomCycleSeconds,
-} from "utils/randomCycleBridge";
-
 export const buildGlobalModulation = (
   connectionsDraft: AudioVizConnection[],
   normalizedMetricsDraft: AudioVizMetric[],
@@ -97,15 +89,7 @@ export const useAudioMapping = ({
   const [chainAudioGlobalNormalizedMetricsDraft, setChainAudioGlobalNormalizedMetricsDraft] =
     useState<AudioVizMetric[]>([]);
 
-  const [chainAudioAutoVizMode, setChainAudioAutoVizMode] = useState<AutoVizMode>("balanced");
-
-  const [chainAudioAutoVizOnChainChange, setChainAudioAutoVizOnChainChange] = useState(false);
-
-  const [chainAudioBpmSwapEnabled, setChainAudioBpmSwapEnabled] = useState(false);
-
-  const [chainAudioBpmSwapBeats, setChainAudioBpmSwapBeats] = useState("4");
-
-  const chainAudioBpmSwapRestoreRef = useRef<number | null | undefined>(undefined);
+  const { mode, amount, repeat, synced, beats } = useMixerSettings();
 
   const midiOnlyRef = useRef(false);
   const audioStartedRef = useRef(new Set<string>());
@@ -120,46 +104,6 @@ export const useAudioMapping = ({
     if (snapshot.enabled || snapshot.source === "display") return;
     void updateAudioVizChannel(channel, { enabled: true });
   }, []);
-
-  useEffect(() => {
-    if (!chainAudioBpmSwapEnabled) {
-      if (chainAudioBpmSwapRestoreRef.current !== undefined) {
-        dispatchRandomCycleSeconds(chainAudioBpmSwapRestoreRef.current);
-        chainAudioBpmSwapRestoreRef.current = undefined;
-      }
-      return;
-    }
-
-    if (chainAudioBpmSwapRestoreRef.current === undefined) {
-      chainAudioBpmSwapRestoreRef.current =
-        getCurrentRandomCycleSeconds() ?? getLastRandomCycleSeconds() ?? null;
-    }
-
-    const beatsPerSwap = Number.parseFloat(chainAudioBpmSwapBeats);
-    if (!Number.isFinite(beatsPerSwap) || beatsPerSwap <= 0) {
-      return;
-    }
-
-    const syncBpmSwap = () => {
-      const snapshot = getSignalSnapshot("chain");
-      if (
-        !snapshot.enabled ||
-        snapshot.status !== "live" ||
-        !snapshot.detectedBpm ||
-        snapshot.detectedBpm <= 0
-      ) {
-        return;
-      }
-      const secondsPerSwap = (60 / snapshot.detectedBpm) * beatsPerSwap;
-      dispatchRandomCycleSeconds(secondsPerSwap > 0 ? secondsPerSwap : null);
-    };
-
-    syncBpmSwap();
-    return subscribeAudioViz((changedChannel) => {
-      if (changedChannel !== "chain") return;
-      syncBpmSwap();
-    });
-  }, [chainAudioBpmSwapBeats, chainAudioBpmSwapEnabled]);
 
   const openAudioModEditor = useCallback(
     (entryId: string) => {
@@ -277,16 +221,19 @@ export const useAudioMapping = ({
 
   const suggestChainMix = () => {
     const next = buildAutoVizConnections(
-      chainAudioAutoVizMode,
+      mode,
       chainWideRangeOptionsRef.current,
       chainAudioGlobalConnectionsDraft,
+      amount && chainWideRangeOptionsRef.current.length
+        ? amount / chainWideRangeOptionsRef.current.length
+        : null,
     );
     setChainAudioGlobalConnectionsDraft(next.connections);
     setChainAudioGlobalNormalizedMetricsDraft(next.normalizedMetrics);
     writeChainMix(buildGlobalModulation(next.connections, next.normalizedMetrics));
   };
   const repeatChainMix = (on: boolean) => {
-    setChainAudioAutoVizOnChainChange(on);
+    updateMixerSettings({ repeat: on });
     if (on && chainAudioGlobalConnectionsDraft.length === 0) suggestChainMix();
   };
 
@@ -298,7 +245,7 @@ export const useAudioMapping = ({
     restoredRef.current = false;
     if (mixedChainRef.current === chainStructureSignature) return;
     mixedChainRef.current = chainStructureSignature;
-    if (restored || !chainAudioAutoVizOnChainChange) return;
+    if (restored || !repeat) return;
     if (chainWideRangeOptionsRef.current.length === 0) return;
     mixFollowsChainRef.current = true;
     suggestChainMix();
@@ -338,9 +285,11 @@ export const useAudioMapping = ({
       {...(editingAudioEntry
         ? {}
         : {
-            autoVizMode: chainAudioAutoVizMode,
-            onAutoVizModeChange: setChainAudioAutoVizMode,
-            autoVizOnChainChange: chainAudioAutoVizOnChainChange,
+            autoVizMode: mode,
+            onAutoVizModeChange: (mode) => updateMixerSettings({ mode }),
+            autoAmount: amount,
+            onAmountChange: (amount) => updateMixerSettings({ amount }),
+            autoVizOnChainChange: repeat,
             onAutoVizOnChainChange: repeatChainMix,
           })}
     />
@@ -390,10 +339,10 @@ export const useAudioMapping = ({
     clear: clearAudioEditor,
     panel: chainPatchPanel,
     swap: {
-      synced: chainAudioBpmSwapEnabled,
-      setSynced: setChainAudioBpmSwapEnabled,
-      beats: chainAudioBpmSwapBeats,
-      setBeats: setChainAudioBpmSwapBeats,
+      synced,
+      setSynced: (synced: boolean) => updateMixerSettings({ synced }),
+      beats,
+      setBeats: (beats: string) => updateMixerSettings({ beats }),
     },
   };
 
@@ -403,7 +352,7 @@ export const useAudioMapping = ({
     chainWideOptionValues,
     chainStructureSignature,
     requestAudioVizPermissions,
-    chainAudioBpmSwapEnabled,
+    chainAudioBpmSwapEnabled: synced,
     shell,
   };
 };

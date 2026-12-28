@@ -1,3 +1,4 @@
+import { useMixerSettings } from "utils/mixerSettings";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import type { FilterActions, FilterState } from "context/filterContextValue";
 import {
@@ -23,6 +24,7 @@ export const useHistory = (state: FilterState, actionsRef: RefObject<FilterActio
 
   // The chain's mix lives outside the state but in its snapshots, so it needs a
   // nudge to be undoable. Mixes made for a changed chain belong to that change.
+  const mixer = useMixerSettings();
   const [mixVersion, setMixVersion] = useState(0);
   const mixFollowsChainRef = useRef(false);
   /** True until the restored chain has been seen, as it comes with its own mix. */
@@ -94,7 +96,9 @@ export const useHistory = (state: FilterState, actionsRef: RefObject<FilterActio
       if (current === snapshot) return;
       const next = historyRef.current.slice(0, historyIndexRef.current + 1);
       // A run of random chains is one step, so undo returns to what came before.
-      const cycling = Boolean(state.randomCycleSeconds || getCurrentScreensaverCycleSeconds());
+      const cycling = Boolean(
+        mixer.synced || state.randomCycleSeconds || getCurrentScreensaverCycleSeconds(),
+      );
       if (cycling && historyCyclingRef.current) next.pop();
       historyCyclingRef.current = cycling;
       next.push(snapshot);
@@ -130,6 +134,7 @@ export const useHistory = (state: FilterState, actionsRef: RefObject<FilterActio
   }, [
     pictureId,
     mixVersion,
+    mixer,
     state.animation,
     state.chain,
     state.layers,

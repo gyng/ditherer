@@ -1,5 +1,6 @@
+import { showArchivedFilters } from "@src/ui/archiveSettings";
 import { createRandomFilterEntry } from "components/ChainList/randomize";
-import { filterList, glAvailable } from "@gyng/ditherer-filters";
+import { archivedFilters, filterList, glAvailable } from "@gyng/ditherer-filters";
 import { buildFilterSearchIndex } from "./filterSearch";
 
 /** Filter catalogue, search index and recents shared by both filter pickers. */
@@ -59,33 +60,55 @@ export const allFilters = filterList
   .filter((entry): entry is FilterEntry => Boolean(entry))
   .map((entry): SearchableFilter => ({ ...entry, keywords: getSearchKeywords(entry) }));
 
-export const filterByName = new Map(allFilters.map((entry) => [entry.displayName, entry] as const));
+export const withArchives = [
+  ...allFilters,
+  ...archivedFilters.map((entry) => ({ ...entry, keywords: getSearchKeywords(entry) })),
+];
+const catalogFor = (allFilters: SearchableFilter[]) => {
+  const filterByName = new Map(allFilters.map((entry) => [entry.displayName, entry] as const));
 
+  const searchIndex = buildFilterSearchIndex(allFilters);
+  const categoryEntries = Array.from(
+    allFilters
+      .filter((entry) => entry.displayName !== "None")
+      .reduce((categories, entry) => {
+        const entries = categories.get(entry.category) ?? [];
+        entries.push(entry);
+        categories.set(entry.category, entries);
+        return categories;
+      }, new Map<string, SearchableFilter[]>()),
+    ([name, entries]) => ({
+      name,
+      entries: [...entries].sort((left, right) =>
+        left.displayName.localeCompare(right.displayName),
+      ),
+    }),
+  ).sort((left, right) => left.name.localeCompare(right.name));
+  const allBrowseEntries = allFilters
+    .filter((entry) => entry.displayName !== "None")
+    .sort((left, right) => left.displayName.localeCompare(right.displayName));
+
+  return {
+    archived: allFilters === withArchives,
+    allFilters,
+    filterByName,
+    searchIndex,
+    categoryEntries,
+    allBrowseEntries,
+  };
+};
+const active = catalogFor(allFilters);
+let expanded: typeof active | undefined;
+export const useFilterCatalog = () =>
+  showArchivedFilters.use() ? (expanded ??= catalogFor(withArchives)) : active;
+// Saved looks need access to the complete registry regardless of picker visibility.
+export const filterByName = new Map(withArchives.map((entry) => [entry.displayName, entry]));
 /** Whether all of these filters run on this device. */
 export const canRun = (names: readonly string[]) =>
   glAvailable() || !names.some((name) => filterByName.get(name)?.filter.requiresGL);
-export const searchIndex = buildFilterSearchIndex(allFilters);
-export const categoryEntries = Array.from(
-  allFilters
-    .filter((entry) => entry.displayName !== "None")
-    .reduce((categories, entry) => {
-      const entries = categories.get(entry.category) ?? [];
-      entries.push(entry);
-      categories.set(entry.category, entries);
-      return categories;
-    }, new Map<string, SearchableFilter[]>()),
-  ([name, entries]) => ({
-    name,
-    entries: [...entries].sort((left, right) => left.displayName.localeCompare(right.displayName)),
-  }),
-).sort((left, right) => left.name.localeCompare(right.name));
-export const allBrowseEntries = allFilters
-  .filter((entry) => entry.displayName !== "None")
-  .sort((left, right) => left.displayName.localeCompare(right.displayName));
-
 /** One that works on this device, with settings of its own. */
 export const randomFilter = (hasGL: boolean) => {
-  const pool = allBrowseEntries.filter((entry) => hasGL || !entry.filter.requiresGL);
+  const pool = active.allBrowseEntries.filter((entry) => hasGL || !entry.filter.requiresGL);
   return createRandomFilterEntry(pool[Math.floor(Math.random() * pool.length)]);
 };
 

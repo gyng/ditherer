@@ -115,6 +115,8 @@
 
 /* Beyond the list it would make the list itself scroll. */
 .list > li:last-child > .insert {
+  /* The spring and the rotated + can extend past the last row. */
+  overflow: clip;
   top: calc(var(--row) - 16px);
   bottom: 0;
 }

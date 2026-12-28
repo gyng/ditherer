@@ -282,3 +282,33 @@ it("keeps external sync if selected after queuing section tempos", () => {
   expect(result.clockInput).toEqual(input);
   expect(result.bpm).toBe(120);
 });
+
+it("round trips portable show settings and rejects invalid or executable overrides", async () => {
+  const setup = {
+    bpm: 138,
+    beatsPerBar: 3,
+    transition: 2,
+    effect: { type: "wipe" as const, angle: 30 },
+  };
+  const blob = await pack(Array(8).fill(null), [], [], null, setup);
+  const text = await new Promise<string>((resolve) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result));
+    r.readAsText(blob);
+  });
+  const read = (s: unknown) =>
+    unpack({
+      size: blob.size,
+      text: async () => JSON.stringify({ ...JSON.parse(text), setup: s }),
+    } as Blob);
+  expect(JSON.parse(text).setup).toEqual(setup);
+  expect((await read(setup)).setup).toEqual(setup);
+  for (const change of [
+    { bpm: 0 },
+    { beatsPerBar: 1.5 },
+    { transition: -1 },
+    { source: "audio" },
+    { effect: { type: "custom", shader: "x" } },
+  ])
+    await expect(read({ ...setup, ...change })).rejects.toThrow();
+});

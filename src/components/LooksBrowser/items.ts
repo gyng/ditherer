@@ -7,7 +7,13 @@ import type {
 } from "@gyng/ditherer-filters";
 import { CHAIN_PRESETS, PRESET_CATEGORIES, type ChainPreset } from "components/ChainList/presets";
 import type { ThumbChainStep } from "components/ChainList/Thumbnail";
-import { allFilters, canRun, filterByName, type FilterEntry } from "components/filterCatalog";
+import {
+  withArchives,
+  allFilters,
+  canRun,
+  filterByName,
+  type FilterEntry,
+} from "components/filterCatalog";
 import type { SerializedFilterState } from "context/shareStateTypes";
 import filterReducer, { initialState } from "reducers/filters";
 import { mixAt, optionsAt } from "utils/keyframes";
@@ -121,7 +127,7 @@ const PRESET_ITEMS = CHAIN_PRESETS.map((preset) =>
 
 const FILTER_CATEGORIES = [...new Set(allFilters.map((entry) => entry.category))];
 
-const FILTER_ITEMS = allFilters.map((entry): FilterItem => ({
+const FILTER_ITEMS = withArchives.map((entry): FilterItem => ({
   kind: "filter",
   id: `filter:${entry.displayName}`,
   name: entry.displayName,
@@ -177,11 +183,12 @@ export const lookCategories = (hasSaved: boolean) => [
   ...PRESET_CATEGORIES,
 ];
 
-export const filterCategories = (hasRecents: boolean) => [
+export const filterCategories = (hasRecents: boolean, archived = false) => [
   ALL,
   FAVORITES,
   ...(hasRecents ? [RECENT] : []),
   ...FILTER_CATEGORIES,
+  ...(archived ? ["Archived"] : []),
 ];
 
 // A search always covers every category.
@@ -204,8 +211,10 @@ export const findFilters = (
   capability: CapabilityChoice,
   favorites: ReadonlySet<string>,
   recents: readonly string[],
+  archived = false,
 ): Item[] =>
   FILTER_ITEMS.filter(({ entry }) => {
+    if (!archived && entry.category === "Archived") return false;
     if (capability !== ALL && !hasCapability(entry, capability)) return false;
     if (query.trim()) return matchesFilterQuery(entry, query);
     if (category === FAVORITES) return favorites.has(entry.displayName);

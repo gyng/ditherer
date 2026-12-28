@@ -1,3 +1,4 @@
+import { showArchivedFilters, showArchivedPalettes } from "@src/ui/archiveSettings";
 import { useId, useRef, useState, type RefObject } from "react";
 import { useFilter } from "context/useFilter";
 import { Button, Dialog, Field, Switch } from "@src/ui";
@@ -63,14 +64,18 @@ export const SettingsDialog = ({
   app,
   onAbout,
   onShortcuts,
+  onStartup,
   onClose,
 }: {
   app: ShellApp;
   onAbout: () => void;
   onShortcuts: () => void;
+  onStartup: () => void;
   onClose: () => void;
 }) => {
   const { state, actions } = useFilter();
+  const archived = showArchivedFilters.use();
+  const palettes = showArchivedPalettes.use();
   const selectedRef = useRef<HTMLInputElement>(null);
   const toggle = (label: string, checked: boolean, onChange: (on: boolean) => void) => (
     <Field label={label}>
@@ -82,8 +87,15 @@ export const SettingsDialog = ({
       <ThemePicker value={app.theme} onChange={app.changeTheme} selectedRef={selectedRef} />
       <div className={s.preferences}>
         {toggle("Apply automatically", state.realtimeFiltering, actions.setRealtimeFiltering)}
+        {toggle("Show archived palettes", palettes, showArchivedPalettes.set)}
+        {toggle("Show archived filters", archived, showArchivedFilters.set)}
         {toggle("WASM acceleration", state.wasmAcceleration, actions.setWasmAcceleration)}
         {toggle("WebGL acceleration", state.webglAcceleration, actions.setWebglAcceleration)}
+        <Field label="Startup picture">
+          <Button onClick={onStartup} aria-label="Change startup picture">
+            Change
+          </Button>
+        </Field>
         <Field label="Keyboard shortcuts">
           <Button onClick={onShortcuts} aria-label="Change keyboard shortcuts">
             Change

@@ -54,7 +54,8 @@ import { Decks } from "./decks";
 import { faderAt, pickup, type Deck, validateEffect } from "./fader";
 import { reviewEffect } from "./transitions";
 import { message, type Frame } from "./program";
-import { references, padKey, deviceFiles, pack, unpack, readPads } from "./sets";
+import { getMixerSettings } from "utils/mixerSettings";
+import { portableSetup, references, padKey, deviceFiles, pack, unpack, readPads } from "./sets";
 import {
   cueLook,
   parameter,
@@ -972,6 +973,9 @@ export class LiveSession {
     this.pads = this.personal;
     this.output.dispose();
     this.output = null;
+    const { normalize } = getMixerSettings();
+    if (getAudioVizSnapshot("chain").normalize !== normalize)
+      void updateAudioVizChannel("chain", { normalize });
     this.lastResults = [];
     this.prepared = undefined;
     this.queuedLook = null;
@@ -1236,6 +1240,7 @@ export class LiveSession {
         files,
         this.sections,
         this.output.mapping?.include ? this.output.mapping.layout : null,
+        portableSetup(this.show),
       );
       if (bin !== this.bin || !this.output) return;
       if (omitted.length) {
@@ -1259,7 +1264,7 @@ export class LiveSession {
   }
   async loadSet(file: File) {
     const bin = this.bin;
-    const { pads, files, sections, layout } = await unpack(file, bin.additions);
+    const { pads, files, sections, layout, setup } = await unpack(file, bin.additions);
     if (!this.output || this.bin !== bin) return;
     if (bin.playing || bin.candidate)
       throw new Error("Return to the editor picture before replacing the bin.");
@@ -1270,6 +1275,12 @@ export class LiveSession {
     this.sectionTarget = 1;
     this.pads = pads;
     this.loadPads();
+    if (setup) {
+      this.cue({ action: "transition", beats: setup.transition, effect: setup.effect });
+      this.cue({ action: "meter", beatsPerBar: setup.beatsPerBar });
+      if (setup.bpm !== undefined && !this.show.clockInput)
+        this.cue({ action: "tempo", bpm: setup.bpm });
+    }
     if ((await this.saveBin()) && this.output && this.bin === bin) {
       this.personal = pads;
       this.keepList(sections);

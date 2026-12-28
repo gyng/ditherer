@@ -1,3 +1,4 @@
+import { updateMixerSettings } from "utils/mixerSettings";
 import { useSyncExternalStore, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   getAudioVizSnapshot,
@@ -335,7 +336,11 @@ const AudioVizControls = ({
               label="Normalize sounds"
               checked={snapshot.normalize}
               disabled={!snapshot.enabled}
-              onChange={(normalize) => update({ normalize })}
+              onChange={(normalize) =>
+                channel === "chain" && !session?.active()
+                  ? updateMixerSettings({ normalize })
+                  : update({ normalize })
+              }
             />
           </Field>
           <Field

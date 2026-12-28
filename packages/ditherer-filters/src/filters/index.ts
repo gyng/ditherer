@@ -1,3 +1,4 @@
+import { archivedCatalog } from "./archived";
 import * as palettes from "../palettes/index";
 import { THEMES } from "../palettes/user";
 import {
@@ -3190,18 +3191,21 @@ const catalog = [
  * A named version, such as one with the palette of a Game Boy, starts from its own options. The
  * defaults it inherits are those of the plain filter, and would undo what makes it that version.
  */
-export const filterList = catalog.map((entry: FilterListEntry): FilterListEntry => {
+const prepareEntry = (entry: FilterListEntry): FilterListEntry => {
   const { filter } = entry;
   // On the filter itself, as a chain holds that and shows what it does.
   filter.description ??= entry.description;
   if (!filter.options || filter.options === filter.defaults) return entry;
   return { ...entry, filter: { ...filter, defaults: { ...filter.defaults, ...filter.options } } };
-});
+};
+export const filterList = catalog.map(prepareEntry);
+export const archivedFilters = archivedCatalog.map(prepareEntry);
+const registered = [...filterList, ...archivedFilters];
 
 // Worker lookup and saved-state deserialization both resolve filters by
 // `filter.name`, so derive the registry from the same list the UI uses.
 // This keeps the browser picker and worker execution path in sync.
-export const filterIndex = filterList.reduce(
+export const filterIndex = registered.reduce(
   (acc, entry) => {
     // Several catalog rows are presets of the same underlying algorithm. Keep
     // the first (canonical) definition for name-based library/worker lookup;
@@ -3217,7 +3221,7 @@ export const filterIndex = filterList.reduce(
 // as a built-in. Built-ins declare any history they consume; otherwise none is needed.
 const noHistory: Readonly<FilterHistory> = Object.freeze({});
 const builtinHistory = new Map(
-  filterList.map(({ filter }) => [filter.func, filter.history ?? noHistory]),
+  registered.map(({ filter }) => [filter.func, filter.history ?? noHistory]),
 );
 const allHistory: Readonly<FilterHistory> = Object.freeze({
   prevInput: true,

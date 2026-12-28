@@ -1,0 +1,323 @@
+import type { FilterListEntry } from "./types";
+import * as palettes from "../palettes/index";
+import { THEMES } from "../palettes/user";
+import { atkinson, floydSteinberg } from "./errorDiffusing";
+import nCandidateDither, {
+  ALGO as NC_ALGO_OPT,
+  COLORSPACE as NC_COLORSPACE,
+} from "./nCandidateDither";
+import ordered, {
+  BAYER_4X4,
+  BAYER_8X8,
+  BLUE_NOISE_64X64,
+  THRESHOLD_POLARITY,
+  WHITE_NOISE_64X64,
+} from "./ordered";
+import woodcut from "./woodcut";
+import colorPop from "./colorPop";
+import watercolorBleed from "./watercolorBleed";
+import despeckle from "./despeckle";
+import fftLogPolar from "./fftLogPolar";
+
+// Historical display names are also keys in saved looks.
+export const archivedCatalog = [
+  {
+    displayName: "Atkinson (Macintosh II color test)",
+    category: "Archived",
+    description: "Atkinson dithering with the original Macintosh II 16-color palette",
+    filter: {
+      ...atkinson,
+      options: {
+        palette: {
+          ...palettes.user,
+          options: { colors: THEMES.MAC2 },
+        },
+      },
+    },
+  },
+  {
+    displayName: "Atkinson (Mondrian)",
+    category: "Archived",
+    description: "Atkinson dithering with Mondrian's 5-color De Stijl palette",
+    filter: {
+      ...atkinson,
+      options: {
+        palette: {
+          ...palettes.user,
+          options: { colors: THEMES.MONDRIAN },
+        },
+      },
+    },
+  },
+  {
+    displayName: "Floyd-Steinberg (CGA test)",
+    category: "Archived",
+    description: "Floyd-Steinberg with the 16-color CGA palette",
+    filter: {
+      ...floydSteinberg,
+      options: {
+        palette: {
+          ...palettes.user,
+          options: { colors: THEMES.CGA },
+        },
+      },
+    },
+  },
+  {
+    displayName: "Floyd-Steinberg (Synthwave)",
+    category: "Archived",
+    description: "Floyd-Steinberg with a neon synthwave/outrun palette",
+    filter: {
+      ...floydSteinberg,
+      options: {
+        palette: {
+          ...palettes.user,
+          options: { colors: THEMES.SYNTHWAVE },
+        },
+      },
+    },
+  },
+  {
+    displayName: "Floyd-Steinberg (Vaporwave test)",
+    category: "Archived",
+    description: "Floyd-Steinberg with a pastel vaporwave palette",
+    filter: {
+      ...floydSteinberg,
+      options: {
+        palette: {
+          ...palettes.user,
+          options: { colors: THEMES.VAPORWAVE },
+        },
+      },
+    },
+  },
+  {
+    displayName: "N-Candidate (Knoll)",
+    category: "Archived",
+    description:
+      "Thomas Knoll's pattern dither, as used in Photoshop — each candidate compensates for the previous one's error",
+    filter: {
+      ...nCandidateDither,
+      options: { ...nCandidateDither.options, algo: NC_ALGO_OPT.KNOLL },
+    },
+  },
+  {
+    displayName: "N-Candidate (Yliluoma 2)",
+    category: "Archived",
+    description:
+      "Joel Yliluoma's 2011 algorithm #2 as originally published — fraction sweep with a luma-weighted color difference",
+    filter: {
+      ...nCandidateDither,
+      options: {
+        ...nCandidateDither.options,
+        algo: NC_ALGO_OPT.EMA_SWEEP,
+        lumaWeighted: true,
+      },
+    },
+  },
+  {
+    displayName: "N-Candidate (EMA-Constant)",
+    category: "Archived",
+    description:
+      "Simplified Yliluoma with a fixed 0.3 mixing factor — lighter dithering, the cheapest of the family",
+    filter: {
+      ...nCandidateDither,
+      options: { ...nCandidateDither.options, algo: NC_ALGO_OPT.EMA_CONSTANT },
+    },
+  },
+  {
+    displayName: "N-Candidate (CGA, luma-weighted)",
+    category: "Archived",
+    description:
+      "N-candidate dithering to the CGA 16-color palette, desaturated first so the match favors green and bright tones",
+    filter: {
+      ...nCandidateDither,
+      options: {
+        ...nCandidateDither.options,
+        colorspace: NC_COLORSPACE.LIQ,
+        palette: { ...palettes.user, options: { colors: THEMES.CGA } },
+      },
+    },
+  },
+  {
+    displayName: "Ordered (Blue Noise 1-bit)",
+    category: "Archived",
+    description: "Organic 1-bit ordered dithering with a void-and-cluster blue-noise threshold map",
+    filter: {
+      ...ordered,
+      options: {
+        ...ordered.options,
+        thresholdMap: BLUE_NOISE_64X64,
+        thresholdPolarity: THRESHOLD_POLARITY.SHADOW,
+        palette: { ...palettes.nearest, options: { levels: 2 } },
+      },
+    },
+  },
+  {
+    displayName: "Ordered (Bayer Subject)",
+    category: "Archived",
+    description:
+      "High-structure 1-bit Bayer dither intended for edges, figures, and foreground emphasis",
+    filter: {
+      ...ordered,
+      options: {
+        ...ordered.options,
+        thresholdMap: BAYER_8X8,
+        thresholdPolarity: THRESHOLD_POLARITY.CLASSIC,
+        palette: { ...palettes.nearest, options: { levels: 2 } },
+      },
+    },
+  },
+  {
+    displayName: "Ordered (Amber CRT)",
+    category: "Archived",
+    description: "Ordered dithering with 4-shade amber phosphor CRT tones",
+    filter: {
+      ...ordered,
+      options: {
+        ...ordered.options,
+        palette: {
+          ...palettes.user,
+          options: { colors: THEMES.PHOSPHOR_AMBER },
+        },
+      },
+    },
+  },
+  {
+    displayName: "Ordered (Cream Detective)",
+    category: "Archived",
+    description: "Cream-and-black 1-bit ordered dithering for monochrome mystery-game art",
+    filter: {
+      ...ordered,
+      options: {
+        ...ordered.options,
+        thresholdMap: BLUE_NOISE_64X64,
+        thresholdPolarity: THRESHOLD_POLARITY.SHADOW,
+        palette: {
+          ...palettes.user,
+          options: {
+            colors: [
+              [22, 18, 16, 255],
+              [236, 218, 176, 255],
+            ],
+          },
+        },
+      },
+    },
+  },
+  {
+    displayName: "Ordered (Fallwell Greenboy)",
+    category: "Archived",
+    description: "Ordered dithering with a muted green Gameboy-style palette",
+    filter: {
+      ...ordered,
+      options: {
+        ...ordered.options,
+        palette: {
+          ...palettes.user,
+          options: { colors: THEMES.FALLWELL_GREENBOY },
+        },
+      },
+    },
+  },
+  {
+    displayName: "Ordered (Gameboy)",
+    category: "Archived",
+    description: "Ordered dithering with the 4-shade Gameboy green palette",
+    filter: {
+      ...ordered,
+      options: {
+        ...ordered.options,
+        palette: {
+          ...palettes.user,
+          options: { colors: THEMES.GAMEBOY },
+        },
+      },
+    },
+  },
+  {
+    displayName: "Ordered (PICO-8)",
+    category: "Archived",
+    description: "Ordered dithering with the PICO-8 fantasy console 16-color palette",
+    filter: {
+      ...ordered,
+      options: {
+        ...ordered.options,
+        palette: {
+          ...palettes.user,
+          options: { colors: THEMES.PICO8 },
+        },
+      },
+    },
+  },
+  {
+    displayName: "Ordered (Windows 16-color)",
+    category: "Archived",
+    description: "4x4 Bayer ordered dithering with the classic Windows 16-color palette",
+    filter: {
+      ...ordered,
+      options: {
+        ...ordered.options,
+        thresholdMap: BAYER_4X4,
+        palette: {
+          ...palettes.user,
+          options: { colors: THEMES.CGA },
+        },
+      },
+    },
+  },
+  {
+    displayName: "Ordered (White Noise 1-bit)",
+    category: "Archived",
+    description:
+      "Deterministic white-noise threshold dithering — noisy but shader-friendly and repeatable",
+    filter: {
+      ...ordered,
+      options: {
+        ...ordered.options,
+        thresholdMap: WHITE_NOISE_64X64,
+        thresholdPolarity: THRESHOLD_POLARITY.CLASSIC,
+        palette: { ...palettes.nearest, options: { levels: 2 } },
+      },
+    },
+  },
+  {
+    displayName: "Color Pop",
+    filter: colorPop,
+    category: "Archived",
+    description: "Preserve one hue family while muting the rest toward monochrome",
+  },
+  {
+    displayName: "Watercolor bleed",
+    filter: watercolorBleed,
+    category: "Archived",
+    description:
+      "Stylized eight-neighbor pigment diffusion with edge deposition and multiscale paper fibers",
+  },
+  {
+    displayName: "Woodcut (Ukiyo-e)",
+    category: "Archived",
+    description: "Woodcut with Japanese woodblock print colors — sumi ink on cream paper",
+    filter: {
+      ...woodcut,
+      options: {
+        ...woodcut.options,
+        inkColor: THEMES.UKIYO_E[0].slice(0, 3),
+        paperColor: THEMES.UKIYO_E[6].slice(0, 3),
+      },
+    },
+  },
+  {
+    displayName: "Despeckle",
+    filter: despeckle,
+    category: "Archived",
+    description: "Adaptive noise removal — smooths noisy areas while preserving structured detail",
+  },
+  {
+    displayName: "FFT Log-Polar",
+    filter: fftLogPolar,
+    category: "Archived",
+    description:
+      "Log-polar remap of the FFT magnitude — rotation/scale invariance up to translation",
+  },
+] satisfies FilterListEntry[];

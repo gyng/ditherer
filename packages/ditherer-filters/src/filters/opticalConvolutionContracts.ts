@@ -71,3 +71,20 @@ vec3 oc_linearToSrgb(vec3 c) {
   return mix(lo, hi, step(vec3(0.0031308), c));
 }
 `;
+
+export const channelMedian = (values: number[]): number => {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = sorted.length >> 1;
+  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+};
+
+/**
+ * Edge-preserving despeckle pick: replace the centre value with the window
+ * median only when it deviates from the median by more than `threshold`
+ * (an impulse); otherwise keep it, so edges and detail survive.
+ */
+export const thresholdedMedianPick = (center: number, median: number, threshold: number): number =>
+  Math.abs(finite(center) - finite(median)) > Math.max(0, finite(threshold))
+    ? finite(median)
+    : finite(center);

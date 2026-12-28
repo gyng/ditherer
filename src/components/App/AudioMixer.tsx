@@ -100,6 +100,8 @@ export const AudioMixer = ({
   onNormalizedMetricsChange,
   onConnectionsChange,
   autoVizMode,
+  autoAmount,
+  onAmountChange,
   onAutoVizModeChange,
   autoVizOnChainChange,
   onAutoVizOnChainChange,
@@ -115,6 +117,8 @@ export const AudioMixer = ({
   onNormalizedMetricsChange: (metrics: AudioVizMetric[]) => void;
   onConnectionsChange: (connections: AudioVizConnection[]) => void;
   autoVizMode?: AutoVizMode;
+  autoAmount?: number;
+  onAmountChange?: (amount: number) => void;
   onAutoVizModeChange?: (mode: AutoVizMode) => void;
   autoVizOnChainChange?: boolean;
   onAutoVizOnChainChange?: (enabled: boolean) => void;
@@ -124,7 +128,9 @@ export const AudioMixer = ({
   otherMix?: OtherMix;
 }) => {
   const [ownMode, setOwnMode] = useState<AutoVizMode>("balanced");
-  const [amount, setAmount] = useState(0);
+  const [ownAmount, setOwnAmount] = useState(0);
+  const amount = autoAmount ?? ownAmount;
+  const setAmount = onAmountChange ?? setOwnAmount;
   const [picking, setPicking] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const [view, setView] = useState(readView);

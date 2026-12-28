@@ -1,3 +1,4 @@
+import { useMixerSettings } from "utils/mixerSettings";
 import {
   useCallback,
   useEffect,
@@ -304,6 +305,7 @@ export const useAutosave = ({
   }, [collect, snapshot, pausedRef, openingRef, isPending, link, refreshPictures]);
 
   // The global mixer lives outside the reducer, but belongs to the project.
+  const mixer = useMixerSettings();
   const mix = useSyncExternalStore(subscribeGlobalAudioVizModulation, () =>
     getGlobalAudioVizModulation("chain"),
   );
@@ -359,6 +361,7 @@ export const useAutosave = ({
     state.linearize,
     state.animation,
     mix,
+    mixer,
     layers,
     layersDraft,
     chain,

@@ -1,3 +1,5 @@
+import { getAudioVizSnapshot, setShowSnapshot } from "utils/audioVizBridge";
+import { restoreMixerSettings, updateMixerSettings } from "utils/mixerSettings";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -54,6 +56,8 @@ afterEach(() => {
   act(() => {
     dispatchScreensaverCycleSeconds(null);
     root.unmount();
+    setShowSnapshot(null);
+    restoreMixerSettings(null);
   });
   container.remove();
   vi.useRealTimers();
@@ -65,6 +69,39 @@ const pass = (ms: number) => act(() => vi.advanceTimersByTime(ms));
 const settle = () => {
   for (let i = 0; i < 5; i += 1) pass(400);
 };
+
+it("keeps the editor still during a show and waits for a signal when swapping on beats", () => {
+  const Editor = ({ showing }: { showing: boolean }) => {
+    useChainEditor(showing);
+    return null;
+  };
+  looks.state = {
+    ...initialState,
+    inputImage: canvas(),
+    outputImage: canvas(),
+    randomCycleSeconds: 1,
+  };
+  updateMixerSettings({ synced: true, beats: "4" });
+  act(() => root.render(<Editor showing={false} />));
+  pass(3000);
+  expect(looks.selectFilter).not.toHaveBeenCalled();
+  act(() => root.render(<Editor showing />));
+  act(() =>
+    setShowSnapshot({
+      ...getAudioVizSnapshot("chain"),
+      enabled: true,
+      status: "live",
+      detectedBpm: 120,
+    }),
+  );
+  pass(3000);
+  expect(looks.selectFilter).not.toHaveBeenCalled();
+  act(() => root.render(<Editor showing={false} />));
+  pass(1900);
+  expect(looks.selectFilter).not.toHaveBeenCalled();
+  pass(200);
+  expect(looks.selectFilter).toHaveBeenCalledTimes(1);
+});
 
 it("replaces blank slideshow looks a few times, without moving the next swap", () => {
   const Editor = () => {

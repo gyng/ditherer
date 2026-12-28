@@ -1,11 +1,16 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
-import { filterIndex, filterList, hasTemporalBehavior } from "@gyng/ditherer-filters";
+import {
+  archivedFilters,
+  filterIndex,
+  filterList,
+  hasTemporalBehavior,
+} from "@gyng/ditherer-filters";
 
 describe("filter registry", () => {
   it("keeps display names unique across the picker list", () => {
-    const displayNames = filterList.map((entry) => entry.displayName);
+    const displayNames = [...filterList, ...archivedFilters].map((entry) => entry.displayName);
     expect(new Set(displayNames).size).toBe(displayNames.length);
   });
 
@@ -22,7 +27,7 @@ describe("filter registry", () => {
   });
 
   it("exposes every listed filter through filterIndex for worker execution", () => {
-    const missing = filterList
+    const missing = [...filterList, ...archivedFilters]
       .filter((entry) => entry.displayName !== "None")
       .filter((entry) => !filterIndex[entry.filter.name])
       .map((entry) => `${entry.displayName} (${entry.filter.name})`);

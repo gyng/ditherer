@@ -1,3 +1,4 @@
+import { portableMixerSettings, restoreMixerSettings } from "utils/mixerSettings";
 import { sameTrack } from "@gyng/ditherer-filters";
 import { deriveSelected, initialState, type ChainEntry } from "reducers/filters";
 import {
@@ -7,7 +8,7 @@ import {
   type AudioVizMetric,
   type EntryAudioModulation,
 } from "utils/audioVizBridge";
-import { currentOptionName, resolveRegisteredFilter } from "utils/registeredFilters";
+import { resolveRegisteredFilter } from "utils/registeredFilters";
 import {
   hasV1SelectedState,
   isShareStateV2,
@@ -62,6 +63,7 @@ const serializeState = (
       },
     );
   };
+  const mixer = portableMixerSettings();
   const chainGlobal = serializeGlobal("chain");
   const screensaverGlobal = forUndo ? null : serializeGlobal("screensaver");
   const singleEntryAudioMod =
@@ -79,6 +81,7 @@ const serializeState = (
     !chain[0].branch &&
     !singleEntryAudioMod &&
     !chainGlobal &&
+    !mixer &&
     !screensaverGlobal
   ) {
     const v1State: ShareStateV1 = {
@@ -161,7 +164,8 @@ const serializeState = (
   const av: ShareStateV2["av"] = {};
   if (chainGlobal) av.chain = { m: chainGlobal };
   if (screensaverGlobal) av.screensaver = { m: screensaverGlobal };
-  if (av.chain || av.screensaver) v2State.av = av;
+  if (mixer) av.mixer = mixer;
+  if (mixer || av.chain || av.screensaver) v2State.av = av;
   return v2State;
 };
 
@@ -197,23 +201,8 @@ export const deserializeAudioModulation = (data: unknown): EntryAudioModulation 
   };
 };
 
-/** The links of a saved mix, with the options under the names they have now. */
-export const restoreMix = (data: unknown, channel: "chain" | "screensaver") => {
-  if (!isShareStateV2(data)) return null;
-  const modulation = deserializeAudioModulation(data.av?.[channel]?.m);
-  if (!modulation) return null;
-  const savedNames = new Map(data.chain.map((entry) => [entry?.i, entry?.n] as const));
-  return {
-    ...modulation,
-    connections: modulation.connections.map((connection) => {
-      const [id, option] = connection.target.split(":");
-      const name = savedNames.get(id);
-      return name && option
-        ? { ...connection, target: `${id}:${currentOptionName(name, option)}` }
-        : connection;
-    }),
-  };
-};
+export const restoreMix = (data: unknown, channel: "chain" | "screensaver") =>
+  isShareStateV2(data) ? deserializeAudioModulation(data.av?.[channel]?.m) : null;
 
 const hasResolvableSerializedFilter = (data: unknown): data is SerializedFilterState => {
   if (isShareStateV2(data)) {
@@ -233,6 +222,7 @@ const hasResolvableSerializedFilter = (data: unknown): data is SerializedFilterS
 
 export const restoreAudioVizFromShareState = (data: unknown) => {
   if (!hasResolvableSerializedFilter(data)) return;
+  restoreMixerSettings(isShareStateV2(data) ? data.av?.mixer : null);
   setGlobalAudioVizModulation("chain", restoreMix(data, "chain"));
   setGlobalAudioVizModulation("screensaver", restoreMix(data, "screensaver"));
 };

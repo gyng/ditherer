@@ -1,3 +1,4 @@
+import { showArchivedFilters, showArchivedPalettes } from "@src/ui/archiveSettings";
 import type { Workspace, Picker } from "components/ChainColumn/workspace";
 import { tabForCommand } from "./liveTabs";
 import { slots } from "@src/live/looks";
@@ -7,7 +8,12 @@ import { useMemo, useRef, useState } from "react";
 import { webMCPOn } from "@src/webmcp";
 import { CHANGES_URL, REPOSITORY_URL, webMCPLabel } from "./SettingsDialog";
 import { useFilter } from "context/useFilter";
-import { filterList, glAvailable, SCALING_ALGORITHM_OPTIONS } from "@gyng/ditherer-filters";
+import {
+  archivedFilters,
+  filterList,
+  glAvailable,
+  SCALING_ALGORITHM_OPTIONS,
+} from "@gyng/ditherer-filters";
 import { adaptiveChoice } from "components/App/useAdaptiveQuality";
 import type { ChainEditor } from "components/ChainList/useChainEditor";
 import { THEMES } from "@src/ui/skin";
@@ -78,6 +84,7 @@ export type ShellDialog =
   | "import"
   | "json"
   | "settings"
+  | "startup"
   | "about-agents"
   | "new-canvas"
   | "resize"
@@ -169,16 +176,18 @@ export const useCommands = (shell: Shell): Command[] => {
   // There are hundreds, and a playing video comes through here with each frame.
   const addRef = useRef(editor.add);
   addRef.current = editor.add;
+  const archived = showArchivedFilters.use();
+  const palettes = showArchivedPalettes.use();
   const filters = useMemo<Command[]>(
     () =>
-      filterList.map((filter) => ({
+      (archived ? [...filterList, ...archivedFilters] : filterList).map((filter) => ({
         id: `filter:${filter.displayName}`,
         group: "Filter",
         label: filter.displayName,
         disabled: editor.isFull || Boolean(filter.filter.requiresGL && !hasGL),
         run: () => addRef.current(filter),
       })),
-    [editor.isFull, hasGL],
+    [editor.isFull, hasGL, archived],
   );
 
   const toggle = (
@@ -737,8 +746,8 @@ export const useCommands = (shell: Shell): Command[] => {
       id: "link",
       group: "Share",
       label: "Copy link to filters",
-      keywords: "url",
-      hint: "Opens the same filters and settings, without your file.",
+      keywords: "url mixer share",
+      hint: "Includes filters and Mixer settings. Save a project to include the picture and layers.",
       run: shell.copyLink,
     },
     {
@@ -832,6 +841,13 @@ export const useCommands = (shell: Shell): Command[] => {
     },
 
     {
+      id: "startup-picture",
+      group: "Settings",
+      label: "Startup picture",
+      keywords: "default image video upload initial blank canvas sample file",
+      run: () => shell.openDialog("startup"),
+    },
+    {
       id: "theme",
       group: "Settings",
       label: "Theme",
@@ -863,6 +879,20 @@ export const useCommands = (shell: Shell): Command[] => {
       "Apply automatically",
       state.realtimeFiltering,
       actions.setRealtimeFiltering,
+    ),
+    toggle(
+      "Settings",
+      "archive-palettes",
+      "Show archived palettes",
+      palettes,
+      showArchivedPalettes.set,
+    ),
+    toggle(
+      "Settings",
+      "archive-filters",
+      "Show archived filters",
+      archived,
+      showArchivedFilters.set,
     ),
     { id: "apply", group: "Edit", label: "Apply chain", keywords: "render run", run: app.apply },
     toggle(

@@ -1,3 +1,4 @@
+import { useMixerSettings } from "utils/mixerSettings";
 import { frameTiming, stampFrame, watchVideoFrames } from "utils/videoTiming";
 import { shaderInputs } from "utils/shaderInputs";
 import { renderPreview } from "utils/renderPreview";
@@ -399,6 +400,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
   }, []);
 
   // Sync filter state to URL hash so the address bar is always shareable
+  const mixer = useMixerSettings();
   const [audioVizSyncKey, setAudioVizSyncKey] = useState(0);
   useEffect(
     () =>
@@ -440,6 +442,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     state.wasmAcceleration,
     state.randomCycleSeconds,
     audioVizSyncKey,
+    mixer,
   ]);
 
   useEffect(() => {

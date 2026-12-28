@@ -4,7 +4,12 @@ import type { FilterOptionValues } from "@gyng/ditherer-filters";
 import { Button, Dialog, IconButton, Select, TextField } from "@src/ui";
 import type { ChainPreset } from "components/ChainList/presets";
 import { favoriteFilters, favoriteLooks } from "components/favorites";
-import { readRecentNames, rememberRecentName, type FilterEntry } from "components/filterCatalog";
+import {
+  useFilterCatalog,
+  readRecentNames,
+  rememberRecentName,
+  type FilterEntry,
+} from "components/filterCatalog";
 import useMediaQuery from "@src/hooks/useMediaQuery";
 import {
   ALL,
@@ -75,6 +80,7 @@ const LooksBrowser = (props: LooksBrowserProps) => {
   const filterFavorites = favoriteFilters.use();
   const lookFavorites = favoriteLooks.use();
   const favorites = view === "looks" ? lookFavorites : filterFavorites;
+  const { filterByName, archived } = useFilterCatalog();
   const [recents] = useState(readRecentNames);
   /** Options tried on each filter before adding it. */
   const [tried, setTried] = useState<Record<string, FilterOptionValues>>({});
@@ -87,7 +93,12 @@ const LooksBrowser = (props: LooksBrowserProps) => {
   const search = useDeferredValue(query);
   const savedItems = useMemo(() => savedLookItems(savedChains), [savedChains]);
   const categoryOptions =
-    view === "looks" ? lookCategories(savedItems.length > 0) : filterCategories(recents.length > 0);
+    view === "looks"
+      ? lookCategories(savedItems.length > 0)
+      : filterCategories(
+          recents.some((name) => filterByName.has(name)),
+          archived,
+        );
   const searching = query.trim() !== "";
   // Deleting the last saved chain removes its category.
   const category =
@@ -98,8 +109,8 @@ const LooksBrowser = (props: LooksBrowserProps) => {
     [savedItems, category, search, lookFavorites],
   );
   const filters = useMemo(
-    () => findFilters(category, search, capability, filterFavorites, recents),
-    [category, search, capability, filterFavorites, recents],
+    () => findFilters(category, search, capability, filterFavorites, recents, archived),
+    [category, search, capability, filterFavorites, recents, archived],
   );
   const items = view === "looks" ? looks : filters;
   const otherView = VIEWS.find(({ value }) => value !== view)!;

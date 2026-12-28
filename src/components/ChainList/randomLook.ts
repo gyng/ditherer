@@ -1,4 +1,4 @@
-import { filterList } from "@gyng/ditherer-filters";
+import { archivedFilters, filterList } from "@gyng/ditherer-filters";
 import type {
   FilterBranch,
   FilterDefinition,
@@ -21,7 +21,8 @@ export interface FilterChoice {
 }
 
 export const findFilter = (name: string) =>
-  filterList.find((filter) => filter && filter.displayName === name);
+  filterList.find((filter) => filter && filter.displayName === name) ??
+  archivedFilters.find((filter) => filter.displayName === name);
 
 export const resolvePresetFilter = (entry: PresetFilterEntry): FilterChoice | null => {
   const match = findFilter(entry.name);

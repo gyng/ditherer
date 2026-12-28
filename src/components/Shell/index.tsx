@@ -25,6 +25,7 @@ import {
 } from "./dialogs";
 import { QualityButton } from "./QualityButton";
 import { actualSize, Readout, type Shown } from "./Readout";
+import { StartupPictureDialog } from "./StartupPictureDialog";
 import { SettingsDialog, WebMCPSwitch, webMCPLabel } from "./SettingsDialog";
 import { SeekBar } from "./SeekBar";
 import { SourceMenu } from "./SourceMenu";
@@ -79,7 +80,7 @@ const NOTICE_MS = 3000;
 
 const Shell = ({ app }: { app: ShellApp }) => {
   const { state, actions, filterError } = useFilter();
-  const editor = useChainEditor();
+  const editor = useChainEditor(app.live.active());
   const [noticed, setNoticed] = useState<{ notice: string | null }>({ notice: null });
   const setNotice = useCallback((notice: string | null) => setNoticed({ notice }), []);
   const tools = useLayerTools(state.inputImage, setNotice);
@@ -820,10 +821,12 @@ const Shell = ({ app }: { app: ShellApp }) => {
             onClose={closeDialog}
           />
         ) : null}
+        {dialog === "startup" ? <StartupPictureDialog onClose={closeDialog} /> : null}
         {dialog === "settings" ? (
           <SettingsDialog
             app={app}
             onAbout={() => setDialog("about-agents")}
+            onStartup={() => setDialog("startup")}
             onShortcuts={() => setDialog("shortcuts")}
             onClose={closeDialog}
           />

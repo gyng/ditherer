@@ -684,6 +684,35 @@ test("controller feedback, MIDI clock and a setlist navigated by key, pad and no
   );
   await midi(252);
   await expect(panel(page)).toContainText("MIDI clock stopped");
+  await tab(page, "Media");
+  const load = page.waitForEvent("filechooser");
+  await button(page, "Load set").click();
+  await (
+    await load
+  ).setFiles({
+    name: "meter.ditherer-live",
+    mimeType: "application/json",
+    buffer: Buffer.from(
+      JSON.stringify({
+        version: 5,
+        pads: Array(8).fill(null),
+        media: [],
+        sections: [],
+        setup: { bpm: 139, beatsPerBar: 3, transition: 1, effect: { type: "fade" } },
+      }),
+    ),
+  });
+  await tab(page, "Sound");
+  const meter = panel(page).getByRole("spinbutton", { name: "Beats per bar" });
+  if (!(await meter.isVisible()))
+    await panel(page)
+      .getByRole("button", { name: /^Clock/ })
+      .click();
+  await expect(meter).toHaveValue("3");
+  await expect(panel(page).getByRole("spinbutton", { name: "BPM · MIDI clock" })).toHaveValue(
+    "100",
+  );
+  await meter.fill("4");
   await button(page, "Tap tempo").click();
   await tab(page, "Setup");
   await panel(page)

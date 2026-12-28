@@ -735,3 +735,48 @@ test("the Live tabs and selected mapping view have visible text and AA contrast 
     await checkThemes([selected]);
   }
 });
+
+test("a shared mixer waits for a signal and retains the beat count, normalization and suggestion style", async ({
+  page,
+  browser,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write", "microphone"]);
+  await openApp(page);
+  await runCommand(page, "Audio mixer");
+  const mixer = chainAudio(page);
+  await mixer.getByRole("button", { name: "Options" }).click();
+  await mixer.getByRole("switch", { name: "Normalize sounds" }).click();
+  await mixer.getByRole("switch", { name: "Swap chains on the beat" }).click();
+  await mixer.getByRole("textbox", { name: "Beats per swap" }).fill("6");
+  await mixer.getByRole("button", { name: "Suggest a mix" }).click();
+  await choose(suggestion(page), "Style", "Punchy");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await runCommand(page, "Copy link to filters");
+  await expect(page.getByRole("status").filter({ hasText: "Link copied" })).toBeVisible();
+  const link = await page.evaluate(() => navigator.clipboard.readText());
+  const fresh = await browser.newPage({ serviceWorkers: "block" });
+  try {
+    await fresh.addInitScript(() => {
+      Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
+        value: async () => {
+          document.documentElement.dataset.requested = "yes";
+          throw new Error("no input");
+        },
+      });
+    });
+    await fresh.goto(link);
+    await expect(fresh.getByRole("button", { name: "Mixer", exact: true })).toBeVisible();
+    expect(await fresh.locator("html").getAttribute("data-requested")).toBeNull();
+    await runCommand(fresh, "Audio mixer");
+    const other = chainAudio(fresh);
+    await other.getByRole("button", { name: "Options" }).click();
+    await expect(other.getByRole("switch", { name: "Normalize sounds" })).toBeChecked();
+    await expect(other.getByRole("textbox", { name: "Beats per swap" })).toHaveValue("6");
+    await other.getByRole("button", { name: "Suggest a mix" }).click();
+    await expect(suggestion(fresh).getByRole("combobox", { name: "Style" })).toHaveText("Punchy");
+  } finally {
+    await fresh.close();
+  }
+});

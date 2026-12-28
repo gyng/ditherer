@@ -11,6 +11,15 @@ describe("theme matching", () => {
     expect(findMatchingThemeKey(cloned)).toBe("BATHHOUSE");
   });
 
+  it("recognizes archived colors without changing the default catalog or ambiguous matches", () => {
+    expect(Object.keys(THEMES)).not.toContain("HYPERCARD");
+    expect(findMatchingThemeKey(structuredClone(THEMES.HYPERCARD))).toBe("HYPERCARD");
+    const colors = structuredClone(THEMES.TIC80);
+    expect(findMatchingThemeKey(colors)).toBe("DAWNBRINGER_16");
+    expect(findMatchingThemeKey(colors, "TIC80")).toBe("TIC80");
+    expect(findMatchingThemeKey(THEMES.BATHHOUSE, "TIC80")).toBe("BATHHOUSE");
+  });
+
   it("returns null for custom palettes with no exact theme match", () => {
     expect(
       findMatchingThemeKey([
