@@ -113,6 +113,7 @@ const handlers = (names: string[]) =>
   Object.fromEntries(names.map((name) => [name, (callbacks[name] ??= vi.fn())]));
 
 const IMAGE_HANDLERS = [
+  "setProfile",
   "setFormat",
   "setQuality",
   "setResolution",
@@ -191,7 +192,8 @@ describe("Image export", () => {
   it("routes format, resolution, save and copy", async () => {
     renderImage();
     expect(text()).toContain("100 × 50");
-    expect(queryControl("slider", "Quality")!.hasAttribute("data-disabled")).toBe(true);
+    pick("Display P3");
+    expect(callbacks.setProfile).toHaveBeenCalledWith("display-p3");
     pick("JPEG");
     expect(callbacks.setFormat).toHaveBeenCalledWith("jpeg");
     pick("2x");

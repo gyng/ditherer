@@ -184,6 +184,23 @@ describe("WebMCP tool contracts", () => {
     expect(getWebMCPAvailability()).toMatchObject({ supported: true, api: "document" });
   });
 
+  it("lets an agent check draft rules and labels without running the shader", async () => {
+    const harness = await makeHarness();
+    harness.filterList.push(
+      filterList.find((entry) => entry.displayName === "Custom shader") as never,
+    );
+    const draft = (shaderDraft: string) =>
+      harness.execute("describeFilter", { name: "Custom shader", shaderDraft });
+    await expect(
+      draft("// knob1: Shift\nvec3 shade(vec2 p){return src(p);}"),
+    ).resolves.toMatchObject({ draft: { labels: { knob1: "Shift" } } });
+    await expect(draft("vec3 shade(vec2 p){while(false){}return src(p);}")).rejects.toThrow(
+      /loops/,
+    );
+    expect(harness.actions.setFilterOption).not.toHaveBeenCalled();
+    harness.cleanup();
+  });
+
   it("registers, filters read models, and unregisters every tool", async () => {
     const harness = await makeHarness();
     expect(harness.registered.size).toBe(WEBMCP_TOOL_COUNT);

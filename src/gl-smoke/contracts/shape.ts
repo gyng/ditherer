@@ -133,6 +133,22 @@ export const runStableDither = (): Result => {
   }
   const mean = (pixels: Uint8ClampedArray) =>
     pixels.reduce((sum, value, i) => sum + (i % 4 ? 0 : value), 0) / (WIDTH * HEIGHT);
+  const motion = { ...options, _chainIndex: 14, opticalFlow: true, temporalNoise: 1 };
+  const texture = scene(0);
+  render("Stable Dither", texture, { ...motion, _frameIndex: 0 });
+  const moved = scene(1.5);
+  const next = { ...motion, _frameIndex: 1, _prevInput: canvasPixels(texture) };
+  const flow = render("Stable Dither", moved, next);
+  if (render("Stable Dither", moved, next).some((v, i) => v !== flow[i]))
+    return { ok: false, reason: "Flow changed on a repeated frame" };
+  const phases = [0, 1].map((_frameIndex) =>
+    render("Stable Dither", plain(128), { ...motion, _chainIndex: 15, _frameIndex }),
+  );
+  if (
+    !phases[0].some((v, i) => v !== phases[1][i]) ||
+    phases.some((p) => Math.abs(mean(p) - 128) > 6)
+  )
+    return { ok: false, reason: "Temporal noise failed to cycle at constant tone" };
   const wantedTone = mean(
     render("Stable Dither", plain(128), { ...options, _chainIndex: 10, _isAnimating: false }),
   );

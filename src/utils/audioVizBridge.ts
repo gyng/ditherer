@@ -14,7 +14,10 @@ import {
 
 export type AudioVizChannel = "chain" | "screensaver";
 export type { AudioVizSource };
+export const MACROS = ["macro1", "macro2", "macro3", "macro4"] as const;
+export type Macro = (typeof MACROS)[number];
 export type AudioVizMetric =
+  | Macro
   | "level"
   | "bass"
   | "mid"
@@ -134,6 +137,7 @@ export const METRIC_KEYS: AudioVizMetric[] = [
   "barPhase",
   "barBeat",
   "beatConfidence",
+  ...MACROS,
 ];
 
 const emptyMetrics = (): AudioVizMetricValues =>
@@ -305,7 +309,13 @@ const startMeterLoop = (channel: AudioVizChannel) => {
       sampleRate: audioContext.sampleRate,
       bpmOverride,
     });
-    const rawMetrics: AudioVizMetricValues = result.metrics;
+    const rawMetrics: AudioVizMetricValues = {
+      ...result.metrics,
+      macro1: 0,
+      macro2: 0,
+      macro3: 0,
+      macro4: 0,
+    };
     const normalizedMetrics = Object.fromEntries(
       METRIC_KEYS.map((metric) => [
         metric,
@@ -708,8 +718,30 @@ export const setShowSnapshot = (next: AudioVizSnapshot | null, notify = false) =
   showSnapshot = next;
   if (changed || notify) emitChange(activeChannel);
 };
-export const getSignalSnapshot = (channel: AudioVizChannel) =>
-  channel === activeChannel && showSnapshot ? showSnapshot : getAudioVizSnapshot(channel);
+const macroValues = { macro1: 0, macro2: 0, macro3: 0, macro4: 0 };
+let mixed: AudioVizSnapshot | undefined, lastSource: AudioVizSnapshot | undefined;
+export const setMacro = (key: Macro, value: number) => {
+  if (!Number.isFinite(value)) return;
+  macroValues[key] = Math.max(0, Math.min(1, value));
+  mixed = undefined;
+  emitChange("chain");
+};
+export const getSignalSnapshot = (channel: AudioVizChannel) => {
+  if (channel === activeChannel && showSnapshot) return showSnapshot;
+  const input = getAudioVizSnapshot(channel);
+  if (channel !== "chain" || !MACROS.some((k) => macroValues[k])) return input;
+  if (mixed && input === lastSource) return mixed;
+  lastSource = input;
+  const rawMetrics = { ...input.rawMetrics, ...macroValues },
+    normalizedMetrics = { ...input.normalizedMetrics, ...macroValues };
+  mixed = {
+    ...input,
+    rawMetrics,
+    normalizedMetrics,
+    metrics: input.normalize ? normalizedMetrics : rawMetrics,
+  };
+  return mixed;
+};
 export const getActiveAudioVizSnapshot = () => getSignalSnapshot(activeChannel);
 
 export const getAudioVizMetricValue = (snapshot: AudioVizSnapshot, metric: AudioVizMetric) =>

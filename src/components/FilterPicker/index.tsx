@@ -8,6 +8,7 @@ import {
   useState,
   type ReactElement,
 } from "react";
+import { warmShader } from "@gyng/ditherer-filters/client";
 import { Command } from "cmdk";
 import * as Popover from "@radix-ui/react-popover";
 import { glAvailable } from "@gyng/ditherer-filters";
@@ -82,6 +83,18 @@ const PickerList = ({
       .slice(0, RECENTS),
   );
   const favorites = favoriteFilters.use();
+  useEffect(() => {
+    const filter = filterByName.get(value.slice(value.indexOf(":") + 1))?.filter;
+    if (!filter?.spatialPass || !hasGL || !window.requestIdleCallback) return;
+    let idle = 0;
+    const timer = window.setTimeout(() => {
+      idle = window.requestIdleCallback(() => warmShader(filter.name));
+    }, 160);
+    return () => {
+      clearTimeout(timer);
+      if (idle) window.cancelIdleCallback(idle);
+    };
+  }, [value, filterByName, hasGL]);
   // As of opening, so that a star does not move the rows under the pointer.
   const [listed] = useState(() =>
     [...favorites].flatMap((name) => filterByName.get(name) ?? []).reverse(),

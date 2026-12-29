@@ -14,6 +14,8 @@ export interface WorkerChainEntry {
   options: SerializedOptionMap | undefined;
   /** The share of the full size to work at, 1 if left out. */
   resolution?: number;
+  /** With stepOutputs off, request a display-only preview up to this long edge (max 1024). */
+  previewSize?: number;
   mix?: FilterMix;
   area?: FilterArea;
   branch?: FilterBranch;
@@ -28,6 +30,9 @@ export interface WorkerFilterRequest extends FrameTiming {
   monitor?: boolean;
   /** A new scene can have the same filter names but different shader variants. */
   firstFrame?: boolean;
+  /** A transferable input for WebGPU video playback. Pass an empty imageData
+   * when set. The worker consumes the bitmap and may return bytes on fallback. */
+  inputBitmap?: ImageBitmap;
   imageData: ArrayBuffer;
   /** The original picture for areas, where `imageData` is what earlier filters made of it. */
   sourceData?: ArrayBuffer;
@@ -41,6 +46,14 @@ export interface WorkerFilterRequest extends FrameTiming {
   isAnimating: boolean;
   /** False leaves out the picture after each step, except where a filter needs it next time. */
   stepOutputs?: boolean;
+  /** Opt in to sharing the final step's pixels with result.imageData.
+   * Treat both as read-only and transfer a shared buffer only once. */
+  shareFinalOutput?: boolean;
+  /** Disable automatic byte-preserving GPU grouping for comparisons. */
+  autoFuse?: boolean;
+  /** Allow WebGPU for compatible opaque operations. Falls back to the normal worker. */
+  webgpu?: boolean;
+  displayP3?: boolean;
   hasVideoInput?: boolean;
   linearize: boolean;
   wasmAcceleration: boolean;
@@ -84,12 +97,18 @@ export interface WorkerStepTime {
 }
 
 export interface WorkerFilterResult {
+  /** An opaque video frame on a settled GPU route that can try bitmap transfers. */
+  bitmapEligible?: true;
+  /** Only for a bitmap request. When present imageData is empty. Close after drawing. */
+  bitmap?: ImageBitmap;
   textures?: number;
   imageData: ArrayBuffer;
   width: number;
   height: number;
   stepTimes: WorkerStepTime[];
   prevOutputs: Record<string, WorkerPrevOutputFrame>;
+  /** Reduced step images. Never use these as filter inputs or temporal history. */
+  previews?: Record<string, WorkerPrevOutputFrame>;
   // Snapshot of per-entry previous-input buffers after the chain ran,
   // for the main thread to forward into the next frame's request.
   prevInputs: Record<string, ArrayBuffer>;

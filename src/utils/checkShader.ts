@@ -1,9 +1,4 @@
-import {
-  customShader,
-  shaderFragment,
-  blockedCode,
-  type FilterDefinition,
-} from "@gyng/ditherer-filters";
+import { customShader, shaderFragment, type FilterDefinition } from "@gyng/ditherer-filters";
 import { liveRenderer } from "./renderPreview";
 
 // Validate a draft off-screen. A failure leaves the last committed source intact.
@@ -40,7 +35,7 @@ export async function checkShader(text: string, signal?: AbortSignal) {
 export async function checkShaders(steps: { filter: FilterDefinition }[], signal?: AbortSignal) {
   for (const { filter } of steps) {
     const text = filter.options?.shader;
-    if (filter.name === "Custom shader" && typeof text === "string" && !blockedCode(filter))
+    if (filter.name === "Custom shader" && typeof text === "string")
       await checkShader(text, signal);
   }
 }

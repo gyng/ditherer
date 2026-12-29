@@ -1,3 +1,4 @@
+import { usePreviewColors, type PreviewColors } from "utils/previewColors";
 import { frameTiming } from "utils/videoTiming";
 import { useEffect, useRef, useState } from "react";
 import { hasTemporalBehavior } from "@gyng/ditherer-filters";
@@ -9,6 +10,7 @@ const FRAME_INTERVAL = 1000 / 15;
 
 type Source = HTMLImageElement | HTMLCanvasElement;
 interface PreviewOptions {
+  savedColors?: Partial<PreviewColors> | undefined;
   /** Memoize this: new steps restart the preview and its temporal state. */
   steps: PreviewStep[] | null;
   source: Source | null;
@@ -43,7 +45,9 @@ export const usePreview = ({
   still = false,
   onShown,
   onFailure,
+  savedColors,
 }: PreviewOptions) => {
+  const colors = usePreviewColors(savedColors);
   const onShownRef = useRef(onShown);
   onShownRef.current = onShown;
   const [canvas, setCanvas] = useState<HTMLCanvasElement | null>(null);
@@ -94,11 +98,13 @@ export const usePreview = ({
       try {
         const result = renderPreview({
           input: work,
-          steps: steps.map(({ entry, options, mix }, index) => ({
+          colors,
+          steps: steps.map(({ entry, options, mix, branch }, index) => ({
             name: entry.displayName,
             filter: entry.filter,
             options: modulate?.(options, index) ?? options,
             mix: mix ?? null,
+            branch,
           })),
           history,
           ...frameTiming(input),
@@ -137,7 +143,7 @@ export const usePreview = ({
       stopped = true;
       cancelAnimationFrame(request);
     };
-  }, [canvas, steps, source, video, maxSize, modulate, still, onFailure]);
+  }, [canvas, steps, source, video, maxSize, modulate, still, onFailure, colors]);
 
   return setCanvas;
 };

@@ -92,6 +92,20 @@ checks. `wasmReady` resolves after the optional acceleration module initializes.
 See [CHANGELOG.md](./CHANGELOG.md) for release notes and [RELEASING.md](./RELEASING.md)
 for the verified GitHub Packages release procedure.
 
+### Worker rendering and previews
+
+Pass `webgpu: true` to allow the worker to use compatible compute shaders. Unsupported settings and devices fall back to the existing renderer. The choice is local to each worker.
+
+Worker calls return full step outputs by default. For a read-only consumer, set `shareFinalOutput: true` to let the last step and `result.imageData` use the same buffer. Treat both as immutable and transfer a shared buffer only once.
+
+To keep playback light, pass `stepOutputs: false`. Set `previewSize` on just the entries you want to see. For example, `previewSize: 200` returns an RGBA8 image up to 200 pixels on its longest side in `result.previews?.[entry.id]`. The maximum is 1024 pixels. Keep these display images separate from `prevInputs`, `prevOutputs` and `emaMaps`.
+
+With `runFilterChain`, pass `retainStepCanvases: false` to release intermediate canvases as you go. To inspect a step that would otherwise be combined with the next color operation, set `previewStep: id => id === selectedId`. Copy the pixels you need during `onStep`. The canvas can be reused as soon as that callback returns.
+
+During playback with `isAnimating: true` and `stepOutputs: false`, the worker sends the frame before running optional WebGPU comparisons. It runs at most one comparison at a time. If `result.bitmapEligible` is true, this video chain has a hardware path ready to benchmark with browser images. Keep sending pixels when the flag is absent.
+
+Video callers may transfer an `inputBitmap` with an empty `imageData` buffer. The worker consumes the input. When a result has a `bitmap`, draw it and call `close()` even if a newer frame arrived. Otherwise read `imageData` as usual. Pixel-only requests always return pixels.
+
 ### Temporal history allocation
 
 Built-in filters declare the previous-frame buffers they consume through

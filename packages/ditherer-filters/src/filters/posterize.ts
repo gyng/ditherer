@@ -40,4 +40,8 @@ export default defineFilter({
   optionTypes,
   defaults,
   requiresGL: true,
+  colorOperation: (o) =>
+    paletteIsIdentity(o.palette as Parameters<typeof paletteIsIdentity>[0])
+      ? { kind: "posterize", levels: Number(o.levels ?? defaults.levels) }
+      : undefined,
 });

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { formatFrameRate } from "../../src/utils/frameTiming";
+import { formatFrameRate, formatStepTime } from "../../src/utils/frameTiming";
 
 describe("frame-rate telemetry", () => {
   it("shows a measured rate for a positive frame duration", () => {
@@ -12,4 +12,12 @@ describe("frame-rate telemetry", () => {
       expect(formatFrameRate(duration)).toBe("— fps");
     },
   );
+});
+
+it.each([
+  ["Resident", "<1 ms GL"],
+  ["JavaScript (sequential scanlines)", "<1 ms JS"],
+  ["GL-unavailable (WebGL2 required)", "GL unavailable"],
+])("identifies the renderer for a %s step", (backend, label) => {
+  expect(formatStepTime({ name: "Filter", ms: 0.4, backend })).toBe(label);
 });

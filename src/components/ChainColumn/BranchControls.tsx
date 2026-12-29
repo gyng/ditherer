@@ -3,7 +3,7 @@ import type { BranchChange } from "reducers/branches";
 import { Disclosure, Field, Select } from "@src/ui";
 import { RangeControl } from "@src/ui/controls/RangeControl";
 import { BLENDS } from "utils/layers";
-import { describeMix, MaskFields } from "./MixControls";
+import { describeMix, MaskFields, LinearLight, withMask } from "./MixControls";
 
 const NORMAL = "normal";
 const BLEND_CHOICES = [
@@ -64,10 +64,11 @@ export const BranchControls = ({ remember, branch, onChange }: BranchControlsPro
           onChange={(next) => onChange({ from: next === "source" ? "source" : undefined })}
         />
       </Field>
+      <LinearLight mix={mix} onChange={(next) => onChange({ mix: next })} />
       <MaskFields
         mask={mix.mask}
         hint="Limits the branch to parts of the picture, by how the chain made them look."
-        onChange={(mask) => onChange({ mix: { strength: mix.strength, ...(mask && { mask }) } })}
+        onChange={(mask) => onChange({ mix: withMask(mix, mask) })}
       />
     </Disclosure>
   );

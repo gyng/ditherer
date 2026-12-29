@@ -34,6 +34,7 @@ import { Popover } from "../Popover";
 import { Select } from "../Select";
 import { Switch } from "../Switch";
 import { ColorControl } from "./ColorControl";
+import { ReferenceImage } from "./ReferenceImage";
 import { CurveControl } from "./CurveControl";
 import { PaletteColors } from "./PaletteColors";
 import { AnimationContext, RangeField } from "./RangeField";
@@ -127,7 +128,7 @@ export const FilterControls = memo(function FilterControls(props: FilterControls
           );
         });
   return (
-    <div className={s.controls}>
+    <div className={s.controls} data-filter-controls="">
       {query && !rows.length && !"strength and mask".includes(query) ? (
         <p role="status">No matching settings</p>
       ) : null}
@@ -247,6 +248,17 @@ export const FilterControls = memo(function FilterControls(props: FilterControls
             );
           }
           case STRING:
+            if ("referenceImage" in option && option.referenceImage)
+              return (
+                <Field key={name} {...field} stacked>
+                  <ReferenceImage
+                    key={state.chain[state.activeIndex]?.id}
+                    source={inputCanvas ?? null}
+                    value={String(value ?? "")}
+                    set={set}
+                  />
+                </Field>
+              );
             return (
               <Field key={name} {...field}>
                 <TextField

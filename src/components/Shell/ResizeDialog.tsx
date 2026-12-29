@@ -117,6 +117,7 @@ export const ResizeDialog = ({
   const [mode, setMode] = useState<Mode>("crop");
   const [width, setWidth] = useState(String(picture.width));
   const [height, setHeight] = useState(String(picture.height));
+  const [edges, setEdges] = useState(false);
   const [keeps, setKeeps] = useState(true);
   const [place, setPlace] = useState(4);
   const [background, setBackground] = useState("clear");
@@ -142,7 +143,7 @@ export const ResizeDialog = ({
     if (!wide || !tall || isSame) return;
     if (mode === "scale") {
       const to = { width: wide, height: tall };
-      onReplace(scaled(picture, wide, tall), rescale(layers, picture, to));
+      onReplace(scaled(picture, wide, tall, edges), rescale(layers, picture, to));
       return;
     }
     const frame = frameOf(picture, wide, tall, place);
@@ -202,9 +203,23 @@ export const ResizeDialog = ({
           <p className={s.error} role="alert">{`Use whole numbers from 1 to ${MOST}.`}</p>
         )}
         {mode === "scale" ? (
-          <Field label="Keep the proportions">
-            <Switch label="Keep the proportions" checked={keeps} onChange={setKeeps} />
-          </Field>
+          <>
+            <Field label="Keep the proportions">
+              <Switch label="Keep the proportions" checked={keeps} onChange={setKeeps} />
+            </Field>
+            {wide !== null &&
+              tall !== null &&
+              wide <= picture.width &&
+              tall <= picture.height &&
+              (wide < picture.width || tall < picture.height) && (
+                <Field
+                  label="Preserve thin lines"
+                  hint="Boost small contrasting details while reducing pixel art or line drawings."
+                >
+                  <Switch label="Preserve thin lines" checked={edges} onChange={setEdges} />
+                </Field>
+              )}
+          </>
         ) : grows ? (
           <Field label="New parts">
             <Select

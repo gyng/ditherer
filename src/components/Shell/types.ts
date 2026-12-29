@@ -49,6 +49,7 @@ export interface ShellApp {
     randomVideo: () => void;
     keepWidth: boolean;
     setKeepWidth: Setter<boolean>;
+    mapGamut: (keepHue?: boolean) => Promise<{ count: number; floating: boolean }>;
     copyOutputToInput: () => void;
     captureLive: () => void;
     stopLive: () => void;

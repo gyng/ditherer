@@ -9,10 +9,6 @@ import { choose, control, slide, toggle } from "../components/uiDrivers";
 import { installDomStubs } from "./domStubs";
 
 const context = vi.hoisted(() => ({ current: { state: {}, actions: {} } as unknown }));
-const extraction = vi.hoisted(() => ({
-  medianCutPalette: vi.fn(() => [[11, 12, 13, 255]]),
-  uniqueColors: vi.fn(() => [[21, 22, 23, 255]]),
-}));
 vi.mock("context/useFilter", () => ({
   useFilter: () => context.current,
   useCalmFilter: () => context.current,
@@ -23,7 +19,7 @@ vi.mock("@gyng/ditherer-filters", async (importOriginal) => {
   const category = "Home Computers";
   return {
     ...original,
-    ...extraction,
+
     THEME_CATEGORIES: { [category]: original.THEME_CATEGORIES[category] },
   };
 });
@@ -353,6 +349,12 @@ describe("FilterControls", () => {
 
     it("extracts colors from the image by either method", async () => {
       const inputCanvas = document.createElement("canvas");
+      const red = [255, 0, 0, 255],
+        blue = [0, 0, 255, 255];
+      const data = new Uint8ClampedArray([red, red, blue, [0, 0, 0, 0]].flat());
+      inputCanvas.getContext = vi.fn(() => ({
+        getImageData: () => ({ data }),
+      })) as unknown as typeof inputCanvas.getContext;
       const { onSetPaletteOption } = renderPalette({ inputCanvas });
       const extract = (count: string) => {
         type(labelled<HTMLInputElement>("Number of colors"), count);
@@ -362,21 +364,14 @@ describe("FilterControls", () => {
       extract("0");
       expect(onSetPaletteOption).not.toHaveBeenCalled();
       extract("5");
-      // Median cut halves the colors at each level, so 5 needs 3 levels.
-      expect(extraction.medianCutPalette).toHaveBeenCalledExactlyOnceWith(
-        expect.anything(),
-        3,
-        true,
-        "AVERAGE",
-        "LAB",
+      expect(onSetPaletteOption).toHaveBeenLastCalledWith(
+        "colors",
+        expect.arrayContaining([red, blue]),
       );
-      expect(onSetPaletteOption).toHaveBeenLastCalledWith("colors", [[11, 12, 13, 255]]);
-
       act(() => button("Extract").click());
       await choose("Method", "Top N by frequency");
-      extract("2");
-      expect(extraction.uniqueColors).toHaveBeenCalledExactlyOnceWith(expect.anything(), 2);
-      expect(onSetPaletteOption).toHaveBeenLastCalledWith("colors", [[21, 22, 23, 255]]);
+      extract("1");
+      expect(onSetPaletteOption).toHaveBeenLastCalledWith("colors", [red]);
     });
 
     it("exports the colors as JSON", async () => {
@@ -502,11 +497,11 @@ it.each(["Program", "Custom shader"] as const)(
     const field = labelled<HTMLTextAreaElement>(label);
     const text = initial + "\n// unchecked draft";
     type(field, text);
-    expect(button("Allow and run")).toBeTruthy();
+    expect(button(kind === "Program" ? "Allow and run" : "Run code")).toBeTruthy();
     act(() => button(label).click());
     act(() => labelled("Reset " + label).click());
     expect(field.value).toBe(initial);
     expect(apply).not.toHaveBeenCalled();
-    expect(codeAllowed({ kind, text })).toBe(false);
+    expect(codeAllowed({ kind, text })).toBe(kind === "Custom shader");
   },
 );

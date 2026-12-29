@@ -552,6 +552,29 @@ export const drawingTools = (bindings: WebMCPBindings, prefix: string): WebMCPTo
       },
     },
     {
+      name: `${prefix}mapGamut`,
+      title: "Map wide gamut to sRGB",
+      description:
+        "Compress out-of-gamut colors on the original still before filtering. Changes the source only if needed, preserving layers. One undo step.",
+      inputSchema: {
+        type: "object",
+        properties: { keepHue: { type: "boolean", description: "Use OKLab hue preservation" } },
+      },
+      execute: async (args) => {
+        if (!bindings.mapGamut) throw new Error("Mapping unavailable");
+        const previous = bindings.getState();
+        const result = await bindings.mapGamut(
+          () => {
+            bindings.signal?.throwIfAborted();
+            if (bindings.live?.active()) throw new Error("Live is active");
+          },
+          (args as { keepHue?: boolean })?.keepHue === true,
+        );
+        if (result.count) await bindings.waitForMediaReady?.(previous, bindings.signal);
+        return result;
+      },
+    },
+    {
       name: `${prefix}resizePicture`,
       title: "Crop, extend or scale the picture",
       description:
@@ -561,6 +584,10 @@ export const drawingTools = (bindings: WebMCPBindings, prefix: string): WebMCPTo
         required: ["mode", "width", "height"],
         properties: {
           mode: { type: "string", enum: ["crop", "scale"] },
+          preserveLines: {
+            type: "boolean",
+            description: "Boost fine, high-contrast lines when reducing image dimensions.",
+          },
           width: { type: "integer", minimum: 1, maximum: MOST_SIDE },
           height: { type: "integer", minimum: 1, maximum: MOST_SIDE },
           x: {
@@ -586,7 +613,10 @@ export const drawingTools = (bindings: WebMCPBindings, prefix: string): WebMCPTo
         const from = { width: inputImage.width, height: inputImage.height };
         const to = { left, top, width, height };
         if (mode === "scale")
-          bindings.replacePicture(scaled(inputImage, width, height), rescale(layers, from, to));
+          bindings.replacePicture(
+            scaled(inputImage, width, height, args.preserveLines === true),
+            rescale(layers, from, to),
+          );
         else bindings.replacePicture(cutPicture(inputImage, to, color), reframe(layers, from, to));
         await bindings.waitForMediaReady?.({ inputImage, outputImage, video }, bindings.signal);
         return { width, height, layers: describeLayers(bindings.getState()) };

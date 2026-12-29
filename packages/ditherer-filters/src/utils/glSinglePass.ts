@@ -21,7 +21,10 @@ type UniformSetter = (
 /** Numbers from 0 to 255, four in each pixel. */
 export type ShaderTable = { width: number; height: number; data: Uint8Array };
 
+export const spatialIO = Symbol("spatialIO");
+export type SpatialIO = { read?: boolean; write?: boolean; warm?: boolean };
 type SinglePassOptions = {
+  io?: SpatialIO | undefined;
   source: FilterCanvas;
   width: number;
   height: number;
@@ -73,6 +76,7 @@ const programs = new Map<string, Program>();
  * controls, and all effect-specific uniforms.
  */
 export const renderGLSinglePass = ({
+  io,
   flowShader,
   table,
   finishShader,
@@ -115,8 +119,16 @@ export const renderGLSinglePass = ({
     return linked;
   };
 
-  const uploaded = ensureTexture(gl, `${key}:source`, width, height);
-  uploadSourceTexture(gl, uploaded, source);
+  if (io?.warm) {
+    if (fill) programOf("glSinglePass:fill", FILL);
+    programOf(key, fragmentShader);
+    return source;
+  }
+  // The fill pass reads this texture into its own target before the main pass writes it.
+  const shared = "resident:source";
+  const uploaded = ensureTexture(gl, io?.read ? shared : `${key}:source`, width, height);
+  if (io?.read) gl.bindTexture(gl.TEXTURE_2D, uploaded.tex);
+  else uploadSourceTexture(gl, uploaded, source);
   const filtering = smooth ? gl.LINEAR : gl.NEAREST;
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filtering);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filtering);
@@ -180,11 +192,15 @@ export const renderGLSinglePass = ({
   }
   near = shape ? shapeTexture(gl, sourceTexture, width, height) : null;
   if (flowShader) draw(programOf(`${key}:flow`, flowShader), flow, { u_source: sourceTexture });
-  draw(programOf(key, fragmentShader), painted, {
-    u_source: sourceTexture,
-    u_flow: flow,
-    u_shape: near,
-  });
+  draw(
+    programOf(key, fragmentShader),
+    io?.write ? ensureTexture(gl, shared, width, height) : painted,
+    {
+      u_source: sourceTexture,
+      u_flow: flow,
+      u_shape: near,
+    },
+  );
   if (finishShader)
     draw(programOf(`${key}:finish`, finishShader), null, {
       u_source: sourceTexture,
@@ -192,5 +208,5 @@ export const renderGLSinglePass = ({
       u_painted: painted,
       u_shape: near,
     });
-  return readoutToCanvas(canvas, width, height);
+  return io?.write ? source : readoutToCanvas(canvas, width, height);
 };

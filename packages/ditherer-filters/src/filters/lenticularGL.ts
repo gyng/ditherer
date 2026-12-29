@@ -31,7 +31,11 @@ uniform float u_lensStrength;
 
 vec4 samplePx(vec2 sourcePx) {
   vec2 p = clamp(sourcePx, vec2(0.0), u_res - vec2(1.0));
-  return texture(u_source, vec2((p.x + 0.5) / u_res.x, 1.0 - (p.y + 0.5) / u_res.y));
+  // Keep the normalized coordinate and Y flip before selecting a texel.
+  // Hardware nearest sampling can otherwise round across a view boundary.
+  vec2 uv = vec2((p.x + 0.5) / u_res.x, 1.0 - (p.y + 0.5) / u_res.y);
+  ivec2 at = ivec2(clamp(uv, 0.0, 1.0) * u_res);
+  return texelFetch(u_source, clamp(at, ivec2(0), ivec2(u_res) - 1), 0);
 }
 
 float viewPosition(float slot) {

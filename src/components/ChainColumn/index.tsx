@@ -46,6 +46,7 @@ import { EntrySettings } from "./EntrySettings";
 import { Starters } from "./Starters";
 import { StepPreview } from "./StepPreview";
 import type { Resolutions } from "utils/adaptiveResolution";
+import { formatStepTime } from "utils/frameTiming";
 import { useLineMotion } from "./useLineMotion";
 import { useSettle } from "./useSettle";
 import { lanesOf } from "reducers/branches";
@@ -82,14 +83,18 @@ type ChainColumnProps = {
   autoResolutions: Resolutions;
 };
 
-const backendTag = (backend: string) =>
-  /webgl/i.test(backend) ? "GL" : /wasm/i.test(backend) ? "WASM" : null;
-
-const formatMs = (ms: number) => (ms < 1 ? "<1 ms" : `${ms.toFixed(0)} ms`);
-
-const StepTiming = ({ ms, backend }: StepTime) => (
-  <span className={s.timing} data-tip={backend}>
-    {[formatMs(ms), backend && backendTag(backend)].filter(Boolean).join(" ")}
+const StepTiming = (step: StepTime) => (
+  <span
+    className={s.timing}
+    data-tip={
+      step.backend === "Fused"
+        ? "Rendered with neighboring filters that share one time"
+        : step.backend === "Resident"
+          ? "WebGL keeps this result on the GPU for the next filter"
+          : step.backend
+    }
+  >
+    {formatStepTime(step)}
   </span>
 );
 
@@ -520,6 +525,7 @@ export const ChainColumn = memo(function ChainColumn({
             return (
               <li
                 key={entryId}
+                data-step-id={entryId}
                 ref={enter}
                 className={sortable.itemClassName}
                 onContextMenu={(event) => {
@@ -553,7 +559,7 @@ export const ChainColumn = memo(function ChainColumn({
                       stop
                       name={name}
                       like={editor.inputCanvas}
-                      getCanvas={() => preview.getCanvas(entryId, true)}
+                      getCanvas={(size) => preview.getCanvas(entryId, size)}
                     />
                   ) : null}
                   {isSlow ? <span className={s.srOnly}>{`${name} slows the video`}</span> : null}
@@ -568,14 +574,14 @@ export const ChainColumn = memo(function ChainColumn({
                           brief
                           like={editor.inputCanvas}
                           name={name}
-                          getCanvas={() => preview.getCanvas(entryId, true)}
+                          getCanvas={(size) => preview.getCanvas(entryId, size)}
                         />
                       ));
                     }}
                     data-tip={
                       isSlow
                         ? `${name} slows the video: ${slowStep.ms} ms per frame`
-                        : step && formatMs(step.ms)
+                        : step && formatStepTime(step)
                     }
                     // Below it would cover the next one.
                     data-tip-side="left"
@@ -749,7 +755,7 @@ export const ChainColumn = memo(function ChainColumn({
                   <StepPreview
                     name={name}
                     like={editor.inputCanvas}
-                    getCanvas={() => preview.getCanvas(entryId)}
+                    getCanvas={(size) => preview.getCanvas(entryId, size)}
                   />
                 ) : null}
                 {isOpen && !compact ? (

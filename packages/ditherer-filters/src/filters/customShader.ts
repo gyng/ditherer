@@ -1,5 +1,5 @@
 import { COLOR, RANGE, TEXT } from "../constants/controlTypes";
-import { allowCode, codeAllowed } from "../utils/codePolicy";
+
 import { shaderFilter, signalNames } from "../utils/shaderFilter";
 
 export const examples = {
@@ -22,7 +22,6 @@ vec3 shade(vec2 p) {
 }`,
 };
 const bundled = new Set(Object.values(examples));
-for (const text of bundled) allowCode({ kind: "Custom shader", text });
 
 export function knobLabels(text: string) {
   return Object.fromEntries(
@@ -134,7 +133,7 @@ export default {
   history: { prevOutput: true },
   func(input: Parameters<typeof base.func>[0], options: Record<string, unknown> = base.defaults) {
     const text = options.shader ?? examples.Wave;
-    if (typeof text !== "string" || !codeAllowed({ kind: "Custom shader", text })) return input;
+    if (typeof text !== "string") return input;
     if (typeof document !== "undefined" && !bundled.has(text))
       throw new Error("Custom shaders require worker support");
     try {

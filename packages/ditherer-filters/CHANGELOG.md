@@ -5,7 +5,44 @@ package follows semantic versioning.
 
 ## [Unreleased]
 
+### Rendering
+
+- Worker requests can set `webgpu: true` for eligible filters, branches, strength masks, mixed chains and temporal history. The new paths compare speed and pixels with the existing renderer before switching. Ordered, Quantize, Halftone and Pixelate support compatible palettes of up to 256 colors.
+- Playback returns the current frame before comparing renderers. Only one comparison runs at a time. The worker checks speed and pixels again after a device reset. `result.bitmapEligible` signals when a video chain can try image transfers on hardware.
+- Added compute support for Color halftone (RGB), Anime Rim Light, Oil painting, Lenticular and Woodcut. Multi-step trials skip plain opening frames and check for exact agreement upstream of hard color and edge decisions. On software adapters, multi-step samples must match exactly to avoid color shifts after a scene change.
+- Set `shareFinalOutput: true` to reuse a read-only final step as the output buffer. The default still provides independently editable buffers.
+- With `stepOutputs: false`, set `previewSize` on individual entries to request display-only images in `result.previews` by entry ID. The longest side is capped at 1024 pixels. The default still returns full step outputs. Required history remains separate from the previews.
+- For `runFilterChain` with `retainStepCanvases: false`, pass `previewStep` to inspect selected steps inside a fused group through `onStep`. Copy the pixels during the callback.
+- Pixelate uses integer cell boundaries. Halftone uses exact texel coordinates for large and partial cells and rounds sRGB halfway values consistently. Existing settings still load, with corrected cell edges and dot sizes.
+- CLAHE uses the same integer luminance bins for CPU and GPU histograms and lookups. This fixes contrast differences when values fall halfway between bins.
+- WebGPU matches how WebGL stores half-precision blur and ink passes. Contour Lines, Anime Tone Bands and Facet use explicit neighbors for consistent edges.
+- Fixed sampling at cell boundaries in Thermal camera, Lenticular and Anime Rim Light and undefined center coordinates in Droste and Polar Transform.
+- Fixed partial Invert channel selections changing when a preview or bitmap was requested. The worker now checks saved input history and step dimensions when comparing renderers.
+- For compatible video frames the worker can consume a transferred `inputBitmap` with an empty `imageData` and return `result.bitmap`. Draw and close the bitmap when present. Otherwise use the returned pixel bytes. Calls that supply only pixel bytes continue to receive bytes.
+- The client exposes `gpuHistogram` for frequent-color extraction with a nullable fallback and `warmShader` for eligible built-ins. Compatible spatial passes can reuse GPU textures during playback.
+- Stable Dither adds optional `temporalNoise` and `opticalFlow`. Palette Optimizer and Cluster Quantize accept `perceptual` for OKLab matching. Area mask scratch canvases follow painted bounds.
+
+- Error diffusion supports optional `perceptual` OKLab matching and `temporalMode: "HOLD"` for still areas. Curves accepts reference RGB tables. Existing settings retain their defaults.
+- The worker can render compatible color-only chains with `displayP3` input bytes. Source textures are reused and older uploads can be released after a frame under memory pressure.
+- New Deband filter and alpha-weighted area sampling. Palette Optimizer can stabilize image-derived colors using previous output. Optional `usesHistory` avoids that buffer when disabled.
+- `FilterDefinition.colorOperation` encodes compatible point operations for a shared GPU pass. With intermediate outputs disabled, workers automatically combine an opaque prefix of Brightness/Contrast, Grayscale, RGB Invert, Levels, Curves, Sepia and Posterize. Repeated curves use intermediate GPU textures with half-float storage where supported in high precision mode. Set `autoFuse: false` for comparison. Brightness/Contrast `highPrecision` explicitly defers intermediate rounding.
+
+- Optional `FilterMix.linearLight` interpolates premultiplied linear RGB for filter strength and branch joins on CPU and WebGL. Existing mixes default to the prior behaviour.
+- Exported `srgbToLinearF` and `linearFloatToSrgb` for single-channel conversions between sRGB byte units and normalized linear light.
+
+### Fixed
+
+- Grayscale preprocessing in workers respects linearization and WebGL settings.
+- Keep fractional sRGB channels through linear conversion. Only cache byte colors with the default white point, and bound each conversion cache.
+- Use the selected reference white for both operands of precomputed WASM Lab matching. Rebuild cached Lab swatches when the reference changes.
+
 ### Added
+
+- **Edge-aware Dither**, **Cluster Quantize** with a tile scope and **Palette Optimizer** with an orphan cleanup mode for pixel art and limited materials.
+- **Optical Flow Trails** with a Motion Brush mode, **Falling Sand** and **Beat Slicer** for moving images. Optical Flow Trails and Edge-aware Dither require WebGL2.
+- **Tile Palette Restriction**, **Orphan Pixel Cleanup** and **Motion Brush** remain available through the archive for older links and projects.
+- Custom GLSL no longer needs an explicit grant. Worker execution and source restrictions still apply. Program still requires exact JavaScript approval.
+- Custom shader signals now include `u_macro1` through `u_macro4`.
 
 - `archivedFilters` exposes retired filters and variants separately from `filterList`. Workers and `filterIndex` recognize the original filter names.
 - `ARCHIVED_THEMES` includes 31 retired palettes. Their names resolve on `THEMES` without changing its enumerable entries.

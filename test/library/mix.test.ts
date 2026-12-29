@@ -40,3 +40,14 @@ it("mixes only the masked part, without the color of what is transparent", () =>
   maskPixels(before, after, 0.5, { by: "dark", at: 0.3, soft: 0 });
   expect([...after]).toEqual([100, 50, 0, 255, 255, 255, 255, 255, 200, 100, 0, 128]);
 });
+
+it("mixes in linear light before rounding and keeps transparent pixels from tinting the result", () => {
+  const before = Uint8ClampedArray.of(0, 0, 0, 255, 255, 0, 0, 0, 0, 0, 0, 255);
+  const after = Uint8ClampedArray.of(255, 255, 255, 255, 0, 255, 0, 255, 255, 255, 255, 128);
+  maskPixels(before, after, 0.5, undefined, true);
+  expect([...after]).toEqual([188, 188, 188, 255, 0, 255, 0, 128, 156, 156, 156, 192]);
+});
+it("keeps linear light at a fully visible keyframe without changing older mixes", () => {
+  expect(validMix({ strength: 1, linearLight: true })).toEqual({ strength: 1, linearLight: true });
+  expect(validMix({ strength: 1, linearLight: "yes" })).toBeNull();
+});

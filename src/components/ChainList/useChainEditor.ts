@@ -2,6 +2,7 @@ import { useMixerSettings } from "utils/mixerSettings";
 import { filterClipboard, type CopiedFilters } from "./filterClipboard";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useFilter } from "context/useFilter";
+import type { FilterActions } from "context/filterContextValue";
 import { MAX_CHAIN_LENGTH, type ChainEntry } from "reducers/filters";
 import { PALETTE, filterIndex, sameTrack, type FilterMix } from "@gyng/ditherer-filters";
 import type { BranchChange } from "reducers/branches";
@@ -28,6 +29,12 @@ import {
 import { getSignalSnapshot, subscribeAudioViz } from "utils/audioVizBridge";
 import { isFlatImage } from "utils/flatImage";
 
+// Prefer precision on new picks. Keep the registry default used by saved
+// chains unchanged, so the URL writer records the opt-in explicitly.
+const freshPick = (filter: FilterChoice["filter"]) =>
+  filter.colorOperation && filter.optionTypes?.highPrecision
+    ? { ...filter, options: { ...filter.options, highPrecision: true } }
+    : filter;
 const BLANK_CHECK_MS = 300;
 const MAX_BLANK_RETRIES = 3;
 import { loadUserChains, USER_CHAIN_PREFIX, type SavedChain } from "./saved";
@@ -108,7 +115,7 @@ export interface ChainEditor {
     pinned: ReadonlySet<string>;
     togglePin: (id: string) => void;
     /** The entry's output, or its last good one while the cache is refilling. */
-    getCanvas: (id: string, once?: boolean) => HTMLCanvasElement | null;
+    getCanvas: FilterActions["getIntermediatePreview"];
   };
 
   /** Alt+arrows reorder, arrows select, Space toggles, Delete removes. */
@@ -152,6 +159,7 @@ export const useChainEditor = (showing = false): ChainEditor => {
   const clear = () => actions.selectFilter("None", filterIndex.None);
 
   const add = ({ displayName, filter }: FilterChoice) => {
+    filter = freshPick(filter);
     const placeholder = isEmpty ? chain[0] : undefined;
     if (!placeholder) {
       // The line that is open goes on.
@@ -168,7 +176,7 @@ export const useChainEditor = (showing = false): ChainEditor => {
     const entry = findEntry(id);
     const match = entry && findFilter(entry.displayName);
     if (!match) return;
-    actions.chainReplace(id, entry.displayName, match.filter);
+    actions.chainReplace(id, entry.displayName, freshPick(match.filter));
     actions.chainSetMix(id, null);
   };
 
@@ -216,10 +224,6 @@ export const useChainEditor = (showing = false): ChainEditor => {
   // Pinned previews
 
   const [pinned, setPinned] = useState<ReadonlySet<string>>(new Set());
-  // The intermediate-output cache can momentarily return null between realtime
-  // frames; keep the last good canvas so previews don't unmount and flicker.
-  const lastPreviewCanvasRef = useRef<Map<string, HTMLCanvasElement>>(new Map());
-
   const togglePin = (id: string) =>
     setPinned((current) => {
       const next = new Set(current);
@@ -227,22 +231,8 @@ export const useChainEditor = (showing = false): ChainEditor => {
       return next;
     });
 
-  const getPreviewCanvas = (id: string, once?: boolean): HTMLCanvasElement | null => {
-    const canvas = actions.getIntermediatePreview(id, once);
-    // Old ones are used again for other pictures, and a glance keeps what it drew.
-    if (once) return canvas;
-    if (canvas) {
-      lastPreviewCanvasRef.current.set(id, canvas);
-      return canvas;
-    }
-    return lastPreviewCanvasRef.current.get(id) ?? null;
-  };
-
   useEffect(() => {
     const liveIds = new Set(allFilters.map((entry) => entry.id));
-    for (const id of lastPreviewCanvasRef.current.keys()) {
-      if (!liveIds.has(id)) lastPreviewCanvasRef.current.delete(id);
-    }
     setPinned((current) => {
       const next = new Set([...current].filter((id) => liveIds.has(id)));
       return next.size === current.size ? current : next;
@@ -506,13 +496,16 @@ export const useChainEditor = (showing = false): ChainEditor => {
       ) {
         filter = { ...filter, options: { ...filter.options, palette } };
       }
-      actions.chainReplace(id, displayName, filter);
+      actions.chainReplace(id, displayName, freshPick(filter));
     },
     toggle: (id) => actions.chainToggle(id),
     setResolution: (id, resolution) => actions.chainSetResolution(id, resolution),
     setMix: (id, mix) => actions.chainSetMix(id, mix),
     insert: (id, { displayName, filter }, onMain = false) =>
-      actions.chainAdd(displayName, filter, { behind: id, ...(onMain && { branch: null }) }),
+      actions.chainAdd(displayName, freshPick(filter), {
+        behind: id,
+        ...(onMain && { branch: null }),
+      }),
     addBranch: (id, { displayName, filter }) =>
       actions.chainAdd(displayName, filter, { beside: id }),
     setBranch: (id, change) => actions.chainSetBranch(id, change),
@@ -578,7 +571,7 @@ export const useChainEditor = (showing = false): ChainEditor => {
     preview: {
       pinned,
       togglePin,
-      getCanvas: getPreviewCanvas,
+      getCanvas: actions.getIntermediatePreview,
     },
 
     handleKeyDown,

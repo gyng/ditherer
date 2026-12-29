@@ -43,8 +43,10 @@ void main() {
   float cy = u_res.y * 0.5;
   float dx = x - cx;
   float dy = y - cy;
+  // Keep the spiral's center fixed. atan(0, 0) has no defined value.
+  bool center = dx == 0.0 && dy == 0.0;
   float r = max(1e-3, sqrt(dx * dx + dy * dy));
-  float theta = atan(dy, dx);
+  float theta = atan(dy, center ? 1.0 : dx);
 
   // Log-polar → apply twist → back to polar. The twist shears along the
   // log-radius axis, which is what makes the recursion visually "spiral".
@@ -57,7 +59,7 @@ void main() {
   float logMax = log(u_rOuter);
   float span = logMax - logMin;
   float logR2 = logMin + mod(logR - logMin, span);
-  float r2 = exp(logR2);
+  float r2 = center ? 0.0 : exp(logR2);
 
   float sx = cx + r2 * cos(theta2);
   float sy = cy + r2 * sin(theta2);

@@ -10,7 +10,7 @@ import {
   uploadSourceTexture,
   type Program,
 } from "../gl/index";
-import { releasePooledCanvas, takePooledCanvas } from "./index";
+import { srgbToLinearF, linearFloatToSrgb, releasePooledCanvas, takePooledCanvas } from "./index";
 
 export const MASK_KINDS = ["dark", "light", "color"] as const;
 export type MaskKind = (typeof MASK_KINDS)[number];
@@ -33,6 +33,8 @@ export interface FilterMix {
   /** From 0, which hides it, to 1. */
   strength: number;
   mask?: FilterMask;
+  /** Interpolate premultiplied linear RGB. Mask thresholds stay in sRGB. */
+  linearLight?: boolean;
 }
 
 const share = (value: unknown, fallback: number) =>
@@ -57,8 +59,9 @@ export const validMix = (value: unknown): FilterMix | null => {
   if (typeof value !== "object" || value === null) return null;
   const strength = share((value as Partial<FilterMix>).strength, 1);
   const mask = validMask((value as Partial<FilterMix>).mask);
-  if (strength === 1 && !mask) return null;
-  return mask ? { strength, mask } : { strength };
+  const linearLight = (value as Partial<FilterMix>).linearLight === true;
+  if (strength === 1 && !mask && !linearLight) return null;
+  return { strength, ...(mask && { mask }), ...(linearLight && { linearLight }) };
 };
 
 const context2d = (canvas: FilterCanvas) =>
@@ -97,6 +100,13 @@ uniform float u_at;
 uniform float u_soft;
 uniform vec3 u_color;
 uniform bool u_invert;
+uniform bool u_linear;
+vec3 decodeRGB(vec3 c){
+ return mix(c/12.92,pow((c+0.055)/1.055,vec3(2.4)),step(0.04045,c));
+}
+vec3 encodeRGB(vec3 c){
+ return mix(c*12.92,1.055*pow(c,vec3(1.0/2.4))-0.055,step(0.0031308,c));
+}
 void main() {
   vec4 before = texture(u_before, v_uv);
   vec4 after = texture(u_after, v_uv);
@@ -109,9 +119,11 @@ void main() {
   }
   float inside = 1.0 - clamp(over / max(${HARD}, u_soft), 0.0, 1.0);
   float amount = u_strength * (u_invert ? 1.0 - inside : inside);
+  if(u_linear){before.rgb=decodeRGB(before.rgb);after.rgb=decodeRGB(after.rgb);}
   float alpha = mix(before.a, after.a, amount);
   vec3 color = mix(before.rgb * before.a, after.rgb * after.a, amount);
-  fragColor = vec4(alpha > 0.0 ? color / alpha : vec3(0.0), alpha);
+  color = alpha > 0.0 ? color / alpha : vec3(0.0);
+  fragColor = vec4(u_linear?encodeRGB(color):color,alpha);
 }`;
 
 let program: Program | null = null;
@@ -119,8 +131,7 @@ let program: Program | null = null;
 const maskOnGL = (
   before: FilterCanvas,
   after: FilterCanvas,
-  strength: number,
-  mask: FilterMask,
+  { strength, mask, linearLight }: FilterMix,
 ): FilterCanvas | null => {
   const context = getGLCtx();
   if (!context) return null;
@@ -135,6 +146,7 @@ const maskOnGL = (
     "u_soft",
     "u_color",
     "u_invert",
+    "u_linear",
   ]);
   const { uniforms } = program;
   const beforeTexture = ensureTexture(gl, "mix:before", width, height);
@@ -156,12 +168,13 @@ const maskOnGL = (
       gl.uniform1i(uniforms.u_before, 0);
       gl.uniform1i(uniforms.u_after, 1);
       gl.uniform1f(uniforms.u_strength, strength);
-      gl.uniform1i(uniforms.u_by, MASK_KINDS.indexOf(mask.by));
-      gl.uniform1f(uniforms.u_at, mask.at);
-      gl.uniform1f(uniforms.u_soft, mask.soft);
-      const [r, g, b] = mask.color ?? [0, 0, 0];
+      gl.uniform1i(uniforms.u_linear, linearLight ? 1 : 0);
+      gl.uniform1i(uniforms.u_by, mask ? MASK_KINDS.indexOf(mask.by) : 0);
+      gl.uniform1f(uniforms.u_at, mask?.at ?? 1);
+      gl.uniform1f(uniforms.u_soft, mask?.soft ?? 0);
+      const [r, g, b] = mask?.color ?? [0, 0, 0];
       gl.uniform3f(uniforms.u_color, r / 255, g / 255, b / 255);
-      gl.uniform1i(uniforms.u_invert, mask.invert ? 1 : 0);
+      gl.uniform1i(uniforms.u_invert, mask?.invert ? 1 : 0);
     },
     getQuadVAO(gl),
   );
@@ -172,15 +185,24 @@ export const maskPixels = (
   before: Uint8ClampedArray,
   after: Uint8ClampedArray,
   strength: number,
-  mask: FilterMask,
+  mask: FilterMask | undefined,
+  linearLight = false,
 ) => {
   for (let i = 0; i < after.length; i += 4) {
-    const amount = strength * maskAt(mask, before[i], before[i + 1], before[i + 2]);
+    const amount = strength * (mask ? maskAt(mask, before[i], before[i + 1], before[i + 2]) : 1);
     const kept = (1 - amount) * before[i + 3];
     const added = amount * after[i + 3];
     const alpha = kept + added;
     for (let channel = i; channel < i + 3; channel += 1)
-      after[channel] = alpha > 0 ? (before[channel] * kept + after[channel] * added) / alpha : 0;
+      after[channel] =
+        alpha <= 0
+          ? 0
+          : linearLight
+            ? linearFloatToSrgb(
+                (srgbToLinearF(before[channel]) * kept + srgbToLinearF(after[channel]) * added) /
+                  alpha,
+              )
+            : (before[channel] * kept + after[channel] * added) / alpha;
     after[i + 3] = alpha;
   }
 };
@@ -195,12 +217,12 @@ export const mixWithInput = (
   mix: FilterMix | null,
   useGL = true,
 ): FilterCanvas => {
-  if (!mix || after === before) return after;
+  if (!mix || after === before || (mix.strength === 1 && !mix.mask)) return after;
   const { width, height } = after;
   const mixed = takePooledCanvas(width, height) as FilterCanvas;
   const context = context2d(mixed);
   if (!context) throw new Error("Failed to mix a filter with its input");
-  if (!mix.mask) {
+  if (!mix.mask && !mix.linearLight) {
     // Adding up the two shares is right for transparent pictures too.
     context.globalAlpha = 1 - mix.strength;
     context.drawImage(before as CanvasImageSource, 0, 0, width, height);
@@ -213,7 +235,7 @@ export const mixWithInput = (
   }
   // Some filters change the size.
   context.drawImage(before as CanvasImageSource, 0, 0, width, height);
-  const drawn = useGL ? maskOnGL(mixed, after, mix.strength, mix.mask) : null;
+  const drawn = useGL ? maskOnGL(mixed, after, mix) : null;
   if (drawn) {
     context.clearRect(0, 0, width, height);
     context.drawImage(drawn as CanvasImageSource, 0, 0);
@@ -223,7 +245,13 @@ export const mixWithInput = (
   const source = context2d(after);
   if (!source) throw new Error("Failed to mix a filter with its input");
   const pixels = source.getImageData(0, 0, width, height);
-  maskPixels(context.getImageData(0, 0, width, height).data, pixels.data, mix.strength, mix.mask);
+  maskPixels(
+    context.getImageData(0, 0, width, height).data,
+    pixels.data,
+    mix.strength,
+    mix.mask,
+    mix.linearLight,
+  );
   context.putImageData(pixels, 0, 0);
   return mixed;
 };

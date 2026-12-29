@@ -2,6 +2,12 @@
 
 [Open Ditherer](https://gyng.github.io/ditherer/) · [Detailed changelog](#detailed-changelog) · [Filter library changelog](packages/ditherer-filters/CHANGELOG.md)
 
+## 2026-12-29 · Faster playback, pixel art and motion
+
+**WebGPU acceleration** starts on in supported browsers. Ditherer checks performance and color accuracy on your device. To see which renderer ran, hover the dot beside a filter or turn on **View → Show filter timings**.
+
+**Explore filters** in **Looks** compares variations of your chain on one frame. Use **Palette Optimizer** to fit a pixel budget and **Share → Counted pattern** to print a chart. Four macros link settings across filters in Mixer and Live.
+
 ## 2026-12-29 · Project libraries, faster editing and Live cues
 
 Open **Projects** on the bottom bar to keep filter configurations, looks, palettes, brushes and Live sets with your pictures. Only items you add to the library travel with the project.
@@ -68,11 +74,71 @@ For an audience, choose **Start show**. Put looks and clips on pads in **Media**
 
 ### Before opening a shared project
 
-Ditherer now asks you to review code in **Program** and **Custom shader** filters before it runs. Only approve code you trust. A Program filter can access your data and the network.
+Ditherer asks you to review JavaScript in **Program** before it runs. Only approve code you trust. A Program filter can access your data and the network.
 
 ## Detailed changelog
 
 ### 2026-12-29
+
+#### Filters and creative tools
+
+- **Dithering** adds **Edge-aware Dither**, **Cluster Quantize** and **Palette Optimizer**. Set relative costs and lock colors or try Wplace Free and Wplace Economy. Economy assigns unlockable colors three times the weight by default. Island cleanup is optional.
+- **Blur & Edges → Deband** smooths steps in gradients while protecting edges. Filters that use the shared area sampler now weight colors by opacity to avoid dark fringes.
+- **Stylize** adds **Optical Flow Trails**, **Falling Sand** and **Beat Slicer**. Beat Slicer uses the show clock when available and a manual tempo otherwise.
+- **Tile Palette Restriction** is available under **Cluster Quantize → Scope → Tiles**. Find **Orphan Pixel Cleanup** under **Palette Optimizer → Mode** and **Motion Brush** under **Optical Flow Trails → Mode**. Links using the standalone names still open. To see them in the picker, enable **Settings → Archives → Show archived filters**.
+- **Looks → Explore filters** adds seeded variations, locks, comparison of one setting and A/B snapshots. Full size shows the selected result at input resolution. Snapshots clear on reload. In a named project, save a variation to its library.
+- **Mixer → Macros** and **Live → Sound → Macros** move several settings at once. Negative mapping weights reverse the direction. Mappings are saved with the mix and slider positions stay temporary.
+- **Custom shader → Copy AI prompt** copies shader instructions and an example. Custom GLSL in links, Live and agent previews now runs in a worker without a permission prompt. The editor checks drafts before applying them. Shaders can still flash or slow down the GPU. JavaScript in **Program** still requires approval.
+
+#### Palettes and counted patterns
+
+- In the palette picker, **Extract → Method → Distinct colors** picks real swatches while favoring contrasting accents. **Image order** reads each swatch once in the order it first appears, row by row. **Top N by frequency** now picks common colors first. Median cut respects the count you enter, including 1, 3 or 5. Extraction skips fully transparent pixels and leaves your palette alone if nothing is visible.
+- Try **Gradient coverage** when extracting colors, **Perceptual** for OKLab matching in Cluster Quantize and Palette Optimizer, and **Preserve thin lines** when reducing a picture under **Crop or resize → Scale everything**.
+- **Processing → Palette inspector** shows the 64 most frequent colors, counts and percentages, plus the total outside a chosen palette. Transparent pixels do not count.
+- **Palette Optimizer → Image colors → Stability** reduces flicker between frames. **Palette inspector → Tonal range** shows a histogram and counts pixels with channels at either limit. Choose a target palette to check exact membership.
+- **Palette inspector → Check against** previews a target palette. **Save palette PNG** preserves opacity and snaps visible colors to the nearest palette entry. **Soft proof** simulates coated or uncoated paper for preview only.
+- **Share → Counted pattern** creates printable HTML for cross-stitch, beads and tiles. Choose up to 320 cells on the long side and 32 colors. Every sheet uses the same symbol key.
+
+#### Playback and WebGPU
+
+- **Settings → Performance → WebGPU acceleration** starts on in supported browsers. It can speed up compatible branches, masks and effects including Ordered, Pixelate, Gaussian Blur and Temporal Edge. The app checks speed and pixel accuracy before switching most filters. During playback it sends the current frame to the editor first, then runs one check at a time. Transparent pictures and unsupported settings keep the existing renderer. This preference stays in your browser.
+- **Color halftone (RGB)**, **Anime Rim Light**, **Oil painting**, **Lenticular** and **Woodcut** can also use WebGPU. The checks wait for detail in the picture so a blank opening frame cannot hide color differences later in a clip. On software adapters, multi-step samples must match exactly.
+- Ordered, Quantize, Halftone and Pixelate can match custom palettes of up to 256 colors on WebGPU. Large images can also use WebGPU for **Top N by frequency** palette extraction.
+- Compatible video chains can send frames as browser images when that’s faster. The app skips this test on software adapters and stops early if transfers slow playback. Fixed a case where a transparent opening frame could prevent acceleration for the rest of a clip.
+- Compatible spatial filters can now keep pixels on the GPU between passes during playback. The picker prepares selected built-in shaders while idle. Rapid still edits skip superseded results, and the filter brush uses smaller temporary masks.
+- **View → Show filter timings** and **Quality → Frame profile** name the renderer that processed the frame. Labels start off and move below the filter name on narrow screens. Hover the dot beside a filter to see its timing with labels off. Filters that run together share a time and show **Grouped** on the other steps. Fixed JavaScript fallbacks being labeled as accelerated.
+
+#### Editing and previews
+
+- **Pin all previews** stays off by default. Use **View → Pin all previews** to see every step. During playback, Ditherer requests only the step images you hover, pin or compare. Stills keep full-size results for faster edits.
+- Hold **Q** over a filter to see its input and output. Change the key under **Shortcuts**. **Quality** also reports dropped input frames during video playback.
+- Fixed blank step previews after pausing a video. **Compare** waits for both sides of the same video frame and shows the grayscale input to the first filter when **Processing → Grayscale** is on.
+- Turn on **Quality → Fast previews** to lower the resolution of slow filters while dragging sliders on stills. It shares the video Auto setting. Edits can reuse earlier results across branch splits and chain changes.
+- **Looks**, **Explore filters**, slideshow previews and agent previews now follow your grayscale and gamma settings. A/B snapshots keep the settings they were captured with.
+- Fixed Looks previews that ran a branch in sequence or ignored the saved look’s grayscale and gamma settings.
+
+#### Color and export
+
+- Turn on **Linear light** in a filter’s **Strength and mask** or a branch’s **Join** for brighter fades. It affects strength and soft mask edges. Mask selection and blend modes stay the same. Older links and projects keep their previous mixing behaviour.
+- Brightness/Contrast, Grayscale, RGB Invert, Levels, Curves, Sepia and Posterize can share GPU passes on opaque frames during playback and previews. Automatic fusion keeps the original rounding. New Brightness/Contrast picks also enable **High precision** to retain fractions through compatible steps. Existing links keep their earlier settings.
+- **Curves → Channel → Match reference image** saves three channel curves so a look can travel without the reference photo.
+- Error diffusion filters now offer **OKLab diffusion** for fixed palettes and up to eight levels per channel. **Hold still areas** reduces video flicker and refreshes pixels gradually during slow fades. Both options start off.
+- **Stable Dither** offers **Temporal noise** with blue noise and **Optical flow** for finer motion tracking. Both start off so existing looks keep their motion.
+- **Processing → Grayscale** now uses the same brightness calculation as the Grayscale filter in the editor and exports. Existing pictures with both Grayscale and Gamma-correct on can look brighter or darker. Turn off Gamma-correct to use the earlier channel average. This also changes how other gamma-aware filters process the image.
+- **Processing → Map wide gamut to sRGB** compresses highly saturated colours in a Display P3 still before the filters run. Use it on the original before cropping or resizing. It keeps your layers, and Undo restores the previous source. The picture stays unchanged when all its colours fit. It requires Display P3 canvas support.
+- **Processing → Preserve hue in sRGB** offers perceptual mapping for wide-gamut stills. **Export → Image → PNG → Color profile** can embed an sRGB or Display P3 ICC profile for printing. Native-size stills can retain Display P3 colors through compatible color steps on supported browsers. Export labels show when layers, resizing or other effects require conversion from sRGB.
+- **Export → Image → PNG → Color profile** adds 16-bit sRGB and 16-bit Rec. 2020 PQ. The HDR export maps SDR white to 203 nits. An 8-bit source retains its original precision.
+- **Export → Video → Advanced settings** adds **Loop seam** for video files. Blend the end into the opening frame or play short silent exports forward and back. Ping-pong keeps up to 96 MiB or 1,200 frames for the return pass. Existing exports still use a cut.
+
+#### Rendering fixes
+
+- **Contour lines**, **Anime Tone Bands** and **Facet / Crystalize Grid** draw more consistent edges across devices. Switching renderers preserves finer details in **Bilateral blur**, **Anisotropic diffusion** and **Anime Ink Lines**.
+- Fixed **Thermal camera**, **Lenticular** and **Anime Rim Light** sometimes sampling a neighboring pixel at a boundary. **Droste spiral** and **Polar transform** now have a stable center pixel.
+- Fixed **Pixelate** shifting a column or row into a neighboring block at some image sizes. **Halftone** now rounds dot sizes consistently and samples the same pixels along cell edges.
+- **CLAHE** now rounds brightness values halfway between levels consistently on the CPU and GPU. Some pixels near those boundaries may look slightly different in saved chains.
+- Fixed fractional colors turning black or reusing a neighboring swatch during conversion. Lab palette matching now uses the same reference white for the source and palette.
+
+#### Projects, editing and Live
 
 - In **Live → Play**, **Cue pad** now prepares the waiting deck immediately, even with **Launch** set to Next bar. An accent outline marks each deck on air. A private cue is blocked during a mix, while a mix is queued or when that deck feeds a projector surface. **Cancel auto** disarms a pending automatic mix. Pads show matching decks (A/B) and queued launches (Q).
 - In **Live**, open the ⓘ beside **Add media** for storage limits or **Set files** for portability details. Help for transitions, signals and MIDI is beside the relevant controls.

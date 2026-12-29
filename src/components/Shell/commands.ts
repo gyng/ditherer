@@ -1,4 +1,5 @@
 import {
+  webGPUAcceleration,
   fadeFilterChanges,
   showArchivedFilters,
   showArchivedPalettes,
@@ -64,6 +65,7 @@ export interface Command {
   searchOnly?: boolean;
   /** Runs and closes the menu, unless `stay` is set. */
   run?: () => void;
+  hold?: () => () => void;
   stay?: boolean;
   /** Opens a list of choices instead of running. */
   choices?: { options: Choice[]; selected?: string; pick: (value: string) => void };
@@ -87,6 +89,9 @@ export type ShellDialog =
   | "resize"
   | "drawings"
   | "batch"
+  | "explore"
+  | "pattern"
+  | "inspect-colors"
   | "separations"
   | "shortcuts";
 
@@ -106,6 +111,8 @@ type Shell = {
   paste: () => void;
   /** Copies what is selected. False if nothing is. */
   cropToSelection: () => void;
+  peek: (held: boolean) => () => void;
+  notice: (message: string) => void;
   frames: Frames;
   copyPiece: () => boolean;
   /** Shows the file at its own size. */
@@ -175,6 +182,7 @@ export const useCommands = (shell: Shell): Command[] => {
   // There are hundreds, and a playing video comes through here with each frame.
   const addRef = useRef(editor.add);
   addRef.current = editor.add;
+  const gpu = webGPUAcceleration.use();
   const archived = showArchivedFilters.use();
   const palettes = showArchivedPalettes.use();
   const fade = fadeFilterChanges.use();
@@ -213,6 +221,23 @@ export const useCommands = (shell: Shell): Command[] => {
 
   useShortcuts();
   const list: Command[] = [
+    {
+      id: "peek-step",
+      group: "View",
+      label: "Compare filter",
+      hint: "Hold the shortcut over a filter or use the selected one. Shows the input and result together.",
+      disabled: liveOn || !state.inputImage || editor.isEmpty,
+      run: () => shell.peek(false),
+      hold: () => shell.peek(true),
+    },
+    {
+      id: "explore",
+      group: "Looks",
+      label: "Explore filters",
+      keywords: "variations compare parameter settings snapshots A/B",
+      disabled: liveOn || !state.inputCanvas,
+      run: () => shell.openDialog("explore"),
+    },
     {
       id: "looks",
       group: "Looks",
@@ -670,8 +695,33 @@ export const useCommands = (shell: Shell): Command[] => {
       "Gamma-correct",
       state.linearize,
       actions.setLinearize,
-      "Blends light accurately. Can change results and cost speed.",
+      "Use linear light in supported filters and perceptual brightness in Grayscale.",
     ),
+    ...[false, true].map((keepHue): Command => ({
+      id: keepHue ? "map-hue" : "map-gamut",
+      group: "Processing",
+      label: keepHue ? "Preserve hue in sRGB" : "Map wide gamut to sRGB",
+      keywords: "display p3 colour color saturation clipping profile",
+      hint: keepHue
+        ? "Reduce Display P3 saturation at constant OKLab hue and lightness. Undo restores the original still."
+        : "Compress saturated colors on the original still before filtering. Replaces the source and keeps layers. Undo to restore.",
+      disabled: !state.inputImage || Boolean(state.video || media.loading || liveOn),
+      run: () => {
+        shell.notice("Checking wide-gamut colors…");
+        void media.mapGamut(keepHue).then(
+          ({ count }) =>
+            shell.notice(
+              count
+                ? "Mapped " + count.toLocaleString() + " pixels to sRGB"
+                : "No colors outside sRGB found",
+            ),
+          (error) => {
+            if (error?.name !== "AbortError")
+              shell.notice(error instanceof Error ? error.message : "Could not map this picture");
+          },
+        );
+      },
+    })),
     {
       id: "output-to-input",
       group: "File",
@@ -772,7 +822,7 @@ export const useCommands = (shell: Shell): Command[] => {
       "Show filter timings",
       shell.timings,
       shell.setTimings,
-      "Puts each filter's time and GL or WASM beside its name.",
+      "Shows the renderer and elapsed time beside each filter. Grouped filters share one time.",
     ),
     toggle(
       "View",
@@ -884,6 +934,22 @@ export const useCommands = (shell: Shell): Command[] => {
       run: () => shell.openDialog("batch"),
     },
     {
+      id: "inspect-colors",
+      group: "Processing",
+      label: "Palette inspector",
+      keywords: "coverage colors counts usage",
+      disabled: !state.outputImage,
+      run: () => shell.openDialog("inspect-colors"),
+    },
+    {
+      id: "pattern",
+      group: "Share",
+      label: "Counted pattern",
+      keywords: "print cross stitch cross-stitch embroidery bead mosaic grid chart",
+      disabled: !state.outputImage,
+      run: () => shell.openDialog("pattern"),
+    },
+    {
       id: "separations",
       group: "Share",
       label: "Print separations",
@@ -985,6 +1051,16 @@ export const useCommands = (shell: Shell): Command[] => {
       "WASM acceleration",
       state.wasmAcceleration,
       actions.setWasmAcceleration,
+    ),
+    toggle(
+      "Settings",
+      "webgpu",
+      "WebGPU acceleration",
+      gpu,
+      webGPUAcceleration.set,
+      typeof navigator !== "undefined" && navigator.gpu
+        ? "Use WebGPU for compatible filters and palette extraction. Falls back automatically."
+        : "WebGPU is unavailable here. This preference applies when supported.",
     ),
     toggle(
       "Settings",

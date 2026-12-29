@@ -3,7 +3,12 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { initWasmFromBinary, wasmIsLoaded } from "../../packages/ditherer-filters/src/utils/index";
+import {
+  initWasmFromBinary,
+  wasmIsLoaded,
+  wasmNearestLabPrecomputed,
+  referenceTable,
+} from "../../packages/ditherer-filters/src/utils/index";
 import { applyPaletteToBuffer } from "palettes/backend";
 import user, { THEMES } from "palettes/user";
 import { RGB_NEAREST, RGB_APPROX, HSV_NEAREST, LAB_NEAREST, OKLAB_NEAREST } from "constants/color";
@@ -58,6 +63,20 @@ describe("whole-buffer RGB quantizer parity", () => {
     expect(wasmIsLoaded()).toBe(true);
   });
 
+  it("uses the same white point for the input and cached palette in WASM", () => {
+    const colors = [
+      [255, 255, 255, 255],
+      [255, 255, 254, 255],
+    ];
+    for (const ref of [
+      referenceTable.CIE_1931.D65,
+      referenceTable.CIE_1964.D65,
+      referenceTable.CIE_1931.D65,
+    ]) {
+      expect(wasmNearestLabPrecomputed(colors[0], colors, ref)).toBe(0);
+      expect(wasmNearestLabPrecomputed(colors[1], colors, ref)).toBe(1);
+    }
+  });
   it("RGB: WASM and JS agree on every pixel", () => {
     const src = makeBuf(4096, 255);
     expect(Array.from(apply(src, withAlgo(RGB_NEAREST), true))).toEqual(

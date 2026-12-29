@@ -51,12 +51,12 @@ test("Settings and Live share access, revoke the tools and leave the show runnin
           .length,
     );
   await openReady(page);
-  await expect.poll(count).toBe(22);
+  await expect.poll(count).toBe(23);
   const settings = page.getByRole("dialog", { name: "Settings", exact: true });
   const live = page.getByRole("dialog", { name: "Live", exact: true });
   const toggle = page.getByRole("switch", { name: "WebMCP" });
   await runCommand(page, "Theme");
-  await expect(settings).toContainText("Ready · 22 tools");
+  await expect(settings).toContainText("Ready · 23 tools");
   await expect(toggle).toBeChecked();
   await toggle.press("Space");
   await expect.poll(count).toBe(0);
@@ -70,7 +70,7 @@ test("Settings and Live share access, revoke the tools and leave the show runnin
   await live.getByRole("tab", { name: "Setup", exact: true }).click();
   await expect(toggle).not.toBeChecked();
   await toggle.click();
-  await expect.poll(count).toBe(22);
+  await expect.poll(count).toBe(23);
   const queued = await run(page, "liveCue", { action: "stop", when: "inBars", bars: 32 });
   expect(queued.status).toBe("pending");
   await expect(live).toContainText("Agent playing");
@@ -79,7 +79,7 @@ test("Settings and Live share access, revoke the tools and leave the show runnin
   await expect(live).toContainText("Manual");
   await expect(live.getByRole("button", { name: "End show" })).toBeEnabled();
   await toggle.click();
-  await expect(live).toContainText("Ready · 22 tools");
+  await expect(live).toContainText("Ready · 23 tools");
   expect(await run(page, "liveState", { id: queued.id })).toMatchObject({
     active: true,
     agent: "idle",
@@ -105,7 +105,20 @@ test("an agent finds, previews, sets, changes and undoes filters", async ({ page
   const { options } = await run<{ options: object }>(page, "describeFilter", { name: "Pixelate" });
   expect(Object.keys(options).length).toBeGreaterThan(0);
 
-  const filtersToTry = [{ name: "Grayscale" }, { name: "Invert", strength: 50 }];
+  const checked = await run(page, "describeFilter", {
+    name: "Custom shader",
+    shaderDraft: "// knob1: Shift\nvec3 shade(vec2 p){return src(p+u_macro1*10.0);}",
+  });
+  expect(checked.draft).toMatchObject({ labels: { knob1: "Shift" } });
+  expect(await canvasPixels(result(page))).toBe(before);
+  const extracted = await run(page, "exportImage", { extractPalette: "DISTINCT", colorCount: 5 });
+  expect(extracted.colors).toHaveLength(5);
+  const stats = await run(page, "exportImage", { inspectPalette: true });
+  expect(stats.visible).toBeGreaterThan(0);
+  const pattern = await run(page, "exportImage", { pattern: "Stitches", returnDataUrl: true });
+  expect(pattern.dataUrl).toMatch(/^data:text\/html;base64,/);
+  expect(await run(page, "mapGamut")).toMatchObject({ count: 0, floating: true });
+  const filtersToTry = [{ name: "Grayscale" }, { name: "Invert", strength: 50, linearLight: true }];
   const preview = await run(page, "preview", { filters: filtersToTry, size: 128 });
   expect(preview.dataUrl).toMatch(/^data:image\/webp;base64,/);
   expect(preview.colors).toBeGreaterThan(0);
@@ -136,7 +149,7 @@ test("an agent finds, previews, sets, changes and undoes filters", async ({ page
 
   await runCommand(page, "WebMCP");
   await expect(menu(page)).toHaveCount(0);
-  await expect(page.getByRole("dialog")).toContainText("22 tools are ready");
+  await expect(page.getByRole("dialog")).toContainText("23 tools are ready");
   expect(errors).toEqual([]);
 });
 
@@ -666,6 +679,10 @@ for (const renderer of ["page", "worker"]) {
         Reflect.deleteProperty(window, "OffscreenCanvas");
       });
     await openReady(page);
+    // This test loses and restores a WebGL context. Both filters can
+    // otherwise run entirely on WebGPU without creating that context.
+    await runCommand(page, "WebGPU acceleration");
+    await expectCommandValue(page, "Settings", "WebGPU acceleration", "Off");
     expect(await run(page, "setChain", { filters: [{ name: "Invert" }] })).toMatchObject({
       rendered: true,
     });
@@ -895,9 +912,7 @@ test("AI VJ rehearses and runs a silent passage with only public tools", async (
   expect((await run(page, "getCurrentChain")).chain).toEqual(before.chain);
 });
 
-test("a shader needs a person's approval before private rehearsal and errors leave the show alone", async ({
-  page,
-}) => {
+test("a shader rehearses automatically and errors leave the show alone", async ({ page }) => {
   await openReady(page);
   await page.keyboard.press("Shift+J");
   await run(page, "liveBin", { action: "list" });
@@ -906,19 +921,14 @@ test("a shader needs a person's approval before private rehearsal and errors lea
     filters: [{ name: "Custom shader", options: { shader } }],
   });
   const state = (args = {}) => run(page, "liveState", args);
-  const review = async (shader: string) => {
-    expect((await state({ preview: look(shader) })).error).toMatch(/review code in Live/);
-    await expect(page.getByRole("textbox", { name: "Review Custom shader" })).toHaveValue(shader);
-    await page.getByRole("button", { name: "Allow this code" }).click();
-  };
   const good = "vec3 shade(vec2 p) { return vec3(0.2,0.5,0.7); }";
-  await review(good);
+
   expect((await state({ preview: look(good) })).preview).toMatch(/^data:image\/jpeg/);
   expect((await state()).program).toBeNull();
   const { id } = await run(page, "liveCue", look(good));
   await expect.poll(() => state({ id })).toMatchObject({ program: { since: { id } } });
   const bad = "vec3 shade(vec2 p) {\n return missingName;\n}";
-  await review(bad);
+
   await expect.poll(async () => (await state({ preview: look(bad) })).error).toMatch(/Line 2/);
   expect((await state()).program).toMatchObject({ since: { id } });
 });

@@ -2,6 +2,7 @@ export * from "./utils/codePolicy";
 export * from "./filters/index";
 export { ARCHIVED_THEMES } from "./palettes/archived";
 export { graphicsFrame, checkGraphics, onGraphicsRestored } from "./gl/lifetime";
+export { previewColorPasses } from "./utils/colorFusion";
 export { defineFilter } from "./filters/types";
 export type * from "./filters/types";
 export { createFilterSession, disposeSharedFilterResources, runFilterChain } from "./runtime";

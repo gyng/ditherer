@@ -142,6 +142,7 @@ const grayscale = (input: any, options: GrayscaleOptions = {}) => {
 export default defineFilter<GrayscaleOptions>({
   name: "Grayscale",
   func: grayscale,
+  colorOperation: () => ({ kind: "gray" }),
   options: defaults,
   optionTypes,
   defaults,

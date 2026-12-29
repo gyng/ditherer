@@ -1,5 +1,9 @@
+import { webGPUAcceleration } from "@src/ui/editorSettings";
+import type { PreviewColors } from "./previewColors";
 import { shaderInputs } from "./shaderInputs";
 import {
+  previewColorPasses,
+  grayscale,
   checkGraphics,
   graphicsFrame,
   glAvailable,
@@ -40,6 +44,7 @@ export type PreviewHistory = Map<number, StepHistory>;
 
 export type PreviewFrame = FrameTiming & {
   transition?: boolean;
+  colors?: PreviewColors | undefined;
   input: HTMLCanvasElement;
   steps: PreviewRunStep[];
   history: PreviewHistory;
@@ -64,6 +69,7 @@ const updateEma = (previous: Float32Array | undefined, pixels: Uint8ClampedArray
 const runHere = (
   {
     input,
+    colors,
     steps,
     history,
     frameIndex,
@@ -74,7 +80,17 @@ const runHere = (
   }: PreviewFrame,
   timings?: Timing[],
 ) => {
-  const areas = trackAreas(steps, input);
+  const source = colors?.convertGrayscale
+    ? (grayscale.func(input, {
+        _linearize: colors.linearize,
+        _webglAcceleration: colors.webglAcceleration,
+      }) as HTMLCanvasElement)
+    : input;
+  const areas = trackAreas(steps, source, colors?.webglAcceleration);
+  const colorPass =
+    colors?.webglAcceleration === false
+      ? undefined
+      : previewColorPasses(steps, colors?.linearize ?? false);
   function run(
     index: number,
     before: HTMLCanvasElement,
@@ -85,24 +101,32 @@ const runHere = (
     const current = areas.enter(index, before) as HTMLCanvasElement;
     const finish = (canvas: HTMLCanvasElement) =>
       run(index + 1, (areas.leave(index, canvas)?.canvas ?? canvas) as HTMLCanvasElement);
-    const pixels = hasTemporalBehavior({ filter } as never) ? readPixels(current) : undefined;
+    const pixels =
+      hasTemporalBehavior({ filter } as never) || filter.usesHistory?.(options)
+        ? readPixels(current)
+        : undefined;
     const previous = history.get(place ?? index);
-    const result = (filter.func as FilterFunction)(
-      current,
-      {
-        ...shaderInputs(filter.name, options),
-        _chainIndex: place ?? index,
-        _frameIndex: frameIndex,
-        _mediaTime: mediaTime,
-        _playbackTime: playbackTime,
-        _isAnimating: isAnimating,
-        _hasVideoInput: hasVideoInput,
-        _prevInput: previous?.input ?? null,
-        _prevOutput: previous?.output ?? null,
-        _ema: previous?.ema ?? null,
-      },
-      undefined,
-    );
+    const result =
+      colorPass?.(index, current) ??
+      (filter.func as FilterFunction)(
+        current,
+        {
+          ...shaderInputs(filter.name, options),
+          _linearize: colors?.linearize ?? false,
+          _webglAcceleration: colors?.webglAcceleration ?? true,
+          _wasmAcceleration: colors?.wasmAcceleration ?? true,
+          _chainIndex: place ?? index,
+          _frameIndex: frameIndex,
+          _mediaTime: mediaTime,
+          _playbackTime: playbackTime,
+          _isAnimating: isAnimating,
+          _hasVideoInput: hasVideoInput,
+          _prevInput: previous?.input ?? null,
+          _prevOutput: previous?.output ?? null,
+          _ema: previous?.ema ?? null,
+        },
+        undefined,
+      );
     const complete = (output: HTMLCanvasElement | OffscreenCanvas) => {
       if (timings) timings.push({ name, ms: performance.now() - started });
       if (!(output instanceof HTMLCanvasElement)) {
@@ -117,12 +141,14 @@ const runHere = (
           ema: updateEma(previous?.ema, pixels),
         });
       }
-      return finish(mixWithInput(current, output, mix ?? null) as HTMLCanvasElement);
+      return finish(
+        mixWithInput(current, output, mix ?? null, colors?.webglAcceleration) as HTMLCanvasElement,
+      );
     };
     // Glitch waits for a codec round trip. Keep synchronous previews synchronous.
     return result instanceof Promise ? result.then(complete) : complete(result);
   }
-  return run(0, input);
+  return run(0, source);
 };
 
 // Apart from the worker that draws the picture, which previews must not hold up.
@@ -140,9 +166,9 @@ const buffersOf = (
   wanted: "prevInput" | "prevOutput" | "ema",
 ) => {
   const buffers: Record<string, ArrayBuffer> = {};
-  steps.forEach(({ filter, place }, index) => {
+  steps.forEach(({ filter, place, options }, index) => {
     const pixels = history.get(place ?? index)?.[field];
-    if (pixels && getFilterHistory(filter)[wanted])
+    if (pixels && getFilterHistory(filter, options)[wanted])
       buffers[index] = pixels.slice().buffer as ArrayBuffer;
   });
   return buffers;
@@ -151,6 +177,7 @@ const buffersOf = (
 const runInWorker = async (
   {
     input,
+    colors,
     steps,
     history,
     frameIndex,
@@ -199,11 +226,12 @@ const runInWorker = async (
       ...(playbackTime !== undefined && { playbackTime }),
       isAnimating,
       stepOutputs: false,
+      webgpu: webGPUAcceleration.read(),
       hasVideoInput,
-      linearize: false,
-      wasmAcceleration: true,
-      webglAcceleration: true,
-      convertGrayscale: false,
+      linearize: colors?.linearize ?? false,
+      wasmAcceleration: colors?.wasmAcceleration ?? true,
+      webglAcceleration: colors?.webglAcceleration ?? true,
+      convertGrayscale: colors?.convertGrayscale ?? false,
       prevInputs: buffersOf(steps, history, "input", "prevInput"),
       prevOutputs: buffersOf(steps, history, "output", "prevOutput"),
       emaMaps: buffersOf(steps, history, "ema", "ema"),
@@ -246,9 +274,12 @@ const runInWorker = async (
  */
 export const renderPreview = (
   frame: PreviewFrame,
+  signal?: AbortSignal,
 ): HTMLCanvasElement | Promise<HTMLCanvasElement> => {
+  signal?.throwIfAborted();
   if (!worker) return runHere(frame);
   const run = last.then(async () => {
+    signal?.throwIfAborted();
     if (unavailable) throw new Error("Preview worker unavailable. Reload to try again.");
     try {
       return await runInWorker(frame);

@@ -1,3 +1,5 @@
+import { motionBrush } from "./kinetic";
+import { orphanCleanup, tileRestriction } from "./pixelCraft";
 import type { FilterListEntry } from "./types";
 import * as palettes from "../palettes/index";
 import { THEMES } from "../palettes/user";
@@ -21,6 +23,25 @@ import fftLogPolar from "./fftLogPolar";
 
 // Historical display names are also keys in saved looks.
 export const archivedCatalog = [
+  {
+    displayName: "Orphan Pixel Cleanup",
+    filter: orphanCleanup,
+    category: "Archived",
+    description: "Merge small isolated islands into neighboring colors",
+  },
+  {
+    displayName: "Tile Palette Restriction",
+    filter: tileRestriction,
+    category: "Archived",
+    description: "Limit the colors available within each tile",
+  },
+  {
+    displayName: "Motion Brush",
+    filter: motionBrush,
+    category: "Archived",
+    description: "Layer strokes where the picture moves",
+  },
+
   {
     displayName: "Atkinson (Macintosh II color test)",
     category: "Archived",

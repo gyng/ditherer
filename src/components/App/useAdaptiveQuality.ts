@@ -70,7 +70,47 @@ export const useAdaptiveQuality = (
   allowed: boolean,
 ) => {
   const [settings, setSettings] = useState(readSettings);
-  const [resolutions, setResolutions] = useState(FULL);
+  const [videoResolutions, setResolutions] = useState(FULL);
+  const [drag, setDrag] = useState(FULL);
+  const latest = useRef(state);
+  latest.current = state;
+  const canDrag = allowed && settings.on && !state.video;
+  const resolutions = canDrag ? drag : state.video ? videoResolutions : FULL;
+  useEffect(() => {
+    if (!canDrag) {
+      setDrag(FULL);
+      return;
+    }
+    const down = (e: PointerEvent) => {
+      if (
+        !(e.target instanceof Element) ||
+        !e.target.closest('[data-filter-controls] [data-part="slider"]') ||
+        !e.isPrimary
+      )
+        return;
+      const current = latest.current;
+      if (!current.inputImage || current.inputImage.width * current.scale < NARROWEST * 2) return;
+      const next: Record<string, number> = {};
+      for (const { id, ms } of current.stepTimes ?? []) {
+        if (!id || ms < 1000 / settings.fps) continue;
+        const entry = current.chain.find((one) => one.id === id);
+        if (entry?.enabled && entry.resolution === undefined && !entry.filter.history)
+          next[id] = 0.5;
+      }
+      if (Object.keys(next).length) setDrag(next);
+    };
+    const stop = () => setDrag(FULL);
+    window.addEventListener("pointerdown", down, true);
+    window.addEventListener("pointerup", stop, true);
+    window.addEventListener("pointercancel", stop, true);
+    window.addEventListener("blur", stop);
+    return () => {
+      window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("pointerup", stop, true);
+      window.removeEventListener("pointercancel", stop, true);
+      window.removeEventListener("blur", stop);
+    };
+  }, [canDrag, settings.fps]);
   const controlRef = useRef(createResolutionControl());
   const copyingRef = useRef(0);
   const rateRef = useVideoRate(state.video);

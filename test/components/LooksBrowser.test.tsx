@@ -67,6 +67,8 @@ describe("LooksBrowser", () => {
   it("previews a saved chain with its strength, and as its keyframes start", () => {
     const stateJson = JSON.stringify({
       v: 2,
+      l: false,
+      g: true,
       chain: [
         { n: "Invert", x: { strength: 0.2 } },
         {
@@ -81,6 +83,7 @@ describe("LooksBrowser", () => {
       ],
     });
     const [item] = savedLookItems([{ name: "Weak", stateJson }]);
+    expect(item.colors).toMatchObject({ linearize: false, convertGrayscale: true });
     expect(previewSteps(item).map((step) => step.mix?.strength)).toEqual([0.2, 0.4]);
   });
 

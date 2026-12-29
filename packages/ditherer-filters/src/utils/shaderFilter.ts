@@ -3,7 +3,7 @@ import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend
 import { nearest } from "../palettes/index";
 import type { EnumOption, FilterCanvas, FilterOptionDefinition } from "../filters/types";
 import { SURFACE } from "./shape";
-import { renderGLSinglePass, type ShaderTable } from "./glSinglePass";
+import { spatialIO, type SpatialIO, renderGLSinglePass, type ShaderTable } from "./glSinglePass";
 import { logFilterBackend } from "./index";
 
 export const signalNames = [
@@ -34,6 +34,10 @@ export const signalNames = [
   "barPhase",
   "barBeat",
   "beatConfidence",
+  "macro1",
+  "macro2",
+  "macro3",
+  "macro4",
 ];
 type ShaderOptions = Record<string, FilterOptionDefinition>;
 
@@ -77,9 +81,13 @@ vec3 src(vec2 p) { return raw(p).rgb; }
 /** The average of a square around a point. */
 vec3 area(vec2 p, float size) {
   vec3 sum = vec3(0.0);
-  for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++)
-    sum += src(p + (vec2(x, y) - 1.5) * size * 0.25);
-  return sum / 16.0;
+  float coverage=0.0;
+  for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) {
+    vec4 sampleColor=raw(p + (vec2(x, y) - 1.5) * size * 0.25);
+    sum+=sampleColor.rgb*sampleColor.a;
+    coverage+=sampleColor.a;
+  }
+  return sum/max(coverage,1e-6);
 }
 float hash(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * 0.1031);
@@ -240,6 +248,7 @@ void main() {
       }
     }
     const rendered = renderGLSinglePass({
+      io: (given as { [spatialIO]?: SpatialIO })[spatialIO],
       source: input,
       width,
       height,
@@ -308,6 +317,14 @@ void main() {
     options: defaults,
     defaults,
     description,
+    spatialPass:
+      typeof shader === "string" &&
+      !/\bseen\b/.test(shader) &&
+      !shape &&
+      !table &&
+      !flow &&
+      !finish &&
+      !clock,
     requiresGL: true,
     ...(animated && { temporal: true, autoAnimate: true, autoAnimateFps: 24 }),
   };

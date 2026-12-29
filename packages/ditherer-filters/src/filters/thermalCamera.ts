@@ -20,7 +20,7 @@ const COLORMAP_RAINBOW = "RAINBOW";
 const COLORMAP_WHITE_HOT = "WHITE_HOT";
 const COLORMAP_BLACK_HOT = "BLACK_HOT";
 
-const colormaps: Record<string, number[][]> = {
+export const colormaps: Record<string, number[][]> = {
   [COLORMAP_IRONBOW]: [
     [0, 0, 0],
     [20, 0, 80],
@@ -179,9 +179,11 @@ float hash21(vec2 point, float seed) {
   return fract(sin(dot(point, vec2(12.9898, 78.233)) + seed) * 43758.5453);
 }
 
-// Encoded luma, so that level and span set a window over tones as they are seen.
-float visibleLuma(vec2 uv) {
-  return dot(texture(u_source, clamp(uv, vec2(0.0), vec2(1.0))).rgb, vec3(0.2126, 0.7152, 0.0722));
+// A detector center can lie on a texel boundary. Pick the texel in pixel
+// coordinates so normalized texture sampling cannot move it to the other side.
+float visibleLuma(vec2 pixel) {
+  ivec2 at = ivec2(clamp(floor(pixel), vec2(0.0), u_res - 1.0));
+  return dot(texelFetch(u_source, at, 0).rgb, vec3(0.2126, 0.7152, 0.0722));
 }
 
 vec3 sampleGradient(float value) {
@@ -196,14 +198,13 @@ void main() {
   float cellSize = max(1.0, u_res.x / max(1.0, u_sensorWidth));
   vec2 cell = floor(pixel / cellSize);
   vec2 cellCenterPixel = (cell + 0.5) * cellSize;
-  vec2 centerUv = cellCenterPixel / u_res;
-  vec2 sampleOffset = vec2(cellSize * 0.27) / u_res;
+  vec2 sampleOffset = vec2(cellSize * 0.27);
 
-  float luminance = visibleLuma(centerUv) * 0.4;
-  luminance += visibleLuma(centerUv + vec2(sampleOffset.x, sampleOffset.y)) * 0.15;
-  luminance += visibleLuma(centerUv + vec2(-sampleOffset.x, sampleOffset.y)) * 0.15;
-  luminance += visibleLuma(centerUv + vec2(sampleOffset.x, -sampleOffset.y)) * 0.15;
-  luminance += visibleLuma(centerUv - sampleOffset) * 0.15;
+  float luminance = visibleLuma(cellCenterPixel) * 0.4;
+  luminance += visibleLuma(cellCenterPixel + sampleOffset) * 0.15;
+  luminance += visibleLuma(cellCenterPixel + vec2(-sampleOffset.x, sampleOffset.y)) * 0.15;
+  luminance += visibleLuma(cellCenterPixel + vec2(sampleOffset.x, -sampleOffset.y)) * 0.15;
+  luminance += visibleLuma(cellCenterPixel - sampleOffset) * 0.15;
 
   float safeSpan = max(0.01, u_span);
   float proxy = (luminance - (u_level - safeSpan * 0.5)) / safeSpan;

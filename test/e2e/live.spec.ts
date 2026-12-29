@@ -589,6 +589,22 @@ test("a person can cycle a signal and keep automatic pads playing through takeov
   await button(page, "End show").click();
 });
 
+test("a shared custom shader renders in a fresh tab without approval", async ({ page }) => {
+  const shader = "vec3 shade(vec2 p){return vec3(0.,1.,0.);}";
+  const hash = encodeShareState(
+    JSON.stringify({ v: 2, chain: [{ n: "Custom shader", o: { shader } }] }),
+  );
+  await page.goto("/?testMedia=image:pepper.png#!" + hash);
+  await expectDrawn(result(page));
+  await expect
+    .poll(() =>
+      result(page).evaluate((canvas: HTMLCanvasElement) => {
+        const { data } = canvas.getContext("2d")!.getImageData(0, 0, 8, 8);
+        return data.every((v, i) => v === (i % 2 ? 255 : 0));
+      }),
+    )
+    .toBe(true);
+});
 test("a shared Program stays readable and off until a person allows its exact text", async ({
   page,
 }) => {
@@ -634,12 +650,12 @@ test("the shader editor checks drafts privately and keeps the last good picture 
   const editor = panel(page).getByRole("textbox", { name: "Custom shader code" });
   await editor.fill("// knob1: Glow\nvec3 shade(vec2 p) { return vec3(u_knob1,0.3,0.6); }");
   expect(await canvasPixels(picture)).toBe(before);
-  await button(page, "Allow and run").click();
+  await button(page, "Run code").click();
   await expect(panel(page).getByText("Glow", { exact: true })).toBeVisible();
   await expect.poll(() => canvasPixels(picture)).not.toBe(before);
   await expect(panel(page)).toContainText("Custom · editor");
   await editor.fill("vec3 shade(vec2 p) {\n return badVariable;\n}");
-  await button(page, "Allow and run").click();
+  await button(page, "Run code").click();
   await expect(panel(page).getByRole("alert")).toContainText("Line 2");
   await tab(page, "Play");
   await expect(panel(page).getByRole("tab", { name: "Media", exact: true })).toContainText("!");

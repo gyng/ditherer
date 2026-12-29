@@ -1,3 +1,4 @@
+import { usePreviewColors, type PreviewColors } from "utils/previewColors";
 import { frameTiming } from "utils/videoTiming";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { renderPreview } from "utils/renderPreview";
@@ -120,6 +121,7 @@ const renderThumbnail = async (
   filterByName: Map<string, FilterEntry>,
   source: ThumbSource,
   size: ThumbSize,
+  colors: PreviewColors,
 ): Promise<HTMLCanvasElement | null> => {
   const work = document.createElement("canvas");
   work.width = size.width;
@@ -133,6 +135,7 @@ const renderThumbnail = async (
   try {
     const drawing = renderPreview({
       input: work,
+      colors,
       steps: chain.flatMap(({ name, options, mix, branch }) => {
         const match = filterByName.get(name);
         return match
@@ -171,6 +174,7 @@ const renderThumbnail = async (
 };
 
 type Props = {
+  savedColors?: Partial<PreviewColors> | undefined;
   cacheKey: string;
   chain: ThumbChainStep[];
   filterByName: Map<string, FilterEntry>;
@@ -192,7 +196,9 @@ export const Thumbnail = ({
   size,
   className,
   pending,
+  savedColors,
 }: Props) => {
+  const colors = usePreviewColors(savedColors);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const [rendered, setRendered] = useState<HTMLCanvasElement | null>(null);
 
@@ -202,7 +208,7 @@ export const Thumbnail = ({
       return;
     }
     const cache = thumbCache.get(source) || new Map<string, HTMLCanvasElement>();
-    const sizedKey = `${size.width}:${cacheKey}`;
+    const sizedKey = `${size.width}x${size.height}:${Object.values(colors).join(",")}:${cacheKey}`;
     const cached = cache.get(sizedKey);
     if (cached) {
       setRendered(cached);
@@ -216,7 +222,7 @@ export const Thumbnail = ({
     const doRender = async () => {
       if (cancelled) return;
       obs.disconnect();
-      const canvas = await renderThumbnail(chain, filterByName, source, size);
+      const canvas = await renderThumbnail(chain, filterByName, source, size, colors);
       if (!canvas) return;
       const existing = thumbCache.get(source) || new Map<string, HTMLCanvasElement>();
       existing.set(sizedKey, canvas);
@@ -240,7 +246,7 @@ export const Thumbnail = ({
       obs.disconnect();
       dequeue?.();
     };
-  }, [cacheKey, chain, filterByName, source, size]);
+  }, [cacheKey, chain, filterByName, source, size, colors]);
 
   const dataUrl = useMemo(() => rendered?.toDataURL() ?? "", [rendered]);
   const hasPending = Boolean(pending);

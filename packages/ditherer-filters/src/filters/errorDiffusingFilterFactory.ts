@@ -9,6 +9,7 @@
 // Parallel dithering (Bayer matrices, blue noise, halftone) is covered by
 // `ordered.ts` / `halftone.ts`, both of which are GL-accelerated.
 import {
+  rgba2oklaba,
   cloneCanvas,
   fillBufferPixel,
   srgbBufToLinearFloat,
@@ -71,6 +72,7 @@ export const TEMPORAL_MODE = {
   OFF: "OFF",
   BLEED: "BLEED",
   VOTE: "VOTE",
+  HOLD: "HOLD",
 };
 
 const CUSTOM_ORDERS = new Set<string>([
@@ -134,6 +136,7 @@ type ErrorDiffusingRuntimeOptions = FilterOptionValues & {
     options?: FilterOptionValues;
   } & Record<string, unknown>;
   serpentine?: boolean;
+  perceptual?: boolean;
   temporalMode?: string;
   temporalBleed?: number;
   voteWindow?: number;
@@ -260,6 +263,14 @@ export const optionTypes = {
     visibleWhen: isCustomOrderOpts,
     desc: "How error gets distributed to unvisited neighbors in custom-order scans (Hilbert/Spiral/Diagonal/Random Pixel). Renormalize is energy-preserving but creates visible seams at curve sub-quadrant boundaries; Clamped caps the spike; Drop loses energy (darker output) but has no seams; Rotate aligns the kernel with the local curve direction; Symmetric replaces the filter's kernel with a uniform 8-neighbor distribution.",
   },
+  perceptual: {
+    type: BOOL,
+    default: false,
+    label: "OKLab diffusion",
+    desc: "Match and spread error in perceptual color space. Uses a fixed palette or up to 8 levels per channel. Larger level grids use the normal color mode.",
+    visibleWhen: (o: ErrorDiffusingRuntimeOptions) =>
+      !!o.palette?.options?.colors || Number(o.palette?.options?.levels ?? 2) <= 8,
+  },
   temporalMode: {
     type: ENUM,
     options: [
@@ -272,6 +283,11 @@ export const optionTypes = {
         name: "Vote",
         value: TEMPORAL_MODE.VOTE,
         desc: "Each pixel takes its most common recent color, which cuts flicker.",
+      },
+      {
+        name: "Hold still areas",
+        value: TEMPORAL_MODE.HOLD,
+        desc: "Reuse the previous ink where the input barely changes. Moving pixels update immediately.",
       },
       { name: "Off", value: TEMPORAL_MODE.OFF, desc: "Dithers every frame on its own." },
     ],
@@ -331,6 +347,7 @@ export const defaults = {
   scanOrder: optionTypes.scanOrder.default,
   rowAlternation: optionTypes.rowAlternation.default,
   errorStrategy: optionTypes.errorStrategy.default,
+  perceptual: false,
   temporalMode: optionTypes.temporalMode.default,
   temporalBleed: optionTypes.temporalBleed.default,
   voteWindow: optionTypes.voteWindow.default,
@@ -585,6 +602,49 @@ const majorityColorAt = (frames: Uint32Array[], pixel: number) => {
   return bestColor;
 };
 
+function swatches(options: FilterOptionValues | undefined) {
+  if (Array.isArray(options?.colors) && options.colors.length) return options.colors as number[][];
+  const levels = Math.round(Number(options?.levels ?? 2));
+  if (!Number.isFinite(levels) || levels < 2 || levels > 8) return [];
+  const values = Array.from({ length: levels }, (_, i) => Math.round((255 * i) / (levels - 1)));
+  return values.flatMap((r) => values.flatMap((g) => values.map((b) => [r, g, b, 255])));
+}
+function labBuffer(data: Uint8ClampedArray) {
+  const pixels = new Float32Array(data.length),
+    sample = [0, 0, 0, 255];
+  for (let i = 0; i < data.length; i += 4) {
+    sample[0] = data[i];
+    sample[1] = data[i + 1];
+    sample[2] = data[i + 2];
+    const lab = rgba2oklaba(sample);
+    pixels[i] = lab[0];
+    pixels[i + 1] = lab[1];
+    pixels[i + 2] = lab[2];
+    pixels[i + 3] = data[i + 3] / 255;
+  }
+  return pixels;
+}
+function perceptualMatcher(colors: number[][], out: Uint8ClampedArray) {
+  const inks = colors.map((c) => rgba2oklaba(c));
+  return (pixel: number[], at: number) => {
+    if (!out[at + 3]) return pixel;
+    let best = Infinity,
+      index = 0;
+    for (let n = 0; n < inks.length; n++) {
+      const ink = inks[n];
+      const d = (pixel[0] - ink[0]) ** 2 + (pixel[1] - ink[1]) ** 2 + (pixel[2] - ink[2]) ** 2;
+      if (d < best) {
+        best = d;
+        index = n;
+      }
+    }
+    const rgb = colors[index];
+    out[at] = rgb[0];
+    out[at + 1] = rgb[1];
+    out[at + 2] = rgb[2];
+    return inks[index];
+  };
+}
 export const errorDiffusingFilter = (
   name: string,
   errorMatrix: any,
@@ -658,7 +718,16 @@ export const errorDiffusingFilter = (
     const W = isVertical ? realH : realW;
     const H = isVertical ? realW : realH;
 
-    const useLinear = options._linearize;
+    const colors = options.perceptual ? swatches(palette.options) : [];
+    const match = colors.length ? perceptualMatcher(colors, buf) : null;
+    const toWorking = match ? labBuffer : srgbBufToLinearFloat;
+    const useLinear = !!match || options._linearize;
+    const hold =
+      temporalMode === TEMPORAL_MODE.HOLD &&
+      prevInput?.length === buf.length &&
+      prevOutput?.length === buf.length
+        ? (known ?? (isVertical ? transposeRGBA8(buf, W, H) : buf.slice()))
+        : null;
 
     // WASM fast path: covers the sRGB, row-major, boustrophedon case that's
     // ~95% of real use. Custom scan orders, linear mode, alternate row patterns,
@@ -689,7 +758,8 @@ export const errorDiffusingFilter = (
 
     let didWasm = false;
     let wasmReason = "";
-    if (!options._wasmAcceleration) wasmReason = "_wasmAcceleration off";
+    if (match) wasmReason = "OKLab diffusion";
+    else if (!options._wasmAcceleration) wasmReason = "_wasmAcceleration off";
     else if (!wasmIsLoaded()) wasmReason = "wasm not loaded yet";
 
     if (!wasmReason) {
@@ -841,7 +911,7 @@ export const errorDiffusingFilter = (
 
     // errBuf: Float32Array for both paths — avoids boxed JS Array GC pressure.
     // Linear path: values 0.0–1.0. sRGB path: values 0–255 (float for error accumulation).
-    const linearBuf = !didWasm && useLinear ? srgbBufToLinearFloat(buf) : null;
+    const linearBuf = !didWasm && useLinear ? toWorking(buf) : null;
     const errBuf = didWasm
       ? new Float32Array(0)
       : useLinear
@@ -860,8 +930,8 @@ export const errorDiffusingFilter = (
       prevOutputForLoop.length === buf.length
     ) {
       if (useLinear) {
-        const prevInputLinear = srgbBufToLinearFloat(prevInputForLoop);
-        const prevOutputLinear = srgbBufToLinearFloat(prevOutputForLoop);
+        const prevInputLinear = toWorking(prevInputForLoop);
+        const prevOutputLinear = toWorking(prevOutputForLoop);
         for (let j = 0; j < errBuf.length; j += 4) {
           errBuf[j] =
             readF32(errBuf, j) +
@@ -940,7 +1010,9 @@ export const errorDiffusingFilter = (
             _pix[1] = readF32(errBuf, i + 1);
             _pix[2] = readF32(errBuf, i + 2);
             _pix[3] = readF32(errBuf, i + 3);
-            const color = linearPaletteGetColor(palette, _pix, palette.options);
+            const color = match
+              ? match(_pix, i)
+              : linearPaletteGetColor(palette, _pix, palette.options);
             er = f32(_pix[0] - (color[0] ?? 0));
             eg = f32(_pix[1] - (color[1] ?? 0));
             eb = f32(_pix[2] - (color[2] ?? 0));
@@ -1067,7 +1139,9 @@ export const errorDiffusingFilter = (
               _pix[1] = readF32(errBuf, i + 1);
               _pix[2] = readF32(errBuf, i + 2);
               _pix[3] = readF32(errBuf, i + 3);
-              const color = linearPaletteGetColor(palette, _pix, palette.options);
+              const color = match
+                ? match(_pix, i)
+                : linearPaletteGetColor(palette, _pix, palette.options);
               const er = f32(_pix[0] - (color[0] ?? 0));
               const eg = f32(_pix[1] - (color[1] ?? 0));
               const eb = f32(_pix[2] - (color[2] ?? 0));
@@ -1150,7 +1224,7 @@ export const errorDiffusingFilter = (
       } // end row-major branch
     } // end !didWasm
 
-    if (!didWasm && useLinear) {
+    if (!didWasm && useLinear && !match) {
       linearFloatToSrgbBuf(linearBuf!, buf);
     }
 
@@ -1159,6 +1233,47 @@ export const errorDiffusingFilter = (
     // FilterContext expects).
     const finalBuf = isVertical ? transposeRGBA8(buf, W, H) : buf;
 
+    if (hold && prevInput && prevOutput) {
+      const pack = (r: number, g: number, b: number) => (r << 16) | (g << 8) | b;
+      const allowed = new Set(
+        (colors.length ? colors : swatches(palette.options)).map(([r, g, b]) => pack(r, g, b)),
+      );
+      const levels = Number(palette.options?.levels);
+      const grid =
+        Number.isInteger(levels) && levels >= 2
+          ? new Set(
+              Array.from({ length: Math.min(levels, 256) }, (_, i) =>
+                Math.round((255 * i) / (levels - 1)),
+              ),
+            )
+          : null;
+      // Stagger refreshes so slow fades cannot lock in old ink.
+      const refresh = (frameIndex + 23) % 24;
+      for (let i = 0; i < hold.length; i += 4) {
+        if ((i >>> 2) % 24 === refresh) continue;
+        if (
+          !hold[i + 3] ||
+          hold[i + 3] !== prevInput[i + 3] ||
+          hold[i + 3] !== prevOutput[i + 3] ||
+          Math.max(
+            Math.abs(hold[i] - prevInput[i]),
+            Math.abs(hold[i + 1] - prevInput[i + 1]),
+            Math.abs(hold[i + 2] - prevInput[i + 2]),
+          ) > 3
+        )
+          continue;
+        const r = prevOutput[i],
+          g = prevOutput[i + 1],
+          b = prevOutput[i + 2];
+        if (
+          allowed.size ? allowed.has(pack(r, g, b)) : grid?.has(r) && grid.has(g) && grid.has(b)
+        ) {
+          finalBuf[i] = r;
+          finalBuf[i + 1] = g;
+          finalBuf[i + 2] = b;
+        }
+      }
+    }
     if (temporalMode === TEMPORAL_MODE.VOTE) {
       const chainIndex = Number(options._chainIndex || 0);
       let vote = votes.get(chainIndex);

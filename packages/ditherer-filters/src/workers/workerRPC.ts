@@ -25,7 +25,7 @@ type Pending = {
 export type FilterWorker = {
   run: (payload: WorkerFilterRequest, transfer?: Transferable[]) => Promise<WorkerFilterResult>;
   /** Starts the worker ahead of its first run. */
-  warm: (options?: { confirm: boolean }) => void;
+  warm: (options?: { confirm: boolean; shader?: string }) => void;
   readonly starting: boolean;
   dispose: () => void;
 };
@@ -93,7 +93,10 @@ export const createFilterWorker = (
         }
         const { id } = e.data;
         const p = pending.get(id);
-        if (!p) return;
+        if (!p) {
+          if ("result" in e.data) e.data.result.bitmap?.close();
+          return;
+        }
         hasAnswered = true;
         if ("waiting" in e.data) {
           p.progress(null);
@@ -197,7 +200,7 @@ export const createFilterWorker = (
       try {
         const grants = payload.chain.flatMap((entry) => {
           const code = filterCode(entry.filterName, entry.options);
-          return code && codeAllowed(code) ? [code] : [];
+          return code?.kind === "Program" && codeAllowed(code) ? [code] : [];
         });
         getWorker().postMessage({ id, ...payload, grants }, transfer);
       } catch (err) {
@@ -220,6 +223,10 @@ export const createFilterWorker = (
   return {
     run,
     warm(options) {
+      if (options?.shader) {
+        worker?.postMessage({ warm: true, shader: options.shader });
+        return;
+      }
       confirmStartup = options?.confirm ?? false;
       getWorker();
     },
@@ -231,6 +238,7 @@ export const createFilterWorker = (
 };
 
 const mainFilterWorker = createFilterWorker();
+export const warmShader = (shader: string) => mainFilterWorker.warm({ confirm: false, shader });
 export const workerRPC = mainFilterWorker.run;
 export const disposeFilterWorker = mainFilterWorker.dispose;
 

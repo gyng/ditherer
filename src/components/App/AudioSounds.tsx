@@ -1,6 +1,7 @@
 import { Command } from "cmdk";
 import { useSyncExternalStore } from "react";
 import {
+  MACROS,
   getSignalSnapshot,
   subscribeAudioViz,
   type AudioVizChannel,
@@ -72,6 +73,10 @@ const SOUND_GROUPS: { label: string; metrics: { value: AudioVizMetric; label: st
       { value: "stereoBalance", label: "Stereo balance" },
     ],
   },
+  {
+    label: "Macros",
+    metrics: MACROS.map((value) => ({ value, label: "Macro " + value.slice(-1) })),
+  },
 ];
 
 const SOUNDS = SOUND_GROUPS.flatMap((group) => group.metrics);
@@ -103,6 +108,10 @@ export const SOUND_HELP: Record<AudioVizMetric, string> = {
   tempoPhase: "Looping phase between detected beats.",
   barPhase: "Phase across the current bar, anchored to the downbeat.",
   barBeat: "Beat within the bar, from 0 on the first beat to 1 on the last.",
+  macro1: "Controlled in Mixer or Live → Sound.",
+  macro2: "Controlled in Mixer or Live → Sound.",
+  macro3: "Controlled in Mixer or Live → Sound.",
+  macro4: "Controlled in Mixer or Live → Sound.",
   beatConfidence: "How stable the current beat detection seems.",
 };
 

@@ -49,7 +49,7 @@ type SourceMediaInputs = {
   /** Clears the layers, also from the undo history. */
   forgetLayers: () => void;
   /** Undo goes back from this one to the open one. */
-  notePicture: (picture: HTMLCanvasElement) => void;
+  notePicture: (picture: HTMLCanvasElement, gamut?: boolean) => void;
   /** Brings back what this tab was drawing. False if there is nothing. */
   restoreAtStart: () => Promise<boolean>;
   /** Another drawing begins. */
@@ -286,8 +286,8 @@ export const useSourceMedia = ({
 
   /** Another picture in place of the open one, with the same drawing on it. */
   const replacePicture = useCallback(
-    (picture: HTMLCanvasElement, layers: Layer[]) => {
-      notePicture(picture);
+    (picture: HTMLCanvasElement, layers: Layer[], gamut = false) => {
+      notePicture(picture, gamut);
       pendingLoadedMediaFilterRef.current = true;
       actions.loadImage(picture);
       actions.setLayers(layers);
@@ -296,6 +296,31 @@ export const useSourceMedia = ({
     },
     [actions, notePicture],
   );
+
+  const mapping = useRef(false);
+  const mapGamut = async (checkAccess?: () => void, keepHue = false) => {
+    const { inputImage, video } = latestRef.current.state;
+    if (video || !inputImage) throw new Error("Open a still image first.");
+    if (mapping.current || openingRef.current.busy)
+      throw new Error("Wait for the current picture to finish.");
+    const turn = openingRef.current.turn;
+    const check = () => {
+      checkAccess?.();
+      if (latestRef.current.state.inputImage !== inputImage || openingRef.current.turn !== turn)
+        throw new DOMException("Picture changed", "AbortError");
+    };
+    mapping.current = true;
+    try {
+      const { mapWideGamut } = await import("utils/gamut");
+      check();
+      const { canvas, count, floating } = await mapWideGamut(inputImage, check, keepHue);
+      check();
+      if (count) replacePicture(canvas, latestRef.current.state.layers, true);
+      return { count, floating };
+    } finally {
+      mapping.current = false;
+    }
+  };
 
   // Metadata alone leaves a video able to replace the picture after revocation.
   // Only cancel our own load, never one the person started in the meantime.
@@ -824,6 +849,7 @@ export const useSourceMedia = ({
     loadRandomTestVideo,
     getNextRandomTestVideoSrc,
     copyOutputToInput,
+    mapGamut,
     newCanvas,
     replacePicture,
     reopenFile,

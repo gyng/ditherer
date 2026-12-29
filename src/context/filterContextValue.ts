@@ -144,11 +144,12 @@ export interface FilterActions {
   showFrame: (frame: number, playing?: boolean) => void;
   /** Moves the glitter in the layers on. */
   setGlint: (glint: number) => void;
-  /**
-   * The picture after a filter. While a video plays, asking keeps them coming with each frame, or
-   * with `once` brings one more, as each is a full picture to copy.
-   */
-  getIntermediatePreview: (entryId: string, once?: boolean) => HTMLCanvasElement | null;
+  /** Null selects the preprocessed input. A comparison waits for both sides of one frame. */
+  getIntermediatePreview: (
+    entryId: string | null,
+    maxSide?: number,
+    compareWith?: string | null,
+  ) => HTMLCanvasElement | null;
 }
 
 export interface FilterContextValue {

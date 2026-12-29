@@ -316,6 +316,7 @@ export class Program {
         name: s.name,
         enabled: s.enabled,
         strength: (s.mix?.strength ?? 1) * 100,
+        ...(s.mix?.linearLight && { linearLight: true }),
         options: serializeOptions(s.filter.options),
       })),
     };

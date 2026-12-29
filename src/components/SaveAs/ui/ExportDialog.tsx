@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Dialog, Disclosure, Field, RadioGroup, Tabs } from "@src/ui";
+import { Dialog, Disclosure, Field, Select, RadioGroup, Tabs } from "@src/ui";
 import { VIDEO_FORMATS, fastestRate } from "../constants";
 import type { ImageExportProps, VideoExportProps } from "./types";
 import { FrameActions, FrameCountFields, FrameFields, FramePreview } from "./FrameExport";
@@ -138,6 +138,28 @@ export const ExportDialog = ({
         </p>
       ) : null}
       <Disclosure label="Advanced settings">
+        {video.setSeam &&
+          frames.hasSourceVideo &&
+          video.videoFormat !== "contact" &&
+          (!isRecording || recording.videoLoopMode !== "realtime") && (
+            <Field
+              label="Loop seam"
+              hint="Blend the last part into the opening frame. Audio stays unchanged. Ping-pong adds the interior frames in reverse for silent exports, with up to 96 MiB of frames."
+            >
+              <Select
+                label="Loop seam"
+                disabled={busy}
+                value={video.seam ?? "0"}
+                onChange={video.setSeam}
+                options={[
+                  { value: "0", label: "Cut" },
+                  { value: "10", label: "Blend last 10%" },
+                  { value: "25", label: "Blend last 25%" },
+                  ...(!isRecording ? [{ value: "reverse", label: "Ping-pong" }] : []),
+                ]}
+              />
+            </Field>
+          )}
         {isRecording ? <RecordingFields {...recording} /> : <FrameFields {...frames} />}
         {video.canResize ? (
           <ResolutionFields

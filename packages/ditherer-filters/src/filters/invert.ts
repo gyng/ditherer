@@ -45,4 +45,8 @@ export default defineFilter({
   optionTypes,
   defaults,
   requiresGL: true,
+  colorOperation: (o) =>
+    o.invertA
+      ? undefined
+      : { kind: "invert", red: !!o.invertR, green: !!o.invertG, blue: !!o.invertB },
 });

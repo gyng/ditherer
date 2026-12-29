@@ -9,9 +9,10 @@ const STOP_SIZE = 96;
 type StepPreviewProps = {
   name: string;
   /** Read every frame, so the preview follows video and animation. */
-  getCanvas: () => HTMLCanvasElement | null;
+  getCanvas: (maxSide: number) => HTMLCanvasElement | null;
   /** For a glance: drawn ten times a second instead of with every frame. */
   brief?: boolean;
+  large?: boolean;
   /** Takes the place of a stop on the line, and is drawn four times a second. */
   stop?: boolean;
   /** Keeps a place of this shape until the picture is there. */
@@ -26,6 +27,7 @@ export const StepPreview = ({
   name,
   getCanvas,
   brief = false,
+  large = false,
   stop = false,
   like,
 }: StepPreviewProps) => {
@@ -45,13 +47,11 @@ export const StepPreview = ({
       if (now - drawnAt < (stop ? STOP_MS : brief ? BRIEF_MS : 0)) return;
       drawnAt = now;
       const target = canvasRef.current;
-      const source = getCanvasRef.current();
+      const maxSide = large ? 1024 : stop ? STOP_SIZE : MAX_SIZE;
+      const source = getCanvasRef.current(maxSide);
       const shape = source?.width ? source : like;
       if (!target || !shape?.width || !shape.height) return;
-      const scale = Math.min(
-        1,
-        (stop ? STOP_SIZE : MAX_SIZE) / Math.max(shape.width, shape.height),
-      );
+      const scale = Math.min(1, maxSide / Math.max(shape.width, shape.height));
       const width = Math.max(1, Math.round(shape.width * scale));
       const height = Math.max(1, Math.round(shape.height * scale));
       if (target.width !== width) target.width = width;
@@ -67,12 +67,12 @@ export const StepPreview = ({
     };
     draw();
     return () => cancelAnimationFrame(frame);
-  }, [brief, stop]);
+  }, [brief, stop, large]);
 
   return (
     <canvas
       ref={canvasRef}
-      className={stop ? s.picture : cx(s.preview, brief && s.brief)}
+      className={large ? undefined : stop ? s.picture : cx(s.preview, brief && s.brief)}
       width={MAX_SIZE}
       height={0}
       {...(stop

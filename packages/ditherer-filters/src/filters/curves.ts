@@ -1,5 +1,5 @@
 import { resetWithGL } from "../gl/lifetime";
-import { ENUM, CURVE, PALETTE } from "../constants/controlTypes";
+import { STRING, RANGE, ENUM, CURVE, PALETTE } from "../constants/controlTypes";
 import { nearest } from "../palettes/index";
 import { logFilterBackend } from "../utils/index";
 import { defineFilter } from "./types";
@@ -24,7 +24,7 @@ const CHANNEL = {
   LUMA: "LUMA",
 };
 
-const CHANNEL_ID: Record<string, number> = { RGB: 0, R: 1, G: 2, B: 3, LUMA: 4 };
+const CHANNEL_ID: Record<string, number> = { RGB: 0, R: 1, G: 2, B: 3, LUMA: 4, REFERENCE: 5 };
 
 const DEFAULT_POINTS = JSON.stringify([
   [0, 0],
@@ -94,12 +94,33 @@ export const optionTypes = {
       { name: "Red", value: CHANNEL.R },
       { name: "Green", value: CHANNEL.G },
       { name: "Blue", value: CHANNEL.B },
+      {
+        name: "Match reference image",
+        value: "REFERENCE",
+        desc: "Match each RGB channel to another picture. Only the curves are saved.",
+      },
       { name: "Luma", value: CHANNEL.LUMA },
     ],
     default: CHANNEL.RGB,
     desc: "Which channel is remapped by the curve",
   },
+  reference: {
+    type: STRING,
+    default: "",
+    referenceImage: true,
+    visibleWhen: (o: { channel?: unknown }) => o.channel === "REFERENCE",
+    desc: "Match the input to a local image. Saved as JSON containing three arrays of 33 channel values, from 0 to 255.",
+  },
+  amount: {
+    type: RANGE,
+    range: [0, 100],
+    step: 1,
+    default: 80,
+    visibleWhen: (o: { channel?: unknown }) => o.channel === "REFERENCE",
+    desc: "Strength of the reference grade",
+  },
   points: {
+    visibleWhen: (o: { channel?: unknown }) => o.channel !== "REFERENCE",
     type: CURVE,
     default: DEFAULT_POINTS,
     desc: "Tone curve editor. Points are still stored as JSON pairs for saved chains and URLs.",
@@ -108,19 +129,21 @@ export const optionTypes = {
 };
 
 export const defaults = {
+  reference: "",
+  amount: 80,
   channel: optionTypes.channel.default,
   points: optionTypes.points.default,
   palette: { ...optionTypes.palette.default, options: { levels: 256 } },
 };
 
-// 256×1 R8 LUT texture is sampled via texelFetch — one lookup per channel.
+// 256×1 RGBA LUT texture is sampled via texelFetch — one lookup per channel.
 const CURVES_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;
 
 uniform sampler2D u_source;
-uniform sampler2D u_lut;     // 256×1 R8 LUT
+uniform sampler2D u_lut;     // 256×1 RGBA LUT
 uniform int   u_channel;     // 0 RGB, 1 R, 2 G, 3 B, 4 LUMA
 uniform float u_levels;
 
@@ -133,7 +156,9 @@ void main() {
   vec4 c = texture(u_source, v_uv);
   vec3 rgb = c.rgb;
 
-  if (u_channel == 0) {
+  if(u_channel==5){
+    for(int i=0;i<3;i++)rgb[i]=texelFetch(u_lut,ivec2(int(floor(rgb[i]*255.0+0.5)),0),0)[i];
+  }else if (u_channel == 0) {
     rgb = vec3(lutSample(rgb.r), lutSample(rgb.g), lutSample(rgb.b));
   } else if (u_channel == 1) {
     rgb.r = lutSample(rgb.r);
@@ -187,16 +212,51 @@ const uploadLut = (gl: WebGL2RenderingContext, tex: WebGLTexture, lut: Uint8Arra
   gl.bindTexture(gl.TEXTURE_2D, tex);
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 256, 1, 0, gl.RED, gl.UNSIGNED_BYTE, lut);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, lut);
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
 };
 
+function curveTable(options: Record<string, unknown>) {
+  const lut = new Uint8Array(1024);
+  if (options.channel !== "REFERENCE") {
+    const line = buildCurveLut(parsePoints(String(options.points ?? DEFAULT_POINTS)));
+    for (let x = 0; x < 256; x++) lut[4 * x] = line[x];
+    return lut;
+  }
+  let channels: number[][] = [];
+  try {
+    const data = JSON.parse(String(options.reference));
+    if (
+      Array.isArray(data) &&
+      data.length === 3 &&
+      data.every(
+        (row) =>
+          Array.isArray(row) &&
+          row.length === 33 &&
+          row.every((n) => Number.isFinite(n) && n >= 0 && n <= 255),
+      )
+    )
+      channels = data;
+  } catch {
+    /* An empty reference leaves the image as is. */
+  }
+  const amount = Math.max(0, Math.min(1, Number(options.amount ?? 80) / 100));
+  for (let x = 0; x < 256; x++) {
+    const i = x >> 3,
+      t = (x % 8) / (i === 31 ? 7 : 8);
+    for (let c = 0; c < 3; c++) {
+      const row = channels[c];
+      lut[4 * x + c] = row ? Math.round(x + amount * (row[i] + t * (row[i + 1] - row[i]) - x)) : x;
+    }
+  }
+  return lut;
+}
 const curves = (input: any, options: typeof defaults = defaults) => {
-  const { channel, points, palette } = options;
+  const { channel, palette } = options;
   const W = input.width;
   const H = input.height;
-  const lut = buildCurveLut(parsePoints(points));
+  const lut = curveTable(options);
 
   const ctx = getGLCtx();
   if (!ctx) return input;
@@ -245,6 +305,10 @@ export default defineFilter({
   options: defaults,
   defaults,
   requiresGL: true,
+  colorOperation: (o) =>
+    paletteIsIdentity(o.palette as Parameters<typeof paletteIsIdentity>[0])
+      ? { kind: "curve", channel: CHANNEL_ID[String(o.channel)] ?? 0, lut: curveTable(o) }
+      : undefined,
 });
 
 resetWithGL(() => {

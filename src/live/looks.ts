@@ -74,7 +74,7 @@ export function cueLook(spec: LookSpec): Look {
   if (spec.filters !== undefined) {
     if (!Array.isArray(spec.filters)) throw new Error("Expected filters");
     for (const raw of spec.filters) {
-      const step = fields(raw, ["name", "enabled", "strength", "options", "branch"]);
+      const step = fields(raw, ["name", "enabled", "strength", "linearLight", "options", "branch"]);
       if (typeof step.name !== "string" || ("enabled" in step && typeof step.enabled !== "boolean"))
         throw new Error("Invalid filter step");
       if (step.options && typeof step.options === "object") {
@@ -82,7 +82,8 @@ export function cueLook(spec: LookSpec): Look {
           if (["__proto__", "constructor", "prototype"].includes(k))
             throw new Error("Invalid option name");
       }
-      if ("branch" in step) fields(step.branch, ["name", "beside", "from", "blend", "strength"]);
+      if ("branch" in step)
+        fields(step.branch, ["name", "beside", "from", "blend", "strength", "linearLight"]);
     }
   }
   return {

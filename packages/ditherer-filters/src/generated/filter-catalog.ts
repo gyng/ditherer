@@ -1371,6 +1371,12 @@ export const filterCatalog = [
     "description": "Refresh-aware phosphor persistence with measured P22 timing and explicit long-afterglow profiles"
   },
   {
+    "displayName": "Deband",
+    "filterName": "Deband",
+    "category": "Blur & Edges",
+    "description": "Smooth gradient steps with edge protection and fine grain"
+  },
+  {
     "displayName": "Bilateral blur",
     "filterName": "Bilateral Blur",
     "category": "Blur & Edges",
@@ -2311,5 +2317,41 @@ export const filterCatalog = [
     "filterName": "Fresco",
     "category": "Stylize",
     "description": "An old wall painting: faded earth colors on cracked plaster that flakes off in places"
+  },
+  {
+    "displayName": "Edge-aware Dither",
+    "filterName": "Edge-aware Dither",
+    "category": "Dithering",
+    "description": "Quiet ordered dots near sharp outlines"
+  },
+  {
+    "displayName": "Cluster Quantize",
+    "filterName": "Cluster Quantize",
+    "category": "Dithering",
+    "description": "Group adjacent colors across the image or use tile palette restriction"
+  },
+  {
+    "displayName": "Palette Optimizer",
+    "filterName": "Palette Optimizer",
+    "category": "Dithering",
+    "description": "Reduce placements with Wplace or custom costs, or use orphan pixel cleanup"
+  },
+  {
+    "displayName": "Optical Flow Trails",
+    "filterName": "Optical Flow Trails",
+    "category": "Stylize",
+    "description": "Carry color along moving edges or paint in place with Motion Brush"
+  },
+  {
+    "displayName": "Falling Sand",
+    "filterName": "Falling Sand",
+    "category": "Stylize",
+    "description": "Bright grains slide and pile up in darker areas"
+  },
+  {
+    "displayName": "Beat Slicer",
+    "filterName": "Beat Slicer",
+    "category": "Stylize",
+    "description": "Repeat, reverse or shuffle short slices of video in rhythm"
   }
 ] as const satisfies readonly FilterCatalogEntry[];

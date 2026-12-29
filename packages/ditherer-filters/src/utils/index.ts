@@ -15,23 +15,11 @@ for (let i = 0; i < 256; i++) {
   SRGB_TO_LINEAR_F[i] = s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
 }
 
-// Look up a channel in the LUT above. Callers do not all pass integers in
-// 0..255: error diffusion carries accumulated error as floats, so a channel
-// arrives as 250.4 and can briefly leave the range entirely. A fractional or
-// out-of-range index misses the LUT, and the `?? 0` fallback then reads as
-// *linear black* — so a bright pixel quantized to the darkest palette entry
-// instead of failing. Round and clamp so the lookup always lands.
-//
-// Integer in-range channels — the whole-buffer quantizers' only input — round
-// to themselves, so this changes nothing on the paths that were already
-// correct, including the bit-for-bit JS/Rust parity grids.
-const srgbToLinearF = (v: number) => {
-  const i = Math.round(v);
-  return SRGB_TO_LINEAR_F[i < 0 ? 0 : i > 255 ? 255 : i] ?? 0;
-};
+// Encoded sRGB byte units to linear light. Interpolated channels can be fractional.
+export const srgbToLinearF = (v: number) => channelToLinear(clamp(0, 255, v));
 
 // Linear float → sRGB 0-255
-const linearFloatToSrgb = (l: number) => {
+export const linearFloatToSrgb = (l: number) => {
   const s = l <= 0.0031308 ? l * 12.92 : 1.055 * l ** (1 / 2.4) - 0.055;
   return Math.round(Math.max(0, Math.min(1, s)) * 255);
 };
@@ -65,9 +53,9 @@ const _delinOut: [number, number, number, number] = [0, 0, 0, 0];
 
 // Single-color: sRGB [0-255] → linear float [0-1]
 export const linearizeColorF = (c: RgbaLike) => {
-  _linOut[0] = SRGB_TO_LINEAR_F[readValue(c, 0)] ?? 0;
-  _linOut[1] = SRGB_TO_LINEAR_F[readValue(c, 1)] ?? 0;
-  _linOut[2] = SRGB_TO_LINEAR_F[readValue(c, 2)] ?? 0;
+  _linOut[0] = srgbToLinearF(readValue(c, 0));
+  _linOut[1] = srgbToLinearF(readValue(c, 1));
+  _linOut[2] = srgbToLinearF(readValue(c, 2));
   _linOut[3] = readValue(c, 3) / 255;
   return _linOut;
 };
@@ -176,18 +164,21 @@ export const paletteGetColor = (palette: any, pixel: RgbaLike, options: any, isL
 
 // Memoize a color conversion fn(rgba, ref?) by packing RGBA into a numeric key.
 // Avoids ...args rest param (allocates per call) and double Map lookup.
+const byte = (v: number) => Number.isInteger(v) && v >= 0 && v <= 255;
 const memoize = (fn: any) => {
   const cache = new Map<number, any>();
   return (input: RgbaLike, ref?: any): any => {
-    const key =
-      ((readValue(input, 0) << 24) |
-        (readValue(input, 1) << 16) |
-        (readValue(input, 2) << 8) |
-        readValue(input, 3)) >>>
-      0;
+    // Only byte channels and the default reference fit in the packed key.
+    const r = readValue(input, 0),
+      g = readValue(input, 1),
+      b = readValue(input, 2),
+      a = readValue(input, 3);
+    if (ref !== undefined || !byte(r) || !byte(g) || !byte(b) || !byte(a)) return fn(input, ref);
+    const key = ((r << 24) | (g << 16) | (b << 8) | a) >>> 0;
     const cached = cache.get(key);
     if (cached !== undefined) return cached;
     const result = fn(input, ref);
+    if (cache.size >= 65536) cache.clear();
     cache.set(key, result);
     return result;
   };
@@ -406,16 +397,15 @@ const srgbToLinearExact = (v: number) => {
 //
 // Out-of-range integers take the exact path deliberately: rgba2lab_inline does
 // not clamp, so neither can this.
-const labChannelToLinear = (v: number) =>
-  Number.isInteger(v) && v >= 0 && v <= 255 ? srgbToLinearF(v) : srgbToLinearExact(v);
+const channelToLinear = (v: number) => (byte(v) ? SRGB_TO_LINEAR_F[v] : srgbToLinearExact(v));
 
 // https://stackoverflow.com/questions/7880264/convert-lab-color-to-rgb
 // Convert RGB > XYZ > CIE Lab, copying alpha channel
 export const rgba2laba = (input: RgbaLike, ref = referenceTable.CIE_1931.D65) => {
   const [ir, ig, ib, ia] = readPixel(input);
-  const r = labChannelToLinear(ir) * 100;
-  const g = labChannelToLinear(ig) * 100;
-  const b = labChannelToLinear(ib) * 100;
+  const r = channelToLinear(ir) * 100;
+  const g = channelToLinear(ig) * 100;
+  const b = channelToLinear(ib) * 100;
 
   // Observer= 2° (Only use CIE 1931!)
   let x = r * 0.4124 + g * 0.3576 + b * 0.1805;
@@ -461,9 +451,9 @@ export const rgba2oklaba = (input: RgbaLike) => {
   // Same integrality branch as rgba2laba, for the same reason and with the same
   // two Rust counterparts: quantize_buffer_oklab reads the LUT and only sees
   // integers; oklab_from_f32 linearises exactly and only sees diffused floats.
-  const r = labChannelToLinear(ir);
-  const g = labChannelToLinear(ig);
-  const b = labChannelToLinear(ib);
+  const r = channelToLinear(ir);
+  const g = channelToLinear(ig);
+  const b = channelToLinear(ib);
 
   const l = 0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b;
   const m = 0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b;
@@ -622,22 +612,29 @@ let cachedPaletteRef: readonly RgbaLike[] | null = null;
 // Per-pixel nearest with pre-converted Lab palette — avoids re-converting
 // palette to Lab on every pixel. Palette Lab is cached alongside the RGBA cache.
 let cachedPaletteLabFlat: Float64Array | null = null;
+let cachedWhite: typeof referenceTable.CIE_1931.D65 | undefined;
 let cachedPaletteLabRef: readonly RgbaLike[] | null = null;
 export const wasmNearestLabPrecomputed = (
   pixel: number[],
   palette: number[][],
   ref = referenceTable.CIE_1931.D65,
 ) => {
-  if (cachedPaletteLabRef !== palette) {
+  if (
+    cachedPaletteLabRef !== palette ||
+    cachedWhite?.x !== ref.x ||
+    cachedWhite.y !== ref.y ||
+    cachedWhite.z !== ref.z
+  ) {
     // Pre-convert palette to Lab on JS side, cache as flat [L,a,b, L,a,b, …]
     cachedPaletteLabFlat = new Float64Array(palette.length * 3);
     for (let i = 0; i < palette.length; i++) {
-      const lab = rgba2laba(readPaletteColor(palette, i));
+      const lab = rgba2laba(readPaletteColor(palette, i), ref);
       cachedPaletteLabFlat[i * 3] = lab[0] ?? 0;
       cachedPaletteLabFlat[i * 3 + 1] = lab[1] ?? 0;
       cachedPaletteLabFlat[i * 3 + 2] = lab[2] ?? 0;
     }
     cachedPaletteLabRef = palette;
+    cachedWhite = { ...ref };
   }
   return wasmNearestLabPrecomputedInner(
     readValue(pixel, 0),

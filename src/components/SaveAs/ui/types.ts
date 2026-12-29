@@ -81,6 +81,11 @@ export interface FrameExportPanelProps {
 }
 
 export interface ImageExportProps {
+  preparing: boolean;
+  native: boolean;
+  profile: string;
+  setProfile: (value: string) => void;
+  profileError: string;
   previewRef: React.RefObject<HTMLCanvasElement | null>;
   format: string;
   quality: number;
@@ -109,6 +114,8 @@ export interface ResolutionProps {
 }
 
 export interface VideoExportProps extends ResolutionProps {
+  seam?: string;
+  setSeam?: (value: string) => void;
   previewRef: React.RefObject<HTMLCanvasElement | null>;
   /** A GIF this long and large may not fit in memory. */
   heavyGif: boolean;

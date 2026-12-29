@@ -108,7 +108,11 @@ test.describe("compact on a phone", () => {
       .click();
     await expect.poll(() => settings.evaluate((node) => node.scrollTop)).toBe(65);
     await page.reload();
-    await expect.poll(() => settings.evaluate((node) => node.scrollTop)).toBe(65);
+    // A reload can shift the browser's scroll anchor by one CSS pixel
+    // as the font loads. CI consistently restored 64 for a saved 65.
+    await expect
+      .poll(() => settings.evaluate((node) => Math.abs(node.scrollTop - 65)))
+      .toBeLessThanOrEqual(1);
   });
 });
 
@@ -143,8 +147,10 @@ test("compact keeps search reachable and offers chain previews from the toolbar"
   await search.fill("serpentine");
   await expect(settings.getByRole("switch", { name: "Serpentine" })).toBeInViewport();
   const previews = page.getByRole("button", { name: "Filter previews", exact: true });
-  await previews.click();
   const pictures = page.getByRole("list", { name: "Filters", exact: true }).locator("canvas");
+  await expect(previews).toHaveAttribute("aria-pressed", "false");
+  await expect(pictures).toHaveCount(0);
+  await previews.click();
   await expect(pictures).toHaveCount(1);
   await page.reload();
   await expect(previews).toHaveAttribute("aria-pressed", "true");

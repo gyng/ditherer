@@ -88,45 +88,56 @@ vec2 seedPos(int gx, int gy) {
               (float(gy) + 0.5) * u_facetSize + oy);
 }
 
+float distanceSquared(vec2 point, vec2 seed) {
+  vec2 d = point - seed;
+  return d.x * d.x + d.y * d.y;
+}
+
 void main() {
-  vec2 px = v_uv * u_res;
-  float jsX = floor(px.x);
-  float jsY = u_res.y - 1.0 - floor(px.y);
+  // fwidth may use one row and column for a whole quad. Measure the two
+  // neighbors of this pixel explicitly, sharing its seed calculations.
+  ivec2 px = ivec2(v_uv * u_res);
+  ivec2 adjacent = px ^ ivec2(1);
+  vec2 here = vec2(px.x, u_res.y - 1.0 - float(px.y));
+  vec2 pair = vec2(adjacent.x, u_res.y - 1.0 - float(adjacent.y));
+  ivec2 cell = ivec2(floor(here / u_facetSize));
+  ivec2 other = ivec2(floor(pair / u_facetSize));
 
-  int ownGx = int(floor(jsX / u_facetSize));
-  int ownGy = int(floor(jsY / u_facetSize));
-
-  float bestDist = 1e30;
-  float secondDist = 1e30;
+  vec3 bestDist = vec3(1e30);
+  vec3 secondDist = vec3(1e30);
   vec2  bestSeed = vec2(0.0);
 
   for (int dy = -1; dy <= 1; dy++) {
     for (int dx = -1; dx <= 1; dx++) {
-      vec2 s = seedPos(ownGx + dx, ownGy + dy);
-      float dd = (jsX - s.x) * (jsX - s.x) + (jsY - s.y) * (jsY - s.y);
-      if (dd < bestDist) {
-        secondDist = bestDist;
-        bestDist = dd;
-        bestSeed = s;
-      } else if (dd < secondDist) {
-        secondDist = dd;
+      vec2 s = seedPos(cell.x + dx, cell.y + dy);
+      vec3 dd = vec3(distanceSquared(here, s));
+      if (u_seamWidth > 0.0) {
+        vec2 sx = cell.x == other.x ? s : seedPos(other.x + dx, cell.y + dy);
+        vec2 sy = cell.y == other.y ? s : seedPos(cell.x + dx, other.y + dy);
+        dd.y = distanceSquared(vec2(pair.x, here.y), sx);
+        dd.z = distanceSquared(vec2(here.x, pair.y), sy);
       }
+      if (dd.x < bestDist.x) bestSeed = s;
+      secondDist = min(secondDist, max(bestDist, dd));
+      bestDist = min(bestDist, dd);
     }
   }
 
-  float borderDist = (sqrt(secondDist) - sqrt(bestDist)) * 0.5;
+  vec3 border = (sqrt(secondDist) - sqrt(bestDist)) * 0.5;
 
   float sx = clamp(bestSeed.x, 0.0, u_res.x - 1.0);
   float sy = clamp(bestSeed.y, 0.0, u_res.y - 1.0);
-  vec4 sampled = texture(u_source, vec2((sx + 0.5) / u_res.x, 1.0 - (sy + 0.5) / u_res.y));
+  // Choose the texel before the sampler can round a near-boundary UV.
+  vec2 uv = vec2((sx + 0.5) / u_res.x, 1.0 - (sy + 0.5) / u_res.y);
+  vec4 sampled = texelFetch(u_source, ivec2(uv * u_res), 0);
   if (u_sourcePremultiplied == 1) {
     sampled.rgb = sampled.a > 0.00001 ? sampled.rgb / sampled.a : vec3(0.0);
   }
 
   float seam = 0.0;
   if (u_seamWidth > 0.0) {
-    float aa = max(fwidth(borderDist), 0.5);
-    seam = 1.0 - smoothstep(u_seamWidth - aa, u_seamWidth + aa, borderDist);
+    float aa = max(abs(border.x - border.y) + abs(border.x - border.z), 0.5);
+    seam = 1.0 - smoothstep(u_seamWidth - aa, u_seamWidth + aa, border.x);
   }
   vec3 outRgb = mix(sampled.rgb, clamp(u_lineColor / 255.0, 0.0, 1.0), seam);
   fragColor = vec4(clamp(outRgb, 0.0, 1.0), sampled.a);

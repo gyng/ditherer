@@ -1,5 +1,6 @@
 import { useMixerSettings, updateMixerSettings } from "utils/mixerSettings";
 import { readLiveTab, rememberLiveTab, type LiveTab } from "../Shell/liveTabs";
+import { MacroControls } from "./MacroControls";
 import { filterTargets, mixTargets, otherMix } from "./mixTargets";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {
@@ -260,6 +261,7 @@ export const useAudioMapping = ({
 
   const chainPatchPanel = (
     <AudioMixer
+      macros={<MacroControls live={live.active() ? live : undefined} />}
       channel="chain"
       midi={midi}
       otherMix={otherMix(state.chain, getGlobalAudioVizModulation("chain"), editingAudioEntry?.id)}

@@ -53,6 +53,7 @@ const Cell = memo((props: CellProps) => {
       ) : (
         <Thumbnail
           className={s.thumbnail}
+          savedColors={item.colors}
           cacheKey={item.id}
           chain={item.thumbnail}
           filterByName={filterByName}

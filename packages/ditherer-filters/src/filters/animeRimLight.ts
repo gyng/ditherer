@@ -29,12 +29,19 @@ float luma(vec3 color) {
   return dot(color, vec3(0.2126, 0.7152, 0.0722));
 }
 
+// Preserve the interpolated UV at half-texel ties, but choose the texel
+// before a lower-precision nearest sampler can move a diagonal tap.
+vec3 tap(vec2 uv) {
+  ivec2 at = ivec2(clamp(uv, 0.0, 1.0) * u_res);
+  return texelFetch(u_source, clamp(at, ivec2(0), ivec2(u_res) - 1), 0).rgb;
+}
+
 // The picture without its texture, so that a rim follows shapes.
 vec3 shape(vec2 uv) {
   vec2 p = max(1.0, u_width * 0.4) / u_res;
-  return (texture(u_source, uv).rgb * 2.0
-    + texture(u_source, uv + vec2(p.x, p.y)).rgb + texture(u_source, uv + vec2(-p.x, p.y)).rgb
-    + texture(u_source, uv + vec2(p.x, -p.y)).rgb + texture(u_source, uv - vec2(p.x, p.y)).rgb) / 6.0;
+  return (tap(uv) * 2.0
+    + tap(uv + vec2(p.x, p.y)) + tap(uv + vec2(-p.x, p.y))
+    + tap(uv + vec2(p.x, -p.y)) + tap(uv - vec2(p.x, p.y))) / 6.0;
 }
 
 // How much of a border lies between two places, seen from the side that is lit.

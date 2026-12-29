@@ -132,9 +132,10 @@ test("a palette can be chosen, edited, extracted, imported, saved, exported and 
 
   await action("Extract").click();
   const extract = page.getByRole("dialog", { name: "Extract from image" });
-  await extract.getByRole("spinbutton", { name: "Number of colors" }).fill("4");
+  await choose(extract, "Method", "Distinct colors");
+  await extract.getByRole("spinbutton", { name: "Number of colors" }).fill("3");
   await extract.getByRole("button", { name: "Extract from image" }).click();
-  await expect(colors).toHaveCount(4);
+  await expect(colors).toHaveCount(3);
 
   await action("Import").click();
   const importer = page.getByRole("dialog", { name: "Import palette" });
@@ -180,14 +181,18 @@ for (const { filter, setting, text } of [
     await field.fill(text);
     await expect(field).toHaveValue(text);
     if (filter !== "ASCII")
-      await expect(settings.getByRole("button", { name: "Allow and run" })).toBeVisible();
+      await expect(
+        settings.getByRole("button", { name: filter === "Program" ? "Allow and run" : "Run code" }),
+      ).toBeVisible();
     await settings.getByRole("button", { name: setting, exact: true }).click();
     await page.getByRole("button", { name: `Reset ${setting}` }).click();
     await expect(field).toHaveValue(initial);
     if (filter !== "ASCII") {
       await expect(settings.getByRole("button", { name: "Run code", exact: true })).toBeVisible();
       await field.fill(text);
-      await expect(settings.getByRole("button", { name: "Allow and run" })).toBeVisible();
+      await expect(
+        settings.getByRole("button", { name: filter === "Program" ? "Allow and run" : "Run code" }),
+      ).toBeVisible();
     }
   });
 }

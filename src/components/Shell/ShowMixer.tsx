@@ -1,3 +1,4 @@
+import { MacroControls } from "../App/MacroControls";
 import type { Look } from "@src/live/looks";
 import type { LiveSession } from "@src/live/session";
 import type { MixEdit } from "@src/live/mappings";
@@ -21,6 +22,7 @@ export function ShowMixer({
   };
   return (
     <AudioMixer
+      macros={<MacroControls live={live} />}
       channel="chain"
       connections={mix?.connections ?? []}
       normalizedMetrics={mix?.normalizedMetrics ?? []}

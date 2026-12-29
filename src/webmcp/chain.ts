@@ -23,7 +23,13 @@ export type Step = {
   branch?: FilterBranch | undefined;
 };
 
+export const readLinearLight = (value: unknown) => {
+  if (value !== undefined && typeof value !== "boolean")
+    throw new Error("linearLight must be a boolean");
+  return value;
+};
 export const BRANCH_PROPERTIES = {
+  linearLight: { type: "boolean", description: "Blend branch strength in linear light." },
   from: {
     enum: ["split", "original"],
     description: "The picture it starts from: where it splits off (default), or the original.",
@@ -45,6 +51,7 @@ export const STEPS_SCHEMA = {
         description: "Only what differs from the defaults. See describeFilter.",
       },
       enabled: { type: "boolean" },
+      linearLight: { type: "boolean", description: "Blend filter strength in linear light." },
       strength: {
         type: "number",
         minimum: 0,
@@ -112,8 +119,12 @@ export const findFilter = (list: FilterListEntry[], name: unknown) => {
   throw new Error(`No filter is named "${String(name ?? "")}". ${hint}`);
 };
 
-export const readBranchChange = (given: Record<string, unknown>): BranchChange => {
+export const readBranchChange = (
+  given: Record<string, unknown>,
+  current?: FilterMix,
+): BranchChange => {
   const { from, blend, strength } = given;
+  const linearLight = readLinearLight(given.linearLight);
   if (from !== undefined && from !== "split" && from !== "original")
     throw new Error('A branch starts from "split" or "original"');
   if (blend !== undefined && blend !== "normal" && !BRANCH_BLENDS.includes(blend as BranchBlend))
@@ -121,7 +132,13 @@ export const readBranchChange = (given: Record<string, unknown>): BranchChange =
   return {
     ...(from !== undefined && { from: from === "original" ? "source" : undefined }),
     ...(blend !== undefined && { blend: blend === "normal" ? undefined : (blend as BranchBlend) }),
-    ...(strength !== undefined && { mix: { strength: readStrength(strength) } }),
+    ...((strength !== undefined || linearLight !== undefined) && {
+      mix: {
+        ...current,
+        strength: strength === undefined ? (current?.strength ?? 1) : readStrength(strength),
+        ...(linearLight !== undefined && { linearLight }),
+      },
+    }),
   };
 };
 
@@ -181,7 +198,12 @@ export const readSteps = (list: FilterListEntry[], { preset, filters }: ChainArg
       filter: { ...filter, options: { ...(filter.defaults ?? filter.options), ...options } },
       enabled: step.enabled !== false,
       mix: validMix(
-        preset === undefined ? { strength: readStrength(step.strength) } : (step.mix ?? {}),
+        preset === undefined
+          ? {
+              strength: readStrength(step.strength),
+              linearLight: readLinearLight(step.linearLight),
+            }
+          : (step.mix ?? {}),
       ),
       branch:
         preset === undefined ? branchOf(step.branch) : (step.branch as FilterBranch | undefined),

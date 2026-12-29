@@ -92,7 +92,7 @@ export const EntrySettings = ({
         key={displayName}
         inputCanvas={editor.inputCanvas}
       />
-      <div hidden={!"strength and mask".includes(query.toLowerCase().trim())}>
+      <div hidden={!"strength and mask linear light".includes(query.toLowerCase().trim())}>
         <MixControls
           remember={compact ? "ditherer-mix-" + displayName : undefined}
           mix={mix}

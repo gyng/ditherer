@@ -56,6 +56,10 @@ uniform float u_mix;
 
 float lum(vec3 color) { return dot(color, vec3(0.2126, 0.7152, 0.0722)); }
 
+float biasTone(float value) { return clamp(value + u_bandBias * (0.5 - value), 0.0, 1.0); }
+
+float toneAt(ivec2 p) { return biasTone(lum(texelFetch(u_structure, p, 0).rgb)); }
+
 // Rounds to a step, with a border as wide as a pixel or the wanted softness.
 float quantizeRange(float value, float low, float high, float steps, float border) {
   float count = max(2.0, floor(steps + 0.5)) - 1.0;
@@ -78,10 +82,15 @@ void main() {
   vec3 source = sampleColor.rgb;
   vec3 flat_ = texture(u_structure, v_uv).rgb;
   float value = lum(flat_);
-  float biased = clamp(value + u_bandBias * (0.5 - value), 0.0, 1.0);
+  float biased = biasTone(value);
   float shadowEdge = min(u_shadowThreshold, u_highlightThreshold - 0.01);
   float highlightEdge = max(u_highlightThreshold, shadowEdge + 0.01);
-  float border = max(fwidth(biased) * 0.75, u_edgeSoftness * 0.25);
+  // fwidth can use one slope for a whole 2x2 quad. Use this pixel's row
+  // and column, clamping the unpaired last column and top row.
+  ivec2 p = ivec2(gl_FragCoord.xy), last = textureSize(u_structure, 0) - 1;
+  float dx = toneAt(min(p ^ ivec2(1, 0), last)) - biased;
+  float dy = toneAt(min(p ^ ivec2(0, 1), last)) - biased;
+  float border = max((abs(dx) + abs(dy)) * 0.75, u_edgeSoftness * 0.25);
 
   float target;
   if (biased < shadowEdge) {

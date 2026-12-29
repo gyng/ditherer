@@ -197,4 +197,15 @@ export default defineFilter<LevelsOptions>({
   options: defaults,
   defaults,
   requiresGL: true,
+  colorOperation: (o) =>
+    paletteIsIdentity(o.palette as Parameters<typeof paletteIsIdentity>[0])
+      ? {
+          kind: "levels",
+          black: Number(o.blackPoint ?? 0),
+          white: Number(o.whitePoint ?? 255),
+          gamma: Number(o.gamma ?? 1),
+          low: Number(o.outputBlack ?? 0),
+          high: Number(o.outputWhite ?? 255),
+        }
+      : undefined,
 });

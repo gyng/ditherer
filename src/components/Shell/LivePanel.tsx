@@ -1,3 +1,4 @@
+import { MacroControls } from "../App/MacroControls";
 import { WarningContext, type InlineWarnings, useLiveWarning } from "./liveWarnings";
 import { PendingCode } from "@src/ui/controls/CodeEditor";
 import { shapes } from "@src/live/automation";
@@ -445,6 +446,7 @@ export const LivePanel = memo(function LivePanel({
       <div className={s.section}>
         <Heading>Signals</Heading>
         {source}
+        <MacroControls live={live} />
         <Disclosure
           label="Control signals"
           summary={

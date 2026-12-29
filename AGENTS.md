@@ -213,7 +213,7 @@ The package runtime owns chain order and temporal state. `FilterContext.tsx` sup
 
 ### Filter System
 
-The picker has 384 filters (385 catalog entries including `None`). A filter is a module in `packages/ditherer-filters/src/filters/` exporting:
+The picker has 391 filters (392 catalog entries including `None`). A filter is a module in `packages/ditherer-filters/src/filters/` exporting:
 
 ```typescript
 // Every filter exports this shape
@@ -247,9 +247,17 @@ to a control in `src/ui/controls/FilterControls.tsx`.
 **Adding a new filter:** Create a new file in `packages/ditherer-filters/src/filters/`, define `optionTypes`, `defaults`, and the filter function, then import it and add a `catalog` entry with `displayName`/`category`/`description` in `packages/ditherer-filters/src/filters/index.ts`. This builds both `filterList` and the worker registry `filterIndex`. A filter that is one shader needs only options and GLSL: use `shaderFilter` (`utils/shaderFilter.ts`), as `kintsugi.ts` does. With `shape: true` it can ask how near a place is
 (`nearAt`) and where it faces (`normalAt`), guessed by `utils/shape.ts`; add `SURFACE_OPTION` so that a depth map works too. The UI controls are generated automatically from `optionTypes`. Then run `npm --prefix packages/ditherer-filters run generate`, which lists it for the package, and `npm run looks`, which draws its picture for the filter list (`npm run looks -- --all` after changing how filters look).
 
-Program and Custom shader require exact, in-memory approval in `utils/codePolicy.ts`.
+Only JavaScript in Program requires exact, in-memory approval in `utils/codePolicy.ts`.
 Only a person may grant it via CodeEditor. Never trust serialized flags or agent requests.
-Keep editable GLSL in workers, including previews and exports.
+Validate custom GLSL automatically and keep it in workers, including previews and exports.
+
+### GPU color passes
+
+WebGPU is a browser preference in Settings. Library callers opt in with `webgpu: true`. Add fixed WGSL passes in `gpu/`, register supported settings and extend the parity cases in `scripts/bench-webgpu.mjs`. Return null for unsupported variants. Register discontinuous thresholds in `hardDecisions` so the worker checks upstream samples exactly. Keep editable shaders outside the compute path. Run `npm run report:webgpu` to check catalog and preset eligibility, then run `npm run bench:webgpu`, `WEBGPU_LOOKS=1 npm run bench:webgpu`, `WEBGPU_TRANSITIONS=1 npm run bench:webgpu` and `npm run bench:color` on real hardware. Keep playback comparisons after the frame reply and allow only one at a time. Use `WEBGPU_HD=1 WEBGPU_LOOKS=1 npm run bench:webgpu` to check cuts at 720p. Check startup and steady timings with `WEBGPU_PLAYBACK=1 npm run bench:webgpu`. Check WebGL fallback with `npm run test:gl`. See [coverage and selection](docs/plan/166-webgpu.md).
+
+Playback omits intermediate outputs by default. Honor each entry’s `previewSize` without changing later pixels. Keep those display images separate from the still cache and the buffers used by temporal effects. When `shareFinalOutput` is set, treat the final buffer as read-only and transfer it only once. A bitmap response replaces the final pixel buffer. Close it even when the frame is superseded.
+
+For a stateless, alpha-preserving point transform, declare `colorOperation` on the filter. Return a typed `ColorOperation` or undefined when its settings require a separate pass. Keep shader code and numeric packing in `utils/colorPass.ts` and eligibility rules in `utils/colorFusion.ts`. Never fold a mask, temporal effect, branch, resolution change or nonidentity palette into these passes. Compare actual pixels with separate draws in the GL smoke suite. Run `npm run bench:color` to compare worker throughput, including readback, and report the renderer. New picker defaults that differ from legacy defaults must serialize explicitly.
 
 ### Temporal Pipeline
 

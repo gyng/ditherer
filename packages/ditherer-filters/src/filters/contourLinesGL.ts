@@ -24,6 +24,12 @@ uniform float u_lineWidth;
 uniform vec3  u_lineColor;   // 0..255
 uniform int   u_fillMode;    // 0 = lines only, 1 = filled bands, 2 = both
 
+float luma(vec3 rgb) { return dot(rgb, vec3(0.2126, 0.7152, 0.0722)); }
+
+float scaledAt(ivec2 p, float intervals) {
+  return clamp(luma(texelFetch(u_source, p, 0).rgb), 0.0, 1.0) * intervals;
+}
+
 vec3 bandColour(vec3 source, float sourceLuma, float bandLuma) {
   vec3 chroma = source - vec3(sourceLuma);
   float scale = 1.0;
@@ -37,7 +43,7 @@ vec3 bandColour(vec3 source, float sourceLuma, float bandLuma) {
 
 void main() {
   vec4 source = texture(u_source, v_uv);
-  float sourceLuma = dot(source.rgb, vec3(0.2126, 0.7152, 0.0722));
+  float sourceLuma = luma(source.rgb);
   float intervals = max(2.0, floor(u_levels + 0.5) - 1.0);
   float scaled = clamp(sourceLuma, 0.0, 1.0) * intervals;
   float bandIndex = floor(scaled + 0.5);
@@ -46,7 +52,12 @@ void main() {
   vec3 base = u_fillMode == 0 ? vec3(1.0) : fill;
 
   float scalarDistance = abs(fract(scaled) - 0.5);
-  float scalarPerPixel = max(fwidth(scaled), 1e-5);
+  // fwidth can use one slope for a whole 2x2 quad. Use this pixel's row
+  // and column, clamping the unpaired last column and top row.
+  ivec2 p = ivec2(gl_FragCoord.xy), last = textureSize(u_source, 0) - 1;
+  float dx = scaledAt(min(p ^ ivec2(1, 0), last), intervals) - scaled;
+  float dy = scaledAt(min(p ^ ivec2(0, 1), last), intervals) - scaled;
+  float scalarPerPixel = max(abs(dx) + abs(dy), 1e-5);
   float pixelDistance = scalarDistance / scalarPerPixel;
   float halfWidth = u_lineWidth * 0.5;
   float coverage = 1.0 - smoothstep(max(0.0, halfWidth - 0.5), halfWidth + 0.5, pixelDistance);

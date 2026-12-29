@@ -39,7 +39,7 @@ it("never compiles unapproved text in a set or agent chain, even with forged opt
   }
 });
 
-it("requires a person for each agent source and never applies a rejected passage", async () => {
+it("requires approval for JavaScript from an agent and never applies a rejected passage", async () => {
   const { LiveSession } = await import("@src/live/session");
   const { approve, reviewPending } = await import("utils/codeReview");
   const { createTools } = await import("@src/webmcp/tools");
@@ -48,38 +48,34 @@ it("requires a person for each agent source and never applies a rejected passage
   const call = (name: string, args: unknown) =>
     tools.find((t) => t.name === "ditherer." + name)!.execute(args);
   try {
-    for (const [name, option, text] of [
-      ["Program", "program", "g = 58;"],
-      ["Custom shader", "shader", "vec3 shade(vec2 p){return src(p);}"],
-    ]) {
-      const look = {
-        action: "look",
-        filters: [{ name, options: { [option]: text } }],
-        when: "nextBar",
-      };
-      expect(
-        await call("livePassage", { key: option, cues: [{ action: "tempo", bpm: 80 }, look] }),
-      ).toHaveProperty("error");
-      expect(live.show.bpm).toBe(120);
-      expect(live.show.queue).toHaveLength(0);
-      expect(reviewPending()).toMatchObject({ kind: name, text, origin: "agent" });
-      approve(reviewPending()!);
-      expect(await call("liveCue", look)).toMatchObject({ status: "pending" });
-      expect(
-        await call("liveCue", { ...look, filters: [{ name, options: { [option]: text + " " } }] }),
-      ).toHaveProperty("error");
-      live.safety("takeover");
-      expect(reviewPending()).toBeNull();
-      live.end();
-      live.allow();
-    }
+    const name = "Program",
+      option = "program",
+      text = "g = 58;";
+    const look = {
+      action: "look",
+      filters: [{ name, options: { [option]: text } }],
+      when: "nextBar",
+    };
+    expect(
+      await call("livePassage", { key: option, cues: [{ action: "tempo", bpm: 80 }, look] }),
+    ).toHaveProperty("error");
+    expect(live.show.bpm).toBe(120);
+    expect(live.show.queue).toHaveLength(0);
+    expect(reviewPending()).toMatchObject({ kind: name, text, origin: "agent" });
+    approve(reviewPending()!);
+    expect(await call("liveCue", look)).toMatchObject({ status: "pending" });
+    expect(
+      await call("liveCue", { ...look, filters: [{ name, options: { [option]: text + " " } }] }),
+    ).toHaveProperty("error");
+    live.safety("takeover");
+    expect(reviewPending()).toBeNull();
   } finally {
     live.end();
   }
 });
-it("restores a transition as readable text and never renders it before personal review", async () => {
+it("restores a transition and validates the shader without a review prompt", async () => {
   const { TransitionRenderer, reviewEffect } = await import("@src/live/transitions");
-  const { approve, reviewPending, dismissReview } = await import("utils/codeReview");
+  const { reviewPending } = await import("utils/codeReview");
   const shader = "vec3 shade(vec2 p){return src(p) * 0.31;}";
   const effect = { type: "custom" as const, shader };
   const set = {
@@ -92,16 +88,12 @@ it("restores a transition as readable text and never renders it before personal 
   const a = document.createElement("canvas"),
     b = document.createElement("canvas");
   try {
-    expect(() => reviewEffect(pads[0]?.effect, "pad 1")).toThrow(/review/);
-    expect(reviewPending()).toMatchObject({ origin: "pad 1", text: shader });
-    await expect(renderer.render(a, b, 0.5, effect)).rejects.toThrow(/review/i);
+    expect(() => reviewEffect(pads[0]?.effect, "pad 1")).not.toThrow();
+    expect(reviewPending()).toBeNull();
+    expect(() => reviewEffect({ ...effect, shader: "while(true){}" })).toThrow(/loops/);
     expect(await renderer.render(a, b, 0, effect)).toBe(a);
     expect(await renderer.render(a, b, 1, effect)).toBe(b);
-    approve(reviewPending()!);
-    expect(() => reviewEffect(effect)).not.toThrow();
-    expect(() => reviewEffect({ ...effect, shader: shader + " " })).toThrow(/review/);
   } finally {
-    dismissReview();
     renderer.dispose();
   }
 });

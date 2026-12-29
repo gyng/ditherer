@@ -1,3 +1,5 @@
+import { colorRun } from "./utils/colorFusion";
+import { renderColorRun } from "./utils/colorPass";
 import { filterIndex, getFilterHistory } from "./filters/index";
 import type {
   FilterCanvas,
@@ -6,7 +8,7 @@ import type {
   FrameTiming,
 } from "./filters/types";
 import { graphicsFrame, checkGraphics } from "./gl/lifetime";
-import { releasePooledTextures, glAvailable, glUnavailableStub } from "./gl/index";
+import { trimUploadPool, releasePooledTextures, glAvailable, glUnavailableStub } from "./gl/index";
 import { releaseFloatTextures } from "./gl/fft2d";
 import {
   clearCanvasPool,
@@ -96,6 +98,9 @@ export interface ProcessFrameOptions extends FrameTiming {
    * ephemeral and must not be read from `result.steps` after processing.
    */
   retainStepCanvases?: boolean;
+  /** When not retaining canvases, render these fused intermediates for
+   * synchronous inspection by onStep. Copy what you need before it returns. */
+  previewStep?: (id: string) => boolean;
 }
 
 export interface FilterChainResult {
@@ -171,6 +176,10 @@ export const runFilterChain = async (
   checkGraphics(ticket);
   const frameIndex = frame.frameIndex ?? temporal.frameIndex;
   const enabled = withoutOff(chain, (entry) => entry.enabled !== false);
+  const colors = colorRun(enabled, resolveEntry, (entry, index) => {
+    const defaults = resolveEntryOptions(entry, resolveEntry(entry)!);
+    return frame.resolveOptions?.(entry, index, defaults) ?? defaults;
+  });
   const startIndex = Math.max(0, frame.startIndex ?? 0);
   const emaAlpha = Math.min(1, Math.max(0, runtime.emaAlpha ?? 0.1));
   const linearize = frame.linearize ?? runtime.linearize ?? true;
@@ -219,7 +228,8 @@ export const runFilterChain = async (
         continue;
       }
 
-      const history = getFilterHistory(filter);
+      const resolved = colors.options(index);
+      const history = getFilterHistory(filter, resolved);
       if (!history.prevInput) temporal.prevInputs.delete(entry.id);
       if (!history.prevOutput) temporal.prevOutputs.delete(entry.id);
       if (!history.ema) temporal.ema.delete(entry.id);
@@ -231,8 +241,30 @@ export const runFilterChain = async (
       const inputSnapshot = inputContext
         ? inputContext.getImageData(0, 0, work.width, work.height).data
         : null;
-      const defaults = resolveEntryOptions(entry, filter);
-      const resolved = frame.resolveOptions?.(entry, index, defaults) ?? defaults;
+      const group = colors.plan(index, resolved, webglAcceleration);
+      if (group === null) {
+        const start = now();
+        const inspect = retainStepCanvases || (frame.onStep && frame.previewStep?.(entry.id));
+        const preview = inspect ? renderColorRun(work, colors.prefix(index), linearize) : canvas;
+        const step = {
+          id: entry.id,
+          name: entry.displayName ?? filter.name,
+          filterName: filter.name,
+          canvas: preview,
+          ms: now() - start,
+          backend: "Fused",
+        };
+        steps.push(step);
+        totalTime += step.ms;
+        if (inspect) {
+          try {
+            frame.onStep?.(step, index);
+          } finally {
+            if (!retainStepCanvases && preview !== canvas) releasePooledCanvas(preview);
+          }
+        }
+        continue;
+      }
       const options: FilterOptionValues & {
         palette?: Record<string, unknown>;
       } = {
@@ -274,7 +306,9 @@ export const runFilterChain = async (
           drawn = glUnavailableStub(work.width, work.height);
           logFilterBackend(filter.name, "GL-unavailable", "WebGL2 required but unavailable");
         } else {
-          const candidate = await filter.func(work, options, frame.dispatch);
+          const candidate = group
+            ? renderColorRun(work, group, linearize)
+            : await filter.func(work, options, frame.dispatch);
           if (isCanvas(candidate)) {
             drawn = candidate;
           }
@@ -343,7 +377,7 @@ export const runFilterChain = async (
           for (const one of left.spent) if (!isKept(one)) releasePooledCanvas(one);
       }
 
-      const backend = getFilterWasmStatuses().get(filter.name)?.label;
+      const backend = group ? "WebGL2" : getFilterWasmStatuses().get(filter.name)?.label;
       const step: FilterStepResult = {
         id: entry.id,
         name: entry.displayName ?? filter.name,
@@ -367,6 +401,7 @@ export const runFilterChain = async (
     checkGraphics(ticket);
     if (!aborted) temporal.frameIndex = frameIndex + 1;
     releaseIdleEntries();
+    trimUploadPool();
     return { canvas, steps, totalTime, frameIndex };
   } catch (cause) {
     if (shrunk) releasePooledCanvas(shrunk);

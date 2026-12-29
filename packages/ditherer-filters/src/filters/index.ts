@@ -1,3 +1,5 @@
+import { opticalTrails, fallingSand, beatSlicer } from "./kinetic";
+import { edgeDither, clusterQuantize, paletteOptimizer } from "./pixelCraft";
 import { archivedCatalog } from "./archived";
 import * as palettes from "../palettes/index";
 import { THEMES } from "../palettes/user";
@@ -131,6 +133,7 @@ import fftRadialProfile from "./fftRadialProfile";
 import fftCepstrum from "./fftCepstrum";
 import fftPolarHeatmap from "./fftPolarHeatmap";
 import fftDeconvolve from "./fftDeconvolve";
+import deband from "./deband";
 import bilateralBlur from "./bilateralBlur";
 import bokeh from "./bokeh";
 import morphology from "./morphology";
@@ -2185,6 +2188,12 @@ const catalog = [
 
   // ── Blur & Edges ──
   {
+    displayName: "Deband",
+    filter: deband,
+    category: "Blur & Edges",
+    description: "Smooth gradient steps with edge protection and fine grain",
+  },
+  {
     displayName: "Bilateral blur",
     filter: bilateralBlur,
     category: "Blur & Edges",
@@ -3185,6 +3194,42 @@ const catalog = [
     description:
       "An old wall painting: faded earth colors on cracked plaster that flakes off in places",
   },
+  {
+    displayName: "Edge-aware Dither",
+    filter: edgeDither,
+    category: "Dithering",
+    description: "Quiet ordered dots near sharp outlines",
+  },
+  {
+    displayName: "Cluster Quantize",
+    filter: clusterQuantize,
+    category: "Dithering",
+    description: "Group adjacent colors across the image or use tile palette restriction",
+  },
+  {
+    displayName: "Palette Optimizer",
+    filter: paletteOptimizer,
+    category: "Dithering",
+    description: "Reduce placements with Wplace or custom costs, or use orphan pixel cleanup",
+  },
+  {
+    displayName: "Optical Flow Trails",
+    filter: opticalTrails,
+    category: "Stylize",
+    description: "Carry color along moving edges or paint in place with Motion Brush",
+  },
+  {
+    displayName: "Falling Sand",
+    filter: fallingSand,
+    category: "Stylize",
+    description: "Bright grains slide and pile up in darker areas",
+  },
+  {
+    displayName: "Beat Slicer",
+    filter: beatSlicer,
+    category: "Stylize",
+    description: "Repeat, reverse or shuffle short slices of video in rhythm",
+  },
 ] satisfies FilterListEntry[];
 
 /**
@@ -3228,8 +3273,13 @@ const allHistory: Readonly<FilterHistory> = Object.freeze({
   prevOutput: true,
   ema: true,
 });
-export const getFilterHistory = (filter: FilterDefinition): Readonly<FilterHistory> =>
-  filter.history ?? builtinHistory.get(filter.func) ?? allHistory;
+export const getFilterHistory = (
+  filter: FilterDefinition,
+  options?: Record<string, unknown>,
+): Readonly<FilterHistory> =>
+  options && filter.usesHistory?.(options) === false
+    ? noHistory
+    : (filter.history ?? builtinHistory.get(filter.func) ?? allHistory);
 
 export { hasTemporalBehavior };
 

@@ -333,6 +333,33 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Labels share the row while the name still has room to be tapped.
+   On narrower rows the time follows the name, clear of the actions. */
+.column .row:has(> .timing) {
+  container: step / inline-size;
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.row:has(> .timing) .name {
+  display: flex;
+  flex: 1;
+  align-items: center;
+}
+
+@container step (max-width: 340px) {
+  .row > .timing {
+    flex-basis: 100%;
+    order: 1;
+    padding-bottom: 4px;
+    font-size: var(--ui-small);
+  }
+}
+
+.list[data-sorting] .row > .timing {
+  display: none;
+}
+
 .adding {
   container-type: inline-size;
   display: flex;

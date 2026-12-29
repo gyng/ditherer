@@ -359,6 +359,31 @@ export type TexEntry = {
 // different filters don't collide. Textures resize on size change and keep
 // an FBO attachment for render-to-texture.
 const _texPool: Record<string, TexEntry> = {};
+const uploads = new WeakMap<TexEntry, number>();
+let serial = 0;
+const halfFloat = new WeakSet<TexEntry>();
+// Reclaim only targets that are fully uploaded on each use. Never evict
+// feedback/history textures to meet the soft pool budget.
+export function trimUploadPool(limit = 192 * 1024 * 1024) {
+  const keys = Object.keys(_texPool);
+  let bytes = 0;
+  for (const key of keys) {
+    const e = _texPool[key];
+    bytes += e.w * e.h * (halfFloat.has(e) ? 8 : 4);
+  }
+  if (bytes > limit) {
+    const oldest = keys
+      .filter((k) => k.endsWith(":source") && uploads.has(_texPool[k]))
+      .sort((a, b) => uploads.get(_texPool[a])! - uploads.get(_texPool[b])!);
+    for (const key of oldest) {
+      const e = _texPool[key];
+      releasePooledTexture(key);
+      bytes -= e.w * e.h * 4;
+      if (bytes <= limit) break;
+    }
+  }
+  return bytes;
+}
 
 const discardTextureTarget = (
   gl: WebGL2RenderingContext,
@@ -457,6 +482,7 @@ export const ensureFloatTexture = (
       return null;
     }
     const entry = { tex, fbo, w, h };
+    halfFloat.add(entry);
     _texPool[name] = entry;
     _glStats.textures++;
     _glStats.framebuffers++;
@@ -520,6 +546,7 @@ export const uploadSourceTexture = (
   entry: TexEntry,
   source: HTMLCanvasElement | OffscreenCanvas | ImageBitmap | ImageData,
 ): void => {
+  uploads.set(entry, ++serial);
   gl.bindTexture(gl.TEXTURE_2D, entry.tex);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, source as TexImageSource);
 };
@@ -535,6 +562,8 @@ export const drawPass = (
   setUniforms: () => void,
   vao: WebGLVertexArrayObject,
 ): void => {
+  // A render target can carry state between frames even if it began as an upload.
+  if (target) uploads.delete(target);
   gl.bindFramebuffer(gl.FRAMEBUFFER, target ? target.fbo : null);
   gl.viewport(0, 0, w, h);
   gl.useProgram(prog.prog);

@@ -1,3 +1,4 @@
+import { validMix } from "@gyng/ditherer-filters";
 import type { SerializedChainEntry, ShareStateV2 } from "context/shareStateTypes";
 import { layerName, type Layer, type Stroke } from "./layers";
 
@@ -34,6 +35,8 @@ const describeEntry = (from: SerializedChainEntry, to: SerializedChainEntry) => 
   const changed = keys.filter((key) => !same(old[key], now[key]));
   if (changed.length === 1) return `${name}: ${words(changed[0]).toLowerCase()}`;
   if (changed.length > 1) return `${name}: settings`;
+  if (Boolean(validMix(from.x)?.linearLight) !== Boolean(validMix(to.x)?.linearLight))
+    return `${name}: linear light`;
   if (!same(from.x, to.x)) return `${name}: strength or mask`;
   if (!same(from.k, to.k)) return `${name}: keyframes`;
   if (from.s !== to.s) return `${name}: resolution`;
@@ -114,7 +117,8 @@ const parse = (json: string): Step => {
 export const describeStep = (before: string | null, after: string): string => {
   if (before === null) return "Start";
   const [from, to] = [parse(before), parse(after)];
-  if (from.picture !== to.picture) return "Crop or resize";
+  if (from.picture !== to.picture)
+    return to.picture?.startsWith("gamut-") ? "Map wide gamut to sRGB" : "Crop or resize";
   const chain = describeChain(from.chain ?? [], to.chain ?? []);
   const layers = describeLayers((from.y ?? []) as Layer[], (to.y ?? []) as Layer[]);
   // An area comes with its filter, and a layer that goes takes its filters along.

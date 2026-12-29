@@ -45,6 +45,10 @@ const SaveAs = ({ outputCanvasRef, onClose, marks, setMarks, renderSeekBar }: Sa
   const [activeTab, setActiveTab] = useState<"image" | "video">(isAnimated ? "video" : "image");
 
   // Image settings
+  const [profile, setProfile] = useState("auto");
+  const [profileError, setProfileError] = useState("");
+  const [original, setNative] = useState<HTMLCanvasElement | null>(null);
+  const [preparing, setPreparing] = useState(false);
   const [format, setFormat] = useState("png");
   const [quality, setQuality] = useState(0.92);
   const [resolution, setResolution] = useState("1");
@@ -78,6 +82,7 @@ const SaveAs = ({ outputCanvasRef, onClose, marks, setMarks, renderSeekBar }: Sa
   const [frames, setFrames] = useState(drawn?.frames ?? 30);
   const [gifFps, setGifFps] = useState(drawn?.fps ?? 10);
   const [contactColumns, setContactColumns] = useState(5);
+  const [seam, setSeam] = useState("0");
   const [loopAutoFps, setLoopAutoFps] = useState(!drawn);
 
   // Recording state
@@ -206,10 +211,43 @@ const SaveAs = ({ outputCanvasRef, onClose, marks, setMarks, renderSeekBar }: Sa
   const exportH = canvasHeight * mult;
   const largeExport = exportW > 4096 || exportH > 4096;
 
+  useEffect(() => {
+    const controller = new AbortController();
+    setNative(null);
+    setPreparing(false);
+    if (activeTab === "image" && format === "png" && profile === "display-p3") {
+      setPreparing(true);
+      void import("./export/nativeP3")
+        .then(({ nativeP3 }) => nativeP3(state, exportW, exportH, controller.signal))
+        .then((canvas) => {
+          if (!controller.signal.aborted) setNative(canvas);
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (!controller.signal.aborted) setPreparing(false);
+        });
+    }
+    return () => controller.abort();
+  }, [
+    activeTab,
+    format,
+    profile,
+    exportW,
+    exportH,
+    state.inputImage,
+    state.chain,
+    state.video,
+    state.convertGrayscale,
+    state.linearize,
+    state.layers,
+  ]);
   /** Smaller than the export: it is only looked at. */
   const showFrame = useCallback((frame: HTMLCanvasElement | ImageBitmap) => {
     const preview = previewRef.current;
-    const context = preview?.getContext("2d");
+    const context =
+      preview?.dataset.p3 !== undefined
+        ? (preview.getContext("2d", { colorSpace: "display-p3" }) ?? preview.getContext("2d"))
+        : preview?.getContext("2d");
     if (!preview || !context || !frame.width || !frame.height) return;
     const scale = Math.min(1, PREVIEW_SIZE / Math.max(frame.width, frame.height));
     const width = Math.max(1, Math.round(frame.width * scale));
@@ -226,7 +264,9 @@ const SaveAs = ({ outputCanvasRef, onClose, marks, setMarks, renderSeekBar }: Sa
   // Until something is rendered, the window shows what is on the stage.
   useEffect(() => {
     // Not the result alone, as some layers are drawn on it.
-    const current = outputCanvasRef.current ?? state.outputImage;
+    const current =
+      (activeTab === "image" && format === "png" && profile === "display-p3" && original) ||
+      (outputCanvasRef.current ?? state.outputImage);
     const asSaved = !exporting && activeTab === "image" && format !== "png";
     if (!asSaved) dropSaved();
     if (exporting || !(current instanceof HTMLCanvasElement)) return;
@@ -237,6 +277,8 @@ const SaveAs = ({ outputCanvasRef, onClose, marks, setMarks, renderSeekBar }: Sa
     exporting,
     format,
     hasFrameResult,
+    original,
+    profile,
     quality,
     recordedUrl,
     state.outputImage,
@@ -321,6 +363,8 @@ const SaveAs = ({ outputCanvasRef, onClose, marks, setMarks, renderSeekBar }: Sa
     handleRecordLoop,
     handleVideoExport,
   } = useSaveAsExportHandlers({
+    seam:
+      videoFormat === "contact" || (videoFormat === "recording" && seam === "reverse") ? "0" : seam,
     outputCanvasRef,
     stateVideo: sourceVideo,
     live: !!state.video && !sourceVideo,
@@ -333,6 +377,9 @@ const SaveAs = ({ outputCanvasRef, onClose, marks, setMarks, renderSeekBar }: Sa
     capturing,
     exporting,
     format,
+    profile,
+    setProfileError,
+    original,
     quality,
     includeVideoAudio,
     activeRecFormat,
@@ -461,6 +508,14 @@ const SaveAs = ({ outputCanvasRef, onClose, marks, setMarks, renderSeekBar }: Sa
   };
 
   const imageProps = {
+    preparing,
+    native: !!original,
+    profile,
+    setProfile: (value: string) => {
+      setProfile(value);
+      setProfileError("");
+    },
+    profileError,
     previewRef,
     format,
     quality,
@@ -489,6 +544,12 @@ const SaveAs = ({ outputCanvasRef, onClose, marks, setMarks, renderSeekBar }: Sa
   // The rate of the source is known only once it is read, and is seldom above 30.
   const gifFrames = sourceVideo ? gifSec * (loopAutoFps ? 30 : gifFps) : frames;
   const videoProps = {
+    seam: videoFormat === "recording" && seam === "reverse" ? "0" : seam,
+    setSeam: (value: string) => {
+      setSeam(value);
+      setFrameResult(null);
+      setRecordedResult(null);
+    },
     heavyGif: videoFormat === "gif" && gifFrames * exportW * exportH * 4 > GIF_MEMORY_LIMIT,
     videoFormat,
     videoFormats,

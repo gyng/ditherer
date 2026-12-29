@@ -18,7 +18,7 @@ it("keeps knob identities stable and rejects expensive or ambiguous input before
   );
   for (const shader of Object.values(examples)) {
     expect(blockedCode({ name: "Custom shader", options: { shader } })).toBeNull();
-    expect(blockedCode({ name: "Custom shader", options: { shader: shader + " " } })).toBeTruthy();
+    expect(blockedCode({ name: "Custom shader", options: { shader: shader + " " } })).toBeNull();
   }
 });
 

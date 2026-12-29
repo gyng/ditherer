@@ -27,9 +27,10 @@ const REACH = {
   color: { label: "Color range", hint: "How far from the color still counts as the color." },
 };
 
-export const describeMix = ({ strength, mask }: FilterMix, animated: boolean) =>
+export const describeMix = ({ strength, mask, linearLight }: FilterMix, animated: boolean) =>
   [
     animated ? "Animated" : strength < 1 ? `${Math.round(strength * 100)}%` : "",
+    linearLight ? "Linear light" : "",
     mask
       ? mask.invert
         ? "All but one color"
@@ -116,6 +117,31 @@ export const MaskFields = ({ mask, hint, onChange }: MaskFieldsProps) => {
   );
 };
 
+export const LinearLight = ({
+  mix,
+  onChange,
+}: {
+  mix: FilterMix;
+  onChange: (value: FilterMix) => void;
+}) => (
+  <Field
+    label="Linear light"
+    hint="Blend strength and soft edges in linear RGB for brighter fades. Mask selection stays the same."
+  >
+    <Switch
+      label="Linear light"
+      checked={mix.linearLight ?? false}
+      onChange={(linearLight) => onChange({ ...mix, linearLight })}
+    />
+  </Field>
+);
+export function withMask(mix: FilterMix, mask?: FilterMask) {
+  const next = { ...mix };
+  if (mask) next.mask = mask;
+  else delete next.mask;
+  return next;
+}
+
 type MixControlsProps = {
   remember?: string | undefined;
   mix: FilterMix | undefined;
@@ -145,10 +171,11 @@ export const MixControls = ({
         onReset={strength < 1 ? () => onChange({ ...mix, strength: 1 }) : undefined}
         onChange={(next) => onChange({ ...mix, strength: next / 100 })}
       />
+      <LinearLight mix={mix} onChange={onChange} />
       <MaskFields
         mask={mask}
         hint="Limits the filter to parts of the picture, by how they look before it."
-        onChange={(next) => onChange(next ? { strength, mask: next } : { strength })}
+        onChange={(next) => onChange(withMask(mix, next))}
       />
     </Disclosure>
   );

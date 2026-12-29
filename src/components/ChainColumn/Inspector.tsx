@@ -114,7 +114,7 @@ export function Inspector({
               <StepPreview
                 name={displayName}
                 like={editor.inputCanvas}
-                getCanvas={() => preview.getCanvas(id)}
+                getCanvas={(size) => preview.getCanvas(id, size)}
               />
             ) : null
           }

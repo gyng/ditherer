@@ -1,3 +1,4 @@
+import { webGPUAcceleration } from "@src/ui/editorSettings";
 import { writePreference } from "utils/preferences";
 import { useMixerSettings } from "utils/mixerSettings";
 import { frameTiming, stampFrame, watchVideoFrames } from "utils/videoTiming";
@@ -12,7 +13,8 @@ import filterReducer, {
   type FilterReducerState,
   type StepTime,
 } from "reducers/filters";
-import { branchesOf, type BranchChange } from "reducers/branches";
+import { resumeBranch } from "./resumeBranch";
+import { type BranchChange } from "reducers/branches";
 import type { Resolutions } from "utils/adaptiveResolution";
 import { glintAt } from "utils/bling";
 import { frameAt, frameNow, layersAt } from "utils/frames";
@@ -49,6 +51,7 @@ import { syncRandomCycleSeconds } from "utils/randomCycleBridge";
 import {
   getActiveAudioVizChannel,
   followsSound,
+  MACROS,
   getActiveAudioVizSnapshot,
   getGlobalAudioVizModulation,
   setGlobalAudioVizModulation,
@@ -79,7 +82,8 @@ import {
   serializeStateJson,
 } from "./serializeState";
 import { filtersThatStay, mixBeside, withFreeIds } from "./loadIntoGroup";
-import { useOutputCache } from "./useOutputCache";
+import { sendWorkerFrame, VideoTransfers } from "./videoTransfers";
+import { copyPreview, useOutputCache } from "./useOutputCache";
 import { getShareHash, getShareUrl } from "./shareUrl";
 import { getShareableTestMediaSearch } from "utils/testMediaShare";
 import { isShareStateV2, type SerializedFilterState } from "./shareStateTypes";
@@ -130,14 +134,15 @@ const applyAudioModulationToOptions = (
     entryId,
   );
 
-const STEPS_ASKED_MS = 1000;
-
 /** What a filter runs with at a time in the video: its keyframes, then what sound adds. */
 const optionsNow = (entry: ChainEntry, time: number | null) => {
   const options = optionsAt(entry, time);
   if (!entry.filter.optionTypes || !options) return options;
   const snapshot = getActiveAudioVizSnapshot();
-  if (!snapshot.enabled || snapshot.status !== "live")
+  if (
+    (!snapshot.enabled || snapshot.status !== "live") &&
+    !MACROS.some((k) => snapshot.rawMetrics[k])
+  )
     return shaderInputs(entry.filter.name, options, time);
   let nextOptions: Record<string, unknown> = { ...options };
   if (entry.audioMod) {
@@ -165,6 +170,12 @@ const mixNow = (entry: ChainEntry, time: number | null) => {
 };
 
 type FilterRunner = (input: HTMLCanvasElement | OffscreenCanvas | null) => void;
+type LiveTemporalState = {
+  prevOutputMap: Map<string, Uint8ClampedArray>;
+  prevInputMap: Map<string, Uint8ClampedArray>;
+  emaMap: Map<string, Float32Array>;
+  frameIndex: number;
+};
 type AnimationParams = { inputCanvas: HTMLCanvasElement | null; fps: number };
 
 /** How long a run may go on after its setting has changed. */
@@ -187,9 +198,15 @@ const tracksOf = ({ area: id, branch }: ChainEntry, areas: Areas) => {
 const canStartBehind = (chain: ChainEntry[], index: number) => {
   const [entry, next] = [chain[index], chain[index + 1]];
   if (!next) return true;
+  // A preview stored between float operations is rounded for display. Rebuild
+  // from the start of the run whenever a later step needs that precision.
+  if (next.filter.colorOperation && entry.filter.colorOperation) {
+    for (let i = index; i >= 0 && chain[i].filter.colorOperation; i--)
+      if (chain[i].filter.options?.highPrecision === true) return false;
+  }
   if (entry.area && entry.area === next.area) return false;
   if (entry.branch && sameTrack(entry, next)) return false;
-  return branchesOf(chain).every(({ first, start }) => first <= index || start > index);
+  return true;
 };
 
 export const FilterProvider = ({ children }: { children: ReactNode }) => {
@@ -202,6 +219,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
   const emaMapRef = useRef<Map<string, Float32Array>>(new Map());
   const providerUnmountedRef = useRef(false);
   const cachedChainOrderRef = useRef<string>("");
+  const previousSteps = useRef<{ chain: ChainEntry[]; keys: string[] }>({ chain: [], keys: [] });
   const drawnAreasRef = useRef<Areas>(new Map());
   const drawnPaintRef = useRef<Layer[]>([]);
   const sourceCanvasIdsRef = useRef<WeakMap<object, number>>(new WeakMap());
@@ -223,9 +241,11 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
   const filteringRef = useRef(false);
   const passStartedRef = useRef(0);
   const pendingFilterRef = useRef(false);
+  const [videoTransfers] = useState(() => new VideoTransfers());
   const workerRequestInFlightRef = useRef(false);
   const processingGenerationRef = useRef(0);
   /** A setting changed during the current run, so what it leaves in the cache is out of date. */
+  const skippedEdit = useRef(false);
   const editedDuringRunRef = useRef(false);
   const workerHasAnsweredRef = useRef(false);
   const [filterError, setFilterError] = useState<string | null>(null);
@@ -249,18 +269,9 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
   const videoFrameTokenRef = useRef(0);
   const mediaLoadGenerationRef = useRef(0);
   const pendingMediaLoadRejectRef = useRef<((error: Error) => void) | null>(null);
-  const exportSessionsRef = useRef<
-    Map<
-      string,
-      {
-        prevOutputMap: Map<string, Uint8ClampedArray>;
-        prevInputMap: Map<string, Uint8ClampedArray>;
-        emaMap: Map<string, Float32Array>;
-        frameIndex: number;
-        outputCanvas: HTMLCanvasElement | null;
-      }
-    >
-  >(new Map());
+  const exportSessionsRef = useRef(
+    new Map<string, LiveTemporalState & { outputCanvas: HTMLCanvasElement | null }>(),
+  );
   const stateRef = useRef<FilterReducerState>(state);
   stateRef.current = state;
   const filterImageAsyncRef = useRef<FilterRunner | null>(null);
@@ -268,6 +279,12 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
   const followedRef = useRef<ReadonlySet<string>>(new Set());
 
   const {
+    getIntermediatePreview,
+    stageSource,
+    clearPrepared,
+    takePreviewRequests,
+    clearThumbnails,
+    commitThumbnails,
     cachedOutputsRef,
     releaseOrDeferCanvas,
     flushDeferredCanvasReleases,
@@ -278,6 +295,19 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     commitCachedOutputs,
     discardStagedOutputs,
   } = useOutputCache(stateRef, providerUnmountedRef);
+
+  // Worker results and uncached animation frames have no step cache to
+  // release them. Keep the newest until superseded, and the previous one
+  // until React has actually switched the display. Never own borrowed inputs.
+  const uncachedOutput = useRef<HTMLCanvasElement | null>(null);
+  const setUncachedOutput = useCallback(
+    (next: HTMLCanvasElement | null) => {
+      const previous = uncachedOutput.current;
+      uncachedOutput.current = next;
+      if (previous && previous !== next) releaseOrDeferCanvas(previous);
+    },
+    [releaseOrDeferCanvas],
+  );
 
   const invalidateProcessingGeneration = useCallback(() => {
     clearFailure();
@@ -338,13 +368,16 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     prevInputMapRef.current.clear();
     emaMapRef.current.clear();
     clearCachedOutputs();
+    clearThumbnails();
+    setUncachedOutput(null);
+    clearPrepared();
     cachedChainOrderRef.current = "";
     // Flush shared filter state and GPU targets so stale entries from removed
     // filters don't accumulate. Shader programs remain process-lifetime
     // singletons and are intentionally retained.
     disposeSharedFilterResources();
     disposeWorkerRealm();
-  }, [clearCachedOutputs, disposeWorkerRealm]);
+  }, [clearCachedOutputs, clearThumbnails, setUncachedOutput, clearPrepared, disposeWorkerRealm]);
 
   useEffect(
     () => () => {
@@ -781,11 +814,6 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     [loadImageAsync, loadVideoAsync],
   );
 
-  // Execute the full filter chain on the input canvas
-  // Serialize filter options for worker (replace palette objects with serializable form)
-  /** When a preview last wanted the picture after a step. They ask on every frame. */
-  const stepsAskedAtRef = useRef(-Infinity);
-  const stepsOnceRef = useRef(false);
   const autoResolutionsRef = useRef<Resolutions>({});
   const resolutionOf = (entry: ChainEntry) =>
     entry.resolution ?? autoResolutionsRef.current[entry.id] ?? 1;
@@ -803,7 +831,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     frameIndex: frameCountRef.current,
   });
 
-  const commitLiveTemporalState = (temporalState: ReturnType<typeof cloneLiveTemporalState>) => {
+  const commitLiveTemporalState = (temporalState: LiveTemporalState) => {
     prevOutputMapRef.current = temporalState.prevOutputMap;
     prevInputMapRef.current = temporalState.prevInputMap;
     emaMapRef.current = temporalState.emaMap;
@@ -815,25 +843,34 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
   const filterOnMainThread = async (
     canvas: HTMLCanvasElement | OffscreenCanvas,
     enabledEntries: ChainEntry[],
-    startIdx: number,
-    isAnimating: boolean,
-    curState: FilterReducerState,
-    timing: FrameTiming,
-    temporalState = {
-      prevOutputMap: prevOutputMapRef.current,
-      prevInputMap: prevInputMapRef.current,
-      emaMap: emaMapRef.current,
-      frameIndex: frameCountRef.current,
+    {
+      startIdx = 0,
+      isAnimating,
+      curState,
+      timing,
+      temporalState,
+      dispatchOverride = dispatch,
+      previews,
+      expectedGeneration,
+      time,
+      areas,
+      source,
+    }: {
+      startIdx?: number;
+      isAnimating: boolean;
+      curState: FilterReducerState;
+      timing: FrameTiming;
+      temporalState: LiveTemporalState;
+      dispatchOverride?: typeof dispatch;
+      previews?: { retain: boolean; sizes: ReadonlyMap<string, number> };
+      expectedGeneration?: number;
+      time: number | null;
+      areas: Areas;
+      source?: HTMLCanvasElement | OffscreenCanvas | null;
     },
-    dispatchOverride = dispatch,
-    cacheOutputs = true,
-    expectedGeneration?: number,
-    time = videoTimeOf(curState),
-    areas = areasOf(curState.layers),
-    source: HTMLCanvasElement | OffscreenCanvas | null = null,
   ) => {
     const stagedOutputs = new Map<string, HTMLCanvasElement>();
-    const ownedRunOutputs = new Set<HTMLCanvasElement>();
+    const stagedThumbnails = new Map<string, HTMLCanvasElement>();
     const chain: FilterChainEntry[] = enabledEntries.map((entry) => ({
       id: entry.id,
       filter:
@@ -899,24 +936,22 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
             const generationCurrent =
               expectedGeneration === undefined ||
               expectedGeneration === processingGenerationRef.current;
-            if (
-              generationCurrent &&
-              step.canvas instanceof HTMLCanvasElement &&
-              step.canvas !== canvas
-            ) {
-              ownedRunOutputs.add(step.canvas);
-            }
-            if (
-              cacheOutputs &&
-              generationCurrent &&
-              step.canvas instanceof HTMLCanvasElement &&
-              step.canvas !== canvas
-            ) {
-              stagedOutputs.set(step.id, step.canvas);
+            if (generationCurrent && previews) {
+              if (previews.retain) {
+                if (step.canvas instanceof HTMLCanvasElement && step.canvas !== canvas)
+                  stagedOutputs.set(step.id, step.canvas);
+              } else {
+                const size = previews.sizes.get(step.id);
+                const thumbnail = size && copyPreview(step.canvas, size);
+                if (thumbnail) stagedThumbnails.set(step.id, thumbnail);
+              }
             }
             recordFilterStepMs(step.filterName, step.ms);
           },
-          retainStepCanvases: cacheOutputs,
+          retainStepCanvases: previews?.retain ?? false,
+          ...(previews && !previews.retain && previews.sizes.size
+            ? { previewStep: (id: string) => previews.sizes.has(id) }
+            : {}),
           ...(expectedGeneration === undefined
             ? {}
             : { shouldAbort: () => expectedGeneration !== processingGenerationRef.current }),
@@ -932,15 +967,10 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
         stepTimes,
         totalTime: result.totalTime,
         stagedOutputs,
+        stagedThumbnails,
       };
     } catch (error) {
-      let ownedIndex = 0;
-      for (const owned of ownedRunOutputs) {
-        if (!Array.from(stagedOutputs.values()).includes(owned)) {
-          stagedOutputs.set(`__owned_${ownedIndex}`, owned);
-          ownedIndex += 1;
-        }
-      }
+      discardStagedOutputs(stagedThumbnails, canvas);
       discardStagedOutputs(stagedOutputs, canvas);
       throw error;
     }
@@ -1029,11 +1059,10 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       nextSourceCanvasIdRef.current += 1;
       sourceCanvasIdsRef.current.set(input, sourceCanvasId);
     }
-    const chainKey = [
-      sourceFrameToken,
-      sourceCanvasId,
-      chain.map((e) => e.id + (e.enabled ? "1" : "0") + resolutionOf(e)).join(","),
-    ].join("|");
+    const stepKeys = chain.map((e) =>
+      JSON.stringify([e.id, e.enabled, resolutionOf(e), e.area, e.branch]),
+    );
+    const chainKey = [sourceFrameToken, sourceCanvasId].join("|");
     // Paint and text change the picture under every filter.
     const paint = onPicture(layers);
     const samePaint = sameLayers(paint, drawnPaintRef.current);
@@ -1041,13 +1070,25 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     if (chainKey !== cachedChainOrderRef.current || !samePaint) {
       clearCachedOutputs();
       cachedChainOrderRef.current = chainKey;
+    } else {
+      const previous = previousSteps.current;
+      const first = chain.findIndex((entry, i) => previous.keys[i] !== stepKeys[i]);
+      let changed = first < 0 ? chain.length : first;
+      // A group's final canvas includes its join. Adding or removing its tail
+      // changes that canvas, even when its own options did not change.
+      const prior = chain[changed - 1];
+      if ((first >= 0 || chain.length !== previous.chain.length) && (prior?.branch || prior?.area))
+        changed--;
+      evictCachedOutputsFromChainIndex(changed, previous.chain);
     }
+    previousSteps.current = { chain, keys: stepKeys };
 
     let canvas = input;
     const stepTimes: StepTime[] = [];
 
     const areas = areasOf(layers);
-    const enabledEntries = runnableEntries(chain, areas);
+    let enabledEntries = runnableEntries(chain, areas);
+    let splitBase: HTMLCanvasElement | null = null;
     // What comes after a changed area shows it too.
     const drawnAreas = drawnAreasRef.current;
     const changedArea = chain.findIndex(
@@ -1085,6 +1126,15 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
         const cached = cachedOutputsRef.current.get(enabledEntries[i].id);
         // In the middle of an area or a branch it would not be known what lies below.
         if (cached && canStartBehind(enabledEntries, i)) {
+          const resume = resumeBranch(
+            enabledEntries,
+            i,
+            (id) => cachedOutputsRef.current.get(id) ?? null,
+          );
+          if (!resume) continue;
+          enabledEntries = resume.steps;
+          splitBase = resume.base;
+          if (splitBase) pinCachedCanvas(splitBase);
           canvas = cached;
           pinnedPrefixCanvas = cached;
           pinCachedCanvas(cached);
@@ -1104,6 +1154,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       if (!pinnedPrefixCanvas || prefixReleased) return;
       prefixReleased = true;
       unpinCachedCanvas(pinnedPrefixCanvas);
+      if (splitBase) unpinCachedCanvas(splitBase);
     };
 
     let preprocessingCanvas: HTMLCanvasElement | null = null;
@@ -1113,46 +1164,115 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       enabledEntries.slice(startIdx).some(({ area, branch }) => area || branch?.from === "source")
         ? input
         : null;
-    if ((startIdx === 0 || source) && curState.convertGrayscale) {
-      const maybeGrayscale = grayscale.func(input);
+    if (splitBase) source = splitBase;
+    else if ((startIdx === 0 || source) && curState.convertGrayscale) {
+      const maybeGrayscale = grayscale.func(input, {
+        _linearize: curState.linearize,
+        _webglAcceleration: curState.webglAcceleration,
+      });
       if (maybeGrayscale instanceof HTMLCanvasElement) {
         if (maybeGrayscale !== input) preprocessingCanvas = maybeGrayscale;
         if (source) source = maybeGrayscale;
         else canvas = maybeGrayscale;
       }
     }
+    // A resumed suffix does not include the original source.
+    const sourcePreview =
+      startIdx === 0 ? stageSource(input, preprocessingCanvas, isAnimating) : null;
     let preprocessingReleased = false;
-    const releasePreprocessingCanvas = () => {
-      if (!preprocessingCanvas || preprocessingReleased) return;
+    const releasePreprocessingCanvas = (usedAsOutput = false) => {
+      if (preprocessingReleased) return;
       preprocessingReleased = true;
-      releaseOrDeferCanvas(preprocessingCanvas);
+      sourcePreview?.release();
+      if (preprocessingCanvas && !usedAsOutput) releaseOrDeferCanvas(preprocessingCanvas);
     };
 
     const entriesToRun = enabledEntries.slice(startIdx);
     const time = videoTimeOf(curState);
     const useWorker = USE_WORKER && !workerUnavailable.current;
 
+    // Keep full-size steps for reusable stills. A playing preview requests
+    // a single frame at the largest visible size, on either renderer.
+    const stepOutputs = !isAnimating;
+    const sizes = takePreviewRequests();
+    const commitPreviews = (
+      outputs: Map<string, HTMLCanvasElement>,
+      thumbnails: Map<string, HTMLCanvasElement>,
+    ) => {
+      if (stepOutputs) {
+        clearThumbnails();
+        commitCachedOutputs(outputs);
+      } else {
+        clearCachedOutputs();
+        commitThumbnails(thumbnails);
+      }
+      sourcePreview?.commit();
+    };
+    const drawOnMain = async () => {
+      const mainTemporalState = cloneLiveTemporalState();
+      const result = await filterOnMainThread(canvas, enabledEntries, {
+        startIdx,
+        isAnimating,
+        curState,
+        timing,
+        temporalState: mainTemporalState,
+        previews: { retain: stepOutputs, sizes },
+        expectedGeneration: processingGeneration,
+        time,
+        areas,
+        source,
+      });
+      if (processingGeneration !== processingGenerationRef.current) {
+        discardStagedOutputs(result.stagedThumbnails, canvas);
+        discardStagedOutputs(result.stagedOutputs, canvas);
+        if (!stepOutputs && result.canvas !== canvas && result.canvas instanceof HTMLCanvasElement)
+          releaseOrDeferCanvas(result.canvas);
+        releasePreprocessingCanvas();
+        return;
+      }
+      commitPreviews(result.stagedOutputs, result.stagedThumbnails);
+      commitLiveTemporalState(mainTemporalState);
+      setUncachedOutput(
+        result.canvas instanceof HTMLCanvasElement &&
+          (result.canvas === preprocessingCanvas ||
+            (!stepOutputs && result.canvas !== canvas && result.canvas !== source))
+          ? result.canvas
+          : null,
+      );
+      releasePreprocessingCanvas(result.canvas === preprocessingCanvas);
+      stepTimes.push(...result.stepTimes);
+      emitOutput(
+        result.canvas,
+        result.totalTime,
+        stepTimes,
+        sourceFrameToken,
+        sourceTime,
+        reduced,
+        curState.chain,
+        allLayers,
+        frame,
+      );
+    };
+
     if (useWorker && entriesToRun.length > 0) {
       // Worker path — async, dispatches output when done
       workerRequestInFlightRef.current = true;
-      // Each one is a full picture to copy, and while things move only previews use them.
-      const stepOutputs =
-        !isAnimating ||
-        stepsOnceRef.current ||
-        performance.now() - stepsAskedAtRef.current < STEPS_ASKED_MS;
-      stepsOnceRef.current = false;
+      const historyById = new Map<string, ReturnType<typeof getFilterHistory>>();
       let workerRequest: ReturnType<typeof workerRPC>;
+      let transferKey = "",
+        tryBitmap = false,
+        transferStart = 0;
       try {
         const ctx = canvas.getContext("2d", { willReadFrequently: true }) as
           | CanvasRenderingContext2D
           | OffscreenCanvasRenderingContext2D
           | null;
         if (!ctx) throw new Error("Failed to initialize filter input canvas");
-        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
 
         const chainConfig = entriesToRun.map((e, index) => ({
           id: e.id,
           place: startIdx + index,
+          ...(!stepOutputs && sizes.has(e.id) ? { previewSize: sizes.get(e.id)! } : {}),
           filterName: e.filter.name,
           displayName: e.displayName,
           options: serializeOptions(optionsNow(e, time)),
@@ -1169,10 +1289,13 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
           source && sourceContext?.getImageData(0, 0, source.width, source.height);
         const sourceData = sourceImage?.data.buffer as ArrayBuffer | undefined;
 
+        entriesToRun.forEach((entry, i) =>
+          historyById.set(entry.id, getFilterHistory(entry.filter, chainConfig[i].options)),
+        );
         const serializedPrevOutputs: Record<string, ArrayBuffer> = {};
         for (const entry of entriesToRun) {
           const prev = prevOutputMapRef.current.get(entry.id);
-          if (prev && getFilterHistory(entry.filter).prevOutput) {
+          if (prev && historyById.get(entry.id)?.prevOutput) {
             const copy = new Uint8ClampedArray(prev);
             serializedPrevOutputs[entry.id] = copy.buffer as ArrayBuffer;
           }
@@ -1180,7 +1303,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
         const serializedPrevInputs: Record<string, ArrayBuffer> = {};
         for (const entry of entriesToRun) {
           const prev = prevInputMapRef.current.get(entry.id);
-          if (prev && getFilterHistory(entry.filter).prevInput) {
+          if (prev && historyById.get(entry.id)?.prevInput) {
             const copy = new Uint8ClampedArray(prev);
             serializedPrevInputs[entry.id] = copy.buffer as ArrayBuffer;
           }
@@ -1188,54 +1311,77 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
         const serializedEmaMaps: Record<string, ArrayBuffer> = {};
         for (const entry of entriesToRun) {
           const ema = emaMapRef.current.get(entry.id);
-          if (ema && getFilterHistory(entry.filter).ema) {
+          if (ema && historyById.get(entry.id)?.ema) {
             const copy = new Float32Array(ema);
             serializedEmaMaps[entry.id] = copy.buffer as ArrayBuffer;
           }
         }
 
-        const transfers: ArrayBuffer[] = [imageData.data.buffer];
+        const transfers: ArrayBuffer[] = [];
         if (sourceData) transfers.push(sourceData);
         for (const buf of Object.values(serializedPrevOutputs)) transfers.push(buf);
         for (const buf of Object.values(serializedPrevInputs)) transfers.push(buf);
         for (const buf of Object.values(serializedEmaMaps)) transfers.push(buf);
 
-        workerRequest = workerRPC(
-          {
-            progress: true,
-            retry: !!failure.current,
-            imageData: imageData.data.buffer,
-            ...(sourceImage && sourceData
-              ? {
-                  sourceData,
-                  sourceWidth: sourceImage.width,
-                  sourceHeight: sourceImage.height,
-                }
-              : {}),
-            width: canvas.width,
-            height: canvas.height,
-            chain: chainConfig,
-            ...timing,
-            frameIndex: frameCountRef.current,
-            isAnimating,
-            hasVideoInput: !!curState.video,
-            stepOutputs,
-            linearize: curState.linearize,
-            wasmAcceleration: curState.wasmAcceleration,
-            webglAcceleration: curState.webglAcceleration,
-            convertGrayscale: false,
-            prevOutputs: serializedPrevOutputs,
-            prevInputs: serializedPrevInputs,
-            emaMaps: serializedEmaMaps,
-            // Propagate degauss trigger to rgbStripe in the worker. -Infinity
-            // (the "never degaussed" sentinel) doesn't survive structured-clone
-            // cleanly — use a large negative sentinel instead so the worker
-            // sees a finite number.
-            degaussFrame: Number.isFinite(degaussFrameRef.current)
-              ? degaussFrameRef.current
-              : -2147483648,
-          },
+        const request = {
+          progress: true,
+          retry: !!failure.current,
+          ...(sourceImage && sourceData
+            ? {
+                sourceData,
+                sourceWidth: sourceImage.width,
+                sourceHeight: sourceImage.height,
+              }
+            : {}),
+          width: canvas.width,
+          height: canvas.height,
+          chain: chainConfig,
+          ...timing,
+          frameIndex: frameCountRef.current,
+          isAnimating,
+          hasVideoInput: !!curState.video,
+          stepOutputs,
+          shareFinalOutput: true,
+          webgpu: webGPUAcceleration.read(),
+          linearize: curState.linearize,
+          wasmAcceleration: curState.wasmAcceleration,
+          webglAcceleration: curState.webglAcceleration,
+          convertGrayscale: false,
+          prevOutputs: serializedPrevOutputs,
+          prevInputs: serializedPrevInputs,
+          emaMaps: serializedEmaMaps,
+          // Propagate degauss trigger to rgbStripe in the worker. -Infinity
+          // (the "never degaussed" sentinel) doesn't survive structured-clone
+          // cleanly — use a large negative sentinel instead so the worker
+          // sees a finite number.
+          degaussFrame: Number.isFinite(degaussFrameRef.current)
+            ? degaussFrameRef.current
+            : -2147483648,
+        };
+        if (
+          isAnimating &&
+          curState.video &&
+          request.webgpu &&
+          !source &&
+          !transfers.length &&
+          typeof createImageBitmap === "function" &&
+          ![...historyById.values()].some((h) => h.prevInput || h.prevOutput || h.ema)
+        ) {
+          transferKey = videoTransfers.key(
+            canvas.width,
+            canvas.height,
+            chainConfig,
+            curState.linearize,
+          );
+          tryBitmap = videoTransfers.next(transferKey);
+          transferStart = performance.now();
+        }
+        workerRequest = sendWorkerFrame(
+          ctx,
+          request,
           transfers,
+          workerRPC,
+          tryBitmap ? () => processingGeneration === processingGenerationRef.current : undefined,
         );
       } catch (error) {
         // Normalize every synchronous setup failure into the same contained
@@ -1246,51 +1392,104 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       workerRequest
         .then((result) => {
           if (processingGeneration !== processingGenerationRef.current) {
+            result.bitmap?.close();
             releasePreprocessingCanvas();
             return;
           }
           workerRequestInFlightRef.current = false;
           workerHasAnsweredRef.current = true;
+          // Skip staging obsolete stills. Keep first paint and at least every
+          // other result so continuous scrubbing cannot starve the stage.
+          if (
+            !isAnimating &&
+            editedDuringRunRef.current &&
+            pendingFilterRef.current &&
+            curState.outputImage &&
+            !skippedEdit.current &&
+            stateRef.current.inputCanvas
+          ) {
+            skippedEdit.current = true;
+            releasePreprocessingCanvas();
+            filteringRef.current = false;
+            pendingFilterRef.current = false;
+            filterImageAsyncRef.current?.(stateRef.current.inputCanvas);
+            return;
+          }
+          skippedEdit.current = false;
           const stagedWorkerOutputs = new Map<string, HTMLCanvasElement>();
+          const stagedThumbnails = new Map<string, HTMLCanvasElement>();
           const ownedWorkerCanvases = new Set<HTMLCanvasElement>();
-          const stagedWorkerTemporalState = cloneLiveTemporalState();
-          const historyById = new Map(
-            entriesToRun.map((entry) => [entry.id, getFilterHistory(entry.filter)]),
-          );
+          // The worker owns copies. Staging only replaces map entries and
+          // never mutates existing pixels, unlike the main-thread fallback.
+          const stagedWorkerTemporalState = {
+            prevOutputMap: new Map(prevOutputMapRef.current),
+            prevInputMap: new Map(prevInputMapRef.current),
+            emaMap: new Map(emaMapRef.current),
+            frameIndex: frameCountRef.current,
+          };
           for (const [id, history] of historyById) {
             if (!history.prevOutput) stagedWorkerTemporalState.prevOutputMap.delete(id);
             if (!history.prevInput) stagedWorkerTemporalState.prevInputMap.delete(id);
             if (!history.ema) stagedWorkerTemporalState.emaMap.delete(id);
           }
           let outCanvas: HTMLCanvasElement;
+          let finalCached = false;
           let transactionCommitted = false;
           try {
-            const outData = new ImageData(
-              new Uint8ClampedArray(result.imageData),
-              result.width,
-              result.height,
-            );
             outCanvas = takePooledCanvas(result.width, result.height) as HTMLCanvasElement;
             ownedWorkerCanvases.add(outCanvas);
-            // willReadFrequently on the first getContext call — subsequent filter
-            // passes will do getImageData on this canvas repeatedly, and the flag
-            // is sticky from the first call.
-            const outContext = outCanvas.getContext("2d", { willReadFrequently: true });
+            const outContext = outCanvas.getContext(
+              "2d",
+              result.bitmap ? {} : { willReadFrequently: true },
+            );
             if (!outContext) throw new Error("Failed to initialize worker output canvas");
-            outContext.putImageData(outData, 0, 0);
+            if (result.bitmap) outContext.drawImage(result.bitmap, 0, 0);
+            else
+              outContext.putImageData(
+                new ImageData(new Uint8ClampedArray(result.imageData), result.width, result.height),
+                0,
+                0,
+              );
+            if (transferKey) {
+              videoTransfers.record(
+                transferKey,
+                tryBitmap,
+                !!result.bitmapEligible,
+                !!result.bitmap,
+                performance.now() - transferStart,
+              );
+            }
 
-            for (const [entryId, payload] of Object.entries(result.prevOutputs)) {
+            const stage = (
+              entryId: string,
+              payload: (typeof result.prevOutputs)[string],
+              thumbnail = false,
+            ) => {
               const { pixels, width, height } = getWorkerPrevOutputFrame(
                 payload as WorkerPrevOutputPayload,
                 result.width,
                 result.height,
               );
-              if (historyById.get(entryId)?.prevOutput)
+              if (!thumbnail && historyById.get(entryId)?.prevOutput)
                 stagedWorkerTemporalState.prevOutputMap.set(
                   entryId,
                   payload.worked ? new Uint8ClampedArray(payload.worked) : pixels,
                 );
 
+              if (!stepOutputs && !thumbnail) return;
+              // The worker may return the very same buffer for the final
+              // step. Reuse its canvas too, with the cache owning its release.
+              if (
+                !thumbnail &&
+                !result.bitmap &&
+                pixels.buffer === result.imageData &&
+                width === result.width &&
+                height === result.height
+              ) {
+                stagedWorkerOutputs.set(entryId, outCanvas);
+                finalCached = true;
+                return;
+              }
               // A preview remains invisible until the complete worker response
               // validates. Never mutate a live cached canvas in place: fallback
               // must continue to see the last successfully committed preview.
@@ -1300,8 +1499,11 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
               if (!stepContext)
                 throw new Error(`Failed to initialize worker preview canvas for ${entryId}`);
               stepContext.putImageData(new ImageData(pixels, width, height), 0, 0);
-              stagedWorkerOutputs.set(entryId, stepCanvas);
-            }
+              (thumbnail ? stagedThumbnails : stagedWorkerOutputs).set(entryId, stepCanvas);
+            };
+            for (const [id, payload] of Object.entries(result.prevOutputs)) stage(id, payload);
+            for (const [id, payload] of Object.entries(result.previews ?? {}))
+              stage(id, payload, true);
 
             // Merge into a private temporal snapshot. A malformed buffer or a
             // bookkeeping exception must not affect fallback's starting state.
@@ -1323,15 +1525,14 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
               recordFilterStepMs(step.filterName ?? step.name, step.ms);
             }
 
-            // Without new ones, the pictures after each step are of an earlier frame.
-            if (!stepOutputs) clearCachedOutputs();
-            commitCachedOutputs(stagedWorkerOutputs);
+            commitPreviews(stagedWorkerOutputs, stagedThumbnails);
             commitLiveTemporalState(stagedWorkerTemporalState);
             transactionCommitted = true;
 
             // Ownership of previews transfers to the cache and ownership of the
             // final canvas transfers to reducer state through emitOutput below.
             ownedWorkerCanvases.clear();
+            setUncachedOutput(finalCached ? null : outCanvas);
             releasePreprocessingCanvas();
             emitOutput(
               outCanvas,
@@ -1345,6 +1546,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
               frame,
             );
           } finally {
+            result.bitmap?.close();
             if (!transactionCommitted) {
               stagedWorkerOutputs.clear();
               for (const owned of ownedWorkerCanvases) releaseOrDeferCanvas(owned);
@@ -1413,41 +1615,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
             }
           }
           console.error("Worker failed, falling back to main thread:", err);
-          const fallbackTemporalState = cloneLiveTemporalState();
-          const fallback = await filterOnMainThread(
-            canvas,
-            enabledEntries,
-            startIdx,
-            Boolean(isAnimating),
-            curState,
-            timing,
-            fallbackTemporalState,
-            undefined,
-            true,
-            processingGeneration,
-            undefined,
-            areas,
-            source,
-          );
-          if (processingGeneration !== processingGenerationRef.current) {
-            discardStagedOutputs(fallback.stagedOutputs, canvas);
-            releasePreprocessingCanvas();
-            return;
-          }
-          commitCachedOutputs(fallback.stagedOutputs);
-          commitLiveTemporalState(fallbackTemporalState);
-          releasePreprocessingCanvas();
-          emitOutput(
-            fallback.canvas,
-            fallback.totalTime,
-            [...stepTimes, ...fallback.stepTimes],
-            sourceFrameToken,
-            sourceTime,
-            reduced,
-            curState.chain,
-            allLayers,
-            frame,
-          );
+          await drawOnMain();
         })
         .catch((fallbackError) => {
           releasePreprocessingCanvas();
@@ -1467,42 +1635,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       // (e.g. glitchblob's async Blob round-trip).
       void (async () => {
         try {
-          const mainTemporalState = cloneLiveTemporalState();
-          const result = await filterOnMainThread(
-            canvas,
-            enabledEntries,
-            startIdx,
-            Boolean(isAnimating),
-            curState,
-            timing,
-            mainTemporalState,
-            undefined,
-            true,
-            processingGeneration,
-            undefined,
-            areas,
-            source,
-          );
-          if (processingGeneration !== processingGenerationRef.current) {
-            discardStagedOutputs(result.stagedOutputs, canvas);
-            releasePreprocessingCanvas();
-            return;
-          }
-          commitCachedOutputs(result.stagedOutputs);
-          commitLiveTemporalState(mainTemporalState);
-          if (result.canvas !== preprocessingCanvas) releasePreprocessingCanvas();
-          stepTimes.push(...result.stepTimes);
-          emitOutput(
-            result.canvas,
-            result.totalTime,
-            stepTimes,
-            sourceFrameToken,
-            sourceTime,
-            reduced,
-            curState.chain,
-            allLayers,
-            frame,
-          );
+          await drawOnMain();
         } catch (error) {
           releasePreprocessingCanvas();
           if (processingGeneration === processingGenerationRef.current) {
@@ -1684,7 +1817,10 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       };
 
       if (exportState.convertGrayscale) {
-        const maybeGrayscale = grayscale.func(canvas);
+        const maybeGrayscale = grayscale.func(canvas, {
+          _linearize: exportState.linearize,
+          _webglAcceleration: exportState.webglAcceleration,
+        });
         if (maybeGrayscale instanceof HTMLCanvasElement) {
           ownedInputs.add(maybeGrayscale);
           canvas = maybeGrayscale;
@@ -1693,21 +1829,16 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
 
       const areas = areasOf(exportState.layers);
       const enabledEntries = runnableEntries(exportState.chain, areas);
-      const result = await filterOnMainThread(
-        canvas,
-        enabledEntries,
-        0,
-        true,
-        exportState,
-        { playbackTime: time, ...(mediaTime !== undefined && { mediaTime }) },
-        session,
-        () => {},
-        false,
-        undefined,
+      const result = await filterOnMainThread(canvas, enabledEntries, {
+        isAnimating: true,
+        curState: exportState,
+        timing: { playbackTime: time, ...(mediaTime !== undefined && { mediaTime }) },
+        temporalState: session,
+        dispatchOverride: () => {},
         // It draws without the video itself, but at a place in it.
-        videoTimeOf({ video: stateRef.current.video, time }),
+        time: videoTimeOf({ video: stateRef.current.video, time }),
         areas,
-      );
+      });
       resultCanvas = result.canvas;
       session.frameIndex += 1;
       session.outputCanvas = result.canvas instanceof HTMLCanvasElement ? result.canvas : null;
@@ -1957,10 +2088,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       prevOutputMapRef.current.clear();
       prevInputMapRef.current.clear();
       emaMapRef.current.clear();
-      // Reordering invalidates every cached step — a canvas cached at
-      // position N is no longer the right output for whatever filter
-      // ends up at N after the swap.
-      clearCachedOutputs();
+      evictCachedOutputsFromChainIndex(Math.min(fromIndex, toIndex));
       clearMotionVectorsState();
       dispatch({ type: "CHAIN_REORDER", fromIndex, toIndex });
     },
@@ -2139,11 +2267,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       }),
     setGlint: (glint) =>
       dispatch({ type: "SET_GLINT", glint, frameToken: ++videoFrameTokenRef.current }),
-    getIntermediatePreview: (entryId: string, once = false): HTMLCanvasElement | null => {
-      if (once) stepsOnceRef.current = true;
-      else stepsAskedAtRef.current = performance.now();
-      return cachedOutputsRef.current.get(entryId) || null;
-    },
+    getIntermediatePreview,
   };
 
   const calmState = Object.fromEntries(

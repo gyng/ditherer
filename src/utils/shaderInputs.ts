@@ -6,6 +6,10 @@ export function strobePeriod(period: number, bpm: number, limit: number) {
 }
 // Inject after deserialization, never put the moving values in a look or project.
 export function shaderInputs(name: string, options: Record<string, unknown>, time?: number | null) {
+  if (name === "Beat Slicer") {
+    const clock = getActiveAudioVizSnapshot().showClock;
+    return clock ? { ...options, _beats: clock.beats } : options;
+  }
   if (name !== "Custom shader" && name !== "Strobe") return options;
   const snapshot = getActiveAudioVizSnapshot();
   const clock = snapshot.showClock;

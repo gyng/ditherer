@@ -124,7 +124,9 @@ test("every brush shape paints, and the same again after undo and redo", async (
     await expect.poll(() => canvasPixels(result(page)), tip).not.toBe(before);
     before = await canvasPixels(result(page));
   }
-  const all = before;
+  // While the brush is moving its incremental preview can arrive before
+  // the completed stroke. Undo and redo operate on the completed drawing.
+  const all = await settledPixels(page);
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect.poll(() => canvasPixels(result(page))).not.toBe(all);
   await page.getByRole("button", { name: "Redo", exact: true }).click();

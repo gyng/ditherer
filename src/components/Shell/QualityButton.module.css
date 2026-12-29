@@ -8,11 +8,16 @@
 
 .reading {
   display: flex;
+  gap: 8px;
   align-items: center;
   justify-content: space-between;
   min-height: var(--ui-row);
   color: var(--ui-mute);
   font-variant-numeric: tabular-nums;
+}
+
+.reading > :last-child {
+  white-space: nowrap;
 }
 
 .note {

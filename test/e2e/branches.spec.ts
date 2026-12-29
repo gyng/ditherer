@@ -139,6 +139,7 @@ test("a copied link restores branch routing, blend, mask and strength without lo
   await page.getByRole("button", { name: "Join" }).click();
   await choose(page, "Blend", "Difference");
   await choose(page, "Starts from", "The original");
+  await page.getByRole("switch", { name: "Linear light" }).click();
   await choose(page, "Apply to", "Dark parts");
   await setSlider(page.getByRole("slider", { name: "Branch strength" }), 37);
   await runCommand(page, "Copy link to filters");
@@ -154,6 +155,7 @@ test("a copied link restores branch routing, blend, mask and strength without lo
     const join = visitor.getByRole("button", { name: "Join" });
     await expect(join).toContainText("Difference, 37%");
     await join.click();
+    await expect(visitor.getByRole("switch", { name: "Linear light" })).toBeChecked();
     await expect(visitor.getByRole("combobox", { name: "Starts from" })).toContainText(
       "The original",
     );

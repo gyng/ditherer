@@ -1,3 +1,4 @@
+import type { PreviewColors } from "utils/previewColors";
 import { ACTION, hasTemporalBehavior, withoutOff } from "@gyng/ditherer-filters";
 import type {
   FilterDefinition,
@@ -28,6 +29,7 @@ export interface SavedLook {
 }
 
 type BaseItem = {
+  colors?: Partial<PreviewColors> | undefined;
   id: string;
   name: string;
   description: string;
@@ -139,39 +141,47 @@ const FILTER_ITEMS = withArchives.map((entry): FilterItem => ({
 
 // Loading through the reducer restores palettes and migrates old options, so
 // the preview shows exactly what loading the chain would. Keyframes are at their start.
-const savedFilters = (stateJson: string | undefined): ChainPreset["filters"] => {
-  if (!stateJson) return [];
+const savedPreview = (
+  stateJson?: string,
+): { filters: ChainPreset["filters"]; colors?: Partial<PreviewColors> } => {
+  if (!stateJson) return { filters: [] };
   try {
-    const { chain } = filterReducer(
-      { ...initialState, chain: [] },
-      { type: "LOAD_STATE", data: JSON.parse(stateJson) as SerializedFilterState },
-    );
-    return withoutOff(chain, (step) => step.enabled).map((step) => ({
-      name: step.displayName,
-      options: optionsAt(step, 0) ?? {},
-      mix: mixAt(step, 0),
-      branch: step.branch,
-    }));
+    const data = JSON.parse(stateJson) as SerializedFilterState;
+    const { chain } = filterReducer({ ...initialState, chain: [] }, { type: "LOAD_STATE", data });
+    const { g, l, w } =
+      "chain" in data
+        ? data
+        : { g: data.convertGrayscale, l: data.linearize, w: data.wasmAcceleration };
+    return {
+      colors: {
+        ...(typeof g === "boolean" && { convertGrayscale: g }),
+        ...(typeof l === "boolean" && { linearize: l }),
+        ...(typeof w === "boolean" && { wasmAcceleration: w }),
+      },
+      filters: withoutOff(chain, (step) => step.enabled).map((step) => ({
+        name: step.displayName,
+        options: optionsAt(step, 0) ?? {},
+        mix: mixAt(step, 0),
+        branch: step.branch,
+      })),
+    };
   } catch {
-    return [];
+    return { filters: [] };
   }
 };
-
 export const savedLookItems = (saved: readonly SavedLook[]) =>
-  saved.map((look) =>
-    lookItem(
-      "saved",
-      {
-        name: look.name,
-        desc: look.desc ?? "",
-        category: SAVED,
-        filters: savedFilters(look.stateJson),
-      },
-      // The content is part of the identity: saving over a name must not keep
-      // the old thumbnail.
-      `saved:${look.name}:${look.stateJson ?? ""}`,
-    ),
-  );
+  saved.map((look) => {
+    const { filters, colors } = savedPreview(look.stateJson);
+    // The content is part of the identity so saving over a look drops its old thumbnail.
+    return {
+      ...lookItem(
+        "saved",
+        { name: look.name, desc: look.desc ?? "", category: SAVED, filters },
+        `saved:${look.name}:${look.stateJson ?? ""}`,
+      ),
+      colors,
+    };
+  });
 
 export const favoriteKey = (item: Item) =>
   item.kind === "filter" ? item.name : `${item.kind}:${item.name}`;

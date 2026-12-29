@@ -4,7 +4,7 @@ import { findMatchingThemeKey, getThemeDescription, rgba, THEMES } from "@gyng/d
 import {
   downloadPalette,
   EXTRACT_ALGORITHMS,
-  extractPalette,
+  extractFromImage,
   LAB_ADAPT_AVERAGE,
   PALETTE_FAVORITES_KEY,
   PALETTE_RECENTS_KEY,
@@ -133,19 +133,39 @@ const ExtractColors = ({
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<ExtractMode>(LAB_ADAPT_AVERAGE);
   const [count, setCount] = useState("16");
+  const [empty, setEmpty] = useState(false);
+  const ticket = useRef(0);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    setBusy(false);
+    return () => {
+      ticket.current++;
+    };
+  }, [inputCanvas, mode, count, open]);
   return (
     <Popover
       label="Extract from image"
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={(next) => {
+        setEmpty(false);
+        setOpen(next);
+      }}
       trigger={<Button>Extract</Button>}
     >
       <form
         className={s.extract}
-        onSubmit={(event) => {
+        onSubmit={async (event) => {
           event.preventDefault();
-          const colors = extractPalette(inputCanvas, mode, parseInt(count, 10));
-          if (!colors) return;
+          const current = ++ticket.current;
+          const pending = extractFromImage(inputCanvas, mode, Number(count));
+          if (pending instanceof Promise) setBusy(true);
+          const colors = pending instanceof Promise ? await pending.catch(() => null) : pending;
+          if (ticket.current !== current) return;
+          setBusy(false);
+          if (!colors) {
+            setEmpty(true);
+            return;
+          }
           onChange(colors);
           setOpen(false);
         }}
@@ -164,13 +184,15 @@ const ExtractColors = ({
             type="number"
             className={s.count}
             min={1}
+            max={256}
             required
             value={count}
             onChange={(event) => setCount(event.target.value)}
           />
         </Field>
-        <Button type="submit" disabled={!inputCanvas}>
-          {inputCanvas ? "Extract from image" : "Open an image first"}
+        {empty && <p role="status">No visible pixels to extract.</p>}
+        <Button type="submit" disabled={!inputCanvas || busy}>
+          {busy ? "Extracting…" : inputCanvas ? "Extract from image" : "Open an image first"}
         </Button>
       </form>
     </Popover>

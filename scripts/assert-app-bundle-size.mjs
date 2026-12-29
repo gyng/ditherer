@@ -1,6 +1,7 @@
 import { readdir, stat } from "node:fs/promises";
 
-const MAX_CHUNK_BYTES = 1_000_000;
+import { APP_CHUNK_KB } from "./app-budget.mjs";
+const MAX_CHUNK_BYTES = APP_CHUNK_KB * 1000;
 const assetsDirectory = new URL("../build/assets/", import.meta.url);
 
 const assetNames = await readdir(assetsDirectory);

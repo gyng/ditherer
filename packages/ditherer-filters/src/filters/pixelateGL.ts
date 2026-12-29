@@ -14,6 +14,7 @@ import {
 // One pass: finds the block of each pixel and mixes 8 by 8 samples from all over it.
 const FS = `#version 300 es
 precision highp float;
+precision highp int;
 in vec2 v_uv;
 out vec4 fragColor;
 uniform sampler2D u_source;
@@ -33,17 +34,16 @@ void main() {
   float jsX = floor(px.x);
   float jsY = u_res.y - 1.0 - floor(px.y);
 
-  // Which downscaled cell does this pixel sit in? (floor-scale matches
-  // the JS drawImage-up step: (x * downW / W) floored.)
-  float dx = floor(min(u_downRes.x - 1.0, jsX * u_downRes.x / u_res.x));
-  float dy = floor(min(u_downRes.y - 1.0, jsY * u_downRes.y / u_res.y));
+  // A rounded reciprocal can shift the first column of a block to the
+  // preceding block. Divide the integer pixel coordinates exactly.
+  ivec2 cellIndex = ivec2(jsX, jsY) * ivec2(u_downRes) / ivec2(u_res);
 
   // The mean of the whole cell: one pixel of it would be noise. Transparent pixels have no color.
   vec2 cell = u_res / u_downRes;
   vec4 total = vec4(0.0);
   for (int j = 0; j < 8; j++) {
     for (int i = 0; i < 8; i++) {
-      vec2 at = floor((vec2(dx, dy) + (vec2(float(i), float(j)) + 0.5) / 8.0) * cell);
+      vec2 at = floor((vec2(cellIndex) + (vec2(float(i), float(j)) + 0.5) / 8.0) * cell);
       at = min(at, u_res - 1.0);
       vec4 taken = texelFetch(u_source, ivec2(at.x, u_res.y - 1.0 - at.y), 0);
       total += vec4((u_linearize ? toLight(taken.rgb) : taken.rgb) * taken.a, taken.a);

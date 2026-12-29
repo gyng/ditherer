@@ -1,7 +1,18 @@
 import { readFile } from "node:fs/promises";
 import { unzipSync } from "fflate";
 import { expect, type Download, type Locator, type Page } from "@playwright/test";
-import { choose, openApp, playback, runCommand, setSlider, test, watchErrors } from "./app";
+import {
+  addButton,
+  pickFilter,
+  choose,
+  setScale,
+  openApp,
+  playback,
+  runCommand,
+  setSlider,
+  test,
+  watchErrors,
+} from "./app";
 
 test.setTimeout(120_000);
 
@@ -295,3 +306,102 @@ test("a render can be stopped from the keyboard, and keeps what it has", async (
   await expect(dialog.getByRole("button", { name: "Render", exact: true })).toBeFocused();
   expect((await save(page, dialog)).bytes.subarray(0, 8).toString("hex")).toBe(PNG);
 });
+
+test("16-bit PNG profiles preserve precision and mark HDR", async ({ page }) => {
+  await openApp(page);
+  const dialog = await openExport(page, "Image");
+  for (const [label, tag] of [
+    ["16-bit sRGB", "sRGB"],
+    ["16-bit HDR (PQ)", "cICP"],
+  ]) {
+    await dialog.getByText(label, { exact: true }).click();
+    const { bytes } = await save(page, dialog);
+    expect(bytes[24]).toBe(16);
+    expect(bytes.subarray(37, 41).toString()).toBe(tag);
+  }
+});
+test("PNG profiles contain ICC data and preserve visible colors", async ({ page }) => {
+  await openApp(page);
+  const dialog = await openExport(page, "Image");
+  const original = (await save(page, dialog)).bytes.toString("base64");
+  for (const profile of ["Display P3", "sRGB ICC"]) {
+    await dialog.getByText(profile, { exact: true }).click();
+    const { bytes } = await save(page, dialog);
+    expect(bytes.subarray(37, 41).toString()).toBe("iCCP");
+    // Compare the exported pixels themselves. Downscaling on a GPU can
+    // interpolate before the profile conversion and change the result.
+    const error = await page.evaluate(
+      async (images) => {
+        const [expected, actual] = await Promise.all(
+          images.map(async (base64) => {
+            const image = new Image();
+            image.src = "data:image/png;base64," + base64;
+            await image.decode();
+            const canvas = document.createElement("canvas");
+            canvas.width = image.naturalWidth;
+            canvas.height = image.naturalHeight;
+            const context = canvas.getContext("2d", { willReadFrequently: true })!;
+            context.drawImage(image, 0, 0);
+            return context.getImageData(0, 0, canvas.width, canvas.height);
+          }),
+        );
+        if (actual.width !== expected.width || actual.height !== expected.height) return Infinity;
+        let max = 0;
+        for (let i = 0; i < expected.data.length; i++)
+          max = Math.max(max, Math.abs(expected.data[i] - actual.data[i]));
+        return max;
+      },
+      [original, bytes.toString("base64")],
+    );
+    expect(error, profile).toBeLessThanOrEqual(4);
+  }
+});
+
+for (const invert of [false, true])
+  test(
+    (invert ? "Inverted" : "Unedited") + " Display P3 export keeps colors outside sRGB",
+    async ({ page }) => {
+      await openApp(page);
+      await page.getByRole("button", { name: "Clear chain" }).click();
+      const encoded = await page.evaluate(() => {
+        const c = document.createElement("canvas");
+        c.width = c.height = 64;
+        const ctx = c.getContext("2d", { colorSpace: "display-p3" })!;
+        ctx.fillStyle = "color(display-p3 1 0 0)";
+        ctx.fillRect(0, 0, 64, 64);
+        return c.toDataURL().split(",")[1];
+      });
+      await page.getByLabel("Image, video or project file").setInputFiles({
+        name: "wide.png",
+        mimeType: "image/png",
+        buffer: Buffer.from(encoded, "base64"),
+      });
+      await expect(page.locator("#source")).toContainText("wide.png");
+      await setScale(page, "Input scale", "1×");
+      if (invert) {
+        await addButton(page).click();
+        await pickFilter(page, "Invert");
+      }
+      const dialog = await openExport(page, "Image");
+      await dialog.getByText("Display P3", { exact: true }).click();
+      await expect(dialog.getByText("Native Display P3 processing")).toBeVisible();
+      const { bytes } = await save(page, dialog);
+      const pixel = await page.evaluate(async (base64) => {
+        const img = new Image();
+        img.src = "data:image/png;base64," + base64;
+        await img.decode();
+        const ctx = document
+          .createElement("canvas")
+          .getContext("2d", { colorSpace: "display-p3" })!;
+        ctx.drawImage(img, 0, 0);
+        return [...ctx.getImageData(0, 0, 1, 1, { colorSpace: "display-p3" }).data];
+      }, bytes.toString("base64"));
+      if (invert) {
+        expect(pixel[0]).toBeLessThan(4);
+        expect(Math.min(pixel[1], pixel[2])).toBeGreaterThanOrEqual(253);
+        return;
+      }
+      expect(pixel[0]).toBeGreaterThanOrEqual(253);
+      expect(Math.max(pixel[1], pixel[2])).toBeLessThan(4);
+    },
+  );

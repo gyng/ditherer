@@ -61,12 +61,13 @@ const clahe = (input: any, options: ClaheOptions = defaults) => {
     H = input.height;
   const buf = inputCtx.getImageData(0, 0, W, H).data;
 
-  // Compute luminance
+  // Integer weights agree with both shaders at exact half-levels.
+  // A floating-point tie can otherwise change the whole tile's histogram.
   const lum = new Uint8Array(W * H);
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
       const i = getBufferIndex(x, y, W);
-      lum[y * W + x] = 0.2126 * buf[i] + 0.7152 * buf[i + 1] + 0.0722 * buf[i + 2] + 0.5;
+      lum[y * W + x] = (2126 * buf[i] + 7152 * buf[i + 1] + 722 * buf[i + 2] + 5000) / 10000;
     }
 
   // Tile grid
@@ -136,7 +137,7 @@ const clahe = (input: any, options: ClaheOptions = defaults) => {
       let cumSum = 0;
       for (let i = 0; i < 256; i++) {
         cumSum += hist[i];
-        cdf[i] = Math.round((cumSum / pixels) * 255);
+        cdf[i] = Math.round((cumSum * 255) / pixels);
       }
       cdfs.push(cdf);
     }
@@ -196,40 +197,31 @@ const clahe = (input: any, options: ClaheOptions = defaults) => {
     }
   }
 
-  // Apply with bilinear interpolation between tiles
+  // Measure offsets in half-pixels. This makes the four interpolation
+  // weights integers, with a shared denominator of span². Even after
+  // scaling RGB the largest numerator (255² * 128²) fits a signed int.
+  const span = tileSize * 2;
   const outBuf = new Uint8ClampedArray(buf.length);
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const i = getBufferIndex(x, y, W);
       const l = lum[y * W + x];
 
-      // Find surrounding tile centers
-      const txf = (x + 0.5) / tileSize - 0.5;
-      const tyf = (y + 0.5) / tileSize - 0.5;
-      const tx0 = Math.max(0, Math.floor(txf));
-      const ty0 = Math.max(0, Math.floor(tyf));
+      const dx = Math.max(0, x * 2 + 1 - tileSize);
+      const dy = Math.max(0, y * 2 + 1 - tileSize);
+      const tx0 = Math.floor(dx / span);
+      const ty0 = Math.floor(dy / span);
       const tx1 = Math.min(tilesX - 1, tx0 + 1);
       const ty1 = Math.min(tilesY - 1, ty0 + 1);
-      const fx = Math.max(0, Math.min(1, txf - tx0));
-      const fy = Math.max(0, Math.min(1, tyf - ty0));
-
-      // Interpolate CDF values
-      const v00 = getCdf(tx0, ty0)[l];
-      const v10 = getCdf(tx1, ty0)[l];
-      const v01 = getCdf(tx0, ty1)[l];
-      const v11 = getCdf(tx1, ty1)[l];
-      const mapped =
-        v00 * (1 - fx) * (1 - fy) + v10 * fx * (1 - fy) + v01 * (1 - fx) * fy + v11 * fx * fy;
-
-      // Scale original RGB proportionally
-      const scale = l > 0 ? mapped / l : 0;
-      const r = Math.max(0, Math.min(255, Math.round(l > 0 ? buf[i] * scale : mapped)));
-      const g = Math.max(0, Math.min(255, Math.round(l > 0 ? buf[i + 1] * scale : mapped)));
-      const b = Math.max(0, Math.min(255, Math.round(l > 0 ? buf[i + 2] * scale : mapped)));
-
-      outBuf[i] = r;
-      outBuf[i + 1] = g;
-      outBuf[i + 2] = b;
+      const fx = dx - tx0 * span;
+      const fy = dy - ty0 * span;
+      const top = getCdf(tx0, ty0)[l] * (span - fx) + getCdf(tx1, ty0)[l] * fx;
+      const bottom = getCdf(tx0, ty1)[l] * (span - fx) + getCdf(tx1, ty1)[l] * fx;
+      const mapped = top * (span - fy) + bottom * fy;
+      const divisor = Math.max(1, l) * span * span;
+      for (let c = 0; c < 3; c++) {
+        outBuf[i + c] = Math.round(((l > 0 ? buf[i + c] : 1) * mapped) / divisor);
+      }
       outBuf[i + 3] = buf[i + 3];
     }
   }

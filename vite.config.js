@@ -1,3 +1,4 @@
+import { APP_CHUNK_KB } from "./scripts/app-budget.mjs";
 import { defineConfig } from "vite";
 import { configDefaults } from "vitest/config";
 import react from "@vitejs/plugin-react";
@@ -142,7 +143,7 @@ export default defineConfig({
   },
   build: {
     outDir: "build",
-    chunkSizeWarningLimit: 1000,
+    chunkSizeWarningLimit: APP_CHUNK_KB,
     rolldownOptions: {
       output: {
         codeSplitting: {

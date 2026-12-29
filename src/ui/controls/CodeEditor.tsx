@@ -1,4 +1,5 @@
 import { transitionExamples } from "@src/live/transitions";
+import { shaderPrompt } from "utils/shaderDraft";
 import { checkShader } from "utils/checkShader";
 import { type ReactNode, useRef, useEffect, useState, useSyncExternalStore } from "react";
 import {
@@ -18,9 +19,8 @@ function Risk({ kind }: Pick<SourceCode, "kind">) {
   return (
     <p>
       {kind === "Program"
-        ? "JavaScript can access your data and the network. Only allow code you trust."
-        : "Shaders can flash or stall the GPU."}{" "}
-      Approval covers this exact text in this tab until reload.
+        ? "JavaScript can access your data and the network. Only allow code you trust. Approval covers this exact text in this tab until reload."
+        : "Shaders can flash or stall the GPU."}
     </p>
   );
 }
@@ -83,6 +83,7 @@ export function CodeEditor({
   const [busy, setBusy] = useState(false);
   const work = useRef<AbortController | null>(null);
   useEffect(() => () => work.current?.abort(), []);
+  const [copyStatus, showCopy] = useState("");
   const allowed = codeAllowed({ ...code, text });
   const shader = code.kind === "Custom shader";
   const initial = transition
@@ -96,8 +97,8 @@ export function CodeEditor({
     setBusy(true);
     report("");
     try {
-      approve({ ...code, text });
       if (shader) await checkShader(text, current.signal);
+      else approve({ ...code, text });
       if (!current.signal.aborted) apply(text);
     } catch (e) {
       if (!current.signal.aborted) report(e instanceof Error ? e.message : String(e));
@@ -132,6 +133,21 @@ export function CodeEditor({
             {label}
           </Button>
         ))}
+      {shader && !transition && (
+        <Button
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(shaderPrompt());
+              showCopy("Prompt copied");
+            } catch {
+              showCopy("Clipboard unavailable");
+            }
+          }}
+        >
+          Copy AI prompt
+        </Button>
+      )}
+      {copyStatus && <span role="status">{copyStatus}</span>}
       <textarea
         data-part="text-field"
         className={s.textArea}

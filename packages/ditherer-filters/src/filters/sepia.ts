@@ -35,4 +35,8 @@ export default defineFilter({
   options: defaults,
   defaults,
   requiresGL: true,
+  colorOperation: (o) =>
+    paletteIsIdentity(o.palette as Parameters<typeof paletteIsIdentity>[0])
+      ? { kind: "sepia", intensity: Number(o.intensity ?? defaults.intensity) }
+      : undefined,
 });

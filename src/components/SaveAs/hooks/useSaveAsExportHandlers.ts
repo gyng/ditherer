@@ -16,6 +16,7 @@ import type {
 } from "../helpers";
 
 interface UseSaveAsExportHandlersOptions {
+  seam?: string;
   outputCanvasRef: RefObject<HTMLCanvasElement | null>;
   /** A video file. */
   stateVideo: HTMLVideoElement | null;
@@ -31,6 +32,9 @@ interface UseSaveAsExportHandlersOptions {
   capturing: boolean;
   exporting: boolean;
   format: string;
+  profile?: string;
+  setProfileError?: (message: string) => void;
+  original?: (CanvasImageSource & { width: number; height: number }) | null;
   quality: number;
   includeVideoAudio: boolean;
   activeRecFormat: RecordingFormat | null;
@@ -97,6 +101,7 @@ const messageOf = (error: unknown) =>
   error instanceof Error && error.message ? error.message : "The export failed.";
 
 export const useSaveAsExportHandlers = ({
+  seam = "0",
   outputCanvasRef,
   stateVideo,
   live,
@@ -109,6 +114,9 @@ export const useSaveAsExportHandlers = ({
   capturing,
   exporting,
   format,
+  profile,
+  setProfileError,
+  original,
   quality,
   includeVideoAudio,
   activeRecFormat,
@@ -153,6 +161,30 @@ export const useSaveAsExportHandlers = ({
   const handleSave = useCallback(() => {
     const canvas = getScaledCanvas();
     if (!canvas) return;
+    if (format === "png" && (profile === "srgb16" || profile === "pq16")) {
+      setProfileError?.("");
+      void import("../export/deepPng")
+        .then(({ deepCanvas }) => deepCanvas(canvas, profile === "pq16"))
+        .then((blob) => saveBlob(blob, "png"))
+        .catch((error) => setProfileError?.(messageOf(error)));
+      return;
+    }
+    if (format === "png" && (profile === "display-p3" || profile === "srgb")) {
+      setProfileError?.("");
+      void import("../export/profilePng")
+        .then(({ profilePng }) =>
+          profilePng(
+            canvas,
+            profile,
+            original && original.width === canvas.width && original.height === canvas.height
+              ? original
+              : null,
+          ),
+        )
+        .then((blob) => saveBlob(blob, "png"))
+        .catch((error) => setProfileError?.(messageOf(error)));
+      return;
+    }
     const mimeType = `image/${format}`;
     canvas.toBlob(
       (blob) => {
@@ -162,7 +194,7 @@ export const useSaveAsExportHandlers = ({
       mimeType,
       format === "png" ? undefined : quality,
     );
-  }, [getScaledCanvas, format, quality]);
+  }, [getScaledCanvas, format, quality, profile, setProfileError, original]);
 
   const handleCopy = useCallback(async () => {
     const canvas = getScaledCanvas();
@@ -309,6 +341,7 @@ export const useSaveAsExportHandlers = ({
   };
 
   const videoSource = (video: HTMLVideoElement, lengthSec: number): VideoFrameSource => ({
+    seam,
     video,
     lengthSec,
     sourceUrl:

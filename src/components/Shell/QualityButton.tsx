@@ -3,8 +3,8 @@ import { TARGET_FRAME_RATES } from "components/App/useAdaptiveQuality";
 import { resolutionChoices } from "components/ChainColumn/resolutionChoices";
 import type { ChainEditor } from "components/ChainList/useChainEditor";
 import { useFilter } from "context/useFilter";
-import { Button, Field, Popover, Select, Switch } from "@src/ui";
-import { formatFrameRate } from "utils/frameTiming";
+import { Disclosure, Button, Field, Popover, Select, Switch } from "@src/ui";
+import { formatFrameRate, formatStepTime } from "utils/frameTiming";
 import type { Command } from "./commands";
 import { ScaleControl } from "./ScaleControl";
 import type { ShellApp } from "./types";
@@ -13,8 +13,31 @@ import s from "./QualityButton.module.css";
 
 const formatRate = (rate: number | null) => (rate ? formatFrameRate(1000 / rate) : "—");
 
+const Profile = ({ fps }: { fps: number }) => {
+  const { state } = useFilter();
+  const budget = 1000 / fps;
+  const steps = state.stepTimes ?? [];
+  const total = state.passTime ?? steps.reduce((n, s) => n + s.ms, 0);
+  return (
+    <Disclosure label="Frame profile">
+      <p className={s.note}>
+        {total.toFixed(1)} ms of {budget.toFixed(1)} ms at {fps} fps
+        {total > budget ? " · over budget" : ""}
+      </p>
+      {[...steps]
+        .sort((a, b) => b.ms - a.ms)
+        .map((step, i) => (
+          <div key={step.id ?? i} className={s.reading}>
+            <span>{step.name}</span>
+            <span>{formatStepTime(step, 1)}</span>
+          </div>
+        ))}
+    </Disclosure>
+  );
+};
 const Rates = ({ video }: { video: HTMLVideoElement }) => {
   const rates = useFrameRates(video, useFilter().state.outputImage);
+  const playback = video.getVideoPlaybackQuality?.();
   return (
     <>
       <div className={s.reading}>
@@ -25,6 +48,14 @@ const Rates = ({ video }: { video: HTMLVideoElement }) => {
         <span>Output</span>
         <span>{formatRate(rates.output)}</span>
       </div>
+      {playback && playback.totalVideoFrames > 0 && (
+        <div className={s.reading}>
+          <span>Input frames dropped</span>
+          <span>
+            {playback.droppedVideoFrames} / {playback.totalVideoFrames}
+          </span>
+        </div>
+      )}
     </>
   );
 };
@@ -71,11 +102,19 @@ export const QualityButton = memo(function QualityButton({
             <ScaleControl key={command.id} label={command.label} range={command.range} />
           ) : null,
         )}
+        {!video && (
+          <Field
+            label="Fast previews"
+            hint="Temporarily reduce slow filters while dragging a slider. Restores full resolution when released. Shares the video Auto resolution setting."
+          >
+            <Switch label="Fast previews" checked={settings.on} onChange={(on) => change({ on })} />
+          </Field>
+        )}
         {video ? (
           <div>
             <Field
               label="Auto resolution"
-              hint="Lowers the resolution of the slowest filters while a playing video falls short of the target, or of its own frame rate if that is lower. Still images and exports stay at full resolution."
+              hint="Lowers the resolution of the slowest filters while a playing video falls short of the target, or of its own frame rate if that is lower. Also enables fast previews while dragging sliders on stills. Exports stay at full resolution."
             >
               <Switch
                 label="Auto resolution"
@@ -112,6 +151,7 @@ export const QualityButton = memo(function QualityButton({
             ) : null}
           </div>
         ) : null}
+        {!editor.isEmpty && <Profile fps={settings.fps} />}
         {editor.allFilters.length === 1 && editor.isEmpty ? null : (
           <div role="group" aria-label="Filter resolution">
             <Field

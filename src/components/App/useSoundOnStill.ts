@@ -1,7 +1,12 @@
 import { pictureInterval } from "utils/pictureFrames";
 import { useEffect, useRef, useState } from "react";
 import type { FilterActions, FilterState } from "context/filterContextValue";
-import { followsSound, getActiveAudioVizSnapshot, subscribeAudioViz } from "utils/audioVizBridge";
+import {
+  MACROS,
+  followsSound,
+  getActiveAudioVizSnapshot,
+  subscribeAudioViz,
+} from "utils/audioVizBridge";
 
 const PER_SECOND = 30;
 /** How many turns to wait for a slow chain before asking again. */
@@ -18,6 +23,24 @@ export const useSoundOnStill = (state: FilterState, actions: FilterActions) => {
   latestRef.current = { state, actions };
   const [isListening, setListening] = useState(listens);
   useEffect(() => subscribeAudioViz(() => setListening(listens())), []);
+  useEffect(() => {
+    let previous = getActiveAudioVizSnapshot().rawMetrics;
+    return subscribeAudioViz(() => {
+      const current = getActiveAudioVizSnapshot().rawMetrics;
+      const changed = MACROS.some((k) => current[k] !== previous[k]);
+      previous = current;
+      const { state, actions } = latestRef.current;
+      if (
+        changed &&
+        !state.video &&
+        state.inputImage &&
+        state.realtimeFiltering &&
+        !actions.isAnimating() &&
+        !listens()
+      )
+        actions.filterImageAsync(state.inputCanvas);
+    });
+  }, []);
   const runs = isListening && !state.video && state.realtimeFiltering && Boolean(state.inputImage);
   useEffect(() => {
     if (!runs) return;

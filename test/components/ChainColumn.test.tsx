@@ -178,6 +178,24 @@ it("times the filters that are on, skipping those that are off", () => {
   expect(rows[2]).toContain("3 ms GL");
 });
 
+it("identifies a WebGPU group and keeps a JS fallback separate from its explanation", () => {
+  act(() => editor.add(choice("Invert")));
+  act(() => editor.add(choice("Grayscale")));
+  act(() => editor.add(choice("Bloom")));
+  const [first, grouped, fallback, off] = editor.chain;
+  timings = [
+    { id: first.id, name: first.displayName, ms: 4, backend: "WebGPU" },
+    { id: grouped.id, name: grouped.displayName, ms: 0, backend: "Fused" },
+    { id: fallback.id, name: fallback.displayName, ms: 2, backend: "JS (no WASM or WebGL2)" },
+  ];
+  act(() => editor.toggle(off.id));
+  const rows = Array.from(container.querySelectorAll('[data-part="step"]'), (r) => r.textContent);
+  expect(rows[0]).toContain("4 ms WebGPU");
+  expect(rows[1]).toContain("Grouped");
+  expect(rows[1]).not.toContain("ms");
+  expect(rows[2]).toContain("2 ms JS");
+});
+
 describe("useChainEditor", () => {
   it("replaces the placeholder when adding to an empty chain", () => {
     act(() => editor.clear());

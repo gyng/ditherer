@@ -1,4 +1,4 @@
-import { ENUM, PALETTE, RANGE } from "../constants/controlTypes";
+import { BOOL, ENUM, PALETTE, RANGE } from "../constants/controlTypes";
 import {
   drawPass,
   ensureFloatTexture,
@@ -50,6 +50,19 @@ export const optionTypes = {
     default: BLUE_NOISE_64X64,
     desc: "The pattern that shades between two colors",
   },
+  temporalNoise: {
+    type: RANGE,
+    range: [0, 1],
+    step: 0.05,
+    default: 0,
+    desc: "Cycle the blue-noise threshold through a low-discrepancy sequence. Higher values trade stillness for smoother tones over time.",
+    visibleWhen: (o: Options) => o.pattern === BLUE_NOISE_64X64,
+  },
+  opticalFlow: {
+    type: BOOL,
+    default: false,
+    desc: "Refine block motion with subpixel optical flow on textured surfaces.",
+  },
   scale: { type: RANGE, range: [1, 6], step: 1, default: 1, desc: "Size of the dots in pixels" },
   stick: {
     type: RANGE,
@@ -70,6 +83,8 @@ export const optionTypes = {
 
 export const defaults = {
   pattern: optionTypes.pattern.default,
+  temporalNoise: 0,
+  opticalFlow: false,
   scale: optionTypes.scale.default,
   stick: optionTypes.stick.default,
   hold: optionTypes.hold.default,
@@ -94,6 +109,7 @@ precision highp float;
 precision highp int;
 precision highp isampler2D;
 uniform isampler2D u_field;
+uniform int u_refine;
 uniform sampler2D u_source;
 uniform sampler2D u_previous;
 uniform vec2 u_res;
@@ -128,7 +144,25 @@ void main() {
     float cost = (i < 0 ? found : found * 1.35 + 1.0) + 2.0 * apart;
     if (cost < least) { least = cost; best = by; error = found; }
   }
-  fragColor = vec4(vec2(best), error, 1.0);
+  vec2 refined=vec2(best);
+  if(u_refine==1 && error>0.01 && error<=24.0) {
+    // Lucas–Kanade correction about the matched block. Reject flat patches
+    // and single edges where motion cannot be recovered in both axes.
+    mat2 a=mat2(0.0);
+    vec2 b=vec2(0.0);
+    ivec2 size=ivec2(u_res);
+    for(int y=1;y<${BLOCK};y+=2)for(int x=1;x<${BLOCK};x+=2){
+      ivec2 p=block*${BLOCK}+ivec2(x,y),q=p+best;
+      if(any(greaterThanEqual(p,size))||any(lessThan(q,ivec2(1)))||any(greaterThanEqual(q,size-1))) continue;
+      vec2 g=0.5*vec2(lum(texelFetch(u_previous,q+ivec2(1,0),0).rgb)-lum(texelFetch(u_previous,q-ivec2(1,0),0).rgb),
+                        lum(texelFetch(u_previous,q+ivec2(0,1),0).rgb)-lum(texelFetch(u_previous,q-ivec2(0,1),0).rgb));
+      a+=outerProduct(g,g);
+      b+=g*(lum(texelFetch(u_source,ivec2(p.x,size.y-1-p.y),0).rgb)-lum(texelFetch(u_previous,q,0).rgb));
+    }
+    float tr=a[0][0]+a[1][1];
+    if(tr>100.0 && determinant(a)>0.02*tr*tr) refined+=clamp(inverse(a)*b,-0.75,0.75);
+  }
+  fragColor = vec4(refined, error, 1.0);
 }`;
 
 /**
@@ -208,6 +242,7 @@ uniform sampler2D u_carried;
 uniform sampler2D u_calm;
 uniform vec2 u_res;
 uniform float u_scale;
+uniform vec2 u_phase;
 uniform int u_levels;
 uniform int u_byColor;
 uniform int u_linearize;
@@ -257,6 +292,7 @@ void main() {
   vec2 cells = vec2(textureSize(u_threshold, 0));
   vec2 cell = mod(floor((p + offset) / u_scale), cells);
   float threshold = texelFetch(u_threshold, ivec2(cell), 0).r;
+  if(u_phase.y>0.0) threshold=fract(threshold + (u_phase.x-0.5)*u_phase.y);
   vec3 c = u_byColor == 1 ? byColor(color, threshold) : byLevel(color, threshold);
   fragColor = vec4(c, source.a);
 }`;
@@ -265,7 +301,7 @@ type Programs = { settle: Program; carry: Program; calm: Program; dither: Progra
 let programs: Programs | null = null;
 const programsOf = (gl: WebGL2RenderingContext) =>
   (programs ??= {
-    settle: linkProgram(gl, SETTLE_FS, ["u_field", "u_source", "u_previous", "u_res"]),
+    settle: linkProgram(gl, SETTLE_FS, ["u_refine", "u_field", "u_source", "u_previous", "u_res"]),
     carry: linkProgram(gl, CARRY_FS, ["u_carried", "u_settled", "u_stick", "u_wrap"]),
     calm: linkProgram(gl, CALM_FS, ["u_source", "u_carried", "u_calmBefore", "u_res", "u_hold"]),
     dither: linkProgram(gl, DITHER_FS, [
@@ -274,6 +310,7 @@ const programsOf = (gl: WebGL2RenderingContext) =>
       "u_carried",
       "u_calm",
       "u_res",
+      "u_phase",
       "u_scale",
       "u_levels",
       "u_byColor",
@@ -304,6 +341,8 @@ const thresholdTexture = (gl: WebGL2RenderingContext, pattern: string): TexEntry
 };
 
 type Options = FilterOptionValues & {
+  opticalFlow?: boolean;
+  temporalNoise?: number;
   pattern?: string;
   scale?: number;
   stick?: number;
@@ -411,6 +450,7 @@ const stableDither = (input: FilterCanvas, options: Options = defaults): FilterC
         bind(0, field, settle.uniforms.u_field ?? null);
         bind(1, source, settle.uniforms.u_source ?? null);
         bind(2, before, settle.uniforms.u_previous ?? null);
+        gl.uniform1i(settle.uniforms.u_refine ?? null, options.opticalFlow ? 1 : 0);
         gl.uniform2f(settle.uniforms.u_res ?? null, width, height);
       },
       vao,
@@ -465,6 +505,9 @@ const stableDither = (input: FilterCanvas, options: Options = defaults): FilterC
       bind(2, carried, at.u_carried ?? null);
       bind(3, calmed, at.u_calm ?? null);
       gl.uniform2f(at.u_res ?? null, width, height);
+      const phase =
+        isMoving && pattern === BLUE_NOISE_64X64 ? limited(options.temporalNoise, 0, 0, 1) : 0;
+      gl.uniform2f(at.u_phase ?? null, (frame * 0.61803398875) % 1, phase);
       gl.uniform1f(at.u_scale ?? null, scale);
       gl.uniform1i(at.u_levels ?? null, Math.round(limited(levels, 2, 2, 256)));
       gl.uniform1i(at.u_linearize ?? null, options._linearize ? 1 : 0);

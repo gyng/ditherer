@@ -23,6 +23,16 @@ export const useShortcutKeys = (commands: Command[], live: LiveSession) => {
   const latestRef = useRef(commands);
   latestRef.current = commands;
   useEffect(() => {
+    let heldKey = "",
+      release: (() => void) | undefined;
+    const stop = () => {
+      release?.();
+      release = undefined;
+      heldKey = "";
+    };
+    const onUp = (e: KeyboardEvent) => {
+      if ((e.code || e.key) === heldKey) stop();
+    };
     const onKeyDown = (event: KeyboardEvent) => {
       const combo = event.defaultPrevented ? null : comboOf(event);
       const shortcut = combo ? findShortcut(combo) : undefined;
@@ -58,11 +68,20 @@ export const useShortcutKeys = (commands: Command[], live: LiveSession) => {
         return;
       event.preventDefault();
       if (event.repeat && !REPEATS.test(shortcut.id)) return;
-      command.run();
+      if (command.hold) {
+        stop();
+        heldKey = event.code || event.key;
+        release = command.hold();
+      } else command.run();
     };
+    window.addEventListener("keyup", onUp);
+    window.addEventListener("blur", stop);
     window.addEventListener("keydown", onKeyDown);
     live.forward = onKeyDown;
     return () => {
+      stop();
+      window.removeEventListener("keyup", onUp);
+      window.removeEventListener("blur", stop);
       window.removeEventListener("keydown", onKeyDown);
       live.forward = () => {};
     };

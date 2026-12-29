@@ -16,7 +16,7 @@ Drop in a picture or video, pick a look, change what you like, and export it. Di
 
 ![One photo of a butterfly in eleven looks, among them blue noise dithering, Gameboy green, risograph, pen and wash, stained glass and snow](docs/screenshots/styles.jpg)
 
-Choose from 194 ready-made looks and 384 filters, including dithering, old computer palettes, print, film, CRT and VHS, glitches, paint, weather, light and 3D. Stack them, blend them on branching lines, or paint one onto just a part of the picture.
+Choose from 194 ready-made looks and 391 filters, including dithering, old computer palettes, print, film, CRT and VHS, glitches, paint, weather, light and 3D. Stack them, blend them on branching lines, or paint one onto just a part of the picture.
 
 ![A photo as watercolor with ink lines, and the two filters on branching lines beside it](docs/screenshots/editor.jpg)
 
@@ -34,6 +34,10 @@ Desktop opens in **Compact** with separate scrolling for the chain and settings.
 
 Use **Alt+A** to add, **Alt+R** to replace, **Alt+Shift+D** to duplicate and **Alt+Shift+R** to reset the active filter. Use **Alt+S** to search settings, **Alt+B** to add a branch and **Alt+P** to toggle previews. **Alt+C** copies the active filter, **Alt+Shift+C** copies the chain and **Alt+V** pastes after the active filter. On a Mac, use Option for Alt. Remap these in **Keyboard shortcuts**.
 
+**Menu → Looks → Explore filters** shows your chain and eight variations on the same frame. Choose a card and **Vary selection** to keep exploring. Open **Variation settings** to choose a seed, vary palettes or lock individual controls. Switch **Mode** to sweep a single setting or capture A/B snapshots. Snapshots last until reload. In a named project, **Save to project** keeps the selected configuration even if you close without applying.
+
+For a shader, search **Custom shader** with Cmd+K or Ctrl+K. **Copy AI prompt** copies the GLSL rules and an example. Add a description of the effect you want, paste the returned source into the editor and choose **Run code**. The editor checks the shader before applying it.
+
 ### Drawings and pixel art
 
 ![A boat at sunset is painted stroke by stroke, and then shown in Gameboy green, as a risograph and as stained glass](docs/screenshots/painting.gif)
@@ -46,6 +50,34 @@ Layers hold paint, text, pictures and stickers. Blend them, keep some above the 
 
 ![A picture decorated with stickers and a glitter frame, with its layers beside it](docs/screenshots/draw.jpg)
 
+For a brighter fade, enable **Linear light** in **Strength and mask** or a branch’s **Join**. A half-strength mix of black and white gives a grey near 188 instead of 128. The switch is independent of **Processing → Gamma-correct**, which controls supported filters.
+
+**Brightness/Contrast → High precision** is on when you pick a new adjustment. It keeps fractional values through compatible steps including Brightness/Contrast, Grayscale, RGB Invert, Levels, Curves, Sepia and Posterize. Switch it off to round at every step as in older links. Use **Deband** to smooth gradients that already have visible bands.
+
+For video, try **Palette Optimizer → Image colors → Stability** to hold similar colors across frames. **Palette inspector → Tonal range** counts pixels at the limits of the RGB channels and plots luma for visible pixels.
+
+**Settings → Performance → WebGPU acceleration** is on by default. The app checks speed and pixel accuracy on your device before switching most effects, including compatible branches, strength masks and custom palettes. Unsupported options and transparent images use the existing renderer. This setting applies to the next render and stays in this browser. To see which renderer ran, turn on **Menu → View → Show filter timings** or open **Quality → Frame profile**. See [WebGPU coverage and benchmarks](docs/plan/166-webgpu.md).
+
+**Filter previews** start off. Hover over a filter for a quick look or choose **Preview → Pin preview** from its menu. **View → Pin all previews** (Alt+P) toggles the whole list. During playback the worker returns only the previews you request. Stills keep a full-size cache so editing a later filter can skip earlier work.
+
+For video, **Stable Dither → Optical flow** refines block tracking. Try a small **Temporal noise** value with Blue noise to vary the pattern across frames. **Gradient coverage** in palette extraction samples across tonal gaps. **Crop or resize → Scale everything → Preserve thin lines** boosts fine detail when shrinking a drawing.
+
+**Export → Image → PNG** can also write 16-bit sRGB or Rec. 2020 PQ. PQ maps white to 203 nits. The preview stays SDR. Neither format recovers highlights or precision lost earlier in the chain.
+
+Hold **Q** over a filter or select it first to compare its input and output. Open **Quality → Frame profile** for timings. **Fast previews** shares the video Auto setting and reduces slow filters while you drag a slider on a still. Releasing it restores full quality.
+
+Use **Curves → Channel → Match reference image** to match the input’s color distribution to another picture. The saved settings contain three curves. The reference file stays local.
+
+Try **OKLab diffusion** with a fixed palette or up to eight levels per channel. For video, **Hold still areas** reduces flicker while allowing gradual fades. In **Palette inspector**, choose **Check against** to preview a palette and **Save palette PNG** to restrict visible pixels to its colors. **Soft proof** estimates ink spread on paper and only affects the preview.
+
+For a Display P3 photo, try **Processing → Map wide gamut to sRGB** immediately after opening the original. It reduces saturation where necessary to preserve brightness, using float16 readback where available. Undo restores the previous source. This is a conversion for still images. **Preserve hue in sRGB** reduces chroma at constant OKLab hue and lightness. **Export → Image → PNG → Color profile** offers embedded sRGB and Display P3 ICC profiles. For native Display P3, export a still at its original size with no layers and only compatible color steps. Check the export label. When a chain needs the sRGB result, converting to P3 cannot restore clipped colors. Shared filter links include mixing choices and omit source pixels.
+
+In a palette picker, open **Extract**. Choose **Distinct colors** to keep small accents, **Image order** to read a swatch sheet left to right and top to bottom, **Top N by frequency** for common colors, or **LAB Median cut (average)** for smoother photo tones. Choose 1–256 swatches. Fully transparent pixels are skipped. Agents can use `exportImage` with `extractPalette: "DISTINCT"` and `colorCount` to read input swatches without changing the chain.
+
+To limit materials, try **Palette Optimizer** after dithering. Choose image colors, Wplace Free, Wplace Economy or a list of hex codes. For example, enter `ff0000=3 0066ff=2` in **Costs** to favor cheaper inks. A budget of 60 keeps at most 60% of the visible pixels off the background unless locked colors require more. Leave **Minimum** at 1 to preserve deliberate dots. **Menu → Processing → Palette inspector** counts visible pixels and flags colors outside a target palette.
+
+For cross-stitch, beads or mosaic tiles, use **Menu → Share → Counted pattern**. Choose the longest side and color limit. Open the downloaded HTML file to print the symbol key, material counts and numbered sheets. The key uses RGB hex colors. Match them to your own materials.
+
 ### Videos, GIFs and prints
 
 ![Moving looks: skaters as neon trails, skaters followed by their echoes, a butterfly over flames, and a lake with rolling waves](docs/screenshots/motion.gif)
@@ -53,6 +85,8 @@ Layers hold paint, text, pictures and stickers. Blend them, keep some above the 
 - Change settings over the length of a video, and export only the part you mark.
 - Save as PNG, JPEG, WebP, GIF, animated PNG, WebM or, in browsers that can, MP4. Every frame is kept, even if the filters are too slow to play live.
 - Run the same filters on many pictures at once, or split one into a plate for each ink.
+
+For a video file, open **Export → Video → Advanced settings → Loop seam**. Blend the last 10% or 25% of a clip or marked range into its opening frame. The audio stays unchanged. GIF, animated PNG and image sequence also offer **Ping-pong** for short clips. The reverse pass skips repeated endpoints.
 
 ### Live visuals, with or without music
 
@@ -75,6 +109,8 @@ In a browser with WebMCP, an external agent can rehearse and queue a set. **Take
 ![A full-screen slideshow in which one random look dissolves into the next](docs/screenshots/slideshow.gif)
 
 For a party or a stage, run a full-screen slideshow of random looks in time with the music.
+
+In **Mixer**, connect **Macro 1** to several settings, then open **Macros** and move one slider. Set a negative weight to move a setting in the opposite direction. The mappings travel with the mix. Slider positions are temporary. During a show, **Live → Sound → Macros** controls the show copy. **Release macros** returns control to the underlying signals.
 
 ## Make yourself at home
 
@@ -109,3 +145,11 @@ Ditherer is open source under the [MIT license](LICENSE).
 - [Development](docs/development.md): run, test and build the app
 - [Filter library](packages/ditherer-filters/README.md): use the filters in your own app
 - [AGENTS.md](AGENTS.md): how the code is organized, and how to add a filter
+
+### Agent tools for creative work
+
+Use `linearLight: true` on a filter or branch in `setChain` or `updateFilter`. The `mapGamut` tool changes a still’s source only when needed and reports the affected pixel count.
+
+Call `ditherer.describeFilter` with `name: "Custom shader"` for examples and uniforms. Include `shaderDraft` for a static source check and knob labels. Use preview to compile and render in a worker. Only JavaScript in Program requires manual approval. Custom shaders can read `u_macro1` through `u_macro4`.
+
+For color usage, pass `inspectPalette: true` to `ditherer.exportImage`. Pass `pattern: "Stitches"`, `"Beads"` or `"Tiles"` for a chart key. Use `returnDataUrl` for the printable file or `download` to save it.

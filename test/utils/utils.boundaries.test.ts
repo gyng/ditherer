@@ -124,3 +124,19 @@ describe("utility decision boundaries", () => {
     unsubscribe();
   });
 });
+
+it("converts fractional sRGB channels and preserves fractional alpha", () => {
+  const linear = utils.linearizeColorF([127.5, 10.25, 255, 127.5]);
+  expect(linear[0]).toBeCloseTo(0.21404114, 7);
+  expect(linear[1]).toBeCloseTo(10.25 / 255 / 12.92, 7);
+  expect(linear[3]).toBe(0.5);
+});
+it("keeps fractional colors and reference whites distinct in conversion caches", () => {
+  const color = [107, 129, 34, 255],
+    fraction = [107.9, 129, 34, 255];
+  utils.rgba2labaMemo(color);
+  expect(utils.rgba2labaMemo(fraction)).toEqual(utils.rgba2laba(fraction));
+  const ref = utils.referenceTable.CIE_1964.D65;
+  expect(utils.rgba2labaMemo(color, ref)).toEqual(utils.rgba2laba(color, ref));
+  expect(utils.rgba2labaMemo(color)).toEqual(utils.rgba2laba(color));
+});

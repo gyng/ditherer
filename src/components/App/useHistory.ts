@@ -230,14 +230,14 @@ export const useHistory = (state: FilterState, actionsRef: RefObject<FilterActio
   }, [actionsRef]);
 
   /** For a picture that takes the place of the open one, and goes away with undo. */
-  const notePicture = useCallback((next: FilterState["inputImage"]) => {
+  const notePicture = useCallback((next: FilterState["inputImage"], gamut = false) => {
     if (pendingSnapshotRef.current !== null) commitSnapshotRef.current(pendingSnapshotRef.current);
     if (picturesRef.current.size === 0) {
       const id = crypto.randomUUID();
       picturesRef.current.set(id, pictureRef.current);
       historyRef.current = historyRef.current.map((step) => withPicture(step, id));
     }
-    picturesRef.current.set(crypto.randomUUID(), next);
+    picturesRef.current.set((gamut ? "gamut-" : "") + crypto.randomUUID(), next);
   }, []);
 
   /** The next state is the first step. For opening something else altogether. */

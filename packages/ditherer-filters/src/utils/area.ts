@@ -61,7 +61,29 @@ export const layArea = (
   { strokes, x = 0, y = 0, opacity = 1 }: FilterArea,
 ): FilterCanvas => {
   const { width, height } = after;
-  const part = takePooledCanvas(width, height);
+  // Bound the temporary surface by the union of painted stroke hulls. Quadratic
+  // segments stay inside their control hull. Include caps and antialiasing.
+  let left = width,
+    top = height,
+    right = 0,
+    bottom = 0;
+  for (const { erase, size, points } of strokes) {
+    if (erase) continue;
+    const pad = Math.max(1, size * width) / 2 + 2;
+    for (let i = 0; i + 1 < points.length; i += 2) {
+      const px = (points[i] + x) * width,
+        py = (points[i + 1] + y) * height;
+      left = Math.min(left, px - pad);
+      top = Math.min(top, py - pad);
+      right = Math.max(right, px + pad);
+      bottom = Math.max(bottom, py + pad);
+    }
+  }
+  left = Math.max(0, Math.floor(left));
+  top = Math.max(0, Math.floor(top));
+  const w = Math.max(1, Math.min(width, Math.ceil(right)) - left);
+  const h = Math.max(1, Math.min(height, Math.ceil(bottom)) - top);
+  const part = takePooledCanvas(w, h);
   const result = takePooledCanvas(width, height);
   const mask = contextOf(part);
   const context = contextOf(result);
@@ -71,8 +93,8 @@ export const layArea = (
     throw new Error("The canvas of an area could not be created.");
   }
   mask.save();
-  mask.clearRect(0, 0, width, height);
-  mask.translate(x * width, y * height);
+  mask.clearRect(0, 0, w, h);
+  mask.translate(x * width - left, y * height - top);
   mask.fillStyle = mask.strokeStyle = "#000";
   for (const { erase, size, points } of strokes) {
     if (points.length < 2) continue;
@@ -83,13 +105,13 @@ export const layArea = (
   mask.restore();
   mask.save();
   mask.globalCompositeOperation = "source-in";
-  mask.drawImage(after as CanvasImageSource, 0, 0);
+  mask.drawImage(after as CanvasImageSource, -left, -top);
   mask.restore();
   context.save();
   context.clearRect(0, 0, width, height);
   context.drawImage(before as CanvasImageSource, 0, 0, width, height);
   context.globalAlpha = Math.min(1, Math.max(0, opacity));
-  context.drawImage(part as CanvasImageSource, 0, 0);
+  context.drawImage(part as CanvasImageSource, left, top);
   context.restore();
   releasePooledCanvas(part);
   return result;

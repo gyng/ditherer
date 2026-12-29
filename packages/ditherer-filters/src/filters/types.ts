@@ -88,7 +88,7 @@ export type BoolOptionDefinition<TOptions extends FilterOptionValues = FilterOpt
   BaseOptionDefinition<TOptions, boolean>;
 
 export type StringOptionDefinition<TOptions extends FilterOptionValues = FilterOptionValues> =
-  BaseOptionDefinition<TOptions, string>;
+  BaseOptionDefinition<TOptions, string> & { referenceImage?: boolean };
 
 export type TextOptionDefinition<TOptions extends FilterOptionValues = FilterOptionValues> =
   BaseOptionDefinition<TOptions, string>;
@@ -156,10 +156,29 @@ export interface FilterHistory {
   ema?: boolean;
 }
 
+/** Straight RGB point operations. Compiled by the runtime from numeric parameters only. */
+export type ColorOperation =
+  | {
+      kind: "adjust";
+      brightness: number;
+      contrast: number;
+      exposure: number;
+      gamma: number;
+      highPrecision: boolean;
+    }
+  | { kind: "invert"; red: boolean; green: boolean; blue: boolean }
+  | { kind: "gray" }
+  | { kind: "sepia"; intensity: number }
+  | { kind: "posterize"; levels: number }
+  | { kind: "levels"; black: number; white: number; gamma: number; low: number; high: number }
+  | { kind: "curve"; channel: number; lut: Uint8Array };
+
 export interface FilterDefinition<TOptions extends FilterOptionValues = FilterOptionValues> {
   name: string;
   /** Required previous-frame buffers. Omitted custom definitions retain all history. */
   history?: Readonly<FilterHistory>;
+  /** Skip history allocation when an optional temporal effect is disabled. */
+  usesHistory?: (options: FilterOptionValues) => boolean;
   func: FilterFunction<TOptions>;
   optionTypes?: FilterOptionDefinitions<TOptions>;
   options?: TOptions;
@@ -191,6 +210,10 @@ export interface FilterDefinition<TOptions extends FilterOptionValues = FilterOp
   // the filter function. Library-browser rows for `requiresGL` filters are
   // disabled on unsupported hardware.
   requiresGL?: boolean;
+  /** Static built-in shaders which preserve opaque coverage and read only the input texture. */
+  spatialPass?: boolean;
+  /** Pure GPU point transform, preserving alpha. Return undefined at unsupported settings. */
+  colorOperation?: (options: FilterOptionValues) => ColorOperation | undefined;
 }
 
 export interface FilterListEntry<TOptions extends FilterOptionValues = FilterOptionValues> {

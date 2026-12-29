@@ -121,7 +121,8 @@ void main() {
     float radius = sqrt(dx * dx + dy * dy);
     if (radius > u_maxRadius) {
       visible = false;
-    } else {
+    } else if (radius > 0.0) {
+      // The pole samples (0, 0) for every rotation. atan(0, 0) is undefined.
       float theta = atan(dy, dx) - u_angleOffset;
       if (theta < 0.0) theta += 6.28318530718;
       sx = theta / 6.28318530718 * (u_res.x - 1.0);

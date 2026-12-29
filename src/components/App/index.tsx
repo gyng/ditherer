@@ -54,6 +54,7 @@ import { useSoundOnStill } from "./useSoundOnStill";
 import { useGlint } from "./useGlint";
 
 type PreviousCanvasProps = {
+  pausedFrame?: number | undefined;
   inputImage?: CanvasImageSource | null;
   outputImage?: CanvasImageSource | null;
   scale?: number;
@@ -103,7 +104,7 @@ const App = () => {
   const adaptive = useAdaptiveQuality(
     state,
     actions.setAutoResolutions,
-    !videoPaused && !scrubbing && !showSaveAs && holds === 0,
+    (!state.video || !videoPaused) && !scrubbing && !showSaveAs && holds === 0,
   );
   const adaptiveRef = useRef(adaptive);
   adaptiveRef.current = adaptive;
@@ -320,6 +321,10 @@ const App = () => {
       openFile: async (file, volume, playbackRate, signal) =>
         mediaRef.current?.openForAgent(file, volume, playbackRate, signal),
       undo: () => restoreHistory(-1),
+      mapGamut: async (check, keepHue) => {
+        if (!mediaRef.current) throw new Error("The picture is unavailable.");
+        return mediaRef.current.mapGamut(check, keepHue);
+      },
       replacePicture: (picture, layers) => mediaRef.current?.replacePicture(picture, layers),
       projects: {
         current: async () => {
@@ -354,6 +359,9 @@ const App = () => {
 
   // Draw to canvas when input/output changes.
   const prevPropsRef = useRef<PreviousCanvasProps>({});
+  // The final pause event can repeat the last playback timestamp. Draw
+  // its pixels and run a still pass so newly opened previews have a cache.
+  const pausedFrame = state.video && videoPaused ? state.inputFrameToken : undefined;
   const layers = layersAt(state.layersDraft ?? state.layers, frameNow(state));
   const glitters = layersMove(layers);
   const glint = glitters ? (glintAt(state.time ?? 0) + state.glint) % GLINTS : 0;
@@ -390,7 +398,8 @@ const App = () => {
 
     const newInput = state.inputImage !== prev.inputImage;
     const newScale = state.scale !== prev.scale;
-    const newTime = state.time !== prev.time;
+    const newTime =
+      state.time !== prev.time || (pausedFrame !== undefined && pausedFrame !== prev.pausedFrame);
     const newLayers = layers !== prev.layers;
     const newScaling = state.scalingAlgorithm !== prev.scalingAlgorithm;
 
@@ -436,6 +445,7 @@ const App = () => {
     }
 
     prevPropsRef.current = {
+      pausedFrame,
       inputImage: state.inputImage,
       outputImage: state.outputImage,
       scale: state.scale,
@@ -454,6 +464,7 @@ const App = () => {
     state.scale,
     state.outputScale,
     state.time,
+    pausedFrame,
     state.scalingAlgorithm,
   ]);
 
@@ -483,6 +494,7 @@ const App = () => {
     state.outputScale,
     state.scalingAlgorithm,
     state.time,
+    pausedFrame,
   ]);
 
   useEffect(() => {
@@ -660,6 +672,7 @@ const App = () => {
       loadFile: media.loadUserFile,
       newCanvas: media.newCanvas,
       replacePicture: media.replacePicture,
+      mapGamut: (keepHue) => media.mapGamut(undefined, keepHue),
       drawings: autosave,
       images: TEST_IMAGE_OPTIONS,
       videos: TEST_VIDEO_OPTIONS,

@@ -394,10 +394,10 @@ it("clears a late bar notice after a previously scheduled look succeeds", async 
 
 it("keeps code out of routine polls, ramps a shader knob and holds the last good shader after a compile error", async () => {
   const { run, at } = setup();
-  const { approve } = await import("utils/codeReview");
+
   const shader = "vec3 shade(vec2 p){return src(p) * u_knob1;}";
   const broken = "vec3 shade(vec2 p){\n return missing;\n}";
-  for (const text of [shader, broken]) approve({ kind: "Custom shader", text });
+
   vi.mocked(render.liveRenderer).mockImplementation(() => ({
     draw: async (frame) => {
       if (frame.steps[0]?.options.shader === broken)
@@ -464,7 +464,10 @@ it("stages two looks on one beat, mixes on the clock and freezes the fader on ta
   for (const bad of [
     { action: "fader", value: 2 },
     { ...look, deck: "C" },
-    { ...look, effect: { type: "custom", shader: "vec3 shade(vec2 p){return src(p);}" } },
+    {
+      ...look,
+      effect: { type: "custom", shader: "vec3 shade(vec2 p){while(true){}return src(p);}" },
+    },
   ])
     expect(await run(bad)).toHaveProperty("error");
   expect(

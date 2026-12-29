@@ -1,3 +1,4 @@
+import { loopBlend, reverseFrames } from "./loop";
 import { presentedTime, watchVideoFrames } from "utils/videoTiming";
 import { readSourceFrames, type SourceFrame } from "./sourceFrames";
 import { buildOfflineTimeline } from "./offlineRender";
@@ -32,6 +33,7 @@ export type RenderFrameForExport = (
 ) => Promise<HTMLCanvasElement | OffscreenCanvas | null>;
 
 export type VideoFrameSource = {
+  seam?: string;
   video: HTMLVideoElement;
   /** Found beforehand, as `duration` can be infinite. */
   lengthSec: number;
@@ -130,6 +132,7 @@ const colorSpaceOf = (video: HTMLVideoElement): VideoColorSpaceInit | undefined 
 export const renderVideoFrames = async <Sink extends FrameSink>({
   video,
   lengthSec: videoLengthSec,
+  seam = "0",
   sourceUrl,
   inputScale,
   smoothInput,
@@ -167,6 +170,10 @@ export const renderVideoFrames = async <Sink extends FrameSink>({
     let sink: Sink | null = null;
     let firstUs = 0;
     let frameCount = 0;
+    const saved: RenderedFrame[] = [];
+    let end = 0;
+    const blend = Number(seam);
+    const opening = blend > 0 ? document.createElement("canvas") : null;
 
     return {
       draw: (frame: CanvasImageSource, rotation = 0) =>
@@ -197,24 +204,64 @@ export const renderVideoFrames = async <Sink extends FrameSink>({
         outputContext.imageSmoothingEnabled = false;
         outputContext.clearRect(0, 0, output.width, output.height);
         outputContext.drawImage(rendered, 0, 0, output.width, output.height);
+        const timestampUs = Math.round(timeUs - firstUs);
+        const duration = Math.round(durationUs);
+        if (opening) {
+          if (!frameCount) {
+            opening.width = output.width;
+            opening.height = output.height;
+            opening.getContext("2d")!.drawImage(output, 0, 0);
+          } else {
+            const amount = loopBlend(timestampUs, duration, endUs - firstUs, blend);
+            if (amount > 0) {
+              outputContext.save();
+              outputContext.globalAlpha = amount;
+              // Crossfade premultiplied colors and alpha, including empty opening pixels.
+              outputContext.globalCompositeOperation = "destination-out";
+              outputContext.fillStyle = "#000";
+              outputContext.fillRect(0, 0, output.width, output.height);
+              outputContext.globalCompositeOperation = "lighter";
+              outputContext.drawImage(opening, 0, 0);
+              outputContext.restore();
+            }
+          }
+        }
+        if (seam === "reverse") {
+          if (
+            (saved.length + 1) * output.width * output.height * 4 > 96 * 1024 * 1024 ||
+            saved.length >= 1200
+          )
+            throw new Error("Ping-pong needs a shorter range, smaller size or lower frame rate.");
+          const canvas = document.createElement("canvas");
+          canvas.width = output.width;
+          canvas.height = output.height;
+          canvas.getContext("2d")!.drawImage(output, 0, 0);
+          saved.push({ canvas, timestampUs, durationUs: duration });
+          end = timestampUs + duration;
+        }
         const taken = await sink.addFrame({
           canvas: output,
-          timestampUs: Math.round(timeUs - firstUs),
-          durationUs: Math.round(durationUs),
+          timestampUs,
+          durationUs: duration,
         });
         if (taken !== false) frameCount += 1;
         showFrame?.(output);
         onProgress(
           frameCount,
-          Math.min(1, (timeUs + durationUs - startSec * 1_000_000) / (lengthSec * 1_000_000)),
+          Math.min(1, (timeUs + durationUs - startSec * 1_000_000) / (lengthSec * 1_000_000)) *
+            (seam === "reverse" ? 0.5 : 1),
         );
       },
-      finish: (inexact: string | null): VideoFramesResult<Sink> => ({
-        sink,
-        frameCount,
-        aborted: isAborted(),
-        inexact,
-      }),
+      finish: async (inexact: string | null): Promise<VideoFramesResult<Sink>> => {
+        if (sink)
+          for (const frame of reverseFrames(saved, end)) {
+            if (isAborted() || (await sink.addFrame(frame)) === false) break;
+            frameCount++;
+            showFrame?.(frame.canvas);
+            onProgress(frameCount, frameCount / (saved.length * 2 - 2));
+          }
+        return { sink, frameCount, aborted: isAborted(), inexact };
+      },
       end: () => clearExportSession(sessionId),
       dispose: () => sink?.dispose?.(),
     };
@@ -279,7 +326,10 @@ export const renderVideoFrames = async <Sink extends FrameSink>({
         }
       },
     });
-    const result = exact.finish(null);
+    const result = await exact.finish(null).catch((error) => {
+      renderFailure = { error };
+      throw error;
+    });
     if (result.frameCount === 0 && !result.aborted) {
       throw new Error("No frame was found in that range.");
     }
@@ -317,7 +367,7 @@ export const renderVideoFrames = async <Sink extends FrameSink>({
         timestamp === undefined ? slotUs : timestamp * 1_000_000,
       );
     }
-    return seeked.finish(inexact);
+    return await seeked.finish(inexact);
   } catch (error) {
     seeked.dispose();
     throw error;

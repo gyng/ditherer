@@ -127,6 +127,7 @@ const LooksBrowser = (props: LooksBrowserProps) => {
   const source = previewSource ?? sampleImage;
   const [previewFailed, setPreviewFailed] = useState(false);
   const canvasRef = usePreview({
+    savedColors: selected?.colors,
     onFailure: setPreviewFailed,
     steps,
     source,

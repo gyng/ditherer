@@ -36,6 +36,7 @@ import { FilterContext, type FilterContextValue } from "context/filterContextVal
 import {
   filterIndex,
   getCanvasPoolStats,
+  releasePooledCanvas,
   resetCanvasPoolStats,
   takePooledCanvas,
 } from "@gyng/ditherer-filters";
@@ -73,6 +74,122 @@ describe("FilterProvider processing reset", () => {
     });
     return root;
   };
+
+  it("requests only visible video previews and never resumes a still from a thumbnail", async () => {
+    const root = await mountProvider();
+    const input = document.createElement("canvas");
+    input.width = 24;
+    input.height = 16;
+    const video = document.createElement("video");
+    let paused = false;
+    Object.defineProperty(video, "paused", { get: () => paused });
+    await act(async () => latest.actions.loadImage(input, 0, video));
+    await act(async () => latest.actions.chainAdd("Invert", filterIndex.Invert));
+    const id = latest.state.chain[0].id;
+    const picture = { width: 12, height: 8, imageData: new ArrayBuffer(12 * 8 * 4) };
+    resourceMocks.workerRPC.mockImplementation(async (req) => ({
+      imageData: req.imageData,
+      width: 24,
+      height: 16,
+      prevInputs: {},
+      emaMaps: {},
+      prevOutputs: {},
+      stepTimes: [],
+      ...(req.chain[0].previewSize ? { previews: { [id]: picture } } : {}),
+    }));
+    const draw = async () => {
+      await act(async () => latest.actions.filterImageAsync(input));
+      return resourceMocks.workerRPC.mock.calls.at(-1)![0];
+    };
+    const first = await draw();
+    expect(first.stepOutputs).toBe(false);
+    expect(first.chain[0].previewSize).toBeUndefined();
+    latest.actions.getIntermediatePreview(null, 12);
+    latest.actions.getIntermediatePreview(id, 12);
+    latest.actions.getIntermediatePreview(id, 6);
+    const requested = await draw();
+    expect(requested.stepOutputs).toBe(false);
+    expect(requested.chain[0].previewSize).toBe(12);
+    expect(requested.chain[1].previewSize).toBeUndefined();
+    const before = latest.actions.getIntermediatePreview(null, 12);
+    expect(before).not.toBe(input);
+    expect(before?.width).toBe(12);
+    expect((await draw()).chain[0].previewSize).toBeUndefined();
+    expect(latest.actions.getIntermediatePreview(id, 6)?.width).toBe(12);
+    paused = true;
+    const still = await draw();
+    expect(still.stepOutputs).toBe(true);
+    expect(still.chain[0].id).toBe(id);
+    expect(still.width).toBe(24);
+    await act(async () => root.unmount());
+  });
+
+  it("keeps one display canvas for a still and its shared final step until both let go", async () => {
+    const root = await mountProvider();
+    const input = document.createElement("canvas");
+    input.width = 243;
+    input.height = 83;
+    await act(async () => latest.actions.loadImage(input));
+    const id = latest.state.chain[0].id;
+    resourceMocks.workerRPC.mockImplementation(async (req) => ({
+      width: req.width,
+      height: req.height,
+      imageData: req.imageData,
+      prevInputs: {},
+      emaMaps: {},
+      stepTimes: [],
+      prevOutputs: {
+        [id]: {
+          width: req.width,
+          height: req.height,
+          imageData: req.shareFinalOutput ? req.imageData : req.imageData.slice(0),
+        },
+      },
+    }));
+    await act(async () => latest.actions.filterImageAsync(input));
+    const displayed = latest.state.outputImage;
+    const preview = latest.actions.getIntermediatePreview(id);
+    await act(async () => latest.actions.selectFilter("Invert", filterIndex.Invert));
+    const held = takePooledCanvas(input.width, input.height);
+    await act(async () => latest.actions.filterImageAsync(input));
+    const released = takePooledCanvas(input.width, input.height);
+    await act(async () => root.unmount());
+    expect(preview).toBe(displayed);
+    expect(held).not.toBe(displayed);
+    expect(released).toBe(displayed);
+    releasePooledCanvas(held);
+    releasePooledCanvas(released);
+  });
+
+  it("recycles video results only after the display hands off to the next frame", async () => {
+    const root = await mountProvider();
+    const input = document.createElement("canvas");
+    input.width = 251;
+    input.height = 81;
+    const video = document.createElement("video");
+    Object.defineProperty(video, "paused", { value: false });
+    await act(async () => latest.actions.loadImage(input, 0, video));
+    resourceMocks.workerRPC.mockImplementation(async (req) => ({
+      width: req.width,
+      height: req.height,
+      imageData: req.imageData,
+      prevInputs: {},
+      prevOutputs: {},
+      emaMaps: {},
+      stepTimes: [],
+    }));
+    resetCanvasPoolStats();
+    for (let frame = 0; frame < 8; frame++) {
+      const displayed = latest.state.outputImage;
+      await act(async () => latest.actions.filterImageAsync(input));
+      expect(latest.state.outputImage).toMatchObject({ width: 251, height: 81 });
+      expect(latest.state.outputImage).not.toBe(displayed);
+    }
+    const pool = getCanvasPoolStats();
+    await act(async () => root.unmount());
+    expect(pool.allocations).toBeLessThanOrEqual(2);
+    expect(pool.reuses).toBeGreaterThanOrEqual(6);
+  });
 
   it("disposes both processing realms on source reset and unmount", async () => {
     const root = await mountProvider();

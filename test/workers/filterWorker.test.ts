@@ -7,6 +7,7 @@ import {
   takePooledCanvas,
 } from "@gyng/ditherer-filters";
 import type { FilterCanvas } from "filters/types";
+import type { WorkerResponseMessage } from "workers/types";
 
 // Node/jsdom env: use real HTMLCanvasElement from jsdom so filters that need
 // a 2d context get one. Workers in prod run with OffscreenCanvas; the
@@ -77,6 +78,27 @@ describe("runWorkerFilterRequest", () => {
     expect(places).toEqual([2, 3]);
   });
 
+  it("lets a read-only consumer share the final step while keeping independent buffers by default", async () => {
+    const request = {
+      ...baseRequest(),
+      imageData: seedImageData(10, 6),
+      width: 10,
+      height: 6,
+      chain: ["a", "b"].map((id) => ({
+        id,
+        filterName: "Invert",
+        displayName: "Invert",
+        options: filterIndex.Invert.defaults,
+      })),
+    };
+    const separate = await runWorkerFilterRequest(request, makeCanvas);
+    expect(separate.imageData).not.toBe(separate.prevOutputs.b.imageData);
+    const shared = await runWorkerFilterRequest({ ...request, shareFinalOutput: true }, makeCanvas);
+    expect(shared.imageData).toBe(shared.prevOutputs.b.imageData);
+    expect(shared.imageData).not.toBe(shared.prevOutputs.a.imageData);
+    expect(shared.imageData).toEqual(separate.imageData);
+  });
+
   it("returns full-size steps from a filter at a lower resolution", async () => {
     const result = await runWorkerFilterRequest(
       {
@@ -122,6 +144,45 @@ describe("runWorkerFilterRequest", () => {
     );
     expect(result.prevOutputs).not.toHaveProperty("plain");
     expect(result.imageData.byteLength).toBe(64);
+  });
+
+  it("returns only requested thumbnails without shrinking history or the next filter", async () => {
+    const step = (id: string, filterName: string) => ({
+      id,
+      filterName,
+      displayName: filterName,
+      options: filterIndex[filterName].defaults,
+    });
+    const request = {
+      ...baseRequest(),
+      stepOutputs: false,
+      width: 12,
+      height: 8,
+      imageData: seedImageData(12, 8),
+      chain: [step("before", "Grayscale"), step("middle", "Invert"), step("end", "Temporal Edge")],
+    };
+    const plain = await runWorkerFilterRequest(request, makeCanvas);
+    const withPictures = await runWorkerFilterRequest(
+      {
+        ...request,
+        chain: [
+          request.chain[0],
+          { ...request.chain[1], previewSize: 6 },
+          { ...request.chain[2], previewSize: 3 },
+        ],
+      },
+      makeCanvas,
+    );
+    expect(withPictures.previews).toEqual({
+      middle: { width: 6, height: 4, imageData: expect.any(ArrayBuffer) },
+      end: { width: 3, height: 2, imageData: expect.any(ArrayBuffer) },
+    });
+    expect(withPictures.previews?.middle.imageData.byteLength).toBe(6 * 4 * 4);
+    expect(withPictures.imageData).toEqual(plain.imageData);
+    expect(withPictures.prevOutputs).toEqual(plain.prevOutputs);
+    expect(withPictures.prevInputs).toEqual(plain.prevInputs);
+    expect(withPictures.prevOutputs.end.imageData.byteLength).toBe(12 * 8 * 4);
+    expect(plain.previews).toBeUndefined();
   });
 
   it("runs a non-GL chain end-to-end and reports step timings", async () => {
@@ -312,6 +373,101 @@ describe("runWorkerFilterRequest", () => {
     expect(getCanvasPoolStats().allocations).toBeLessThanOrEqual(2);
     expect(getCanvasPoolStats().reuses).toBeGreaterThan(0);
   });
+});
+
+it("posts playback frames before sampling WebGPU and never queues trials behind a slow one", async () => {
+  const gpu = await import("../../packages/ditherer-filters/src/gpu/chain");
+  const name = "Sharpen";
+  let time = 0;
+  const original = filterIndex[name];
+  filterIndex[name] = {
+    ...original,
+    history: {},
+    func(input) {
+      time += 10;
+      return input;
+    },
+  };
+  const trial = vi.spyOn(gpu, "computeChain").mockImplementation(async (req) => {
+    time += 1;
+    return {
+      width: req.width,
+      height: req.height,
+      // vitest-canvas-mock reads blank pixels from the reference canvas.
+      imageData: new ArrayBuffer(req.width * req.height * 4),
+      prevInputs: {},
+      prevOutputs: {},
+      emaMaps: {},
+      stepTimes: [{ id: "a", name, ms: 1, backend: "WebGPU" }],
+    };
+  });
+  const replies: string[] = [];
+  const reply = vi.spyOn(self, "postMessage").mockImplementation(((
+    data: WorkerResponseMessage,
+    transfer: Transferable[],
+  ) => {
+    if (!("result" in data)) return;
+    const { result } = structuredClone(data, { transfer });
+    expect(result.imageData.byteLength).toBe(128 * 129 * 4);
+    replies.push(result.stepTimes[0].backend ?? "");
+  }) as typeof self.postMessage);
+  vi.useFakeTimers();
+  vi.stubGlobal("navigator", { gpu: {} });
+  vi.stubGlobal("OffscreenCanvas", function (width: number, height: number) {
+    return makeCanvas(width, height);
+  });
+  const clock = vi.spyOn(performance, "now").mockImplementation(() => time);
+  const send = (id: number) =>
+    self.onmessage!(
+      new MessageEvent("message", {
+        data: {
+          ...baseRequest(),
+          id,
+          width: 128,
+          height: 129,
+          imageData: seedImageData(128, 129),
+          webgpu: true,
+          webglAcceleration: true,
+          isAnimating: true,
+          hasVideoInput: true,
+          stepOutputs: false,
+          chain: [{ id: "a", filterName: name, displayName: name, options: {} }],
+        },
+      }),
+    );
+  try {
+    // Load the optional module before timing repeated playback requests.
+    await runWorkerFilterRequest(
+      {
+        ...baseRequest(),
+        width: 1,
+        height: 1,
+        webgpu: true,
+        chain: [],
+        imageData: seedImageData(1, 1),
+      },
+      makeCanvas,
+    );
+    for (let i = 0; i < 7; i++) await send(i);
+    expect(replies).toHaveLength(7);
+    expect(trial).not.toHaveBeenCalled();
+    await vi.runAllTimersAsync();
+    expect(trial).toHaveBeenCalledTimes(1);
+    for (let i = 7; i < 10; i++) {
+      await send(i);
+      expect(replies.at(-1)).not.toBe("WebGPU");
+      await vi.runAllTimersAsync();
+    }
+    await send(10);
+    expect(replies.at(-1)).toBe("WebGPU");
+  } finally {
+    clock.mockRestore();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    reply.mockRestore();
+    trial.mockRestore();
+    filterIndex[name] = original;
+  }
 });
 
 it("holds a transferred editor request until the graphics restoration event", async () => {

@@ -98,7 +98,7 @@ it("checks missing assets and code, runs by hand and through tools, cancels agen
           { action: "media", media: "missing" },
           { action: "look", saved: "missing" },
         ],
-        effect: { type: "custom", shader: "vec3 shade(vec2 p){return vec3(.132);}" },
+        effect: { type: "custom", shader: "vec3 shade(vec2 p){while(true){}return vec3(.132);}" },
       },
     ]);
     expect(live.checkSections().length).toBeGreaterThanOrEqual(3);
@@ -168,7 +168,7 @@ it("keeps a long run out of polls and reads individual cues by id", async () => 
   }
 });
 
-it("requires approval of both a section shader and an embedded Program before scheduling", async () => {
+it("requires approval only of the embedded Program before scheduling", async () => {
   const live = new LiveSession(() => ({ canvas: null, source: null, steps: [] }));
   const { approve, reviewPending } = await import("utils/codeReview");
   const shader = "vec3 shade(vec2 p){return vec3(.321);}";
@@ -186,12 +186,14 @@ it("requires approval of both a section shader and an embedded Program before sc
       ],
       "agent",
     );
-    for (const text of [shader, program]) {
-      expect(() => live.section(1, "agent")).toThrow(/review code/);
-      expect(live.show.queue).toEqual([]);
-      expect(reviewPending()).toMatchObject({ text, origin: expect.stringContaining("Incoming") });
-      approve(reviewPending()!);
-    }
+
+    expect(() => live.section(1, "agent")).toThrow(/review code/);
+    expect(live.show.queue).toEqual([]);
+    expect(reviewPending()).toMatchObject({
+      text: program,
+      origin: expect.stringContaining("Incoming"),
+    });
+    approve(reviewPending()!);
     expect(live.section(1, "agent")!.ids).toHaveLength(2);
   } finally {
     live.end();

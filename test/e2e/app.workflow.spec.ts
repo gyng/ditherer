@@ -226,6 +226,7 @@ test("the chain keeps its place when another step opens, and does not replay on 
 
 test("a filter that did not run again keeps its last time", async ({ page }) => {
   await openApp(page);
+  await expect(chain(page)).not.toContainText(/\d+ ms (WebGPU|GL|WASM|JS)\b/);
   await runCommand(page, "Show filter timings");
   await closeMenu(page);
   await runCommand(page, "Halftone");
@@ -240,6 +241,11 @@ test("a filter that did not run again keeps its last time", async ({ page }) => 
   await stepSettings(page, "Halftone").getByRole("slider").first().press("ArrowRight");
   await expect.poll(() => canvasPixels(result(page))).not.toEqual(drawn);
   await expect(first).toContainText(time);
+
+  // A time label must leave the filter name tappable on a narrow phone.
+  await page.setViewportSize({ width: 320, height: 740 });
+  const name = first.locator("button[aria-keyshortcuts]").first();
+  await expect.poll(() => name.evaluate((button) => button.clientWidth)).toBeGreaterThanOrEqual(44);
 });
 
 test("pressing in a step's menu does not drag the step", async ({ page }) => {
@@ -344,15 +350,22 @@ test("with automatic apply off, edits wait for Apply", async ({ page }) => {
   await expect(apply).toHaveCount(0);
 });
 
-test("filters still run with WASM and WebGL acceleration off", async ({ page }) => {
+test("acceleration settings persist and filters run with acceleration off", async ({ page }) => {
   await openApp(page);
+  await runCommand(page, "Theme");
+  const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+  const gpu = settings.getByRole("switch", { name: "WebGPU acceleration", exact: true });
+  await expect(gpu).toBeChecked();
+  await gpu.click();
+  await expect(gpu).not.toBeChecked();
+  await settings.getByRole("button", { name: "Close" }).click();
   for (const backend of ["WASM acceleration", "WebGL acceleration"]) {
     await runCommand(page, backend);
     await expectCommandValue(page, "Settings", backend, "Off");
   }
   await page.reload();
   await expectDrawn(result(page));
-  for (const backend of ["WASM acceleration", "WebGL acceleration"])
+  for (const backend of ["WebGPU acceleration", "WASM acceleration", "WebGL acceleration"])
     await expectCommandValue(page, "Settings", backend, "Off");
   const before = await canvasPixels(result(page));
   await runCommand(page, "Invert");

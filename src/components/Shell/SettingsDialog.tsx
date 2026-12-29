@@ -143,7 +143,7 @@ export const SettingsDialog = ({
           "filter-timings",
         )}
       </Section>
-      <Section title="Performance">{switches("wasm", "webgl")}</Section>
+      <Section title="Performance">{switches("wasm", "webgl", "webgpu")}</Section>
       <Section title="Archives">{switches("archive-palettes", "archive-filters")}</Section>
       <Section title="Browser access">
         <WebMCPSwitch app={app} onAbout={onAbout} />

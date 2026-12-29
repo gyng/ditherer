@@ -1,6 +1,6 @@
 import { readPreference } from "utils/preferences";
 import useMediaQuery from "@src/hooks/useMediaQuery";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { DragEvent } from "react";
 import { flushSync } from "react-dom";
 import { useChainEditor } from "components/ChainList/useChainEditor";
@@ -39,6 +39,7 @@ import { layerName } from "utils/layers";
 import { useLayerTools } from "components/LayerTools/useLayerTools";
 import { PanelMenu } from "./PanelMenu";
 import type { Panel } from "./panels";
+import { StepComparison } from "./StepComparison";
 import { Stage } from "./Stage";
 import { Transport } from "./Transport";
 import { Wordmark } from "./Wordmark";
@@ -46,8 +47,6 @@ import type { ShellApp } from "./types";
 import { onLayerImage } from "utils/layerImages";
 import { imagesOf } from "utils/layers";
 import { droppedHandle } from "utils/localFiles";
-import { BatchDialog } from "./BatchDialog";
-import { SeparationsDialog } from "./SeparationsDialog";
 import { HistoryPanel } from "./HistoryPanel";
 import { DrawingOffer, ProjectsDialog } from "./Drawings";
 import { ProjectStrip } from "./ProjectStrip";
@@ -70,6 +69,15 @@ import { StageMenu } from "./StageMenu";
 import { useZoom } from "./useZoom";
 import { useSlowStep } from "./useSlowStep";
 import s from "./styles.module.css";
+
+const ExploreDialog = lazy(() => import("./ExploreDialog"));
+const BatchDialog = lazy(() =>
+  import("./BatchDialog").then((module) => ({ default: module.BatchDialog })),
+);
+const SeparationsDialog = lazy(() =>
+  import("./SeparationsDialog").then((module) => ({ default: module.SeparationsDialog })),
+);
+const PatternDialog = lazy(() => import("./PatternDialog"));
 
 const NO_FILES: File[] = [];
 
@@ -311,8 +319,22 @@ const Shell = ({ app }: { app: ShellApp }) => {
       setPanel(next);
     },
   }).open;
+  const [peek, setPeek] = useState<string | null>(null);
+  const peekTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => clearTimeout(peekTimer.current), []);
   const commands = useSteadyTree(
     useCommands({
+      peek: (held) => {
+        clearTimeout(peekTimer.current);
+        const hover = document.querySelector<HTMLElement>("[data-step-id]:hover")?.dataset.stepId;
+        const id = hover ?? editor.activeEntry?.id;
+        const stop = () => setPeek(null);
+        if (!editor.chain.some((e) => e.id === id && e.enabled))
+          setNotice("Choose an enabled filter");
+        else setPeek(id ?? null);
+        if (!held) peekTimer.current = window.setTimeout(stop, 3000);
+        return stop;
+      },
       zoom,
       frames,
       actualSize: () => {
@@ -367,6 +389,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
           .catch(() => setNotice("This browser does not allow that. Use the paste shortcut"));
       },
       cropToSelection,
+      notice: setNotice,
       copyPiece: () => {
         const canvas = tools.pieceToCopy();
         if (!canvas) return false;
@@ -573,6 +596,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
             <LayerTools tools={tools} onCrop={state.video ? null : cropToSelection} />
           ) : null}
           {canvas.fullscreen ? null : <DrawingOffer drawings={media.drawings} />}
+          {peek && !app.live?.active() && <StepComparison editor={editor} id={peek} />}
           <StageMenu menu={stageMenu} commands={commands} />
         </main>
 
@@ -836,21 +860,39 @@ const Shell = ({ app }: { app: ShellApp }) => {
           />
         ) : null}
         {dialog === "batch" ? (
-          <BatchDialog
-            files={batchFiles}
-            hold={app.exporting.hold}
-            onClose={() => {
-              setBatchFiles(NO_FILES);
-              closeDialog();
-            }}
-          />
+          <Suspense fallback={null}>
+            <BatchDialog
+              files={batchFiles}
+              hold={app.exporting.hold}
+              onClose={() => {
+                setBatchFiles(NO_FILES);
+                closeDialog();
+              }}
+            />
+          </Suspense>
         ) : null}
+        {dialog === "explore" && (
+          <Suspense fallback={null}>
+            <ExploreDialog projectKey={media.drawings.projectKey} onClose={closeDialog} />
+          </Suspense>
+        )}
+        {(dialog === "pattern" || dialog === "inspect-colors") && (
+          <Suspense fallback={null}>
+            <PatternDialog
+              image={app.exporting.image}
+              pattern={dialog === "pattern"}
+              onClose={closeDialog}
+            />
+          </Suspense>
+        )}
         {dialog === "separations" ? (
-          <SeparationsDialog
-            image={app.exporting.image}
-            name={media.filename}
-            onClose={closeDialog}
-          />
+          <Suspense fallback={null}>
+            <SeparationsDialog
+              image={app.exporting.image}
+              name={media.filename}
+              onClose={closeDialog}
+            />
+          </Suspense>
         ) : null}
         {dialog === "resize" && state.inputImage ? (
           <ResizeDialog

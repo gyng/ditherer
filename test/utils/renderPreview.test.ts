@@ -63,6 +63,17 @@ it("bounds a failing preview, never replays it on the page and releases the queu
   expect(run).toHaveBeenCalledTimes(3);
 });
 
+it("uses the editor's color settings in previews", async () => {
+  run.mockResolvedValueOnce(result);
+  const settings = {
+    linearize: true,
+    convertGrayscale: true,
+    webglAcceleration: false,
+    wasmAcceleration: false,
+  };
+  await renderPreview({ ...preview(), colors: settings });
+  expect(run.mock.calls[0][0]).toMatchObject(settings);
+});
 it("does not keep restarting a blocked preview worker for each queued thumbnail", async () => {
   const blocked = Object.assign(new Error("Worker crashed"), {
     name: "WorkerFailure",

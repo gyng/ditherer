@@ -1,6 +1,6 @@
-import { allowCode, codeAllowed, customShader } from "@gyng/ditherer-filters";
+import { shaderFragment, customShader } from "@gyng/ditherer-filters";
 import { liveRenderer } from "utils/renderPreview";
-import { requireReview } from "utils/codeReview";
+
 import { fitInto, mixSize } from "./mixFrames";
 import { endpoint, type Effect } from "./fader";
 
@@ -43,15 +43,13 @@ const sources = Object.fromEntries(
     "vec3 shade(vec2 p){float t=u_progress;" + body + "}",
   ]),
 );
-// Only constant bundled texts. A set or an agent can never extend this list.
-for (const text of [...Object.values(sources), ...Object.values(transitionExamples)])
-  allowCode({ kind: "Custom shader", text });
 export function reviewEffect(effect?: Effect, origin = "agent") {
-  if (effect?.type === "custom")
-    requireReview(
-      [{ filter: { name: "Custom shader", options: { shader: effect.shader } } }],
-      origin,
-    );
+  if (effect?.type !== "custom") return;
+  try {
+    shaderFragment(effect.shader ?? "");
+  } catch (error) {
+    throw new Error(origin + " · " + String(error));
+  }
 }
 export class TransitionRenderer {
   private renderer: ReturnType<typeof liveRenderer> | null = null;
@@ -69,8 +67,6 @@ export class TransitionRenderer {
     const end = endpoint(t);
     if (end) return end === "A" ? a : b;
     const shader = effect.type === "custom" ? effect.shader! : sources[effect.type];
-    if (!codeAllowed({ kind: "Custom shader", text: shader }))
-      throw new Error("Review the transition shader first");
     const renderer = (this.renderer ??= liveRenderer(true));
     const size = mixSize(a, b, screen);
     const input = a.width === size.width && a.height === size.height ? a : this.first;

@@ -96,3 +96,41 @@ describe("Error diffusing temporal bleed", () => {
     expect(pixels.every((value) => value === 140)).toBe(true);
   });
 });
+
+const inks = {
+  name: "User",
+  options: {
+    colors: [
+      [0, 0, 0, 255],
+      [255, 255, 255, 255],
+    ],
+  },
+};
+it("diffuses OKLab residuals in the selected scan order and preserves coverage", () => {
+  for (const scanOrder of ["HORIZONTAL", "VERTICAL", "HILBERT"]) {
+    const result = runAndCapture(
+      floydSteinberg.func,
+      makeFakeInputCanvas(2, 2, [110, 110, 110, 173]),
+      { palette: inks, perceptual: true, scanOrder },
+    );
+    expect(result?.[0]).toBe(255);
+    expect(result?.filter((_, i) => i % 4 === 0)).toContain(0);
+    expect(result?.[3]).toBe(173);
+  }
+});
+it("holds a still ink only until motion or a palette change", () => {
+  const run = (input: number, old: number, frame = 0) =>
+    runAndCapture(floydSteinberg.func, makeFakeInputCanvas(1, 1, [input, input, input, 255]), {
+      palette: inks,
+      perceptual: true,
+      temporalMode: "HOLD",
+      _frameIndex: frame,
+      _prevInput: Uint8ClampedArray.of(110, 110, 110, 255),
+      _prevOutput: Uint8ClampedArray.of(old, old, old, 255),
+    })?.[0];
+  expect(run(111, 0)).toBe(0);
+  expect(run(180, 0)).toBe(255);
+  expect(run(111, 33)).toBe(255);
+  // A gradual fade can stay below the motion threshold indefinitely.
+  expect(Array.from({ length: 24 }, (_, frame) => run(111, 0, frame))).toContain(255);
+});

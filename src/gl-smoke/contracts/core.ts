@@ -15,8 +15,247 @@ import { workerRPC } from "@gyng/ditherer-filters/client";
 import { applyPaletteToBuffer } from "../../../packages/ditherer-filters/src/palettes/backend";
 import { renderColorsGL } from "../../../packages/ditherer-filters/src/palettes/paletteGL";
 import { makeGradientCanvas, makeSmoothRamp } from "../fixtures";
+import { glCalls } from "../instrumentation";
 import { shaderValidationOverrides } from "../profiles";
 
+// Browser Canvas readback is needed to test both the GLSL and CPU paths.
+export const runColorFusion = async (): Promise<{ ok: true } | { ok: false; reason: string }> => {
+  const source = document.createElement("canvas");
+  source.width = source.height = 1;
+  const ctx = source.getContext("2d")!;
+  ctx.fillStyle = "rgb(100,100,100)";
+  ctx.fillRect(0, 0, 1, 1);
+  for (const fuse of [false, true]) {
+    const chain = [0, 1].map((i) => ({
+      id: String(i),
+      filter: "Brightness/Contrast",
+      options: {
+        ...filterIndex["Brightness/Contrast"].defaults,
+        exposure: 1.004,
+        highPrecision: fuse,
+      },
+    }));
+    const before = glCalls.drawCalls;
+    const result = await runFilterChain(
+      source,
+      chain,
+      { linearize: false },
+      { retainStepCanvases: false },
+    );
+    if (glCalls.drawCalls - before !== (fuse ? 1 : 2))
+      return {
+        ok: false,
+        reason: "Expected one draw for fused adjustments and two for separate steps",
+      };
+    if (fuse) {
+      const retained = await runFilterChain(source, chain, { linearize: false });
+      if (pixelsOf(retained.steps[0].canvas)[0] !== 100 || pixelsOf(retained.canvas)[0] !== 101)
+        return { ok: false, reason: "Retained prefix corrupted group precision" };
+      for (const boundary of [
+        { resolution: 0.5 },
+        { mix: { strength: 0.5 } },
+        { options: { ...chain[1].options, palette: { name: "nearest", options: { levels: 2 } } } },
+      ]) {
+        const stopped = await runFilterChain(source, [chain[0], { ...chain[1], ...boundary }], {
+          linearize: false,
+        });
+        if (stopped.steps[0].backend === "Fused")
+          return { ok: false, reason: "Fused across a resolution, mix or palette boundary" };
+      }
+    }
+    const expected = fuse ? 101 : 100;
+    if (pixelsOf(result.canvas)[0] !== expected || (fuse && result.steps[0].backend !== "Fused"))
+      return { ok: false, reason: "Precision chain rounded early or failed to fuse" };
+    const worker = await workerRPC({
+      imageData: ctx.getImageData(0, 0, 1, 1).data.buffer,
+      width: 1,
+      height: 1,
+      stepOutputs: false,
+      chain: chain.map(({ id, filter, options }) => ({
+        id,
+        displayName: filter,
+        filterName: filter,
+        options: {
+          brightness: 0,
+          contrast: 0,
+          gamma: 1,
+          exposure: options.exposure,
+          highPrecision: fuse,
+        },
+      })),
+      frameIndex: 0,
+      isAnimating: false,
+      linearize: false,
+      wasmAcceleration: false,
+      webglAcceleration: true,
+      convertGrayscale: false,
+      prevOutputs: {},
+      prevInputs: {},
+      emaMaps: {},
+      degaussFrame: -2147483648,
+    });
+    if (
+      worker.stepTimes[0].backend !== "Fused" ||
+      new Uint8ClampedArray(worker.imageData)[0] !== expected
+    )
+      return { ok: false, reason: "Worker precision chain mismatch" };
+  }
+  for (const linearize of [true, false]) {
+    const chain = [
+      {
+        id: "0",
+        displayName: "Brightness/Contrast",
+        filterName: "Brightness/Contrast",
+        options: { exposure: 1.2, gamma: 1.3, brightness: 8, contrast: 0.1 },
+      },
+      {
+        id: "1",
+        displayName: "Invert",
+        filterName: "Invert",
+        options: { invertR: true, invertG: false, invertB: true, invertA: false },
+      },
+      { id: "2", displayName: "Grayscale", filterName: "Grayscale", options: {} },
+      {
+        id: "3",
+        displayName: "Brightness/Contrast",
+        filterName: "Brightness/Contrast",
+        options: { exposure: 0.9, gamma: 1.1, brightness: -2, contrast: 0.3 },
+      },
+      ...[
+        [
+          "Levels",
+          { blackPoint: 9, whitePoint: 247, gamma: 1.1, outputBlack: 8, outputWhite: 240 },
+        ],
+        ["Sepia", { intensity: 0.6 }],
+        ["Curves", { channel: "RGB", points: "[[0,0],[120,90],[255,255]]" }],
+        ["Posterize", { levels: 7 }],
+        ["Curves", { channel: "LUMA", points: "[[0,1],[1,0]]" }],
+      ].map(([name, opts], i) => ({
+        id: String(4 + i),
+        displayName: String(name),
+        filterName: String(name),
+        options: {
+          ...(opts as Record<string, unknown>),
+          palette: { name: "nearest", options: { levels: 256 } },
+        },
+      })),
+    ];
+    const render = async (stepOutputs: boolean, alpha = 255, spatial = false) =>
+      workerRPC({
+        imageData: Uint8ClampedArray.from({ length: 4096 }, (_, i) =>
+          i % 4 === 3 ? alpha : (Math.imul(i + 1, 2654435761) >>> 11) & 255,
+        ).buffer,
+        width: 32,
+        height: 32,
+        chain: spatial
+          ? ["Woven Cloth", "Knitted", "Frost"].map((name, i) => ({
+              displayName: name,
+              filterName: name,
+              id: String(i),
+              options: {},
+            }))
+          : chain,
+        stepOutputs,
+        frameIndex: 0,
+        isAnimating: false,
+        linearize,
+        wasmAcceleration: false,
+        webglAcceleration: true,
+        convertGrayscale: false,
+        prevOutputs: {},
+        prevInputs: {},
+        emaMaps: {},
+        degaussFrame: -2147483648,
+      });
+    const spatial = await render(false, 255, true);
+    const reference = new Uint8Array((await render(true, 255, true)).imageData);
+    if (
+      spatial.stepTimes.filter((t) => t.backend === "Resident").length !== 2 ||
+      new Uint8Array(spatial.imageData).some((v, i) => v !== reference[i])
+    )
+      return { ok: false, reason: "Spatial GPU chain differs from individual draws" };
+    if ((await render(false, 128, true)).stepTimes.some((t) => t.backend === "Resident"))
+      return { ok: false, reason: "Spatial passes crossed partial coverage" };
+    const automatic = await render(false),
+      separate = await render(true);
+    const a = new Uint8ClampedArray(automatic.imageData),
+      b = new Uint8ClampedArray(separate.imageData);
+    const mismatch = a.findIndex((v, i) => v !== b[i]);
+    if (
+      mismatch !== -1 ||
+      automatic.stepTimes.filter((step) => step.backend === "Fused").length !== chain.length - 1
+    )
+      return {
+        ok: false,
+        reason:
+          "Automatic color fusion mismatch " +
+          linearize +
+          " at " +
+          mismatch +
+          " " +
+          a[mismatch] +
+          " vs " +
+          b[mismatch],
+      };
+    if ((await render(false, 123)).stepTimes.some((step) => step.backend === "Fused"))
+      return { ok: false, reason: "Automatic fusion crossed partial alpha" };
+  }
+  return { ok: true };
+};
+export const runGrayAgreement = async (): Promise<{ ok: true } | { ok: false; reason: string }> => {
+  for (const linearize of [false, true])
+    for (const webglAcceleration of [false, true]) {
+      const data = Uint8ClampedArray.of(
+        255,
+        0,
+        0,
+        255,
+        0,
+        255,
+        0,
+        255,
+        0,
+        0,
+        255,
+        255,
+        255,
+        255,
+        255,
+        128,
+        0,
+        0,
+        0,
+        0,
+      );
+      const result = await workerRPC({
+        imageData: data.buffer,
+        width: 5,
+        height: 1,
+        chain: [],
+        frameIndex: 0,
+        isAnimating: false,
+        linearize,
+        wasmAcceleration: false,
+        webglAcceleration,
+        convertGrayscale: true,
+        prevOutputs: {},
+        prevInputs: {},
+        emaMaps: {},
+        degaussFrame: -2147483648,
+      });
+      const out = new Uint8ClampedArray(result.imageData);
+      const gray = linearize ? [127, 220, 76, 255, 0] : [85, 85, 85, 255, 0];
+      for (let i = 0; i < out.length; i++) {
+        const expected = i % 4 === 3 ? data[i] : gray[i >> 2];
+        if (Math.abs(out[i] - expected) > (i % 4 === 3 ? 0 : 1))
+          return {
+            ok: false,
+            reason: `Grayscale gamma=${linearize} GL=${webglAcceleration} byte ${i} was ${out[i]}, expected ${expected}`,
+          };
+      }
+    }
+  return { ok: true };
+};
 export const runWorkerCrt = async (): Promise<{ ok: true } | { ok: false; reason: string }> => {
   const width = 16;
   const height = 16;
@@ -324,20 +563,22 @@ export const runMaskBackendAgreement = (): { ok: true } | { ok: false; reason: s
     { by: "color", at: 0.2, soft: 0.1, color: [255, 0, 0] },
     { by: "color", at: 0.2, soft: 0.1, color: [255, 0, 0], invert: true },
   ];
-  for (const mask of masks) {
-    const [gpu, cpu] = [true, false].map((webgl) =>
-      mixWithInput(before, after, { strength: 0.7, mask }, webgl)
-        .getContext("2d")
-        ?.getImageData(0, 0, 24, 24),
-    );
-    if (!gpu || !cpu) return { ok: false, reason: `No picture for the ${mask.by} mask` };
-    const off = gpu.data.findIndex((value, index) => Math.abs(value - cpu.data[index]) > 2);
-    if (off >= 0)
-      return {
-        ok: false,
-        reason: `${JSON.stringify(mask)} differs at ${off}: gl=${gpu.data[off]} cpu=${cpu.data[off]}`,
-      };
-  }
+  for (const linearLight of [true, false])
+    for (const mask of [...masks, undefined]) {
+      if (!mask && !linearLight) continue;
+      const [gpu, cpu] = [true, false].map((webgl) =>
+        mixWithInput(before, after, { strength: 0.7, ...(mask && { mask }), linearLight }, webgl)
+          .getContext("2d")
+          ?.getImageData(0, 0, 24, 24),
+      );
+      if (!gpu || !cpu) return { ok: false, reason: `No picture for the ${mask?.by} mask` };
+      const off = gpu.data.findIndex((value, index) => Math.abs(value - cpu.data[index]) > 2);
+      if (off >= 0)
+        return {
+          ok: false,
+          reason: `${JSON.stringify(mask)} differs at ${off}: gl=${gpu.data[off]} cpu=${cpu.data[off]}`,
+        };
+    }
   return { ok: true };
 };
 
@@ -996,6 +1237,10 @@ export const runPaletteBackendAgreement = (): { ok: true } | { ok: false; reason
     applyPaletteToBuffer(input, expected, 96, 64, palette, true);
     for (let i = 0; i < pixels.length; i += 4) {
       const at = (data: ArrayLike<number>) => [data[i]!, data[i + 1]!, data[i + 2]!, 255];
+      if (
+        !colors.some((c) => c[0] === pixels[i] && c[1] === pixels[i + 1] && c[2] === pixels[i + 2])
+      )
+        return { ok: false, reason: algorithm + " emitted a non-palette swatch" };
       // Colors equally far from two of the palette can go either way.
       const more =
         colorDistance(at(input), at(pixels), algorithm) -

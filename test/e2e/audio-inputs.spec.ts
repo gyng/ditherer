@@ -672,31 +672,51 @@ test("the Live tabs and selected mapping view have visible text and AA contrast 
         rect.right > bounds.right + 1
       )
         return 0;
-      const luminance = (rgb: string) =>
-        rgb
-          .match(/[\d.]+/g)!
-          .slice(0, 3)
-          .reduce((sum, n, i) => {
-            const c = Number(n) / 255;
-            return (
-              sum +
-              [0.2126, 0.7152, 0.0722][i] *
-                (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
-            );
-          }, 0);
-      const fg = luminance(getComputedStyle(button).color);
+      // Resolve both rgb() and color(srgb ...) values with the browser's parser.
+      const pixel = document
+        .createElement("canvas")
+        .getContext("2d", { willReadFrequently: true })!;
+      const rgba = (css: string) => {
+        pixel.clearRect(0, 0, 1, 1);
+        pixel.fillStyle = css;
+        pixel.fillRect(0, 0, 1, 1);
+        const [r, g, b, a] = pixel.getImageData(0, 0, 1, 1).data;
+        return { rgb: [r, g, b], a: a / 255 };
+      };
+      const luminance = (rgb: number[]) =>
+        rgb.reduce((sum, n, i) => {
+          const c = n / 255;
+          return (
+            sum +
+            [0.2126, 0.7152, 0.0722][i] * (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
+          );
+        }, 0);
+      const text = rgba(getComputedStyle(button).color);
+      // Work from the foreground outwards. A translucent fill gets its color
+      // from the surface below it. Check the worst gradient stop on each layer.
+      let layers = [{ rgb: [0, 0, 0], a: 0 }];
       for (let el: Element | null = button; el; el = el.parentElement) {
         const style = getComputedStyle(el);
         if (Number(style.opacity) < 1) return 0;
-        // Check every gradient stop on a skinned button, or the first opaque surface.
-        const colors = style.backgroundImage.match(/rgb\([^)]+\)/g) ?? [style.backgroundColor];
-        if (colors[0] === "rgba(0, 0, 0, 0)") continue;
-        return Math.min(
-          ...colors.map((c) => {
-            const bg = luminance(c);
-            return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
-          }),
-        );
+        const colors = [...(style.backgroundImage.match(/(?:rgba?|color)\([^)]+\)/g) ?? [])];
+        for (const surfaces of [colors, [style.backgroundColor]]) {
+          if (!surfaces.length) continue;
+          layers = layers.flatMap((top) =>
+            surfaces.map((css) => {
+              const lower = rgba(css);
+              const weight = lower.a * (1 - top.a);
+              return { rgb: top.rgb.map((v, i) => v + weight * lower.rgb[i]), a: top.a + weight };
+            }),
+          );
+          if (layers.every((layer) => layer.a === 1))
+            return Math.min(
+              ...layers.map(({ rgb }) => {
+                const bg = luminance(rgb);
+                const fg = luminance(text.rgb.map((v, i) => text.a * v + (1 - text.a) * rgb[i]));
+                return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
+              }),
+            );
+        }
       }
       return 0;
     });

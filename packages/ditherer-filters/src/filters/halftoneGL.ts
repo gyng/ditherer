@@ -16,6 +16,7 @@ import { SRGB_GLSL } from "./opticalConvolutionContracts";
 // levels (nearest-palette formula). Rows count from the top, as on the CPU.
 const CELL_FS = `#version 300 es
 precision highp float;
+precision highp int;
 out vec4 fragColor;
 
 uniform sampler2D u_source;
@@ -45,28 +46,29 @@ void main() {
         if (j >= ny) break;
         for (int i = 0; i < MAX_CELL; i++) {
             if (i >= nx) break;
-            vec2 at = (cellOrigin + (vec2(i, j) + 0.5) * stride) / u_res;
-            vec4 texel = texture(u_source, vec2(at.x, 1.0 - at.y));
+            // A sample exactly between two rows selects the upper row.
+            // Avoid a normalized-coordinate round trip at this boundary.
+            vec2 at = cellOrigin + (vec2(i, j) + 0.5) * stride;
+            vec4 texel = texelFetch(u_source, ivec2(at.x, u_res.y - ceil(at.y)), 0);
             // Colour is averaged in linear light when u_linearize is on (matches
             // the CPU srgbBufToLinearFloat path). Alpha is not gamma-encoded.
-            src   += (u_linearize > 0.5) ? oc_srgbToLinear(texel.rgb) : texel.rgb;
+            src   += (u_linearize > 0.5) ? oc_srgbToLinear(texel.rgb) : floor(texel.rgb * 255.0 + 0.5);
             alpha += texel.a;
         }
     }
-    float inv = 1.0 / float(max(nx * ny, 1));
-    src   *= inv;
-    alpha *= inv;
-
-    // The CPU derives dot radii from DELINEARISED sRGB values. Order:
-    // linearize -> average -> delinearize -> quantize(sRGB) -> radii.
+    int count = max(nx * ny, 1);
+    alpha /= float(count);
+    float q = u_levels - 1.0;
     if (u_linearize > 0.5) {
-        src = oc_linearToSrgb(src);
-    }
-
-    // Nearest-palette quantisation: round(c / step) * step, step = 1/(levels-1).
-    if (u_levels > 1.5) {
-        float q = u_levels - 1.0;
-        src = round(src * q) / q;
+        src = oc_linearToSrgb(src / float(count));
+        if (q > 0.5) src = floor(src * q + 0.5) / q;
+    } else if (q > 0.5 && q <= 255.0) {
+        // Quantize byte sums once so a half level always rounds upward.
+        int divisor = 255 * count;
+        src = vec3((ivec3(src) * int(q) + divisor / 2) / divisor) / q;
+    } else {
+        src /= float(255 * count);
+        if (q > 0.5) src = floor(src * q + 0.5) / q;
     }
     fragColor = vec4(src, alpha);
 }

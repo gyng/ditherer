@@ -374,6 +374,100 @@ describe("FilterProvider cache dependency invalidation", () => {
     expect(getCanvasPoolStats().releases).toBeGreaterThan(releasesAfterFailure);
   });
 
+  it("reuses video results without ever recycling the source on a passthrough", async () => {
+    const input = makeCanvas(267, 81);
+    const video = document.createElement("video");
+    Object.defineProperty(video, "paused", { value: false });
+    let passthrough = true;
+    const frame = filter("Frame", (source) =>
+      passthrough ? source : takePooledCanvas(source.width, source.height),
+    );
+    await flush(() => {
+      latest.actions.loadImage(input, 0, video);
+      latest.actions.selectFilter("Frame", frame);
+    });
+    await render(input);
+    expect(latest.state.outputImage).toBe(input);
+    passthrough = false;
+    resetCanvasPoolStats();
+    for (let i = 0; i < 8; i++) {
+      const displayed = latest.state.outputImage;
+      await render(input);
+      expect(latest.state.outputImage).not.toBe(displayed);
+      expect(latest.state.outputImage).not.toBe(input);
+    }
+    expect(getCanvasPoolStats().reuses).toBeGreaterThanOrEqual(6);
+  });
+
+  it("waits for one completed frame when comparing steps hovered at different times", async () => {
+    const input = makeCanvas(24, 16);
+    const video = document.createElement("video");
+    Object.defineProperty(video, "paused", { value: false });
+    await flush(() => {
+      latest.actions.loadImage(input, 0, video);
+      latest.actions.selectFilter(
+        "First",
+        filter("First", () => makeCanvas(24, 16)),
+      );
+      latest.actions.chainAdd(
+        "Second",
+        filter("Second", () => makeCanvas(24, 16)),
+      );
+    });
+    const [before, after] = latest.state.chain;
+    const preview = latest.actions.getIntermediatePreview;
+    preview(before.id, 6);
+    await render(input);
+    preview(after.id, 6);
+    await render(input);
+    // A marker may keep its previous sample while a comparison must wait.
+    expect(preview(before.id, 6)?.width).toBe(6);
+    expect(preview(after.id, 6)?.width).toBe(6);
+    expect(preview(before.id, 18, after.id)).toBeNull();
+    expect(preview(after.id, 18, before.id)).toBeNull();
+    expect(preview(before.id, 18, null)).toBeNull();
+    await render(input);
+    expect(preview(before.id, 18, after.id)?.width).toBe(18);
+    expect(preview(after.id, 18, before.id)?.width).toBe(18);
+    expect(preview(null, 18, before.id)?.width).toBe(18);
+  });
+
+  it("only copies requested video previews without a worker and restores full steps on pause", async () => {
+    const input = makeCanvas(24, 16);
+    const video = document.createElement("video");
+    let paused = false;
+    Object.defineProperty(video, "paused", { get: () => paused });
+    const first = vi.fn(() => makeCanvas(24, 16));
+    const second = vi.fn((frame: HTMLCanvasElement | OffscreenCanvas) =>
+      makeCanvas(frame.width, frame.height),
+    );
+    await flush(() => {
+      latest.actions.loadImage(input, 0, video);
+      latest.actions.selectFilter("First", filter("First", first));
+      latest.actions.chainAdd("Second", filter("Second", second));
+    });
+    const [before, after] = latest.state.chain;
+    await render(input);
+    expect(latest.actions.getIntermediatePreview(before.id, 12)).toBeNull();
+    expect(latest.actions.getIntermediatePreview(null, 9)).toBeNull();
+    await render(input);
+    expect(latest.actions.getIntermediatePreview(before.id, 6)).toMatchObject({
+      width: 12,
+      height: 8,
+    });
+    expect(latest.actions.getIntermediatePreview(null, 9)).toMatchObject({ width: 9, height: 6 });
+    expect(latest.actions.getIntermediatePreview(after.id, 6)).toBeNull();
+    expect(latest.state.outputImage).toMatchObject({ width: 24, height: 16 });
+    paused = true;
+    await render(input);
+    expect(first).toHaveBeenCalledTimes(3);
+    expect(latest.actions.getIntermediatePreview(before.id)).toMatchObject({
+      width: 24,
+      height: 16,
+    });
+    expect(latest.state.outputImage).toMatchObject({ width: 24, height: 16 });
+  });
+
   it("reruns a paused-video chain when a new frame token redraws the same source canvas", async () => {
     const firstStage = vi.fn((input: HTMLCanvasElement | OffscreenCanvas) =>
       makeCanvas(input.width + 1),

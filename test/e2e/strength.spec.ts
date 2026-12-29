@@ -91,3 +91,26 @@ test("keyframes change a filter over a video, and its export", async ({ page }) 
   expect(levels).toEqual([...levels].sort((a, b) => a - b));
   expect(levels[levels.length - 1] - levels[0]).toBeGreaterThan(30);
 });
+
+test("linear light is opt-in and survives mask changes", async ({ page }) => {
+  await openApp(page);
+  const settings = await openStrength(page);
+  await setStrength(page, 50);
+  const toggle = settings.getByRole("switch", { name: "Linear light" });
+  await expect(toggle).not.toBeChecked();
+  const light = () =>
+    result(page).evaluate((canvas: HTMLCanvasElement) => {
+      const p = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data;
+      let total = 0;
+      for (let i = 0; i < p.length; i += 4) total += p[i];
+      return (total * 4) / p.length;
+    });
+  await expect.poll(light).toBeCloseTo(128, 0);
+  await toggle.click();
+  await expect.poll(light).toBeGreaterThan(130);
+  await choose(settings, "Apply to", "Dark parts");
+  await choose(settings, "Apply to", "Whole picture");
+  await expect(toggle).toBeChecked();
+  await toggle.click();
+  await expect.poll(light).toBeCloseTo(128, 0);
+});

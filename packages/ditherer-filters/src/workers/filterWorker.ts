@@ -1,10 +1,16 @@
+import type { DeferTrial } from "../gpu/route";
+import { opaqueRGBA } from "../utils/opaque";
+import { previewDimensions } from "./preview";
+import { spatialIO } from "../utils/glSinglePass";
+import { paletteIsIdentity } from "../palettes/backend";
+import { colorRun } from "../utils/colorFusion";
+import { renderColorRun } from "../utils/colorPass";
 import { allowCode, type SourceCode } from "../utils/codePolicy";
 import { graphicsFrame, checkGraphics, onGraphicsRestored } from "../gl/lifetime";
 import { releaseIdleEntries } from "../utils/entryState";
 import { filterIndex, getFilterHistory } from "../filters/index";
-import type { FilterCanvas, FilterDefinition, FilterOptionValues } from "../filters/types";
-import { deserializePalette } from "../palettes/index";
-import type { SerializedPalette } from "../palettes/index";
+import type { FilterCanvas, FilterDefinition } from "../filters/types";
+import { deserializeOptions, getOptionObject } from "./options";
 import { grayscale } from "../filters/index";
 import {
   logFilterDispatched,
@@ -12,12 +18,11 @@ import {
   releasePooledCanvas,
   logFilterBackend,
 } from "../utils/index";
-import { getGLPoolSizes, glAvailable, glUnavailableStub } from "../gl/index";
+import { trimUploadPool, getGLPoolSizes, glAvailable, glUnavailableStub } from "../gl/index";
 import { ofSize, restoreFromFilter, shrinkForFilter, validResolution } from "../utils/resolution";
 import { mixWithInput, validMix } from "../utils/mix";
 import { trackAreas } from "../utils/area";
 import type {
-  SerializedOptionMap,
   WorkerFilterRequest,
   WorkerFilterResult,
   WorkerPrevOutputFrame,
@@ -25,13 +30,6 @@ import type {
   WorkerStepTime,
 } from "./types";
 
-type SerializedPaletteOption = Partial<SerializedPalette> & {
-  _serialized?: boolean;
-} & SerializedOptionMap;
-
-type WorkerFilterOptions = FilterOptionValues & {
-  palette?: SerializedPaletteOption;
-};
 type WorkerMessageTarget = {
   postMessage: (message: unknown, transfer: Transferable[]) => void;
 };
@@ -44,19 +42,6 @@ type WorkerCanvasLike = FilterCanvas & {
 };
 type WorkerCanvasFactory = (width: number, height: number) => WorkerCanvasLike;
 
-const isRecord = (value: unknown): value is SerializedOptionMap =>
-  typeof value === "object" && value !== null;
-
-const getOptionObject = (value: unknown): SerializedOptionMap => (isRecord(value) ? value : {});
-
-const deserializeOptions = (options: SerializedOptionMap | undefined): WorkerFilterOptions => {
-  const opts: WorkerFilterOptions = isRecord(options) ? { ...options } : {};
-  if (opts.palette && opts.palette._serialized) {
-    opts.palette = deserializePalette(opts.palette);
-  }
-  return opts;
-};
-
 const defaultCanvasFactory: WorkerCanvasFactory = (width, height) =>
   new OffscreenCanvas(width, height) as unknown as WorkerCanvasLike;
 
@@ -67,7 +52,85 @@ const has2dContext = (canvas: unknown): canvas is WorkerCanvasLike =>
   "height" in canvas &&
   typeof (canvas as WorkerCanvasLike).getContext === "function";
 
+type GpuRouter = typeof import("../gpu/route");
+let loadingRouter: Promise<GpuRouter | null> | undefined;
+let readyRouter: GpuRouter | undefined;
+
+// During playback show the normal frame while the optional chunk loads.
+function gpuRouter(background = false) {
+  loadingRouter ??= import("../gpu/route").then(
+    (route) => (readyRouter = route),
+    () => null,
+  );
+  return background ? readyRouter : loadingRouter;
+}
+
 export const runWorkerFilterRequest = async (
+  request: WorkerFilterRequest,
+  createCanvas: WorkerCanvasFactory = defaultCanvasFactory,
+  progress?: (index: number) => void,
+  defer?: DeferTrial,
+): Promise<WorkerFilterResult> => {
+  if (request.inputBitmap) {
+    const { inputBitmap, ...bytes } = request;
+    const { width, height } = request;
+    if (inputBitmap.width !== width || inputBitmap.height !== height)
+      throw Error("Video frame dimensions changed");
+    if (
+      request.webgpu &&
+      typeof navigator !== "undefined" &&
+      navigator.gpu &&
+      !request.displayP3 &&
+      !request.convertGrayscale &&
+      request.chain.length <= 16
+    ) {
+      const route = await gpuRouter();
+      if (route?.canPresent(request)) {
+        progress?.(0);
+        const rendered = await route.present(request).catch(() => null);
+        if (rendered) return rendered;
+      }
+    }
+    // The snapshot still represents this exact frame after a settings change,
+    // an alpha rejection or a device loss. Never retry from the live video.
+    const canvas = createCanvas(width, height);
+    try {
+      const context = canvas.getContext("2d");
+      if (!context) throw Error("Cannot read video snapshot");
+      context.drawImage(inputBitmap, 0, 0);
+      bytes.imageData = context.getImageData(0, 0, width, height).data.buffer as ArrayBuffer;
+    } finally {
+      releasePooledCanvas(canvas);
+    }
+    return runWorkerFilterRequest(bytes, createCanvas, progress, defer);
+  }
+  if (
+    request.webgpu &&
+    typeof navigator !== "undefined" &&
+    navigator.gpu &&
+    !request.displayP3 &&
+    !request.convertGrayscale &&
+    request.chain.length <= 16 &&
+    !request.chain.some((e) => e.area) &&
+    !(request.sourceData && request.chain.some((e) => e.branch))
+  ) {
+    const route = await gpuRouter(!!defer);
+    if (route)
+      return route.render(
+        request,
+        (part, offset, silent) =>
+          runExisting(
+            { ...part, webgpu: false },
+            createCanvas,
+            progress && !silent ? (i) => progress(offset + i) : undefined,
+          ),
+        progress,
+        defer,
+      );
+  }
+  return runExisting(request, createCanvas, progress);
+};
+const runExisting = async (
   {
     imageData,
     sourceData,
@@ -80,7 +143,10 @@ export const runWorkerFilterRequest = async (
     mediaTime,
     playbackTime,
     isAnimating,
+    displayP3 = false,
     stepOutputs = true,
+    shareFinalOutput = false,
+    autoFuse = true,
     hasVideoInput = false,
     linearize,
     wasmAcceleration,
@@ -108,7 +174,10 @@ export const runWorkerFilterRequest = async (
     initCtx.putImageData(new ImageData(new Uint8ClampedArray(imageData), width, height), 0, 0);
 
     if (convertGrayscale) {
-      const grayscaleCanvas = grayscale.func(canvas);
+      const grayscaleCanvas = grayscale.func(canvas, {
+        _linearize: linearize,
+        _webglAcceleration: webglAcceleration,
+      });
       if (has2dContext(grayscaleCanvas)) {
         if (grayscaleCanvas !== canvas) releasePooledCanvas(canvas);
         canvas = grayscaleCanvas;
@@ -117,6 +186,22 @@ export const runWorkerFilterRequest = async (
 
     const stepTimes: WorkerStepTime[] = [];
     const newPrevOutputs: Record<string, WorkerPrevOutputFrame> = {};
+    let sharedOutput: ArrayBuffer | undefined;
+    let previews: Record<string, WorkerPrevOutputFrame> | undefined;
+    function capturePreview(id: string, source: FilterCanvas, limit?: number) {
+      const size = previewDimensions(source.width, source.height, limit);
+      if (!size) return;
+      const small = createCanvas(size.width, size.height);
+      try {
+        const ctx = small.getContext("2d", { willReadFrequently: true });
+        if (!ctx) return;
+        ctx.drawImage(source, 0, 0, size.width, size.height);
+        const { data } = ctx.getImageData(0, 0, size.width, size.height);
+        (previews ??= Object.create(null))[id] = { ...size, imageData: data.buffer as ArrayBuffer };
+      } finally {
+        releasePooledCanvas(small);
+      }
+    }
     const newPrevInputs: Record<string, ArrayBuffer> = {};
     const newEmaMaps: Record<string, ArrayBuffer> = {};
     // Matches FilterContext's main-thread EMA alpha — ~10-frame window.
@@ -140,6 +225,60 @@ export const runWorkerFilterRequest = async (
     const release = (spent: WorkerCanvasLike) => {
       if (spent !== source && !areas.waiting().includes(spent)) releasePooledCanvas(spent);
     };
+    if (
+      displayP3 &&
+      (!glAvailable() ||
+        !webglAcceleration ||
+        known.length !== chain.length ||
+        known.length > 16 ||
+        stepOutputs ||
+        convertGrayscale ||
+        known.some(
+          (e) =>
+            e.area ||
+            e.branch ||
+            e.mix ||
+            (e.resolution ?? 1) !== 1 ||
+            !filterIndex[e.filterName]?.colorOperation?.(deserializeOptions(e.options)),
+        ))
+    )
+      throw new Error("This chain cannot be processed in Display P3");
+    let opaque: boolean | undefined;
+    const opaqueSource = () => {
+      if (stepOutputs || !autoFuse) return false;
+      return (opaque ??= opaqueRGBA(imageData));
+    };
+    let resident = 0;
+    if (
+      webglAcceleration &&
+      !displayP3 &&
+      !stepOutputs &&
+      autoFuse &&
+      known.length > 1 &&
+      known.every((e) => !e.area && !e.branch)
+    ) {
+      for (const e of known) {
+        const f = filterIndex[e.filterName];
+        if (
+          !f?.spatialPass ||
+          f.history ||
+          e.mix ||
+          (e.resolution ?? 1) !== 1 ||
+          !paletteIsIdentity(deserializeOptions(e.options).palette)
+        )
+          break;
+        resident++;
+        if (e.previewSize) break;
+      }
+      if (resident < 2 || !opaqueSource() || !glAvailable()) resident = 0;
+    }
+    const colors = colorRun(
+      known,
+      (e) => filterIndex[e.filterName],
+      (e) => deserializeOptions(e.options),
+      opaqueSource,
+      displayP3,
+    );
     for (const [index, entry] of known.entries()) {
       progress?.(index);
       const filter: FilterDefinition = filterIndex[entry.filterName];
@@ -155,11 +294,42 @@ export const runWorkerFilterRequest = async (
           if (one) release(one as WorkerCanvasLike);
       };
 
-      const history = getFilterHistory(filter);
+      const opts = colors.options(index);
+      const history = getFilterHistory(filter, opts);
       const shrinkStarted = performance.now();
       const work = shrinkForFilter(canvas, validResolution(entry.resolution)) as WorkerCanvasLike;
       const shrinkMs = performance.now() - shrinkStarted;
-      const opts = deserializeOptions(entry.options);
+      const group = colors.plan(index, opts, webglAcceleration !== false);
+      if (group === null) {
+        const started = performance.now();
+        if (stepOutputs || entry.previewSize) {
+          const preview = renderColorRun(work, colors.prefix(index), linearize);
+          try {
+            if (!stepOutputs) capturePreview(entry.id, preview, entry.previewSize);
+            else {
+              const pixels = preview
+                .getContext("2d")
+                ?.getImageData(0, 0, preview.width, preview.height);
+              if (pixels)
+                newPrevOutputs[entry.id] = {
+                  imageData: pixels.data.buffer as ArrayBuffer,
+                  width: preview.width,
+                  height: preview.height,
+                };
+            }
+          } finally {
+            if (preview !== work) releasePooledCanvas(preview);
+          }
+        }
+        stepTimes.push({
+          id: entry.id,
+          name: entry.displayName,
+          filterName: filter.name,
+          ms: performance.now() - started,
+          backend: "Fused",
+        });
+        continue;
+      }
       opts._chainIndex = entry.place ?? index;
       opts._frameIndex = frameIndex;
       opts._mediaTime = mediaTime;
@@ -206,6 +376,8 @@ export const runWorkerFilterRequest = async (
         };
       }
 
+      if (index < resident)
+        Object.assign(opts, { [spatialIO]: { read: index > 0, write: index + 1 < resident } });
       const t0 = performance.now();
       let output: FilterCanvas | undefined;
       if (filter.requiresGL && !glAvailable()) {
@@ -213,7 +385,9 @@ export const runWorkerFilterRequest = async (
         logFilterBackend(filter.name, "GL-unavailable", "WebGL2 required but unavailable");
       } else {
         try {
-          const raw = filter.func(work, opts) as FilterCanvas | Promise<FilterCanvas> | undefined;
+          const raw = group
+            ? renderColorRun(work, group, !!linearize)
+            : (filter.func(work, opts) as FilterCanvas | Promise<FilterCanvas> | undefined);
           // Filters may return a Promise for async work (e.g. glitchblob
           // round-trips the canvas through Blob+ImageBitmap). The sync
           // return shape stays untouched; the promise branch just gives
@@ -223,7 +397,7 @@ export const runWorkerFilterRequest = async (
               ? await (raw as Promise<FilterCanvas>)
               : (raw as FilterCanvas | undefined);
         } catch (err) {
-          if (filter.name === "Custom shader") throw err;
+          if (index < resident || filter.name === "Custom shader") throw err;
           console.error(`Worker: filter "${entry.displayName}" threw:`, err);
           if (work !== canvas) releasePooledCanvas(work);
           leave();
@@ -237,7 +411,12 @@ export const runWorkerFilterRequest = async (
         unmixed &&
         (mixWithInput(canvas, unmixed, validMix(entry.mix), webglAcceleration) as WorkerCanvasLike);
       const stepMs = performance.now() - t0 + shrinkMs;
-      const backend = getFilterWasmStatuses().get(filter.name)?.label;
+      const backend =
+        index + 1 < resident
+          ? "Resident"
+          : group
+            ? "WebGL2"
+            : getFilterWasmStatuses().get(filter.name)?.label;
       stepTimes.push(
         backend
           ? { id: entry.id, name: entry.displayName, filterName: filter.name, ms: stepMs, backend }
@@ -262,6 +441,7 @@ export const runWorkerFilterRequest = async (
       leave();
 
       if (drawn && restored) {
+        if (!stepOutputs && entry.previewSize) capturePreview(entry.id, canvas, entry.previewSize);
         const outCtx =
           stepOutputs || history.prevOutput
             ? (canvas.getContext("2d") as
@@ -271,6 +451,7 @@ export const runWorkerFilterRequest = async (
             : null;
         if (outCtx) {
           const outData = outCtx.getImageData(0, 0, canvas.width, canvas.height).data;
+          if (shareFinalOutput && index === known.length - 1) sharedOutput = outData.buffer;
           newPrevOutputs[entry.id] = {
             imageData: outData.buffer,
             width: canvas.width,
@@ -308,36 +489,64 @@ export const runWorkerFilterRequest = async (
       | CanvasRenderingContext2D
       | null;
     if (!resultCtx) throw new Error("Failed to get result context");
-    const resultData = resultCtx.getImageData(0, 0, canvas.width, canvas.height).data;
+    const resultData =
+      sharedOutput ?? resultCtx.getImageData(0, 0, canvas.width, canvas.height).data.buffer;
 
     checkGraphics(ticket);
     return {
-      imageData: resultData.buffer as ArrayBuffer,
+      imageData: resultData as ArrayBuffer,
       width: canvas.width,
       height: canvas.height,
       stepTimes,
       prevOutputs: newPrevOutputs,
+      ...(previews ? { previews } : {}),
       prevInputs: newPrevInputs,
       emaMaps: newEmaMaps,
     };
   } finally {
+    trimUploadPool();
     releasePooledCanvas(canvas);
     if (source && source !== canvas) releasePooledCanvas(source);
   }
 };
 
 if (typeof self !== "undefined") {
+  // A worker has at most one trial, including mixed chains. Never build a
+  // queue of old video frames or make a new picture wait for a sample.
+  let checking = false;
   self.onmessage = async (
-    e: MessageEvent<(WorkerRequestMessage & { grants?: SourceCode[] }) | { warm: true }>,
+    e: MessageEvent<
+      (WorkerRequestMessage & { grants?: SourceCode[] }) | { warm: true; shader?: string }
+    >,
   ) => {
     const workerScope = self as unknown as WorkerMessageTarget;
     if ("warm" in e.data) {
+      if (e.data.shader) {
+        const filter = filterIndex[e.data.shader];
+        if (filter?.spatialPass) {
+          try {
+            filter.func(new OffscreenCanvas(1, 1), {
+              ...filter.defaults,
+              [spatialIO]: { warm: true },
+            });
+          } catch {
+            /* The normal render reports unavailable programs. */
+          }
+        }
+        return;
+      }
       workerScope.postMessage({ ready: true }, []);
       return;
     }
     const { id, grants, ...request } = e.data;
     if (typeof document === "undefined") for (const grant of grants ?? []) allowCode(grant);
 
+    let afterReply: (() => Promise<void>) | undefined;
+    const defer: DeferTrial = (check) => {
+      if (checking) return;
+      checking = true;
+      afterReply = check;
+    };
     try {
       const render = () =>
         runWorkerFilterRequest(
@@ -346,6 +555,7 @@ if (typeof self !== "undefined") {
           request.monitor || request.progress
             ? (step) => workerScope.postMessage({ id, step }, [])
             : undefined,
+          request.isAnimating && request.stepOutputs === false ? defer : undefined,
         );
       const result = await render().catch(async (error: unknown) => {
         if (
@@ -354,6 +564,11 @@ if (typeof self !== "undefined") {
           error.message !== "Graphics context interrupted"
         )
           throw error;
+        // A mixed chain may already have reserved a trial on the lost context.
+        if (afterReply) {
+          afterReply = undefined;
+          checking = false;
+        }
         // Keep the transferred input here. The context may already have been
         // restored during an async filter, invalidating just this frame.
         workerScope.postMessage({ id, waiting: true }, []);
@@ -371,13 +586,41 @@ if (typeof self !== "undefined") {
       });
       if (request.monitor) result.textures = getGLPoolSizes().texPool;
 
-      const transfers: ArrayBuffer[] = [result.imageData];
-      for (const frame of Object.values(result.prevOutputs)) {
-        transfers.push(frame.imageData);
-        if (frame.worked) transfers.push(frame.worked);
+      const transfers = new Set<ArrayBuffer>([
+        result.imageData,
+        ...Object.values(result.prevInputs),
+        ...Object.values(result.emaMaps),
+      ]);
+      for (const frame of [
+        ...Object.values(result.prevOutputs),
+        ...Object.values(result.previews ?? {}),
+      ]) {
+        transfers.add(frame.imageData);
+        if (frame.worked) transfers.add(frame.worked);
       }
-
-      workerScope.postMessage({ id, result }, transfers);
+      const response: Transferable[] = [...transfers];
+      if (result.bitmap) response.push(result.bitmap);
+      try {
+        // Only the sampled replies need a copy. Transferring those bytes
+        // would detach the reference and possibly a mixed group's input.
+        workerScope.postMessage({ id, result }, afterReply ? [] : response);
+      } catch (error) {
+        result.bitmap?.close();
+        throw error;
+      }
+      if (afterReply) {
+        const check = afterReply;
+        afterReply = undefined;
+        setTimeout(async () => {
+          try {
+            await check();
+          } catch {
+            // A failed optional measurement must never fail a displayed frame.
+          } finally {
+            checking = false;
+          }
+        }, 0);
+      }
     } catch (err: unknown) {
       workerScope.postMessage(
         {
@@ -386,6 +629,9 @@ if (typeof self !== "undefined") {
         },
         [],
       );
+    } finally {
+      if (afterReply) checking = false;
+      request.inputBitmap?.close();
     }
   };
 }

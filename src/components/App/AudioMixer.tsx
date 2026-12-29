@@ -92,6 +92,7 @@ export const describeTarget = (key: string, option: TargetOption) => {
 
 /** Lists every setting audio can drive, with the sounds that move it. */
 export const AudioMixer = ({
+  macros,
   channel,
   rangeOptions,
   optionValues,
@@ -109,6 +110,7 @@ export const AudioMixer = ({
   midiKeyPrefix = "",
   otherMix = [],
 }: {
+  macros?: import("react").ReactNode;
   channel: AudioVizChannel;
   rangeOptions: Array<readonly [string, TargetOption]>;
   optionValues: Record<string, unknown>;
@@ -460,6 +462,7 @@ export const AudioMixer = ({
       {rangeOptions.length === 0 ? (
         <p className={s.note}>Nothing in the chain has a setting that audio can move.</p>
       ) : null}
+      {macros}
       <div className={s.toolbar}>
         <Popover label="Suggest a mix" trigger={<Button>Suggest a mix</Button>}>
           <div className={s.suggest}>

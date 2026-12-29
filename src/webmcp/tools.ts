@@ -1,5 +1,12 @@
+import { previewColors, type PreviewColors } from "utils/previewColors";
 import { frameTiming } from "utils/videoTiming";
+import { inspectDraft } from "utils/shaderDraft";
 import { checkShaders } from "utils/checkShader";
+import {
+  EXTRACT_ALGORITHMS,
+  extractFromImage,
+  type ExtractMode,
+} from "@src/ui/controls/paletteHelpers";
 import { shaderHelp, shaderExamples } from "@gyng/ditherer-filters";
 import { requireReview } from "utils/codeReview";
 import { cueLook } from "@src/live/looks";
@@ -7,6 +14,7 @@ import { liveTools } from "./live";
 import type { LiveSession } from "@src/live/session";
 import { areasOf, layerName, type Layer } from "utils/layers";
 import {
+  THEMES,
   archivedFilters,
   getFilterHistory,
   hasTemporalBehavior,
@@ -23,6 +31,7 @@ import {
   PRESET_SCHEMA,
   byWords,
   readOptions,
+  readLinearLight,
   readStrength,
   findFilter,
   readBranchChange,
@@ -71,6 +80,10 @@ export type WebMCPBindings = {
     signal?: AbortSignal,
   ) => Promise<void> | undefined;
   /** One undo step, with the layers for it. */
+  mapGamut?: (
+    check: () => void,
+    keepHue?: boolean,
+  ) => Promise<{ count: number; floating: boolean }>;
   replacePicture?: (picture: HTMLCanvasElement, layers: Layer[]) => void;
   projects?: {
     /** `shown` is counted from 0. Null if none is open. */
@@ -132,7 +145,12 @@ const sizeOf = (source: CanvasImageSource) => {
   return [videoWidth || width || 0, videoHeight || height || 0];
 };
 
-const drawPreview = async (source: CanvasImageSource, steps: Step[], size: number) => {
+const drawPreview = async (
+  source: CanvasImageSource,
+  steps: Step[],
+  size: number,
+  colors: PreviewColors,
+) => {
   const [width, height] = sizeOf(source);
   if (!width || !height) throw new Error("No image or video is loaded. Use loadMedia first.");
   const scale = Math.min(1, size / Math.max(width, height));
@@ -143,7 +161,7 @@ const drawPreview = async (source: CanvasImageSource, steps: Step[], size: numbe
     .getContext("2d", { willReadFrequently: true })
     ?.drawImage(source, 0, 0, input.width, input.height);
   const shown = withoutOff(steps, (step) => step.enabled);
-  if (shown.length === 0) return input;
+  if (shown.length === 0 && !colors.convertGrayscale) return input;
   const moves = shown.some(
     ({ filter }) =>
       hasTemporalBehavior({ filter } as never) ||
@@ -155,6 +173,7 @@ const drawPreview = async (source: CanvasImageSource, steps: Step[], size: numbe
   for (let frameIndex = 0; frameIndex < (moves ? PREVIEW_FRAMES : 1); frameIndex += 1) {
     output = await renderPreview({
       input,
+      colors,
       steps: shown.map(({ name, filter, mix, area, branch }) => ({
         ...(area && { area }),
         branch,
@@ -185,6 +204,7 @@ const describeChain = (state: FilterState) =>
       name: entry.displayName,
       enabled: entry.enabled !== false,
       ...(area && { area: layerName(area, state.layers), areaId: area.id }),
+      ...(mix?.linearLight && { linearLight: true }),
       strength: Math.round((mix?.strength ?? 1) * 100),
       ...(entry.branch && {
         branch: {
@@ -192,6 +212,7 @@ const describeChain = (state: FilterState) =>
           beside: entry.branch.beside ?? 0,
           from: entry.branch.from ? "original" : "split",
           blend: entry.branch.blend ?? "normal",
+          ...(entry.branch.mix?.linearLight && { linearLight: true }),
           strength: Math.round((entry.branch.mix?.strength ?? 1) * 100),
         },
       }),
@@ -259,7 +280,14 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
     inputSchema: {
       type: "object",
       required: ["name"],
-      properties: { name: { type: "string", description: "Filter name from listFilters." } },
+      properties: {
+        name: { type: "string", description: "Filter name from listFilters." },
+        shaderDraft: {
+          type: "string",
+          description:
+            "Optional Custom shader source for a static check. Does not compile or run code.",
+        },
+      },
     },
     annotations: { readOnlyHint: true },
     execute: async (rawArgs) => {
@@ -272,8 +300,14 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
         category,
         description,
         options: optionDefinitions(filter),
-        ...(filter.name === "Custom shader" && { shaderHelp, examples: shaderExamples }),
-        ...(["Program", "Custom shader"].includes(filter.name) && {
+        ...(filter.name === "Custom shader" && {
+          shaderHelp,
+          examples: shaderExamples,
+          ...(typeof (rawArgs as { shaderDraft?: unknown }).shaderDraft === "string" && {
+            draft: inspectDraft((rawArgs as { shaderDraft: string }).shaderDraft),
+          }),
+        }),
+        ...(filter.name === "Program" && {
           permission:
             "New source requires a person to allow the exact text in Live. Retry preview (liveState.preview in a show) after approval. Check for errors before cueing.",
         }),
@@ -393,7 +427,7 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
       const source = bindings.getSource();
       if (!source) throw new Error("No image or video is loaded. Use loadMedia first.");
       requireReview(steps);
-      const canvas = await drawPreview(source, steps, size);
+      const canvas = await drawPreview(source, steps, size, previewColors(bindings.getState()));
       return {
         width: canvas.width,
         height: canvas.height,
@@ -466,6 +500,7 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
           description: "Option names and new values. See describeFilter.",
         },
         enabled: { type: "boolean" },
+        linearLight: { type: "boolean" },
         strength: { type: "number", minimum: 0, maximum: 100, description: "Percent." },
         branch: {
           type: "object",
@@ -480,6 +515,7 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
         options?: unknown;
         enabled?: boolean;
         strength?: number;
+        linearLight?: boolean;
         branch?: Record<string, unknown>;
       };
       const previous = bindings.getState();
@@ -501,7 +537,8 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
       }
       const strength = args.strength === undefined ? null : readStrength(args.strength);
       if (args.branch && !entry.branch) throw new Error("This filter is not on a branch");
-      const change = args.branch && readBranchChange(args.branch);
+      const linearLight = readLinearLight(args.linearLight);
+      const change = args.branch && readBranchChange(args.branch, entry.branch?.mix);
       const actions = bindings.getActions();
       if (change)
         actions.chainSetBranch(entry.id, {
@@ -521,8 +558,16 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
           actions.setFilterOption(name, value as never, args.index);
       if (args.enabled !== undefined && args.enabled !== (entry.enabled !== false))
         actions.chainToggle(entry.id);
-      if (strength !== null && !animate(STRENGTH, strength))
-        actions.chainSetMix(entry.id, validMix({ ...entry.mix, strength }));
+      const changeStrength = strength !== null && !animate(STRENGTH, strength);
+      if (changeStrength || linearLight !== undefined)
+        actions.chainSetMix(
+          entry.id,
+          validMix({
+            ...entry.mix,
+            ...(changeStrength && { strength }),
+            ...(linearLight !== undefined && { linearLight }),
+          }),
+        );
       if (keys && keys !== entry.keys) actions.chainSetKeys(entry.id, keys);
       const rendered = await bindings.waitForResult?.(previous, bindings.signal);
       return {
@@ -625,11 +670,34 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
     name: `${TOOL_PREFIX}exportImage`,
     title: "Export current image",
     description:
-      "Encode Ditherer's current visible filtered frame as PNG, JPEG, or WebP, optionally downloading it or returning a data URL.",
+      "Use pattern for a printable counted chart or inspectPalette for visible color counts. Encode Ditherer's current visible filtered frame as PNG, JPEG, or WebP, optionally downloading it or returning a data URL.",
     inputSchema: {
       type: "object",
       properties: {
         format: { type: "string", enum: ["png", "jpeg", "webp"] },
+        profile: {
+          type: "string",
+          enum: ["srgb", "display-p3", "srgb16", "pq16"],
+          description:
+            "PNG output as sRGB or Display P3 ICC, 16-bit sRGB or 16-bit Rec. 2020 PQ (203-nit white)",
+        },
+        targetPalette: {
+          type: "string",
+          description: "Palette name for exact membership checks or to constrain PNG colors",
+        },
+        inspectPalette: { type: "boolean" },
+        extractPalette: {
+          type: "string",
+          enum: EXTRACT_ALGORITHMS.map((m) => m.value),
+          description:
+            "Return RGBA swatches from the input image. GRADIENT covers the gaps between tones, DISTINCT preserves accents, ORDER reads a swatch sheet in image order, TOP ranks by frequency.",
+        },
+        colorCount: { type: "integer", minimum: 1, maximum: 256 },
+        pattern: {
+          type: "string",
+          enum: ["Stitches", "Beads", "Tiles"],
+          description: "Make a chart at up to 320 cells on the long edge, using up to 32 colors.",
+        },
         quality: { type: "number" },
         filename: { type: "string" },
         download: { type: "boolean" },
@@ -639,11 +707,33 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
     execute: async (rawArgs) => {
       const args = (rawArgs || {}) as {
         format?: "png" | "jpeg" | "webp";
+        pattern?: "Stitches" | "Beads" | "Tiles";
+        profile?: "srgb" | "display-p3" | "srgb16" | "pq16";
+        targetPalette?: string;
+        inspectPalette?: boolean;
+        extractPalette?: ExtractMode;
+        colorCount?: number;
         quality?: number;
         filename?: string;
         download?: boolean;
         returnDataUrl?: boolean;
       };
+      if (args.extractPalette !== undefined) {
+        if (!EXTRACT_ALGORITHMS.some((m) => m.value === args.extractPalette))
+          throw new Error("Unknown extraction method");
+        const count = args.colorCount ?? 16;
+        if (!Number.isInteger(count) || count < 1 || count > 256)
+          throw new Error("Choose 1 to 256 colors");
+        const input = bindings.getState().inputCanvas;
+        const colors = await extractFromImage(
+          input instanceof HTMLCanvasElement ? input : null,
+          args.extractPalette,
+          count,
+        );
+        bindings.signal?.throwIfAborted();
+        if (!colors) throw new Error("No visible input pixels");
+        return { colors };
+      }
       const canvas = bindings.getOutputCanvas();
       if (!canvas || canvas.width === 0 || canvas.height === 0)
         throw new Error("No output canvas to export");
@@ -655,14 +745,81 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
       if (!Number.isFinite(quality) || quality < 0 || quality > 1)
         throw new Error("quality must be between 0 and 1");
       const release = await bindings.holdQuality?.(bindings.signal);
-      const blob = await new Promise<Blob>((resolve, reject) => {
-        bindings.signal?.throwIfAborted();
-        canvas.toBlob(
-          (b) => (b ? resolve(b) : reject(new Error("Failed to export image"))),
-          mimeType,
-          format === "png" ? undefined : quality,
-        );
-      }).finally(() => release?.());
+      if (args.pattern || args.inspectPalette) {
+        try {
+          const { inspectColors, chart, printChart } = await import("utils/pattern");
+          bindings.signal?.throwIfAborted();
+          const work = document.createElement("canvas");
+          const scale = args.pattern ? Math.min(1, 320 / Math.max(canvas.width, canvas.height)) : 1;
+          work.width = Math.max(1, Math.round(canvas.width * scale));
+          work.height = Math.max(1, Math.round(canvas.height * scale));
+          const ctx = work.getContext("2d")!;
+          ctx.drawImage(canvas, 0, 0, work.width, work.height);
+          const data = ctx.getImageData(0, 0, work.width, work.height);
+          if (!args.pattern) {
+            if (
+              args.targetPalette &&
+              !Object.prototype.hasOwnProperty.call(THEMES, args.targetPalette)
+            )
+              throw new Error("Unknown target palette");
+            return inspectColors(data, args.targetPalette ? THEMES[args.targetPalette] : undefined);
+          }
+          if (!["Stitches", "Beads", "Tiles"].includes(args.pattern))
+            throw new Error("Unknown pattern type");
+          const grid = chart(data, 32);
+          const blob = new Blob([printChart(grid, args.pattern)], { type: "text/html" });
+          if (args.download) triggerDownload(blob, "pattern.html");
+          return {
+            width: grid.width,
+            height: grid.height,
+            key: grid.key,
+            dataUrl: args.returnDataUrl ? await blobToDataUrl(blob, bindings.signal) : undefined,
+          };
+        } finally {
+          release?.();
+        }
+      }
+      const blob = await (
+        args.targetPalette
+          ? import("utils/proof").then(({ palettePng }) => {
+              bindings.signal?.throwIfAborted();
+              if (
+                format !== "png" ||
+                args.profile ||
+                !args.targetPalette ||
+                !Object.prototype.hasOwnProperty.call(THEMES, args.targetPalette)
+              )
+                throw new Error("Choose an existing palette and an unprofiled PNG");
+              return palettePng(canvas, THEMES[args.targetPalette]);
+            })
+          : args.profile
+            ? import("components/SaveAs/export/profilePng").then(async ({ profilePng }) => {
+                bindings.signal?.throwIfAborted();
+                if (format === "png" && (args.profile === "srgb16" || args.profile === "pq16")) {
+                  const { deepCanvas } = await import("components/SaveAs/export/deepPng");
+                  bindings.signal?.throwIfAborted();
+                  return deepCanvas(canvas, args.profile === "pq16");
+                }
+                if (format !== "png" || (args.profile !== "srgb" && args.profile !== "display-p3"))
+                  throw new Error("Choose an RGB profile for PNG");
+                const original =
+                  args.profile === "display-p3"
+                    ? await import("components/SaveAs/export/nativeP3").then(({ nativeP3 }) =>
+                        nativeP3(bindings.getState(), canvas.width, canvas.height, bindings.signal),
+                      )
+                    : null;
+                bindings.signal?.throwIfAborted();
+                return profilePng(canvas, args.profile, original);
+              })
+            : new Promise<Blob>((resolve, reject) => {
+                bindings.signal?.throwIfAborted();
+                canvas.toBlob(
+                  (b) => (b ? resolve(b) : reject(new Error("Failed to export image"))),
+                  mimeType,
+                  format === "png" ? undefined : quality,
+                );
+              })
+      ).finally(() => release?.());
 
       bindings.signal?.throwIfAborted();
       if (args.download) {
@@ -772,7 +929,7 @@ export const createTools = (bindings: WebMCPBindings): WebMCPTool[] =>
         // An editor write would bypass takeover and persist in the open project.
         if (
           bindings.live?.active() &&
-          /\.(setChain|updateFilter|undo|loadMedia|newCanvas|draw|setLayer|resizePicture|setFrames|setProject)$/.test(
+          /\.(setChain|updateFilter|undo|loadMedia|newCanvas|draw|setLayer|mapGamut|resizePicture|setFrames|setProject)$/.test(
             tool.name,
           )
         )

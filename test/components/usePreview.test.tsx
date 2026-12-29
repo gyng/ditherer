@@ -116,3 +116,13 @@ it("stops a failed animated preview until its settings change", () => {
   nextFrame(61000);
   expect(fixed).toHaveBeenCalledOnce();
 });
+
+it("starts a branch from the original even when a preceding filter changed the picture", () => {
+  const changed = document.createElement("canvas");
+  const branch = vi.fn((input: HTMLCanvasElement) => input);
+  const steps: PreviewStep[] = [step(() => changed), step(branch)];
+  steps[1].branch = { id: "paint", from: "source", mix: { strength: 0.5, linearLight: true } };
+  act(() => root.render(<Preview steps={steps} />));
+  expect(branch).toHaveBeenCalledOnce();
+  expect(branch.mock.calls[0][0]).not.toBe(changed);
+});

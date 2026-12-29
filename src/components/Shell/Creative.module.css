@@ -1,0 +1,110 @@
+.screen {
+  display: grid;
+  place-items: center;
+  background: var(--ui-fill);
+  border-radius: var(--ui-radius);
+  padding: 8px;
+}
+.screen canvas {
+  width: 100%;
+  height: min(28dvh, 230px);
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+.ink {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+  min-height: var(--ui-row);
+  border-top: 1px solid var(--ui-line);
+  flex-wrap: wrap;
+}
+.ink span {
+  margin-left: auto;
+  color: var(--ui-mute);
+}
+.ink i {
+  height: 18px;
+  width: 18px;
+  border-radius: var(--ui-radius);
+  border: 1px solid var(--ui-line);
+}
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-block: 8px;
+}
+.actions input {
+  min-width: 0;
+  max-width: 100%;
+}
+.cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-block: 8px;
+}
+.cards[data-pair="true"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.cards button[data-part] {
+  display: flex;
+  flex-direction: column;
+  height: auto;
+  min-width: 0;
+  white-space: normal;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--ui-line);
+}
+.cards button[aria-pressed="true"] {
+  border-color: var(--ui-accent);
+  box-shadow: inset 0 0 0 1px var(--ui-accent);
+  background: var(--ui-fill);
+}
+.cards canvas {
+  width: 100%;
+  height: min(13dvh, 120px);
+  object-fit: contain;
+}
+.full {
+  overflow: auto;
+  max-height: 46dvh;
+  background: var(--ui-fill);
+}
+.full canvas {
+  display: block;
+  margin: auto;
+}
+@media (max-width: 480px) {
+  .cards canvas {
+    height: clamp(46px, 9dvh, 86px);
+  }
+  .cards button[data-part] {
+    font-size: var(--ui-small);
+    min-height: 44px;
+  }
+}
+.compare {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: 8px;
+  background: var(--ui-fill);
+  color: inherit;
+  text-align: center;
+  pointer-events: none;
+}
+.compare canvas {
+  display: block;
+  width: 100%;
+  height: min(65dvh, 58vw);
+  object-fit: contain;
+  margin-top: 8px;
+}

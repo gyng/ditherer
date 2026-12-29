@@ -30,8 +30,9 @@ const booleanSetting = (key: string, fallback = false) => {
     }
     listeners.forEach((notify) => notify());
   };
-  return { use: () => useSyncExternalStore(subscribe, read), set };
+  return { read, use: () => useSyncExternalStore(subscribe, read), set };
 };
 export const showArchivedFilters = booleanSetting("ditherer-show-archived-filters");
 export const showArchivedPalettes = booleanSetting("ditherer-show-archived-palettes");
+export const webGPUAcceleration = booleanSetting("ditherer-webgpu-accel", true);
 export const fadeFilterChanges = booleanSetting("ditherer-fade-filters", true);
