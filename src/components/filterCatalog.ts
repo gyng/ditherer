@@ -1,4 +1,4 @@
-import { showArchivedFilters } from "@src/ui/archiveSettings";
+import { showArchivedFilters } from "@src/ui/editorSettings";
 import { createRandomFilterEntry } from "components/ChainList/randomize";
 import { archivedFilters, filterList, glAvailable } from "@gyng/ditherer-filters";
 import { buildFilterSearchIndex } from "./filterSearch";

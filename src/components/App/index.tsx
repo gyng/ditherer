@@ -1,3 +1,4 @@
+import { writePreference } from "utils/preferences";
 import { stampFrame } from "utils/videoTiming";
 import { pictureFrame, cancelPictureFrame } from "utils/pictureFrames";
 import { LiveSession } from "@src/live/session";
@@ -68,7 +69,7 @@ const App = () => {
   const [theme, setTheme] = useState(readStoredTheme);
 
   const changeTheme = useCallback((nextTheme: string) => {
-    localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
+    writePreference(THEME_STORAGE_KEY, nextTheme);
     withViewTransition(
       () => {
         applyTheme(nextTheme);
@@ -620,7 +621,7 @@ const App = () => {
   const toggleMute = () => {
     const volume = state.videoVolume > 0 ? 0 : 1;
     actions.setInputVolume(volume);
-    localStorage.setItem("ditherer-mute", volume === 0 ? "1" : "0");
+    writePreference("ditherer-mute", volume === 0 ? "1" : "0");
   };
 
   const snapshotPNG = () =>

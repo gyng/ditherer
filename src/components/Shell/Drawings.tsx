@@ -230,11 +230,13 @@ const Entry = ({
 
 /** Projects, which have a name and stay, and drawings, which are kept by themselves for a while. */
 export const ProjectsDialog = ({
+  children,
   drawings,
   canSave,
   onOpenFile,
   onClose,
 }: {
+  children?: React.ReactNode;
   drawings: Drawings;
   /** Whether anything is open. */
   canSave: boolean;
@@ -312,13 +314,14 @@ export const ProjectsDialog = ({
         {!keeps
           ? "This browser does not let the app keep projects, as in some private windows. Save them to a file."
           : drawings.title === null
-            ? "A project can hold several pictures, and stays in this browser. Save it to a file to move it, or to be safe."
+            ? "Name a project to keep pictures, filters, saved looks, palettes, brushes and Live sets together in this browser. Save it to a file to move it."
             : `“${drawings.title}” is open, and saves as you work. What you open next is added to it.`}
       </p>
       <p role="status" className={s.message}>
         {message}
       </p>
       <div ref={listsRef} className={s.lists} tabIndex={-1}>
+        {children}
         {groups.map(({ label, entries = [] }) =>
           entries.length > 0 ? (
             <section key={label} aria-label={label}>

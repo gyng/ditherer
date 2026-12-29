@@ -35,6 +35,8 @@ export const flashWindow = (
   return recent.length < limit ? [...recent, now] : null;
 };
 
+const manualPlacement = "Move the window to the projector by hand.";
+
 const canvas = () => {
   const image = document.createElement("canvas");
   image.width = 0;
@@ -103,9 +105,11 @@ export class Output {
   get mapping() {
     return this.mapper;
   }
+  projects(deck: "A" | "B") {
+    return !!this.mapper?.active && this.mapper.layers.some((s) => s.on && s.source === deck);
+  }
   deckChanged(deck: "A" | "B") {
-    if (this.mapper?.active && this.mapper.layers.some((s) => s.on && s.source === deck))
-      this.dirty = true;
+    if (this.projects(deck)) this.dirty = true;
   }
 
   private latest = canvas();
@@ -134,6 +138,9 @@ export class Output {
   private popup: Window | null = null;
   private cleanup: (() => void) | null = null;
   note = "";
+  get needsPlacement() {
+    return this.note === manualPlacement;
+  }
   limit = 3;
   get ready() {
     return Boolean(this.safe.width);
@@ -437,12 +444,11 @@ export class Output {
     if (!popup) return;
     handoff();
     const screens = window as Window & { getScreenDetails?: () => Promise<Displays> };
-    const manual = "Move the window to the projector by hand.";
     if (
       !(window.screen as Screen & { isExtended?: boolean }).isExtended ||
       !screens.getScreenDetails
     ) {
-      this.note = manual;
+      this.note = manualPlacement;
       return;
     }
     void screens
@@ -451,14 +457,14 @@ export class Output {
         if (this.popup !== popup || popup.closed) return;
         const other = targetScreen(details);
         if (!other) {
-          this.note = manual;
+          this.note = manualPlacement;
           return;
         }
         popup.moveTo(other.availLeft, other.availTop);
         popup.resizeTo(other.availWidth, other.availHeight);
       })
       .catch(() => {
-        if (this.popup === popup) this.note = manual;
+        if (this.popup === popup) this.note = manualPlacement;
       });
   }
 

@@ -66,6 +66,7 @@ it("bounds ready frames, protects the active source and revokes every URL includ
   for (let i = 0; i < 4; i++) {
     const id = await bin.add(new Blob(["file"], { type: "image/png" }), "image " + i);
     const loading = bin.preload(id);
+    expect(bin.slotsUsed).toBe(Math.min(i + 1, bin.slotLimit));
     expect(() => bin.take(id, {})).toThrow(/late/);
     images[i].dispatchEvent(new Event("load"));
     await loading;
@@ -78,6 +79,7 @@ it("bounds ready frames, protects the active source and revokes every URL includ
   expect(revoke).not.toHaveBeenCalledWith("blob:3");
   const loading = bin.preload(bin.additions[1].id);
   bin.dispose();
+  expect(bin.slotsUsed).toBe(0);
   await expect(loading).rejects.toThrow();
   expect(revoke).toHaveBeenCalledTimes(5);
   expect(vi.getTimerCount()).toBe(0);

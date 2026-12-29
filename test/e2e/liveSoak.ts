@@ -50,15 +50,18 @@ export async function watchShow(page: Page) {
     });
   });
   const cdp = await page.context().newCDPSession(page);
-  const sample = async () => {
-    await cdp.send("HeapProfiler.collectGarbage");
-    const { jsEventListeners } = await cdp.send("Memory.getDOMCounters");
-    const { usedSize: heap, backingStorageSize: buffers } = await cdp.send("Runtime.getHeapUsage");
-    const main = await page.evaluate(() =>
+  // After End show, workers can disappear while we check the remaining media.
+  const sampleMedia = () =>
+    page.evaluate(() =>
       (
         window as unknown as { showSample: () => { timers: number; videoSources: number } }
       ).showSample(),
     );
+  const sample = async () => {
+    await cdp.send("HeapProfiler.collectGarbage");
+    const { jsEventListeners } = await cdp.send("Memory.getDOMCounters");
+    const { usedSize: heap, backingStorageSize: buffers } = await cdp.send("Runtime.getHeapUsage");
+    const main = await sampleMedia();
     const poolSize = () =>
       (
         globalThis as unknown as { __glDiag?: { getPoolSizes: () => { texPool: number } } }
@@ -76,7 +79,7 @@ export async function watchShow(page: Page) {
       textures: textures.reduce((sum, n) => sum + n, 0),
     };
   };
-  return { sample, close: () => cdp.detach() };
+  return { sample, sampleMedia, close: () => cdp.detach() };
 }
 
 type Sample = Awaited<ReturnType<Awaited<ReturnType<typeof watchShow>>["sample"]>>;

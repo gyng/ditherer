@@ -180,6 +180,7 @@ export class LiveSession {
     }
   }
   autoMix() {
+    if (this.decks.queuedMix || this.decks.moving) return;
     this.cue(this.decks.auto());
   }
   move(value: number) {
@@ -493,9 +494,7 @@ export class LiveSession {
     await this.loading;
     if (!this.output || this.bin !== bin) return;
     const issues = this.checkSections();
-    this.listReport = issues.length
-      ? issues.join(" / ")
-      : "All section references are available. Preload clips before playing.";
+    this.listReport = issues.length ? issues.join(" / ") : "All section references are available.";
     this.notify();
   }
   private cursor = -1;
@@ -1109,7 +1108,8 @@ export class LiveSession {
   }
   trigger(n: number, driver: Driver = "person", deck?: Deck) {
     const result = this.cue(
-      { action: "pad", pad: n, when: this.quantize, ...(deck && { deck }) },
+      // Only launches follow the beat. A delayed private cue could land after a cut.
+      { action: "pad", pad: n, when: deck ? "now" : this.quantize, ...(deck && { deck }) },
       driver,
     );
     const pad = this.pads[n - 1];

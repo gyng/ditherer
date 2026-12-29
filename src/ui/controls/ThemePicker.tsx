@@ -1,4 +1,4 @@
-import { showArchivedPalettes } from "../archiveSettings";
+import { showArchivedPalettes } from "../editorSettings";
 import { useState } from "react";
 import { Command } from "cmdk";
 import {

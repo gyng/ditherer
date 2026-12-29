@@ -648,6 +648,7 @@ export const drawingTools = (bindings: WebMCPBindings, prefix: string): WebMCPTo
             name: now.name,
             pictures: now.pictures.map(({ name }) => name),
             shown: now.shown + 1,
+            ...(now.libraryItems ? { libraryItems: now.libraryItems } : {}),
           },
           kept: (await projects.list()).map(({ name, pictures }) => ({ name, pictures })),
         };

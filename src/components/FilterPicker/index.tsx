@@ -300,6 +300,7 @@ export const FilterPicker = ({
       <Popover.Portal container={container}>
         <Popover.Content
           data-part="surface"
+          data-filter-picker=""
           className={cx(surface.surface, s.surface)}
           align="start"
           sideOffset={4}
@@ -313,6 +314,12 @@ export const FilterPicker = ({
           }}
           onCloseAutoFocus={(event) => {
             const target = pressedOutsideRef.current ? null : restoreFocus?.();
+            // Radix returns focus on a later tick. A quick second replacement
+            // can already have its own search open by then.
+            if (document.activeElement?.closest("[data-filter-picker]")) {
+              event.preventDefault();
+              return;
+            }
             if (!target) return;
             event.preventDefault();
             target.focus();

@@ -1,3 +1,4 @@
+import { PANELS } from "./panels";
 import type { LiveSession } from "@src/live/session";
 import { useEffect, useRef } from "react";
 import { comboOf, findShortcut } from "utils/shortcuts";
@@ -40,7 +41,8 @@ export const useShortcutKeys = (commands: Command[], live: LiveSession) => {
       const safety = /^live-(blackout|safe|freeze|takeover)$/.test(shortcut.id);
       const inLive =
         (shortcut.id.startsWith("live-") ||
-          shortcut.id === "audio-chain" ||
+          shortcut.id === "toggle-panel" ||
+          PANELS.some(({ command }) => command === shortcut.id) ||
           shortcut.id === "audio-filter") &&
         target
           ?.closest("[data-part=dialog]")

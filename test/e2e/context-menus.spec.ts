@@ -103,7 +103,7 @@ test("a menu goes with its filter, and does not come back with it", async ({ pag
   await addButton(page).click();
   await pickFilter(page, "Bloom");
   await expect(stepSettings(page, "Bloom")).toBeVisible();
-  await step(page, "Floyd-Steinberg").click();
+  await step(page, "Floyd-Steinberg").press("Enter");
   await step(page, "Bloom").click({ button: "right" });
   const menu = page.getByRole("menu", { name: "Bloom actions" });
   await expect(menu).toBeVisible();

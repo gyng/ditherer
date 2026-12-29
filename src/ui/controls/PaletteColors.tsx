@@ -233,11 +233,16 @@ const SaveDialog = ({
   onClose: () => void;
 }) => {
   const [name, setName] = useState("");
-  const [failed, setFailed] = useState(false);
+  const [error, setError] = useState("");
   const save = () => {
     const key = savedPaletteKey(name.trim());
-    if (!key) return setFailed(true);
-    onSave(key);
+    if (!key) return setError(name.trim() ? "That name is taken." : "Enter a name.");
+    try {
+      onSave(key);
+    } catch {
+      setError("Could not save in this browser. Use Palette actions → Export to keep a file.");
+      return;
+    }
     onClose();
   };
   return (
@@ -250,18 +255,18 @@ const SaveDialog = ({
       <TextField
         label="Palette name"
         placeholder="Name"
-        aria-invalid={failed}
+        aria-invalid={!!error}
         value={name}
         onChange={(event) => {
           setName(event.target.value);
-          setFailed(false);
+          setError("");
         }}
         onKeyDown={(event) => {
           if (event.key === "Enter") save();
         }}
       />
       <p className={s.error} role="alert">
-        {failed ? (name.trim() ? "That name is taken." : "Enter a name.") : null}
+        {error}
       </p>
     </Dialog>
   );

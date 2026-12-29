@@ -4,6 +4,7 @@ import {
   canvasPixels,
   choose,
   expectAccessible,
+  expectCommandValue,
   fileInput,
   openApp,
   original,
@@ -160,6 +161,22 @@ test("a pasted picture opens, or becomes a layer while drawing", async ({ page }
   await expect.poll(() => colors(page)).toEqual({ [RED]: 256, [WHITE]: 768 });
   await expect(page.getByRole("group", { name: "Image settings" })).toBeVisible();
   await expectAccessible(page, "a picture as a layer");
+});
+
+test("a custom processing shortcut survives reload and toggles the menu setting", async ({
+  page,
+}) => {
+  await openApp(page);
+  await page.keyboard.press("Shift+?");
+  const dialog = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+  await dialog.getByRole("searchbox").fill("grayscale");
+  await dialog.getByRole("button", { name: /^Grayscale:/ }).click();
+  await page.keyboard.press("Shift+g");
+  await page.keyboard.press("Escape");
+  await page.reload();
+  await expectCommandValue(page, "Processing", "Grayscale", "Off");
+  await page.keyboard.press("Shift+g");
+  await expectCommandValue(page, "Processing", "Grayscale", "On");
 });
 
 test("shortcuts: Export, and changing one in Settings", async ({ page }) => {

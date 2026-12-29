@@ -2,7 +2,13 @@
 
 [Open Ditherer](https://gyng.github.io/ditherer/) · [Detailed changelog](#detailed-changelog) · [Filter library changelog](packages/ditherer-filters/CHANGELOG.md)
 
-## 2026-12-29 · Choose your starting picture and share a mix
+## 2026-12-29 · Project libraries, faster editing and Live cues
+
+Open **Projects** on the bottom bar to keep filter configurations, looks, palettes, brushes and Live sets with your pictures. Only items you add to the library travel with the project.
+
+Press **Cmd+K** or **Ctrl+K** to find a command or filter. In **Compact**, click a filter name to replace it or its thumbnail to edit it.
+
+In **Live → Play**, cue the waiting deck immediately while launches stay on the beat. An accent outline shows which decks are on air.
 
 In **Menu → Settings → Startup picture**, choose a local image, video or blank canvas. **Use sample** restores the original video. Your choice stays in this browser.
 
@@ -68,6 +74,23 @@ Ditherer now asks you to review code in **Program** and **Custom shader** filter
 
 ### 2026-12-29
 
+- In **Live → Play**, **Cue pad** now prepares the waiting deck immediately, even with **Launch** set to Next bar. An accent outline marks each deck on air. A private cue is blocked during a mix, while a mix is queued or when that deck feeds a projector surface. **Cancel auto** disarms a pending automatic mix. Pads show matching decks (A/B) and queued launches (Q).
+- In **Live**, open the ⓘ beside **Add media** for storage limits or **Set files** for portability details. Help for transitions, signals and MIDI is beside the relevant controls.
+- **Live → Media** groups clip timing and transition settings above **Assign pad**. Expand either to edit it. **Preload** shows the number of media slots in use, including playing clips. The preview shows the current output mode during Blackout, Freeze and Safe look.
+- In **Live → Play**, use **Assign pads** to start an empty set. **Media** shows what’s already on the selected pad. **Cue pad** starts on the first assigned slot and keeps your choice if you clear it while other pads remain.
+- **Live** now shows **Preview** until the audience window opens. Find output controls at the top of **Setup**, and pad assignments and set files in separate sections of **Media**. Active safety buttons stand out across tabs.
+- The right side of the bottom bar keeps **Export**, **Menu** and **Apply** when needed. Find sharing options in **Menu → Share** and **Slideshow** in **Menu → Audio & Live** or press **Shift+P**.
+- In **Menu**, **File** replaces Source and includes project saves. **Edit** groups filter steps and drawing tools. **Audio & Live** brings Mixer, Live and Slideshow together. Find the changelog and shortcuts in **Help**. **Settings → Filter list** shares the same controls as **View**, including Compact and previews.
+- **Cmd+K** on Mac or **Ctrl+K** elsewhere opens the command bar. Search for a filter or action and press Enter to run it. Find it under **Menu → View → Command bar** or change its key in **Keyboard shortcuts**. The Menu button and `/` still open the grouped Menu.
+- **Menu → Settings** opens with the app controls above Themes. Turn off **Fade between filters** to see each result as soon as it’s ready. The browser remembers this choice. Search Menu for **Theme** to jump to the active theme.
+- Undo is available immediately after the first settings edit. Rapid slider changes still undo together.
+- The editor can start with browser preferences blocked and keep working when storage is full. Damaged saved looks are skipped. If a palette cannot be saved, use **Palette actions → Export** to keep a file.
+- Opening another filter picker immediately after a replacement keeps the new search focused. Mixer now opens by keyboard with an empty chain, and Menu fits on narrow phones.
+- A drawing kept as a project can now leave it again. **Take out of project** puts the drawing in Recent drawings and leaves the library with the project.
+- **Keyboard shortcuts** adds settings search (Alt+S), branches (Alt+B), previews (Alt+P) and the filter clipboard (Alt+C, Alt+Shift+C and Alt+V). Press **?** to customize these, assign keys to Compact, Grayscale, Clear marks, Fade between filters and project actions, or look up controls for a focused filter.
+- **Compact** opens the replacement list with one click on any filter name. Click the dot or thumbnail to edit settings instead. The layout keeps filter actions evenly spaced, with room around the trash button and a single toolbar row on small phones.
+- **Projects** is on the bottom bar, shown as a folder on narrow screens. Name your project to add filter configurations, saved looks, palettes, brushes and self-contained Live set files to its library. Copies and project files include only the library items you add. Applying a project palette keeps your current color distance algorithm in User/Adaptive. Older projects start with an empty library. When you open a project file, the browser saves its pictures and library together so a storage failure cannot leave a partial import.
+- Hide or restore the side panel with the fold button or backslash. **Alt+Shift+1–5** opens Filters, Layers, History, Mixer or Live in that order. Change the keys in Shortcuts.
 - **Startup picture** opens a saved file or a blank white 1080 × 1080 canvas on the next visit. Choosing it leaves your current work alone. Reopening a project or following a link with its own example takes priority.
 - **Copy link to filters** and project files now keep the beat count, swap switch, sound normalization, suggestion style, amount and repeat setting. Beat swaps wait for a signal. Opening a link never starts a microphone or reconnects MIDI.
 - **Live → Media → Save set** includes the meter, manual or tapped tempo, transition length and built-in effect. Loading a set respects an active MIDI clock. The default custom transition falls back to a fade. Older sets still open.

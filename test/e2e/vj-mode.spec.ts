@@ -1,5 +1,6 @@
 import { expect } from "@playwright/test";
 import {
+  commandRow,
   expectDrawn,
   installClock,
   choose,
@@ -75,7 +76,7 @@ test("a slideshow swaps looks and videos, then restores the project's image and 
 
 test("slideshow timing can follow the beat, and wrong values are explained", async ({ page }) => {
   await openApp(page);
-  await page.getByRole("button", { name: "Slideshow", exact: true }).click();
+  await page.keyboard.press("Shift+p");
   const dialog = page.getByRole("dialog", { name: "Slideshow" });
   const field = (name: string) => dialog.getByRole("textbox", { name, exact: true });
   const start = dialog.getByRole("button", { name: "Start", exact: true });
@@ -112,7 +113,7 @@ test("the slideshow window previews looks without touching the project", async (
   await installClock(page);
   await openApp(page);
   const names = await stepNames(page);
-  await page.getByRole("button", { name: "Slideshow", exact: true }).click();
+  await page.keyboard.press("Shift+p");
   const dialog = page.getByRole("dialog", { name: "Slideshow" });
   const preview = dialog.getByRole("img", { name: "Slideshow preview" });
   const picture = () => preview.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
@@ -143,7 +144,7 @@ test("the slideshow window previews looks without touching the project", async (
 
 test("leaving a slideshow set to the beat ends its swaps and its sound", async ({ page }) => {
   await openApp(page);
-  await page.getByRole("button", { name: "Slideshow", exact: true }).click();
+  await page.keyboard.press("Shift+p");
   const dialog = page.getByRole("dialog", { name: "Slideshow" });
   await dialog.getByRole("tab", { name: "Live" }).click();
   await choose(dialog, "Source", "Steady beat");
@@ -162,7 +163,7 @@ test("leaving a slideshow set to the beat ends its swaps and its sound", async (
     // Nothing marks a swap that must not happen, so allow two beats of real sound.
     await page.waitForTimeout(1200);
     expect(await stepNames(page)).toEqual(names);
-    await page.getByRole("button", { name: "Slideshow", exact: true }).click();
+    await page.keyboard.press("Shift+p");
     // It listens again, as it did before.
     await dialog.getByRole("tab", { name: "Live" }).click();
     await expect(dialog.getByRole("status")).toHaveText("Listening to Steady beat");
@@ -176,8 +177,8 @@ test("a slideshow of the current file keeps its scaling, focus and undo steps", 
   await openApp(page);
   await runCommand(page, "Invert");
   await runCommand(page, "Scaling", "Auto");
-  const opener = page.getByRole("button", { name: "Slideshow", exact: true });
-  await opener.click();
+  const opener = page.getByRole("button", { name: "Menu", exact: true });
+  await (await commandRow(page, "Audio & Live", "Slideshow")).click();
   const dialog = page.getByRole("dialog", { name: "Slideshow" });
   await dialog.getByRole("textbox", { name: "New look every", exact: true }).fill("60");
   await choose(dialog, "Show", "Current file");
@@ -206,7 +207,7 @@ test("a paused video comes back paused where it was after a slideshow", async ({
   await expect.poll(async () => Number(await time())).toBeGreaterThan(0);
   const before = Number(await time());
 
-  await page.getByRole("button", { name: "Slideshow", exact: true }).click();
+  await page.keyboard.press("Shift+p");
   const dialog = page.getByRole("dialog", { name: "Slideshow" });
   await choose(dialog, "Show", "Random videos");
   await dialog.getByRole("textbox", { name: "New video every", exact: true }).fill("0.5");

@@ -1,3 +1,4 @@
+import { readPreference } from "utils/preferences";
 import { blockedCode, filterCode } from "@gyng/ditherer-filters";
 const LOAD_IMAGE = "LOAD_IMAGE";
 const LOAD_STATE = "LOAD_STATE";
@@ -339,12 +340,12 @@ export const initialState = {
   outputFrame: null as number | null,
   outputTime: null as number | null,
   video: null as HTMLVideoElement | null,
-  videoVolume: localStorage.getItem("ditherer-mute") === "1" ? 0 : 1,
+  videoVolume: readPreference("ditherer-mute") === "1" ? 0 : 1,
   videoPlaybackRate: 1,
   scalingAlgorithm: SCALING_ALGORITHM.PIXELATED,
   linearize: true,
-  wasmAcceleration: localStorage.getItem("ditherer-wasm-accel") !== "0",
-  webglAcceleration: localStorage.getItem("ditherer-webgl-accel") !== "0",
+  wasmAcceleration: readPreference("ditherer-wasm-accel") !== "0",
+  webglAcceleration: readPreference("ditherer-webgl-accel") !== "0",
   randomCycleSeconds: null as number | null,
   /** What the filters took. */
   frameTime: null as number | null,
@@ -1251,10 +1252,8 @@ const filterReducer = (
     case SET_LINEARIZE:
       return { ...state, linearize: action.value };
     case SET_WASM_ACCELERATION:
-      localStorage.setItem("ditherer-wasm-accel", action.value ? "1" : "0");
       return { ...state, wasmAcceleration: action.value };
     case SET_WEBGL_ACCELERATION:
-      localStorage.setItem("ditherer-webgl-accel", action.value ? "1" : "0");
       return { ...state, webglAcceleration: action.value };
     case SET_RANDOM_CYCLE_SECONDS:
       return { ...state, randomCycleSeconds: action.seconds };

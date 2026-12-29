@@ -81,12 +81,10 @@ test.describe("themes", () => {
 test.describe("menu", () => {
   test("opens from the keyboard, but not while typing", async ({ page }) => {
     await openApp(page);
-    for (const shortcut of ["/", "Control+k"]) {
-      await page.keyboard.press(shortcut);
-      await expect(menuSearch(page)).toBeFocused();
-      await closeMenu(page);
-      await expect(page.getByRole("button", { name: "Menu", exact: true })).toBeFocused();
-    }
+    await page.keyboard.press("/");
+    await expect(menuSearch(page)).toBeFocused();
+    await closeMenu(page);
+    await expect(page.getByRole("button", { name: "Menu", exact: true })).toBeFocused();
     await addButton(page).click();
     await filterSearch(page).press("/");
     await expect(filterSearch(page)).toHaveValue("/");
@@ -96,20 +94,13 @@ test.describe("menu", () => {
   test("can be browsed by group, and searched, with the keyboard alone", async ({ page }) => {
     await openApp(page);
     await page.keyboard.press("/");
-    await expect(menu(page).getByRole("option")).toHaveText([
-      "Looks",
-      "Source",
-      "Processing",
-      "View",
-      "Audio",
-      "Slideshow",
-      "Share",
-      "Settings",
-      "GitHub",
-    ]);
-    await page.keyboard.press("ArrowDown");
+    await expect(menu(page).getByRole("option", { selected: true })).toHaveText("File");
     await page.keyboard.press("Enter");
     await expect(menu(page).getByRole("option", { name: /^Example image/ })).toBeVisible();
+    await page.keyboard.press("Backspace");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await expect(menu(page).getByRole("option", { name: /^Add a branch/ })).toBeVisible();
     await page.keyboard.press("Backspace");
     await expect(menu(page).getByRole("option", { name: "Looks", exact: true })).toBeVisible();
 
@@ -269,6 +260,19 @@ test("a new look dithers in, unless motion is reduced", async ({ page }) => {
   expect(await seen("startsAsOld")).toBe(true);
   expect(await seen("sawHoles")).toBe(true);
 
+  await runCommand(page, "Theme");
+  const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+  await settings.getByRole("switch", { name: "Fade between filters" }).click();
+  await settings.getByRole("button", { name: "Close" }).click();
+  const withoutFade = await covers();
+  const previous = await result(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+  await runCommand(page, "Invert");
+  await expect
+    .poll(() => result(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL()))
+    .not.toBe(previous);
+  expect(await covers()).toBe(withoutFade);
+  await runCommand(page, "Fade between filters");
+  await closeMenu(page);
   await page.emulateMedia({ reducedMotion: "reduce" });
   const before = await covers();
   const drawn = await result(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
@@ -277,4 +281,92 @@ test("a new look dithers in, unless motion is reduced", async ({ page }) => {
     .poll(() => result(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL()))
     .not.toBe(drawn);
   expect(await covers()).toBe(before);
+});
+
+test("filter fade is a browser preference", async ({ page }) => {
+  await openApp(page);
+  await runCommand(page, "Fade between filters");
+  await page.reload();
+  await expectDrawn(result(page));
+  await openMenu(page);
+  await menu(page).getByRole("option", { name: "Settings", exact: true }).click();
+  const fade = page.getByRole("switch", { name: "Fade between filters" });
+  await expect(fade).toBeInViewport();
+  await expect(fade).not.toBeChecked();
+  await page.keyboard.press("Escape");
+  await runCommand(page, "Theme");
+  await expect(page.getByRole("radio", { checked: true })).toBeFocused();
+});
+
+test("the command bar runs filters, navigates choices and hands focus to the next dialog", async ({
+  page,
+}) => {
+  await openApp(page);
+  const bar = page.getByRole("dialog", { name: "Command bar" });
+  const search = bar.getByRole("combobox");
+  const opener = page.getByRole("button", { name: "Menu", exact: true });
+  await opener.focus();
+  await page.keyboard.press("Meta+k");
+  await expect(search).toBeFocused();
+  await expectAccessible(page, "Command bar");
+  await search.press("ArrowDown");
+  await expect(bar.getByRole("option", { selected: true })).toContainText("Replace filter");
+  await search.press("Escape");
+  await expect(opener).toBeFocused();
+  await page.keyboard.press("Control+k");
+  await search.fill("invert");
+  await search.press("Enter");
+  await expect(bar).toHaveCount(0);
+  await expectSteps(page, ["Floyd-Steinberg", "Invert"]);
+  await page.keyboard.press("Control+k");
+  await search.fill("Example image");
+  await search.press("Enter");
+  await expect(bar.getByRole("option", { name: /lenna.png/ })).toBeVisible();
+  await search.press("Backspace");
+  await search.fill("Add filter");
+  await search.press("Enter");
+  await expect(filterSearch(page)).toBeFocused();
+});
+
+test("the command bar is reachable through the phone menu", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await openApp(page);
+  const search = page.getByRole("dialog", { name: "Command bar" }).getByRole("combobox");
+  await runCommand(page, "Command bar");
+  await expect(search).toBeFocused();
+  await expectNoSidewaysScroll(page, "Command bar");
+  await search.fill("Projects");
+  await search.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Projects" })).toBeVisible();
+});
+
+test("Settings and View share filter list preferences", async ({ page }) => {
+  await openApp(page);
+  await page.keyboard.press("ControlOrMeta+,");
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  const numbers = settings.getByRole("switch", { name: "Show filter numbers" });
+  await numbers.click();
+  await expect(numbers).toBeChecked();
+  await page.keyboard.press("Escape");
+  const row = await commandRow(page, "View", "Show filter numbers");
+  await expect(row).toContainText("On");
+  await row.click();
+  await closeMenu(page);
+  await page.keyboard.press("ControlOrMeta+,");
+  await expect(numbers).not.toBeChecked();
+});
+
+test("the wide menu keeps the file name and direct project actions reachable", async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 850 });
+  await openApp(page);
+  await expect(source(page)).toBeInViewport();
+  await expect(page.getByRole("button", { name: "Menu", exact: true })).toBeInViewport({
+    ratio: 1,
+  });
+  const footer = page.locator('[data-part="bar"]');
+  await expect(
+    footer.getByRole("button", { name: /^(File|Edit|Looks|Help|Share|Slideshow)$/ }),
+  ).toHaveCount(0);
+  await footer.getByRole("button", { name: "Projects", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Projects" })).toBeVisible();
 });

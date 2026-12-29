@@ -87,8 +87,15 @@
   background: var(--third);
 }
 
-.preferences {
-  padding-top: 12px;
+.title {
+  margin: 0 0 12px;
+  font-size: inherit;
+  font-weight: var(--ui-heading-weight);
+}
+
+.section + .section {
+  margin-top: 16px;
+  padding-top: 16px;
   border-top: 1px solid var(--ui-line);
 }
 

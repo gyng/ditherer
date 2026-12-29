@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import { openApp, playback as playbackOf, runCommand, test } from "./app";
+import { openMenu, menuSearch, openApp, playback as playbackOf, runCommand, test } from "./app";
 
 test("the video waits while the seek bar is held, and plays on from there", async ({ page }) => {
   await openApp(page, "video:akiyo.mp4");
@@ -133,8 +133,9 @@ test("a right click never drags the seek bar, and marks the part to export", asy
 
 test("the mark keys leave lists alone", async ({ page }) => {
   await openApp(page, "video:akiyo.mp4");
-  await page.getByRole("button", { name: "Share", exact: true }).click();
-  await page.getByRole("menu", { name: "Share" }).press("i");
+  await openMenu(page);
+  await menuSearch(page).press("i");
+  await expect(menuSearch(page)).toHaveValue("i");
   await page.keyboard.press("Escape");
   const start = playbackOf(page).getByRole("slider", { name: "Start mark" });
   await expect(start).toHaveCount(0);

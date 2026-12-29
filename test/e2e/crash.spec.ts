@@ -1,12 +1,12 @@
 import { expect } from "@playwright/test";
-import { openApp, test } from "./app";
+import { commandRow, openApp, test } from "./app";
 
 test("a crash shows a message, and starting fresh drops what is in the link", async ({ page }) => {
   await page.addInitScript(() => {
     if (!window.location.hash) return;
     const real = window.matchMedia.bind(window);
     window.matchMedia = (query) => {
-      if (query.includes("1500px")) throw new Error("Broken for a test");
+      if (query.includes("960px")) throw new Error("Broken for a test");
       return real(query);
     };
   });
@@ -32,12 +32,9 @@ test("says so when the app's files do not load", async ({ page }) => {
 test("the Share menu copies a link and offers the export", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await openApp(page);
-  await page.getByRole("button", { name: "Share", exact: true }).click();
-  const menu = page.getByRole("menu", { name: "Share" });
-  await menu.getByRole("menuitem", { name: "Copy link to filters" }).click();
+  await (await commandRow(page, "Share", "Copy link to filters")).click();
   await expect(page.getByRole("status").getByText("Link copied")).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^http/);
-  await page.getByRole("button", { name: "Share", exact: true }).click();
-  await menu.getByRole("menuitem", { name: "Export image or video" }).click();
+  await (await commandRow(page, "Share", "Export image or video")).click();
   await expect(page.getByRole("dialog", { name: "Export" })).toBeVisible();
 });

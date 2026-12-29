@@ -573,12 +573,45 @@
   flex: 1;
   min-height: 264px;
 }
-/* Keep the selected step aligned with the other rows. */
+/* Give hover and selection the same inset without moving the rail or grips. */
+.column[data-compact] .row {
+  --grip: -38px;
+  margin-inline-start: -8px;
+  padding-inline: 8px 6px;
+  gap: 4px;
+  border-radius: var(--ui-radius);
+  transition: background-color var(--ui-quick) var(--ui-ease);
+}
+.column[data-compact] .more {
+  min-width: var(--ui-row);
+  justify-items: center;
+}
+.column[data-compact] .clear {
+  justify-items: center;
+  margin-inline-end: 6px;
+  min-width: var(--ui-row);
+}
+@media (max-width: 390px) {
+  .column[data-compact] .adding {
+    gap: 2px;
+  }
+  .column[data-compact] .clear {
+    margin-inline-end: 0;
+  }
+  .column[data-compact] .looks {
+    min-width: 44px;
+    justify-content: center;
+  }
+  .column[data-compact] .looks > svg {
+    display: none;
+  }
+  .column[data-compact] .split > .add {
+    padding-inline: 8px;
+    min-width: 44px;
+  }
+}
 :where(.column[data-compact]) .row[data-open="true"] {
   background-color: var(--ui-fill);
-  border-radius: var(--ui-radius);
-  margin-inline: -6px 0;
-  padding-inline: 6px 0;
 }
 .column[data-compact] .list {
   width: calc(100% + 24px);
@@ -639,12 +672,8 @@
   text-overflow: ellipsis;
 }
 
-.column[data-compact] .row {
-  transition: background-color var(--ui-quick) var(--ui-ease);
-}
 .column[data-compact] .row[data-open="false"]:hover {
   background-color: var(--ui-fill);
-  border-radius: var(--ui-radius);
 }
 :where([data-skin="modern"]) .column[data-compact] .row[data-open="true"] {
   background-color: color-mix(in srgb, var(--ui-accent) 9%, var(--ui-bg));
@@ -653,11 +682,12 @@
   font-size: calc(var(--ui-text) + 3px);
   background: none;
 }
-.column[data-compact] .name[data-open="true"]:hover {
+.column[data-compact] .name:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 .column[data-compact] .name[data-open="false"] {
+  cursor: pointer;
   display: flex;
   align-items: center;
 }
@@ -682,6 +712,7 @@
 }
 .inspector .search input {
   padding-inline-start: 32px;
+  text-overflow: ellipsis;
 }
 .pinButton,
 .pinSource {

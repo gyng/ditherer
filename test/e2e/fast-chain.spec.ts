@@ -28,7 +28,7 @@ test("search, replace a closed dither with its palette and reset independently",
   await page.getByRole("button", { name: "Replace Floyd-Steinberg", exact: true }).click();
   await pickFilter(page, "Atkinson");
   await expectSteps(page, ["Atkinson", "Invert"]);
-  await step(page, "Atkinson").click();
+  await step(page, "Atkinson").press("Enter");
   const palette = stepSettings(page, "Atkinson").getByRole("combobox", {
     name: "Palette",
     exact: true,
@@ -67,7 +67,7 @@ test("compact inspector keeps pins and expanded settings across selection and re
   await expect(stepSettings(page, "Invert")).toBeVisible();
   await page.reload();
   await expect(compact).toHaveAttribute("aria-pressed", "true");
-  if (!(await stepSettings(page, "Invert").isVisible())) await step(page, "Invert").click();
+  if (!(await stepSettings(page, "Invert").isVisible())) await step(page, "Invert").press("Enter");
   await expect(pinned).toBeVisible();
   await pinned.getByRole("button", { name: "Edit Floyd-Steinberg" }).click();
   await expect(
@@ -102,7 +102,10 @@ test.describe("compact on a phone", () => {
     await previews.click();
     await expect(step(page, "Bloom")).toBeInViewport({ ratio: 0.99 });
     await previews.click();
-    await step(page, "Floyd-Steinberg").click();
+    await step(page, "Floyd-Steinberg")
+      .locator("xpath=ancestor::li[1]")
+      .locator('button[aria-hidden="true"][data-sortable]')
+      .click();
     await expect.poll(() => settings.evaluate((node) => node.scrollTop)).toBe(65);
     await page.reload();
     await expect.poll(() => settings.evaluate((node) => node.scrollTop)).toBe(65);
@@ -164,4 +167,70 @@ test("the last compact insert button never makes the list scroll", async ({ page
     await Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished));
   });
   expect(await overflow()).toBe(0);
+});
+
+test("compact row actions have an inset at the right edge", async ({ page }) => {
+  await openApp(page);
+  const remove = page
+    .getByRole("list", { name: "Filters" })
+    .getByRole("button", { name: /^Remove / })
+    .first();
+  const inset = await remove.evaluate(
+    (button) =>
+      button.parentElement!.getBoundingClientRect().right -
+      button.querySelector("svg")!.getBoundingClientRect().right,
+  );
+  expect(inset).toBeGreaterThanOrEqual(8);
+});
+
+test("the compact toolbar fits on one line at 320px", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await openApp(page);
+  await page.getByRole("button", { name: "Compact", exact: true }).click();
+  const add = await page.getByRole("button", { name: "Add filter", exact: true }).boundingBox();
+  const clear = await page.getByRole("button", { name: "Clear chain", exact: true }).boundingBox();
+  expect(clear!.y).toBeCloseTo(add!.y, 0);
+  expect(clear!.width).toBeGreaterThanOrEqual(44);
+});
+
+test("a single click on an inactive Compact name opens Replace for that step", async ({ page }) => {
+  await openApp(page);
+  await runCommand(page, "Invert");
+  const name = step(page, "Floyd-Steinberg");
+  await name.click();
+  const picker = page.getByRole("dialog", { name: "Replace Floyd-Steinberg" });
+  await expect(picker).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(picker).toBeHidden();
+  await expect(name).toBeFocused();
+  await expect(stepSettings(page, "Floyd-Steinberg")).toBeVisible();
+  await step(page, "Invert").click();
+  await pickFilter(page, "Bloom");
+  await expectSteps(page, ["Floyd-Steinberg", "Bloom"]);
+});
+
+test("filter shortcuts reach hidden settings and keep the filter clipboard separate", async ({
+  page,
+}) => {
+  await openApp(page);
+  await page.keyboard.press("Backslash");
+  await page.keyboard.press("Alt+s");
+  const search = page.getByRole("searchbox", { name: "Search active filter settings" });
+  await expect(search).toBeFocused();
+  await search.fill("serpentine");
+  await page.keyboard.press("Alt+b");
+  await expect(page.getByRole("dialog", { name: /^Branch beside/ })).toHaveCount(0);
+  await search.blur();
+  await page.keyboard.press("Alt+p");
+  await expect(page.getByRole("button", { name: "Filter previews", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.keyboard.press("Alt+c");
+  await page.keyboard.press("Alt+v");
+  await expectSteps(page, ["Floyd-Steinberg", "Floyd-Steinberg"]);
+  await page.keyboard.press("Alt+b");
+  await expect(page.getByRole("dialog", { name: "Branch beside Floyd-Steinberg" })).toBeVisible();
+  await pickFilter(page, "Invert");
+  await expect(page.getByRole("button", { name: /^Invert ?, on a branch/ })).toBeVisible();
 });

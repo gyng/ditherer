@@ -1,3 +1,4 @@
+import { readPreference } from "utils/preferences";
 import useMediaQuery from "@src/hooks/useMediaQuery";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DragEvent } from "react";
@@ -10,7 +11,9 @@ import { ChainColumn } from "components/ChainColumn";
 import LooksBrowser from "components/LooksBrowser";
 import SaveAs from "components/SaveAs";
 import { useFilter } from "context/useFilter";
-import { Button, Field, IconButton, Select } from "@src/ui";
+import { ProjectLibrary } from "./ProjectLibrary";
+import { Icon, Button, Field, IconButton, Select } from "@src/ui";
+import { CommandBar } from "./CommandMenu";
 import { BarActions } from "./BarActions";
 import { useCommands, type ShellDialog, type ShellView } from "./commands";
 import {
@@ -34,7 +37,8 @@ import { LayerTools } from "components/LayerTools";
 import { LayersPanel } from "components/LayerTools/LayersPanel";
 import { layerName } from "utils/layers";
 import { useLayerTools } from "components/LayerTools/useLayerTools";
-import { PanelMenu, type Panel } from "./PanelMenu";
+import { PanelMenu } from "./PanelMenu";
+import type { Panel } from "./panels";
 import { Stage } from "./Stage";
 import { Transport } from "./Transport";
 import { Wordmark } from "./Wordmark";
@@ -88,7 +92,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
   toolsRef.current = tools;
   const { media, exporting, menu, canvas } = app;
   const [view, setView] = useState<ShellView>(() =>
-    localStorage.getItem(VIEW_KEY) === "side" ? "side" : "output",
+    readPreference(VIEW_KEY) === "side" ? "side" : "output",
   );
   const [preferences, setPreferences] = useState(readWorkspace);
   const narrow = useMediaQuery("(max-width: 960px)");
@@ -96,11 +100,12 @@ const Shell = ({ app }: { app: ShellApp }) => {
   const setPreference = (key: keyof Workspace, on: boolean) =>
     setPreferences((previous) => ({ ...previous, [key]: on }));
   const pickerRef = useRef<Picker>(null);
-  const [timings, setTimings] = useState(() => localStorage.getItem(TIMINGS_KEY) === "on");
-  const [pictures, setPictures] = useState(() => localStorage.getItem(PICTURES_KEY) === "on");
+  const [timings, setTimings] = useState(() => readPreference(TIMINGS_KEY) === "on");
+  const [pictures, setPictures] = useState(() => readPreference(PICTURES_KEY) === "on");
   /** Several pictures that were dropped together. */
   const [batchFiles, setBatchFiles] = useState(NO_FILES);
-  const [panel, setPanel] = useState<Exclude<Panel, "live" | "mixer"> | null>("filters");
+  const [panel, setPanel] = useState<Exclude<Panel, "live" | "mixer">>("filters");
+  const [collapsed, setCollapsed] = useState<Panel | "settings" | { filter: string } | null>(null);
   const [dialog, setDialog] = useState<ShellDialog | null>(null);
   useEffect(() => {
     // From the menu of the installed app's icon.
@@ -251,6 +256,61 @@ const Shell = ({ app }: { app: ShellApp }) => {
     openAny(launched[0]);
     if (launched[0].handle) files.remember(launched[0].handle);
   });
+  const panelsRef = useDockBottom<HTMLElement>();
+  const { audio } = app;
+  const docked = audio.liveOpen || !!audio.editing;
+  const shownPanel: Panel | null = audio.liveOpen
+    ? "live"
+    : audio.editing
+      ? "mixer"
+      : collapsed
+        ? null
+        : panel;
+  const settingsOpen = dialog === "settings" || dialog === "theme";
+  const panelOpen = shownPanel !== null || settingsOpen;
+  const togglePanel = useSteady({
+    toggle: () => {
+      if (panelOpen) {
+        setCollapsed(
+          settingsOpen
+            ? "settings"
+            : audio.editing && audio.editing !== "chain"
+              ? { filter: audio.editing.id }
+              : shownPanel,
+        );
+        if (settingsOpen) closeDialog();
+        if (docked) audio.close();
+        return;
+      }
+      setCollapsed(null);
+      if (collapsed === "settings") setDialog("settings");
+      else if (collapsed === "live") audio.openLive();
+      else if (collapsed === "mixer") audio.openChain(false);
+      else if (
+        collapsed &&
+        typeof collapsed === "object" &&
+        state.chain.some((entry) => entry.id === collapsed.filter)
+      )
+        audio.openFilter(collapsed.filter);
+    },
+  }).toggle;
+  const openPanel = useSteady({
+    open: (next: Panel) => {
+      const covered = docked || settingsOpen;
+      if (settingsOpen) closeDialog();
+      if (docked) audio.close();
+      if (next === "live") {
+        if (!audio.liveOpen) audio.openLive();
+        return;
+      }
+      if (next === "mixer") {
+        if (!audio.editing) audio.openChain();
+        return;
+      }
+      setCollapsed(!covered && next === shownPanel ? next : null);
+      setPanel(next);
+    },
+  }).open;
   const commands = useSteadyTree(
     useCommands({
       zoom,
@@ -268,9 +328,11 @@ const Shell = ({ app }: { app: ShellApp }) => {
         });
       },
       workspace,
+      panelOpen,
+      togglePanel,
       setPreference,
       pick: (kind) => {
-        if (shownPanel !== "filters" || dialog === "settings") openPanel("filters");
+        if (shownPanel !== "filters" || settingsOpen) openPanel("filters");
         requestAnimationFrame(() => pickerRef.current?.[kind]());
       },
       timings,
@@ -288,8 +350,8 @@ const Shell = ({ app }: { app: ShellApp }) => {
       },
       exportProject: projectExport.start,
       showLive: () => openPanel("live"),
-      showHistory: () => {
-        if (panel !== "history") openPanel("history");
+      showPanel: (next) => {
+        if (shownPanel !== next || settingsOpen) openPanel(next);
       },
       tools,
       paste: () => {
@@ -331,7 +393,9 @@ const Shell = ({ app }: { app: ShellApp }) => {
   );
 
   const drawing =
-    Boolean(state.inputImage) && !canvas.fullscreen && (tools.open || panel === "layers");
+    Boolean(state.inputImage) &&
+    !canvas.fullscreen &&
+    (tools.open || (!collapsed && panel === "layers"));
   /** On the open picture while drawing on it, or in its place. */
   const takePicture = (blob: Blob) => {
     if (!drawing) {
@@ -435,7 +499,6 @@ const Shell = ({ app }: { app: ShellApp }) => {
 
   const bar = useSteady({
     commands,
-    onSlideshow: app.slideshow.show,
     onExport: exporting.show,
     canExport: Boolean(state.outputImage),
     apply: app.applying ? "busy" : canApply ? "ready" : "none",
@@ -444,26 +507,6 @@ const Shell = ({ app }: { app: ShellApp }) => {
     onMenu: (open: boolean) => openMenu(open),
     menuStart,
   } as const);
-  const panelsRef = useDockBottom<HTMLElement>();
-  const { audio } = app;
-  const docked = audio.liveOpen || !!audio.editing;
-  const shownPanel: Panel | null = audio.liveOpen ? "live" : audio.editing ? "mixer" : panel;
-  const openPanel = useSteady({
-    open: (next: Panel) => {
-      const covered = docked || dialog === "settings";
-      if (dialog === "settings") closeDialog();
-      if (docked) audio.close();
-      if (next === "live") {
-        if (!audio.liveOpen) audio.openLive();
-        return;
-      }
-      if (next === "mixer") {
-        if (!audio.editing) audio.openChain();
-        return;
-      }
-      setPanel(covered || next !== panel ? next : null);
-    },
-  }).open;
   const areas = tools.layers.filter(({ kind }) => kind === "area");
   const steadyZoom = useSteady(zoom);
   const scales = useSteadyTree(
@@ -476,7 +519,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
       <div
         className={s.shell}
         // One that docks beside the picture needs the space of the column.
-        data-panel={panel ?? (dialog === "settings" || docked ? "docked" : "none")}
+        data-panel={collapsed ? (panelOpen ? "docked" : "none") : panel}
         onDragStart={(event) => {
           // One that is stopped, as on the picture, never ends either.
           if (!event.defaultPrevented) ownDragRef.current = true;
@@ -533,7 +576,8 @@ const Shell = ({ app }: { app: ShellApp }) => {
           <StageMenu menu={stageMenu} commands={commands} />
         </main>
 
-        {panel ? (
+        {/* Keep the inspector mounted while it slides out so search and scroll survive. */}
+        <div className={s.columnSlot} inert={!!collapsed}>
           <aside
             key={panel}
             className={s.column}
@@ -593,9 +637,10 @@ const Shell = ({ app }: { app: ShellApp }) => {
                       <IconButton
                         icon="picture"
                         label="Filter previews"
-                        tip={
-                          pictures ? "Hide filter previews" : "Show a preview beside each filter"
-                        }
+                        tip={withKey(
+                          pictures ? "Hide filter previews" : "Show a preview beside each filter",
+                          "filter-pictures",
+                        )}
                         aria-pressed={pictures}
                         onClick={() => setPictures(!pictures)}
                       />
@@ -603,9 +648,10 @@ const Shell = ({ app }: { app: ShellApp }) => {
                     <IconButton
                       icon="compact"
                       label="Compact"
-                      tip={
-                        workspace.compact ? "Turn off compact workspace" : "Use compact workspace"
-                      }
+                      tip={withKey(
+                        workspace.compact ? "Turn off compact workspace" : "Use compact workspace",
+                        "filter-compact",
+                      )}
                       aria-pressed={workspace.compact}
                       onClick={() => setPreference("compact", !workspace.compact)}
                     />
@@ -615,8 +661,14 @@ const Shell = ({ app }: { app: ShellApp }) => {
               </>
             )}
           </aside>
-        ) : null}
-        <PanelMenu rootRef={panelsRef} open={shownPanel} onOpen={openPanel} />
+        </div>
+        <PanelMenu
+          rootRef={panelsRef}
+          open={shownPanel}
+          onOpen={openPanel}
+          expanded={panelOpen}
+          onToggle={togglePanel}
+        />
 
         {hasProject && !canvas.fullscreen ? (
           <div className={s.pictures}>
@@ -668,6 +720,15 @@ const Shell = ({ app }: { app: ShellApp }) => {
               onClick={app.history.redo}
             />
           </div>
+          <Button
+            className={s.projects}
+            aria-label="Projects"
+            data-tip={withKey("Projects", "drawings")}
+            onClick={() => setDialog("drawings")}
+          >
+            <Icon name="folder" />
+            <span>Projects</span>
+          </Button>
           <SourceMenu
             commands={commands}
             files={files}
@@ -678,6 +739,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
             <IconButton
               icon="picture"
               label="Show original"
+              tip={withKey("Show original", "original")}
               className={s.showOriginal}
               aria-pressed={app.compare.original}
               onClick={() => app.compare.setOriginal(!app.compare.original)}
@@ -742,6 +804,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
           <BarActions {...bar} menuButtonRef={menuButtonRef} />
         </footer>
 
+        {dialog === "command-bar" && <CommandBar commands={commands} close={closeDialog} />}
         {dialog === "looks" ? (
           <LooksBrowser
             onClose={closeDialog}
@@ -810,7 +873,21 @@ const Shell = ({ app }: { app: ShellApp }) => {
               files.pick();
             }}
             onClose={closeDialog}
-          />
+          >
+            {media.drawings.projectKey && (
+              <ProjectLibrary
+                key={media.drawings.projectKey}
+                projectKey={media.drawings.projectKey}
+                editor={editor}
+                tools={tools}
+                showActive={app.live.active()}
+                onUse={(layers) => {
+                  closeDialog();
+                  if (layers && shownPanel !== "layers") openPanel("layers");
+                }}
+              />
+            )}
+          </ProjectsDialog>
         ) : null}
         {dialog === "shortcuts" ? <ShortcutsDialog onClose={closeDialog} /> : null}
         {dialog === "import" ? <ImportDialog onClose={closeDialog} /> : null}
@@ -822,8 +899,10 @@ const Shell = ({ app }: { app: ShellApp }) => {
           />
         ) : null}
         {dialog === "startup" ? <StartupPictureDialog onClose={closeDialog} /> : null}
-        {dialog === "settings" ? (
+        {settingsOpen ? (
           <SettingsDialog
+            commands={commands}
+            focusTheme={dialog === "theme"}
             app={app}
             onAbout={() => setDialog("about-agents")}
             onStartup={() => setDialog("startup")}

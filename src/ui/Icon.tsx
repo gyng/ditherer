@@ -3,6 +3,8 @@ import s from "./Icon.module.css";
 const PATHS = {
   search: "M11.5 6.75a4.75 4.75 0 1 1-9.5 0 4.75 4.75 0 1 1 9.5 0ZM10.2 10.2 14 14",
   pin: "M8.5 1.5 14.5 7l-2 0-3.3 3.5v2L3.5 6.8l2 .1L9 3.5ZM6.4 9.6 2 14",
+  folder: "M1.5 3h5l1.5 2h6.5v8h-13ZM2 7h12",
+  foldPanel: "M1.5 2.5h13v11h-13ZM10.5 2.5v11M4.5 5.5 7 8l-2.5 2.5",
   compact: "M1.5 2h13v12h-13ZM1.5 8h13M4 5h8M4 11h4",
   live: "M1.5 2.5h13v9h-13ZM5 14h6M8 11.5V14M6.5 5v4L10 7Z",
   open: "M8 10.5v-8M4.75 5.75 8 2.5l3.25 3.25M2.5 10v3.5h11V10",

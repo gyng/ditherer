@@ -128,7 +128,7 @@ test("a step's palette survives undo and a reload", async ({ page }) => {
   const expectPalette = async () => {
     await expectSteps(page, ["Floyd-Steinberg", "Invert"]);
     const settings = stepSettings(page, "Floyd-Steinberg");
-    if (!(await settings.isVisible())) await step(page, "Floyd-Steinberg").click();
+    if (!(await settings.isVisible())) await step(page, "Floyd-Steinberg").press("Enter");
     await expect
       .soft(settings.getByRole("combobox", { name: "Palette", exact: true }))
       .toHaveText("User/Adaptive");

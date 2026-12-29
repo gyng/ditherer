@@ -1,3 +1,4 @@
+import { writePreference } from "utils/preferences";
 import { useMixerSettings } from "utils/mixerSettings";
 import { frameTiming, stampFrame, watchVideoFrames } from "utils/videoTiming";
 import { shaderInputs } from "utils/shaderInputs";
@@ -1813,11 +1814,13 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     setWasmAcceleration: (value: boolean) => {
       invalidateProcessingGeneration();
       clearCachedOutputs();
+      writePreference("ditherer-wasm-accel", value ? "1" : "0");
       dispatch({ type: "SET_WASM_ACCELERATION", value });
     },
     setWebglAcceleration: (value: boolean) => {
       invalidateProcessingGeneration();
       clearCachedOutputs();
+      writePreference("ditherer-webgl-accel", value ? "1" : "0");
       dispatch({ type: "SET_WEBGL_ACCELERATION", value });
     },
     setRandomCycleSeconds: (seconds: number | null) =>

@@ -1,3 +1,4 @@
+import { ariaKeys, withKey } from "utils/shortcuts";
 import { Icon } from "@src/ui/Icon";
 import { TextField } from "@src/ui";
 import s from "./styles.module.css";
@@ -71,6 +72,9 @@ export const EntrySettings = ({
           <TextField
             type="search"
             label="Search active filter settings"
+            data-filter-search=""
+            aria-keyshortcuts={ariaKeys("search-settings")}
+            data-tip={withKey("Search settings", "search-settings")}
             placeholder={compact ? `Search ${displayName}…` : "Search settings…"}
             value={query}
             onChange={(event) => {

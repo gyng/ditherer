@@ -167,3 +167,28 @@ section + section > .group {
 .asking > .delete {
   color: var(--ui-danger);
 }
+.library {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin-bottom: 20px;
+  padding-block: 16px;
+  border-block: 1px solid var(--ui-line);
+}
+.library :is(h3, p) {
+  margin: 0;
+}
+.libraryRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.libraryRow span:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.libraryRow small {
+  display: block;
+  color: var(--ui-mute);
+}

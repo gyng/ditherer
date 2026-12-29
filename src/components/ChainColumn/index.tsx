@@ -38,6 +38,7 @@ import { randomFilter } from "components/filterCatalog";
 import { blockedCode, glAvailable, sameTrack } from "@gyng/ditherer-filters";
 import { resolutionChoices } from "./resolutionChoices";
 import { BranchControls } from "./BranchControls";
+import { flushSync } from "react-dom";
 import { useShortcuts, withKey, shortcutLabel } from "utils/shortcuts";
 import { rememberScroll, type Workspace, type Picker } from "./workspace";
 import { Inspector } from "./Inspector";
@@ -168,11 +169,21 @@ export const ChainColumn = memo(function ChainColumn({
     pickerRef,
     () => ({
       add: () => addRef.current?.click(),
+      branch: () => {
+        if (activeEntry && !activeEntry.branch)
+          setPicking({ id: activeEntry.id, purpose: "branch" });
+      },
+      search: () => {
+        flushSync(() => setCollapsedId(null));
+        const field = columnRef.current?.querySelector<HTMLInputElement>("[data-filter-search]");
+        field?.focus();
+        field?.select();
+      },
       replace: () => {
         if (activeEntry) setPicking({ id: activeEntry.id, purpose: "replace" });
       },
     }),
-    [activeEntry],
+    [activeEntry, columnRef],
   );
   const addedRef = useRef(false);
   const insertedRef = useRef(false);
@@ -302,8 +313,15 @@ export const ChainColumn = memo(function ChainColumn({
         <MenuItem keyHint={shortcutLabel("reset-filter")} onSelect={() => editor.reset(entryId)}>
           Reset settings
         </MenuItem>
-        <MenuItem onSelect={() => editor.reroll(entryId)}>Randomize settings</MenuItem>
-        <MenuItem onSelect={() => onOpenAudio(entryId)}>Audio mixer</MenuItem>
+        <MenuItem
+          keyHint={shortcutLabel("randomize-filter")}
+          onSelect={() => editor.reroll(entryId)}
+        >
+          Randomize settings
+        </MenuItem>
+        <MenuItem keyHint={shortcutLabel("audio-filter")} onSelect={() => onOpenAudio(entryId)}>
+          Audio mixer
+        </MenuItem>
         <MenuChoice
           label="Resolution"
           {...resolutionChoices(entry.resolution, autoResolutions[entryId], (resolution) =>
@@ -311,9 +329,15 @@ export const ChainColumn = memo(function ChainColumn({
           )}
         />
         <MenuSeparator />
-        <MenuItem onSelect={() => copy(name, () => editor.copy(entryId), [entry])}>Copy</MenuItem>
+        <MenuItem
+          keyHint={shortcutLabel("copy-filter")}
+          onSelect={() => copy(name, () => editor.copy(entryId), [entry])}
+        >
+          Copy
+        </MenuItem>
         {entry.branch ? (
           <MenuItem
+            keyHint={shortcutLabel("copy-branch")}
             onSelect={() =>
               copy(
                 "Branch",
@@ -326,7 +350,11 @@ export const ChainColumn = memo(function ChainColumn({
           </MenuItem>
         ) : null}
         {copied ? (
-          <MenuItem disabled={!editor.canPaste} onSelect={() => paste(entryId)}>
+          <MenuItem
+            keyHint={shortcutLabel("paste-filter")}
+            disabled={!editor.canPaste}
+            onSelect={() => paste(entryId)}
+          >
             {copied.isBranch ? "Paste branch here" : `Paste ${copied.label} below`}
           </MenuItem>
         ) : null}
@@ -346,7 +374,10 @@ export const ChainColumn = memo(function ChainColumn({
           <MenuItem onSelect={() => preview.togglePin(entryId)}>
             {preview.pinned.has(entryId) ? "Unpin preview" : "Pin preview"}
           </MenuItem>
-          <MenuItem onSelect={() => onShowPictures(!showPictures)}>
+          <MenuItem
+            keyHint={shortcutLabel("filter-pictures")}
+            onSelect={() => onShowPictures(!showPictures)}
+          >
             {showPictures ? "Unpin all previews" : "Pin all previews"}
           </MenuItem>
         </MenuSub>
@@ -378,7 +409,11 @@ export const ChainColumn = memo(function ChainColumn({
             Put branch into the chain
           </MenuItem>
         ) : (
-          <MenuItem disabled={editor.isFull} onSelect={() => pickLater(entryId, "branch")}>
+          <MenuItem
+            keyHint={shortcutLabel("add-branch")}
+            disabled={editor.isFull}
+            onSelect={() => pickLater(entryId, "branch")}
+          >
             Add a branch
           </MenuItem>
         )}
@@ -619,21 +654,22 @@ export const ChainColumn = memo(function ChainColumn({
                         data-open={isOpen}
                         data-off={!enabled}
                         aria-current={isOpen ? "step" : undefined}
-                        aria-haspopup={isOpen ? "dialog" : undefined}
+                        aria-haspopup={isOpen || compact ? "dialog" : undefined}
                         aria-expanded={isOpen ? replacingId === entryId : false}
                         aria-describedby={`${id}-keys`}
                         aria-keyshortcuts="Space Delete Alt+ArrowUp Alt+ArrowDown"
                         onPointerDown={() => {
                           pressClosesPickerRef.current = replacingId === entryId;
                         }}
-                        onClick={() => {
-                          if (isOpen) {
-                            if (!pressClosesPickerRef.current)
-                              setPicking({ id: entryId, purpose: "replace" });
-                            pressClosesPickerRef.current = false;
-                            return;
-                          }
-                          open(index);
+                        onClick={(event) => {
+                          // Enter still lets a keyboard user inspect a step first.
+                          if (!isOpen) open(index);
+                          if (
+                            (isOpen || (compact && event.detail > 0)) &&
+                            !pressClosesPickerRef.current
+                          )
+                            setPicking({ id: entryId, purpose: "replace" });
+                          pressClosesPickerRef.current = false;
                         }}
                         onKeyDown={(event) => handleNameKeyDown(event, index)}
                         onKeyUp={(event) => {
@@ -646,7 +682,9 @@ export const ChainColumn = memo(function ChainColumn({
                           data-tip={
                             isOpen
                               ? withKey(PICKS.replace(name), "replace-filter")
-                              : entry.filter.description
+                              : compact
+                                ? PICKS.replace(name)
+                                : entry.filter.description
                           }
                           // Below it would cover the settings, or the search of the open list.
                           data-tip-side="left"
@@ -800,33 +838,52 @@ export const ChainColumn = memo(function ChainColumn({
         <ContextMenu at={columnMenu.at} onClose={columnMenu.close} label="Chain actions">
           <MenuItem
             disabled={editor.isFull}
+            keyHint={shortcutLabel("add-filter")}
             // Once the menu has closed, as its focus would close the list.
             onSelect={() => window.setTimeout(() => addRef.current?.click())}
           >
             Add a filter
           </MenuItem>
           {copied ? (
-            <MenuItem disabled={!editor.canPaste} onSelect={() => paste()}>
+            <MenuItem
+              keyHint={shortcutLabel("paste-filter")}
+              disabled={!editor.canPaste}
+              onSelect={() => paste()}
+            >
               {`Paste ${copied.label}`}
             </MenuItem>
           ) : null}
           <MenuItem
             disabled={editor.isEmpty}
+            keyHint={shortcutLabel("copy-filters")}
             onSelect={() => copy(chain.length === 1 ? "Filter" : "Filters", editor.copyAll, chain)}
           >
             Copy all filters
           </MenuItem>
           <MenuSeparator />
-          <MenuItem onSelect={() => onFindLooks("")}>Browse looks</MenuItem>
-          <MenuItem disabled={editor.isEmpty} onSelect={onSaveLook}>
+          <MenuItem keyHint={shortcutLabel("looks")} onSelect={() => onFindLooks("")}>
+            Browse looks
+          </MenuItem>
+          <MenuItem
+            keyHint={shortcutLabel("save-chain")}
+            disabled={editor.isEmpty}
+            onSelect={onSaveLook}
+          >
             Save as a look
           </MenuItem>
-          <MenuItem onSelect={editor.randomChain}>Random chain</MenuItem>
+          <MenuItem keyHint={shortcutLabel("random-chain")} onSelect={editor.randomChain}>
+            Random chain
+          </MenuItem>
           <MenuSeparator />
           <MenuItem onSelect={() => onShowPictures(!showPictures)}>
             {showPictures ? "Unpin all previews" : "Pin all previews"}
           </MenuItem>
-          <MenuItem danger disabled={editor.isEmpty} onSelect={editor.clear}>
+          <MenuItem
+            keyHint={shortcutLabel("clear")}
+            danger
+            disabled={editor.isEmpty}
+            onSelect={editor.clear}
+          >
             Clear chain
           </MenuItem>
         </ContextMenu>
@@ -882,7 +939,7 @@ export const ChainColumn = memo(function ChainColumn({
         </div>
         <Button
           className={s.looks}
-          data-tip="Swap the chain for a ready-made look"
+          data-tip={withKey("Swap the chain for a ready-made look", "looks")}
           onClick={() => onFindLooks("")}
         >
           <Icon name="look" />
@@ -891,12 +948,14 @@ export const ChainColumn = memo(function ChainColumn({
         <IconButton
           icon="diceChain"
           label="Random chain"
+          tip={withKey("Random chain", "random-chain")}
           className={s.dice}
           onClick={editor.randomChain}
         />
         <IconButton
           icon="bookmark"
           label="Save as a look"
+          tip={withKey("Save as a look", "save-chain")}
           className={s.dice}
           disabled={editor.isEmpty}
           onClick={onSaveLook}
@@ -904,6 +963,7 @@ export const ChainColumn = memo(function ChainColumn({
         <IconButton
           icon="trashChain"
           label="Clear chain"
+          tip={withKey("Clear chain", "clear")}
           className={s.clear}
           disabled={editor.isEmpty}
           onClick={() => {

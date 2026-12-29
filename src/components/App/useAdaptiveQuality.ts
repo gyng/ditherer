@@ -1,3 +1,4 @@
+import { readPreference, writePreference } from "utils/preferences";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FilterState } from "context/filterContextValue";
 import { createResolutionControl, type Resolutions } from "utils/adaptiveResolution";
@@ -11,7 +12,7 @@ const NARROWEST = 160;
 export type AdaptiveSettings = { on: boolean; fps: number };
 
 const readSettings = (): AdaptiveSettings => {
-  const [on, fps] = (localStorage.getItem(STORAGE_KEY) ?? "").split(",");
+  const [on, fps] = (readPreference(STORAGE_KEY) ?? "").split(",");
   const rate = Number(fps);
   return {
     on: on !== "off",
@@ -78,7 +79,7 @@ export const useAdaptiveQuality = (
   const change = useCallback((next: Partial<AdaptiveSettings>) => {
     setSettings((current) => {
       const settled = { ...current, ...next };
-      localStorage.setItem(STORAGE_KEY, `${settled.on ? "on" : "off"},${settled.fps}`);
+      writePreference(STORAGE_KEY, `${settled.on ? "on" : "off"},${settled.fps}`);
       return settled;
     });
   }, []);

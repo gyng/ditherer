@@ -196,6 +196,10 @@ export class MediaBin {
   private pinned(slot: Slot) {
     return this.active(slot) || Object.values(this.decks).some((d) => d.candidate?.slot === slot);
   }
+  readonly slotLimit = slots;
+  get slotsUsed() {
+    return this.cache.length;
+  }
   get decoders() {
     return this.cache.filter((s) => s.picture instanceof HTMLVideoElement).length;
   }

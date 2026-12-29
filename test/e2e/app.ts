@@ -184,8 +184,7 @@ export const stepAction = async (page: Page, name: string, action: string) => {
 
 /** Opens the list that replaces an open step's filter. */
 export const openReplace = async (page: Page, name: string) => {
-  // Of two steps with one name, only the open one has a list.
-  await step(page, name).and(page.locator('[aria-haspopup="dialog"]')).click();
+  await step(page, name).and(page.locator('[aria-current="step"]')).click();
   await expect(page.getByRole("dialog", { name: `Replace ${name}`, exact: true })).toBeVisible();
 };
 

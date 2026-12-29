@@ -54,12 +54,6 @@ function Editor({ live, content }: { live: LiveSession; content: () => Pad }) {
   );
   return (
     <div className={s.section}>
-      {editing !== -2 && (
-        <p>
-          Each cue plays at the start of a bar. Leave length blank to wait for Next. Blank tempo and
-          transition keep the current settings. Saving edits stops pending sections.
-        </p>
-      )}
       {list.map((item, i) => (
         <div key={i} className={s.section}>
           <strong>
@@ -114,7 +108,10 @@ function Editor({ live, content }: { live: LiveSession; content: () => Pad }) {
         </div>
       ) : (
         <>
-          <Field label="Section name">
+          <Field
+            label="Section name"
+            hint="Each cue starts on a new bar. Leave length blank to wait for Next. Blank tempo and transition fields keep the current settings."
+          >
             <TextField
               label="Section name"
               maxLength={64}
@@ -183,6 +180,7 @@ function Editor({ live, content }: { live: LiveSession; content: () => Pad }) {
               Append choice from Media
             </Button>
           </div>
+          <p>Saving edits stops pending sections.</p>
           <div className={s.buttons}>
             <Button
               disabled={!draft.name.trim() || !draft.cues.length}

@@ -20,7 +20,7 @@ export { Tabs, type TabsProps } from "./Tabs";
 export { Select, type SelectOption, type SelectOptionGroup, type SelectProps } from "./Select";
 export { Slider, type SliderProps } from "./Slider";
 export { Switch, type SwitchProps } from "./Switch";
-export { Field, TextField, type FieldProps, type TextFieldProps } from "./Field";
+export { Field, InfoHeading, TextField, type FieldProps, type TextFieldProps } from "./Field";
 export { SortGrip } from "./SortGrip";
 export { useSortable } from "./useSortable";
 export { Disclosure } from "./Disclosure";

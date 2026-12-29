@@ -1,5 +1,12 @@
 import { LiveSetlist, SectionTransport } from "./LiveSetlist";
-import { LiveDecks, EffectPicker, ShaderAlert } from "./LiveDecks";
+import {
+  LiveDecks,
+  effectLabels,
+  outputLabel,
+  outputOverride,
+  EffectPicker,
+  ShaderAlert,
+} from "./LiveDecks";
 import type { Effect } from "@src/live/fader";
 import { FilterControls } from "@src/ui/controls";
 import { customShader, shaderExamples, blockedCode } from "@gyng/ditherer-filters";
@@ -7,7 +14,16 @@ import { ReviewCode, CodeEditor } from "@src/ui/controls/CodeEditor";
 import { cueLook } from "@src/live/looks";
 import type { Choice } from "@src/live/automation";
 import { useMemo, useState } from "react";
-import { Button, Disclosure, Field, Heading, Select, Switch, TextField } from "@src/ui";
+import {
+  Button,
+  Disclosure,
+  Field,
+  Heading,
+  InfoHeading,
+  Select,
+  Switch,
+  TextField,
+} from "@src/ui";
 import { CHAIN_PRESETS } from "components/ChainList/presets";
 import { readPad, padName, savedLooks, slots, type Pad } from "@src/live/looks";
 import { message } from "@src/live/program";
@@ -49,7 +65,7 @@ function initialDraft(live: LiveSession) {
 }
 
 // Play and Media share the selection for pad assignment, rotation and setlist cues.
-export function useLivePads(live: LiveSession, visible: boolean) {
+export function useLivePads(live: LiveSession, visible: boolean, openMedia: () => void) {
   const [revision, refresh] = useState(0);
   const reviews = useMemo(
     () =>
@@ -103,6 +119,10 @@ export function useLivePads(live: LiveSession, visible: boolean) {
   const selected = items.find((x) => x.id === media);
   const playing = live.playing;
   const name = (id: string) => items.find((x) => x.id === id)?.name ?? id;
+  const padLabel = (n: number) => {
+    const pad = live.pads[n - 1];
+    return pad ? name(padName(pad)) : "Empty";
+  };
   const selectMedia = (id: string) => {
     update({
       kind: "Media",
@@ -163,11 +183,31 @@ export function useLivePads(live: LiveSession, visible: boolean) {
       ? "Editor picture"
       : side.look + " · " + name(side.media ?? "editor");
   };
+  const override = outputOverride(live);
+  const program =
+    decks.onAir === "mix"
+      ? "A + B · " + describe("A") + " / " + describe("B")
+      : decks.onAir + " · " + describe(live.decks.dominant);
+  const transitionSummary = [
+    effect ? effectLabels[effect.type] : "Show default",
+    fade && fade + (Number(fade) === 1 ? " beat" : " beats"),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const clipSummary = [
+    clip.in || clip.out
+      ? (clip.in || "0") + "–" + (clip.out ? clip.out + " s" : "end")
+      : "Full clip",
+    clip.start && "From " + clip.start + " s",
+    clip.speed && clip.speed + "×",
+    loop ? "Loop" : "Once",
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return {
-    onAir:
-      decks.onAir === "mix"
-        ? "On air · A + B · " + describe("A") + " / " + describe("B")
-        : "On air · " + decks.onAir + " · " + describe(live.decks.dominant),
+    outputLabel: outputLabel(live),
+    program: override ?? program,
+    underlying: override ? "Deck " + program : null,
     warning: error
       ? error + " Try another file or preset."
       : kind === "Media"
@@ -177,7 +217,10 @@ export function useLivePads(live: LiveSession, visible: boolean) {
     play: (
       <div className={s.section}>
         <div className={s.padHead}>
-          <Field label="Launch">
+          <Field
+            label="Launch"
+            hint="Pads and MIDI notes follow Launch timing. Q means queued. A and B mark decks with matching content. Cue pad prepares the waiting deck immediately."
+          >
             <Select
               label="Launch"
               value={live.quantize}
@@ -228,19 +271,37 @@ export function useLivePads(live: LiveSession, visible: boolean) {
         <div className={s.pads} role="group" aria-label="Pads">
           {slots.map((n) => {
             const pad = live.pads[n - 1];
-            const label = pad ? name(padName(pad)) : "Empty";
+            const label = padLabel(n);
+            const queued = live.show.queue.some(
+              ({ request }) => request.action === "pad" && request.pad === n,
+            );
+            const loaded =
+              pad && visible
+                ? (["A", "B"] as const).filter((deck) => live.decks.matches(deck, pad))
+                : [];
+            const status = queued
+              ? "Queued"
+              : loaded.length
+                ? "Loaded on deck " + loaded.join(" and ")
+                : undefined;
             return (
               <Button
                 variant="outline"
                 key={n}
+                data-empty={!pad || undefined}
+                data-queued={queued || undefined}
+                aria-description={status}
                 disabled={!pad || reviews.some((r) => r.pad === n)}
                 aria-label={"Pad " + n + " · " + label}
                 data-tip={withKey("Play " + label, "live-pad-" + n)}
                 onClick={() => live.trigger(n)}
               >
-                <strong>{n}</strong>
-                <span>{label}</span>
-                {pad?.action === "media" && (
+                <strong>
+                  {n}
+                  {queued ? " · Q" : loaded.length ? " · " + loaded.join("+") : ""}
+                </strong>
+                <span className={s.padLabel}>{label}</span>
+                {pad?.action === "media" && !loaded.length && (
                   <span>{items.find((i) => i.id === pad.media)?.state ?? "missing"}</span>
                 )}
               </Button>
@@ -248,14 +309,16 @@ export function useLivePads(live: LiveSession, visible: boolean) {
           })}
         </div>
         <SectionTransport live={live} />
-        <LiveDecks live={live} visible={visible} />
+        <LiveDecks
+          live={live}
+          visible={visible}
+          openMedia={openMedia}
+          padLabel={padLabel}
+          mediaName={name}
+        />
         <LiveSetlist live={live} content={content} />
         <Disclosure label="Automatic play">
           <div className={s.section}>
-            <p>
-              After the queue, hold the picture or cycle in order. Add a pad or the content selected
-              in Media. Missing and slow choices are skipped.
-            </p>
             {pool.map((item, i) => (
               <div key={i} className={s.reading}>
                 <span>
@@ -288,7 +351,10 @@ export function useLivePads(live: LiveSession, visible: boolean) {
                 Add selected content
               </Button>
             </div>
-            <Field label="Every (bars)">
+            <Field
+              label="Every (bars)"
+              hint="After queued cues finish, play these choices in order. Add a pad or the content selected in Media. Missing or slow items are skipped."
+            >
               <TextField
                 label="Every (bars)"
                 type="number"
@@ -332,7 +398,12 @@ export function useLivePads(live: LiveSession, visible: boolean) {
             </Button>
           </div>
         )}
-        <Heading>Assign pads and manage media</Heading>
+        <div className={s.assignment}>
+          <Heading>Assign a pad</Heading>
+          <span role="status" data-tip={padLabel(Number(slot))}>
+            Pad {slot} · {padLabel(Number(slot))}
+          </span>
+        </div>
         <div className={s.section}>
           <Field label="Assign to">
             <Select
@@ -377,10 +448,7 @@ export function useLivePads(live: LiveSession, visible: boolean) {
                     live.cue({ action: "parameter", index: 0, option, target });
                 }}
               />
-              <p>
-                Run code to put this look on air. Assign pad keeps the last applied code and
-                settings.
-              </p>
+              <p>Run code changes the output. Assign pad saves the last applied version.</p>
             </>
           ) : kind === "Preset" ? (
             <Field label="Preset">
@@ -405,7 +473,10 @@ export function useLivePads(live: LiveSession, visible: boolean) {
             </Field>
           ) : (
             <>
-              <Field label="Media bin">
+              <Field
+                label="Media bin"
+                hint="Preload prepares media for playback. The counter includes loading, ready and playing items. When all three slots are full, loading another item can replace an unused one."
+              >
                 <Select
                   label="Media bin"
                   value={media}
@@ -413,156 +484,188 @@ export function useLivePads(live: LiveSession, visible: boolean) {
                   onChange={selectMedia}
                 />
               </Field>
-              {selected && (
-                <>
-                  {selected.thumbnail && (
-                    <img className={s.monitor} alt={selected.name} src={selected.thumbnail} />
-                  )}
+              <div className={s.mediaPreview}>
+                {selected?.thumbnail && (
+                  <img className={s.monitor} alt={selected.name} src={selected.thumbnail} />
+                )}
+                <div>
+                  <strong>
+                    {selected
+                      ? selected.state[0].toUpperCase() + selected.state.slice(1)
+                      : "Unavailable"}
+                  </strong>
+                  {selected?.duration != null && <> · {selected.duration.toFixed(2)} s</>}
                   <p>
-                    {selected.state} {selected.error}{" "}
-                    {selected.width && selected.width + " × " + selected.height}{" "}
-                    {selected.duration && selected.duration.toFixed(2) + " s"}{" "}
-                    {selected.bytes ? Math.ceil(selected.bytes / 1024) + " KiB" : ""}
+                    {[
+                      selected?.width && selected.width + " × " + selected.height,
+                      selected?.bytes && Math.ceil(selected.bytes / 1024) + " KiB",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </p>
-                  {selected.duration != null && (
-                    <>
-                      {(["in", "out", "start", "speed"] as const).map((key) => {
-                        const label =
-                          key === "speed"
-                            ? "Speed"
-                            : key[0].toUpperCase() + key.slice(1) + " (seconds)";
-                        return (
-                          <Field key={key} label={label}>
-                            <TextField
-                              label={label}
-                              type="number"
-                              min={key === "speed" ? 0.25 : 0}
-                              max={key === "speed" ? 4 : selected.duration!}
-                              step="any"
-                              placeholder={
-                                key === "speed"
-                                  ? "1"
-                                  : key === "out"
-                                    ? "End"
-                                    : key === "start"
-                                      ? "In"
-                                      : "0"
-                              }
-                              value={clip[key]}
-                              onChange={(e) =>
-                                update({ clip: { ...clip, [key]: e.currentTarget.value } })
-                              }
-                            />
-                          </Field>
-                        );
-                      })}
-                      <Field label="Loop">
-                        <Switch label="Loop" checked={loop} onChange={(loop) => update({ loop })} />
-                      </Field>
-                    </>
-                  )}
-                </>
-              )}
-              <div className={s.buttons}>
+                </div>
                 <Button
                   variant="outline"
+                  disabled={!selected || busy}
+                  aria-label="Preload"
+                  aria-description={bin.slotsUsed + " of " + bin.slotLimit + " media slots in use"}
+                  data-tip="Media slots in use, including playing clips"
+                  className={s.preload}
                   onClick={() => run(() => bin.preload(media, Number(clip.start || clip.in)))}
                 >
                   Preload
+                  <span>
+                    {bin.slotsUsed}/{bin.slotLimit}
+                  </span>
                 </Button>
-                <Button onClick={() => run(() => live.refresh())}>Refresh project</Button>
-                {/^(file:|camera|screen)/.test(media) && (
-                  <Button
-                    onClick={() =>
-                      run(async () => {
-                        bin.remove(media);
-                        selectMedia("test:pepper.png");
-                        await live.saveBin();
-                      })
-                    }
-                  >
-                    Remove media
-                  </Button>
-                )}
               </div>
-              <p>
-                Preload before playing. Three decoded slots. Local files use available device
-                storage. Agents have 32 places and 64 MiB.
-              </p>
-              <div className={s.buttons}>
+              {/^(file:|camera|screen)/.test(media) && (
                 <Button
-                  data-tip={withKey("Add file", "live-add")}
-                  onClick={() => live.pick("media", selectMedia)}
+                  onClick={() =>
+                    run(async () => {
+                      bin.remove(media);
+                      selectMedia("test:pepper.png");
+                      await live.saveBin();
+                    })
+                  }
                 >
-                  Add file
+                  Remove media
                 </Button>
-                {(["camera", "screen"] as const).map((id) =>
-                  (id === "camera" ? canUseCamera() : canCaptureScreen()) ? (
-                    <Button
-                      key={id}
-                      data-tip={withKey("Open " + id, "live-" + id)}
-                      onClick={() => void live.capture(id, selectMedia)}
-                    >
-                      Open {id}
-                    </Button>
-                  ) : (
-                    <p key={id}>No {id} capture. Add a file or URL.</p>
-                  ),
-                )}
-              </div>
-              <Field label="Media URL">
-                <TextField
-                  label="Media URL"
-                  value={url}
-                  onChange={(e) => update({ url: e.currentTarget.value })}
-                />
-              </Field>
-              <Button disabled={!url} onClick={() => run(() => add(url))}>
-                Add URL
-              </Button>
+              )}
+              {selected?.duration != null && (
+                <Disclosure label="Clip timing" summary={clipSummary}>
+                  {(["in", "out", "start", "speed"] as const).map((key) => {
+                    const label =
+                      key === "speed"
+                        ? "Speed"
+                        : key[0].toUpperCase() + key.slice(1) + " (seconds)";
+                    return (
+                      <Field key={key} label={label}>
+                        <TextField
+                          label={label}
+                          type="number"
+                          min={key === "speed" ? 0.25 : 0}
+                          max={key === "speed" ? 4 : selected.duration!}
+                          step="any"
+                          placeholder={
+                            key === "speed"
+                              ? "1"
+                              : key === "out"
+                                ? "End"
+                                : key === "start"
+                                  ? "In"
+                                  : "0"
+                          }
+                          value={clip[key]}
+                          onChange={(e) =>
+                            update({ clip: { ...clip, [key]: e.currentTarget.value } })
+                          }
+                        />
+                      </Field>
+                    );
+                  })}
+                  <Field label="Loop">
+                    <Switch label="Loop" checked={loop} onChange={(loop) => update({ loop })} />
+                  </Field>
+                </Disclosure>
+              )}
             </>
           )}
-          <EffectPicker pad effect={effect} change={(effect) => update({ effect })} />
-          <Field label="Pad fade (beats)">
-            <TextField
-              type="number"
-              label="Pad fade (beats)"
-              min={0}
-              max={16}
-              step="any"
-              placeholder="Show default"
-              value={fade}
-              onChange={(e) => update({ fade: e.currentTarget.value })}
-            />
-          </Field>
+          <Disclosure label="Transition settings" summary={transitionSummary} keepMounted>
+            <EffectPicker pad effect={effect} change={(effect) => update({ effect })} />
+            <Field label="Pad fade (beats)">
+              <TextField
+                type="number"
+                label="Pad fade (beats)"
+                min={0}
+                max={16}
+                step="any"
+                placeholder="Show default"
+                value={fade}
+                onChange={(e) => update({ fade: e.currentTarget.value })}
+              />
+            </Field>
+          </Disclosure>
           <div className={s.buttons}>
             <Button
-              variant="outline"
+              variant="solid"
               disabled={busy || (kind === "Saved" && !saved)}
               onClick={() => run(() => live.assign(Number(slot), content()))}
             >
               Assign pad
             </Button>
-            <Button onClick={() => run(() => live.assign(Number(slot), null))}>Clear pad</Button>
-          </div>
-          <div className={s.buttons}>
             <Button
-              data-tip={withKey("Save set", "live-save-set")}
-              onClick={() => void live.saveSet()}
+              disabled={busy || !live.pads[Number(slot) - 1]}
+              onClick={() => run(() => live.assign(Number(slot), null))}
             >
-              Save set
-            </Button>
-            <Button
-              data-tip={withKey("Load set", "live-load-set")}
-              onClick={() => live.pick("set")}
-            >
-              Load set
+              Clear pad
             </Button>
           </div>
-          <p>
-            Loading replaces pads, setlist and added files. Over 64 MiB, sets reference local files
-            by name and ID. Project pictures, saved looks and captures need to be available here.
-          </p>
+        </div>
+        {kind === "Media" && (
+          <div className={s.section}>
+            <div className={s.reading}>
+              <InfoHeading
+                label="Add media"
+                hint="Files use storage on this device. Agents can add up to 32 items totaling 64 MiB. Refresh project updates the pictures available in the media bin."
+              />
+              <Button onClick={() => run(() => live.refresh())}>Refresh project</Button>
+            </div>
+            <div className={s.buttons}>
+              <Button
+                data-tip={withKey("Add file", "live-add")}
+                onClick={() => live.pick("media", selectMedia)}
+              >
+                Add file
+              </Button>
+              {(["camera", "screen"] as const).map((id) =>
+                (id === "camera" ? canUseCamera() : canCaptureScreen()) ? (
+                  <Button
+                    key={id}
+                    data-tip={withKey("Open " + id, "live-" + id)}
+                    onClick={() => void live.capture(id, selectMedia)}
+                  >
+                    Open {id}
+                  </Button>
+                ) : (
+                  <p key={id}>No {id} capture. Add a file or URL.</p>
+                ),
+              )}
+            </div>
+            <Field label="Media URL">
+              <TextField
+                label="Media URL"
+                value={url}
+                onChange={(e) => update({ url: e.currentTarget.value })}
+              />
+              <Button disabled={!url.trim() || busy} onClick={() => run(() => add(url.trim()))}>
+                Add URL
+              </Button>
+            </Field>
+          </div>
+        )}
+        <div className={s.section}>
+          <div className={s.reading}>
+            <InfoHeading
+              label="Set files"
+              hint="Sets over 64 MiB reference local files by name and ID. Project pictures, saved looks and captures must be available on this device."
+            />
+            <div className={s.buttons}>
+              <Button
+                data-tip={withKey("Save set", "live-save-set")}
+                onClick={() => void live.saveSet()}
+              >
+                Save set
+              </Button>
+              <Button
+                data-tip={withKey("Load set", "live-load-set")}
+                onClick={() => live.pick("set")}
+              >
+                Load set
+              </Button>
+            </div>
+          </div>
+          <p>Loading a set replaces pads, the setlist and added files.</p>
         </div>
 
         {busy && <p role="status">Preparing…</p>}

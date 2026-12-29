@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useId, useRef, useState } from "r
 import type { ComponentProps, PointerEvent, ReactNode } from "react";
 import { Button } from "./Button";
 import { cx } from "./cx";
+import { Heading } from "./Heading";
 import { Icon } from "./Icon";
 import { Popover } from "./Popover";
 import s from "./Field.module.css";
@@ -65,6 +66,36 @@ const useExplanation = (hoverable: boolean) => {
       },
     },
   };
+};
+
+/** Section help uses the same hover, tap and keyboard behavior as field hints. */
+export const InfoHeading = ({ label, hint }: { label: string; hint: string }) => {
+  const { open, onOpenChange, popover, label: trigger } = useExplanation(true);
+  return (
+    <Heading aria-label={label}>
+      <Popover
+        label={`About ${label}`}
+        open={open}
+        onOpenChange={onOpenChange}
+        {...popover}
+        trigger={
+          <button
+            type="button"
+            className={cx(s.labelButton, s.infoHeading)}
+            aria-label={`About ${label}`}
+            {...trigger}
+          >
+            {label}
+            <Icon name="info" />
+          </button>
+        }
+      >
+        <div className={s.about}>
+          <p>{hint}</p>
+        </div>
+      </Popover>
+    </Heading>
+  );
 };
 
 export type FieldProps = {

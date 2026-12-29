@@ -34,7 +34,7 @@ const run = <T = Record<string, unknown>>(page: Page, tool: string, args = {}): 
       const context = document.modelContext!;
       const found = (await context.getTools!()).find(({ name }) => name === `ditherer.${tool}`);
       if (!found) throw new Error(`Missing WebMCP tool: ${tool}`);
-      const value = await context.executeTool!(found, args as never);
+      const value = await context.executeTool!(found, JSON.stringify(args));
       return typeof value === "string" ? JSON.parse(value) : value;
     },
     { tool, args },
@@ -624,7 +624,7 @@ test("Live soak with a scripted agent and bounded resources", async ({ page }, i
     });
     await live.getByRole("button", { name: "End show" }).click();
     await expect.poll(() => page.workers().length).toBeLessThan(base.workers);
-    expect((await monitor.sample()).videoSources).toBeLessThan(base.videoSources);
+    expect((await monitor.sampleMedia()).videoSources).toBeLessThan(base.videoSources);
   } finally {
     await monitor.close();
   }

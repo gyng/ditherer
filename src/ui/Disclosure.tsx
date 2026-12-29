@@ -11,10 +11,13 @@ export const Disclosure = ({
   label,
   summary,
   remember,
+  keepMounted = false,
   children,
 }: {
   label: string;
   remember?: string | undefined;
+  /** Preserve local form drafts when collapsed. */
+  keepMounted?: boolean;
   /** What is set in it, shown while it is closed. */
   summary?: string | undefined;
   children: ReactNode;
@@ -77,8 +80,8 @@ export const Disclosure = ({
         <Caret />
         {summary && !open ? <span className={s.summary}>{summary}</span> : null}
       </button>
-      {present ? (
-        <div ref={clipRef} className={s.clip} inert={!open}>
+      {present || keepMounted ? (
+        <div ref={clipRef} className={s.clip} hidden={!present} inert={!open}>
           <div id={id} role="group" aria-label={label} className={s.content}>
             {children}
           </div>

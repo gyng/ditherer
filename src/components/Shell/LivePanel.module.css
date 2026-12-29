@@ -37,9 +37,10 @@
   background: var(--ui-fill);
 }
 
-.safety[aria-pressed="true"] {
-  outline: 2px solid currentColor;
-  outline-offset: -2px;
+.workspace .safety[aria-pressed="true"] {
+  background: var(--ui-fg);
+  color: var(--ui-bg);
+  font-weight: bold;
 }
 
 .queue {
@@ -62,9 +63,11 @@
 .pads button {
   display: grid;
   align-content: center;
-  gap: 4px;
-  min-height: 60px;
-  padding: 4px;
+  gap: 1px;
+  min-height: max(56px, calc(3.75 * var(--ui-small) + 10px));
+  padding: 3px;
+  font-size: var(--ui-small);
+  line-height: 1.2;
   min-width: 0;
 }
 .pads span {
@@ -99,10 +102,41 @@
   top: 4px;
   background: var(--ui-raised);
   color: var(--ui-fg);
-  border: 2px solid currentColor;
-  padding: 1px 4px;
+  border-radius: var(--ui-radius);
+  font-size: var(--ui-small);
+  padding: 0 5px;
   display: inline-block;
 }
+/* The deck outline is inside its preview, away from the focus ring. */
+.previewDeck[data-on-air] .monitor {
+  outline: 2px solid var(--ui-on-air);
+  outline-offset: -2px;
+}
+
+.previewDeck[data-on-air] .air {
+  color: var(--ui-bg);
+  background: color-mix(in srgb, var(--ui-on-air) 65%, var(--ui-fg));
+}
+
+.program b {
+  font-weight: inherit;
+}
+
+.program [data-on-air] {
+  color: color-mix(in srgb, var(--ui-on-air) 65%, var(--ui-fg));
+}
+
+.program [data-on-air]::before {
+  content: "";
+  display: inline-block;
+  width: 0.55em;
+  height: 0.55em;
+  border-radius: 50%;
+  background: var(--ui-on-air);
+  margin-right: 5px;
+  vertical-align: 0.08em;
+}
+
 .board {
   position: relative;
   margin: 24px;
@@ -132,6 +166,10 @@
   padding-block: 4px;
 }
 
+[data-part="dialog-body"]:has(> .workspace) + [data-part="dialog-footer"] {
+  border-top: 1px solid var(--ui-line);
+}
+
 .workspace,
 .workspace > [data-part="tabs-root"] {
   min-height: 0;
@@ -149,8 +187,111 @@
   padding-top: 8px;
 }
 
-.workspace .pads button {
-  min-height: 60px;
+.workspace .pads button[data-empty] {
+  border-style: dashed;
+}
+
+.workspace .pads button:not([data-empty]) {
+  background: var(--ui-fill);
+}
+
+.workspace .pads button[data-queued] {
+  border-color: var(--ui-fg);
+  border-style: dashed;
+}
+
+.workspace h2 {
+  font: bold var(--ui-text) / var(--ui-leading) var(--ui-sans);
+}
+
+.guide {
+  padding-block: 12px;
+}
+
+.guide p {
+  margin-top: 6px;
+}
+
+.guide dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 12px 18px;
+  border-top: 1px solid var(--ui-line);
+  padding-top: 16px;
+  margin: 16px 0 0;
+}
+
+.guide dt {
+  font-weight: bold;
+}
+
+.guide dd {
+  margin: 0;
+  color: var(--ui-mute);
+}
+
+.clock {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 4px;
+  color: var(--ui-mute);
+  font-size: var(--ui-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.operator {
+  font-size: var(--ui-small);
+}
+
+.workspace .monitor {
+  display: block;
+  border-radius: var(--ui-radius);
+}
+
+.mediaPreview {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--ui-small);
+}
+
+.mediaPreview > div {
+  flex: 1;
+}
+
+.mediaPreview .monitor {
+  width: 24%;
+  height: 56px;
+}
+
+.mediaPreview > button {
+  font-size: var(--ui-text);
+}
+
+.assignment {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+
+.assignment > span {
+  overflow: hidden;
+  color: var(--ui-mute);
+  text-overflow: ellipsis;
+  text-align: right;
+  font-size: var(--ui-small);
+}
+
+.assignment > span,
+.workspace .pads .padLabel:last-child {
+  overflow-wrap: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  white-space: normal;
+  line-height: 1.2;
 }
 
 .workspace .pads span {
@@ -175,8 +316,9 @@
 
 .workspace > [data-part="tabs-root"] > [role="tablist"] {
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  padding: 2px;
-  border-block: 1px solid var(--ui-line);
+  padding: 3px;
+  border-radius: var(--ui-radius-surface);
+  background: var(--ui-fill);
 }
 
 .workspace > [data-part="tabs-root"] > [role="tablist"] > [data-part="tab"] {
@@ -184,7 +326,7 @@
   min-width: 0;
   padding-inline: 2px;
   text-align: center;
-  background: var(--ui-bg);
+  background: transparent;
   color: var(--ui-fg);
   text-shadow: none;
 }
@@ -193,9 +335,10 @@
   > [data-part="tabs-root"]
   > [role="tablist"]
   > [data-part="tab"][aria-selected="true"] {
-  background: var(--ui-fg);
-  color: var(--ui-bg);
+  background: var(--ui-bg);
+  color: var(--ui-fg);
   font-weight: bold;
+  box-shadow: 0 0 0 1px var(--ui-line);
   text-decoration: none;
 }
 
@@ -218,9 +361,33 @@
 
 .details .reading {
   gap: 0 6px;
+  margin-top: 4px;
 }
 
-.details > strong {
+.program {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.program span,
+.preload span {
+  color: var(--ui-mute);
+  font-size: var(--ui-small);
+}
+
+.preload span {
+  display: block;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+
+.program strong {
+  flex-shrink: 0;
+  max-width: 100%;
+}
+
+.program > * {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -243,6 +410,8 @@
 }
 
 .workspace .padHead > button {
+  padding-inline: 8px;
+  background: var(--ui-fill);
   max-width: 128px;
   white-space: normal;
 }
@@ -273,6 +442,15 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+@media (min-width: 961px) and (pointer: fine) {
+  .workspace .details button,
+  .workspace .performance button,
+  .workspace .padHead button,
+  .workspace > [data-part="tabs-root"] > [role="tablist"] > [data-part="tab"] {
+    min-height: 36px;
+  }
 }
 
 @media (max-width: 960px) {

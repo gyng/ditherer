@@ -20,15 +20,19 @@ Choose from 194 ready-made looks and 384 filters, including dithering, old compu
 
 ![A photo as watercolor with ink lines, and the two filters on branching lines beside it](docs/screenshots/editor.jpg)
 
-**Menu → Settings → Startup picture** lets you start with a local image, video or blank white 1080 × 1080 canvas. Choose **Use sample** to remove the saved file and restore the bundled video. This setting stays in the browser.
+Open **File** in the Menu for media and projects, **Edit** for filter steps and drawing tools, and **Looks** for presets and saved chains. **Audio & Live** groups Mixer, Live and Slideshow. **Help** includes keyboard shortcuts and the changelog.
+
+**Menu → Settings → General → Startup picture** lets you start with a local image, video or blank white 1080 × 1080 canvas. Choose **Use sample** to remove the saved file and restore the bundled video. This setting stays in the browser.
 
 Missing a palette or filter from an older version? In **Menu → Settings**, turn on **Show archived palettes** or **Show archived filters**. Both are off by default. Shared links and projects can still use archived entries.
 
 Search settings inside a filter, or use the arrows on a closed step to replace it. Switching between compatible dithers keeps your palette. Type input and output scales above the chain.
 
-Desktop opens in **Compact** with separate scrolling for the chain and settings. Narrow screens open with settings inline. Use the layout icon beside **Output** to switch. Your browser remembers your choice. In Compact, the picture icon toggles filter thumbnails. Use **Pin** to keep controls from one filter handy while editing another. Click the pinned filter’s name to jump back. **Menu → View** offers step numbers and always-visible eye buttons.
+For instant changes when adding or switching filters, turn off **Menu → Settings → General → Fade between filters**. File opening and Live transitions keep their own behavior.
 
-Use **Alt+A** to add, **Alt+R** to replace, **Alt+Shift+D** to duplicate and **Alt+Shift+R** to reset the active filter. On a Mac, use Option for Alt. Remap these in **Keyboard shortcuts**.
+Desktop opens in **Compact** with separate scrolling for the chain and settings. Narrow screens open with settings inline. Use the layout icon beside **Output** to switch. Your browser remembers your choice. In Compact, the picture icon toggles filter thumbnails. Use **Pin** to keep controls from one filter handy while editing another. Click the pinned filter’s name to jump back. **Menu → View** and **Settings → Filter list** share controls for layout, previews, step numbers, visibility buttons and timings.
+
+Use **Alt+A** to add, **Alt+R** to replace, **Alt+Shift+D** to duplicate and **Alt+Shift+R** to reset the active filter. Use **Alt+S** to search settings, **Alt+B** to add a branch and **Alt+P** to toggle previews. **Alt+C** copies the active filter, **Alt+Shift+C** copies the chain and **Alt+V** pastes after the active filter. On a Mac, use Option for Alt. Remap these in **Keyboard shortcuts**.
 
 ### Drawings and pixel art
 
@@ -56,9 +60,15 @@ Layers hold paint, text, pictures and stickers. Blend them, keep some above the 
 
 Open **Mixer** beside the filter chain to connect bass or another signal to a setting. For a single filter, choose **Audio mixer** from its menu. Use a microphone, a browser tab, a music file or the video’s sound. Choose a steady beat or move settings with MIDI knobs. To tap a tempo, open **Live → Sound → Clock**. None of this starts a show.
 
+Open **Projects** on the bottom bar (folder icon on phones, Shift+O on a keyboard). Name the project, then use **Project library** to add the current filters, a saved look, palette, brush or self-contained Live set file. Choose **Use** to apply an item to another picture. For a set, download it and open it in **Live → Media**.
+
+In **Compact**, click a filter name to replace it, or its dot or thumbnail to edit settings. Press backslash to hide or restore the side panel. Alt+Shift+1 through 5 selects Filters, Layers, History, Mixer or Live.
+
 **Copy link to filters** shares the chain, branches, Mixer mappings, normalization, suggestion settings and beat swaps. Choose your own sound source after opening the link. **Save project to a file** includes the picture and layers. Use **Live → Media → Save set** for pads, media, setlist, meter, manual tempo and built-in transitions. Large media may need the original local files.
 
 For a show, open **Live** and press **Start show**. **Sound → Open Mixer** edits the playing mix for that show only. Assign looks and clips to pads in **Media**, then switch to **Play** to launch them, mix two decks or run a setlist. Write your own shader for a filter or transition. In **Setup**, open a clean projector window, line up flat surfaces by hand or with a camera, and connect MIDI gear.
+
+To rehearse a mix, assign a look in **Media**, then choose **Play → Cue pad → Cue to B**. Check the B preview. **Auto to B** starts on the next beat, **Cut to B** switches immediately, and the crossfader lets you blend by hand. **Launch** sets the timing for pad presses. Private cues load immediately. A and B on a pad show matching deck content, and Q means queued. Use **Cancel auto** before the next beat to keep the current deck playing.
 
 In a browser with WebMCP, an external agent can rehearse and queue a set. **Take over** stops the agent’s control of the show. Turn off WebMCP in **Setup** or **Settings** to disable the tools.
 
@@ -69,7 +79,7 @@ For a party or a stage, run a full-screen slideshow of random looks in time with
 ## Make yourself at home
 
 - **Themes:** light, dark and grey, palettes such as Solarized and Dracula, or Windows 98, XP, Aero and Mac OS X Aqua.
-- **Keyboard:** press `/` to search everything the app can do. You can change the shortcuts in Settings.
+- **Keyboard:** press **Cmd+K** on Mac or **Ctrl+K** elsewhere to open the command bar. Search commands and filters, move with the arrow keys and press Enter to run. Press Escape to close or `/` to open the grouped Menu. You can change the shortcuts in Settings.
 - **Phone and tablet:** it works by touch, and with a pen.
 - **As an app:** install it from your browser. After the first visit it also opens without a network.
 

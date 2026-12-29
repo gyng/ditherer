@@ -70,10 +70,11 @@ test("replacing a filter can be cancelled, and starts at the current one", async
   await expect(step(page, "Invert")).toBeFocused();
 });
 
-test("a step's name opens its settings, then the filter list, and More hides them", async ({
+test("in the inline layout a step opens settings before the filter list, and More hides them", async ({
   page,
 }) => {
   await openApp(page);
+  await page.getByRole("button", { name: "Compact", exact: true }).click();
   await runCommand(page, "Invert");
   const settings = stepSettings(page, "Floyd-Steinberg");
   const name = step(page, "Floyd-Steinberg");

@@ -172,6 +172,20 @@ describe("useHistory", () => {
     expect(look.scale).toBe(1);
   });
 
+  it("makes undo and redo available while the first setting edit settles", () => {
+    edit({ scale: 2 });
+    expect(history.canUndo).toBe(true);
+    undo();
+    expect(history.canRedo).toBe(true);
+    edit({ scale: 3 });
+    expect(history.canRedo).toBe(false);
+    edit({ scale: 1 });
+    expect(history.canUndo).toBe(false);
+    expect(history.canRedo).toBe(true);
+    redo();
+    expect(look.scale).toBe(2);
+  });
+
   it("undoes an edit that has not settled yet", () => {
     edit({ scale: 2 });
     undo();

@@ -1,8 +1,10 @@
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
+import { fadeFilterChanges } from "@src/ui/editorSettings";
 import { ENTRANCE_MS } from "utils/holdPlayback";
 import s from "./Stage.module.css";
 
 type DissolveProps = {
+  opened: number;
   image: { width: number; height: number } | null;
   /** Changes when the picture becomes a different one, and not when it is only adjusted. */
   look: string;
@@ -27,10 +29,12 @@ const cellPattern = (ctx: CanvasRenderingContext2D, level: number, cell: number)
 };
 
 /** Covers the canvas before it, and dithers away the last picture when the look or file changes. */
-export const Dissolve = ({ image, look, style }: DissolveProps) => {
+export const Dissolve = ({ image, look, style, opened }: DissolveProps) => {
   const ref = useRef<HTMLCanvasElement>(null);
   const shownLookRef = useRef<string | null>(null);
   const frameRef = useRef(0);
+  const fileRef = useRef<number | null>(null);
+  const fade = fadeFilterChanges.use();
 
   // App draws the new result in its own layout effect, which runs after this
   // one, so the output still holds the last picture here.
@@ -39,9 +43,12 @@ export const Dissolve = ({ image, look, style }: DissolveProps) => {
     const last = canvas?.previousElementSibling as HTMLCanvasElement | null;
     if (!canvas || !last || !image || shownLookRef.current === look) return;
     const isFirst = shownLookRef.current === null;
+    const sameFile = fileRef.current === opened;
+    fileRef.current = opened;
     shownLookRef.current = look;
     cancelAnimationFrame(frameRef.current);
     canvas.width = 0;
+    if (sameFile && !fade) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
     const from = !isFirst && sameShape(last, image) ? last : null;

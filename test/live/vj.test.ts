@@ -1,4 +1,5 @@
 import { expect, it, vi, afterEach } from "vitest";
+import { surface } from "@src/live/projection";
 import { LiveSession } from "@src/live/session";
 import { createTools, type WebMCPBindings } from "@src/webmcp/tools";
 import { initialShow, submit, signalsAt, advance, takeover } from "@src/live/show";
@@ -558,4 +559,48 @@ it("keeps pad effect and duration on the destination through a manual scrub", as
   expect(live.read().decks).toMatchObject({ value: 0.35, effect: "slide" });
   live.cueWaiting(1);
   expect(live.cueError).toMatch(/privately/);
+});
+
+it("prepares the private deck now while live pad launches wait for the next bar", async () => {
+  const { at } = setup();
+  live.enable();
+  live.assign(1, other);
+  live.assign(2, look);
+  live.quantize = "nextBar";
+  live.cueWaiting(1);
+  expect((await at(100)).decks?.B).toMatchObject({ ready: true, filters: ["Invert"] });
+  expect(live.show.queue).toHaveLength(0);
+  live.trigger(2);
+  expect(live.show.queue[0]).toMatchObject({ bar: 2, request: { action: "pad", pad: 2 } });
+});
+
+it("does not change the waiting picture under a scheduled mix", async () => {
+  const { at } = setup();
+  live.enable();
+  live.assign(1, other);
+  live.assign(2, look);
+  live.cueWaiting(1);
+  await at(100);
+  live.autoMix();
+  live.cueWaiting(2);
+  expect((await at(200)).decks?.B.filters).toEqual(["Invert"]);
+  expect(live.cueError).toMatch(/mix/i);
+  live.autoMix();
+  expect(live.show.queue).toHaveLength(1);
+});
+
+it("keeps a mapped waiting deck out of private cueing until its surface is off", async () => {
+  const { at } = setup();
+  live.enable();
+  live.assign(1, other);
+  const map = live.output!.projection;
+  vi.spyOn(map, "target", "get").mockReturnValue({ width: 800, height: 600, display: "test" });
+  const layer = { ...surface(), source: "B" as const };
+  map.edit([layer]);
+  live.cueWaiting(1);
+  expect((await at(100)).decks?.B.ready).toBe(false);
+  expect(live.cueError).toMatch(/project/i);
+  map.edit([{ ...layer, on: false }]);
+  live.cueWaiting(1);
+  expect((await at(200)).decks?.B.ready).toBe(true);
 });

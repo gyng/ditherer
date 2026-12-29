@@ -119,3 +119,24 @@ it.each([
   const loaded = reducer(initialState, { type: "LOAD_STATE", data: JSON.parse(read.project) });
   expect(loaded.layers).toMatchObject([layer, ink]);
 });
+
+it("keeps a shared library across pictures and rejects layers disguised as looks", async () => {
+  const library: import("utils/projectLibrary").ProjectItem[] = [
+    { kind: "palette", name: "Ink", colors: [[10, 20, 30, 255]] },
+    { kind: "filters", name: "Dots", json: JSON.stringify({ v: 2, chain: [{ n: "Ordered" }] }) },
+  ];
+  const packed = await writeProjectFile([drawing, drawing], 1, library);
+  expect((await readProjectFile(asFile(packed))).library).toEqual(library);
+  expect((await readProjectFile(asFile(await writeProjectFile([drawing])))).library).toEqual([]);
+  await expect(
+    readProjectFile(
+      pack({
+        ditherer: 1,
+        project: { chain: [] },
+        library: [
+          { ...library[1], json: JSON.stringify({ v: 2, chain: [{ n: "Ordered" }], y: [] }) },
+        ],
+      }),
+    ),
+  ).rejects.toThrow(/library/i);
+});

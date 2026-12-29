@@ -17,21 +17,18 @@ export function ClockInput({ live }: { live: LiveSession }) {
   const id = live.show.clockInput?.id ?? "";
 
   return (
-    <>
-      <Field label="MIDI clock input">
-        <Select
-          label="MIDI clock input"
-          value={id}
-          options={ports(midiPorts().inputs, id)}
-          onChange={(device) =>
-            live.cue(
-              device ? { action: "midiClock", device } : { action: "tempo", bpm: live.show.bpm },
-            )
-          }
-        />
-      </Field>
-      {id && <p>Tap or type BPM to leave MIDI sync.</p>}
-    </>
+    <Field label="MIDI clock input" hint="Tap or type a tempo to leave MIDI sync.">
+      <Select
+        label="MIDI clock input"
+        value={id}
+        options={ports(midiPorts().inputs, id)}
+        onChange={(device) =>
+          live.cue(
+            device ? { action: "midiClock", device } : { action: "tempo", bpm: live.show.bpm },
+          )
+        }
+      />
+    </Field>
   );
 }
 
@@ -65,10 +62,6 @@ export function LiveLights({ live }: { live: LiveSession }) {
       summary={selected ? (outputs.find((p) => p.id === selected)?.name ?? "Disconnected") : "Off"}
     >
       <div className={s.section}>
-        <p>
-          Send eight consecutive notes or CCs for pads 1–8. Values depend on the controller. Leave
-          the ring CC blank to disable it.
-        </p>
         <Field label="Light output">
           <Select
             label="Light output"
@@ -79,7 +72,10 @@ export function LiveLights({ live }: { live: LiveSession }) {
         </Field>
         {!outputs.length && <p>No MIDI output. Use the on-screen pads.</p>}
         {live.lightError && <p role="status">{live.lightError}</p>}
-        <Field label="Messages">
+        <Field
+          label="Messages"
+          hint="Pads 1–8 send eight consecutive notes or CCs. Values depend on the controller. Leave the ring CC blank to disable it."
+        >
           <Select
             label="Messages"
             value={draft.kind}

@@ -4,14 +4,16 @@ import s from "./Switch.module.css";
 
 export type SwitchProps = {
   label: string;
+  tip?: string | undefined;
   checked: boolean;
   onChange: (checked: boolean) => void;
   disabled?: boolean | undefined;
 };
 
-export const Switch = ({ label, checked, onChange, disabled }: SwitchProps) => (
+export const Switch = ({ label, tip, checked, onChange, disabled }: SwitchProps) => (
   <RadixSwitch.Root
     data-part="switch"
+    data-tip={tip}
     className={s.root}
     aria-label={label}
     aria-describedby={useFieldDescription()}

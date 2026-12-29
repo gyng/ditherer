@@ -1,3 +1,4 @@
+import { storedKeys, readPreference } from "utils/preferences";
 import { useEffect } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -14,12 +15,22 @@ import { PALETTE, THEMES } from "@gyng/ditherer-filters";
 import { keepForOffline } from "@src/pwa/install";
 
 // Load localStorage palettes
-Object.values(localStorage).forEach((json) => {
+storedKeys().forEach((key) => {
+  const json = readPreference(key);
   try {
     if (typeof json !== "string") return;
     const option = JSON.parse(json);
     if (!option || !option.type) return;
-    if (option.type === PALETTE) {
+    if (
+      option.type === PALETTE &&
+      typeof option.name === "string" &&
+      Array.isArray(option.colors) &&
+      option.colors.length &&
+      option.colors.every(
+        (color: unknown) =>
+          Array.isArray(color) && color.length >= 3 && color.every(Number.isFinite),
+      )
+    ) {
       THEMES[option.name] = option.colors;
     }
   } catch (e) {

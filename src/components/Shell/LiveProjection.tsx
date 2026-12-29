@@ -295,10 +295,7 @@ export function LiveProjection({ output }: { output: Output }) {
   );
   return (
     <div className={s.section}>
-      <p>
-        Only the output window is mapped. Place it on the projector and enter fullscreen first. Last
-        surface draws on top.
-      </p>
+      <p>Move the output window to the projector and enter fullscreen.</p>
       {map.target && (
         <p>
           Output · {map.target.width} × {map.target.height}
@@ -342,7 +339,10 @@ export function LiveProjection({ output }: { output: Output }) {
       </div>
       {item && (
         <>
-          <Field label="Surface">
+          <Field
+            label="Surface"
+            hint="Mapping affects only the output window. The last surface draws on top. Drag the numbered corners or use the arrow keys. Hold Shift for smaller steps."
+          >
             <Select
               label="Surface"
               value={String(i)}
@@ -361,7 +361,6 @@ export function LiveProjection({ output }: { output: Output }) {
             map.guides = v;
             map.refresh();
           })}
-          <p>Drag numbered corners or use arrows. Hold Shift for fine steps.</p>
           <Pins
             image={output.projected}
             mask={useMask}

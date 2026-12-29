@@ -7,7 +7,7 @@ import { describeMidiControl, getMidiStatus } from "utils/midi";
 import { withKey } from "utils/shortcuts";
 import { effects, type Deck, type Effect } from "@src/live/fader";
 import { transitionExamples } from "@src/live/transitions";
-import { atBeat, slots, padName } from "@src/live/looks";
+import { atBeat, slots } from "@src/live/looks";
 import type { LiveSession } from "@src/live/session";
 import s from "./LivePanel.module.css";
 
@@ -15,7 +15,7 @@ export function ShaderAlert({ media, message }: { media: boolean; message: strin
   useLiveWarning(media ? "Media" : "Play", message);
   return <p role="alert">{message}</p>;
 }
-const labels = {
+export const effectLabels = {
   fade: "Fade",
   wipe: "Wipe",
   bayer: "Bayer dissolve",
@@ -44,7 +44,7 @@ export function EffectPicker({
           value={effect?.type ?? (pad ? "default" : "fade")}
           options={[
             ...(pad ? [{ value: "default", label: "Show default" }] : []),
-            ...effects.map((type) => ({ value: type, label: labels[type] })),
+            ...effects.map((type) => ({ value: type, label: effectLabels[type] })),
           ]}
           onChange={(v) => {
             const type = effects.find((e) => e === v);
@@ -92,10 +92,36 @@ export function EffectPicker({
     </>
   );
 }
-function Monitor({ live, deck, visible }: { live: LiveSession; deck: Deck; visible: boolean }) {
+export const outputLabel = (live: LiveSession) =>
+  live.output?.where === "window" ? "On air" : "Preview";
+
+// Match the order in Output when more than one safety control is active.
+export function outputOverride({ show, output }: LiveSession) {
+  if (show.blackout) return "Blackout";
+  if (show.freeze) return "Frozen";
+  if (show.safe) return "Safe look";
+  if (output?.mapping?.active && output.mapping.pattern) return "Calibration";
+  return null;
+}
+
+function Monitor({
+  live,
+  deck,
+  visible,
+  mediaName,
+}: {
+  live: LiveSession;
+  deck: Deck;
+  visible: boolean;
+  mediaName: (id: string) => string;
+}) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const state = live.decks.state(),
-    side = state[deck];
+  const state = live.decks.state();
+  const side = state[deck];
+  const contributing =
+    !outputOverride(live) &&
+    live.decks.ready(deck) &&
+    (state.onAir === deck || state.onAir === "mix" || live.output?.projects(deck));
   useLayoutEffect(() => {
     if (!visible) return;
     const image = live.decks.picture(deck),
@@ -107,7 +133,10 @@ function Monitor({ live, deck, visible }: { live: LiveSession; deck: Deck; visib
     canvas.getContext("2d")!.drawImage(image, 0, 0, canvas.width, canvas.height);
   });
   return (
-    <div className={s.previewDeck}>
+    <div
+      className={s.previewDeck}
+      data-on-air={(contributing && live.output?.where === "window") || undefined}
+    >
       <canvas
         ref={ref}
         width={200}
@@ -117,13 +146,11 @@ function Monitor({ live, deck, visible }: { live: LiveSession; deck: Deck; visib
       />
       <strong>
         {deck} · {side.ready ? side.look : live.decks.picture(deck).width ? "Loading…" : "Empty"}{" "}
-        {live.decks.ready(deck) && (state.onAir === deck || state.onAir === "mix") && (
-          <span className={s.air}>On air</span>
-        )}
+        {contributing && <span className={s.air}>{outputLabel(live)}</span>}
       </strong>
       {side.ready && (
         <p>
-          {side.media} · {side.ms} ms{" "}
+          {side.media && mediaName(side.media)} · {side.ms} ms{" "}
           {side.interval === "held" ? "· held" : side.interval ? "· reduced rate" : ""}
         </p>
       )}
@@ -156,40 +183,91 @@ function Settings({ live, deck }: { live: LiveSession; deck: Deck }) {
     </>
   );
 }
-export function LiveDecks({ live, visible }: { live: LiveSession; visible: boolean }) {
-  const [pad, setPad] = useState("1");
+// Keep the chosen slot even if it is cleared. An empty set unmounts the
+// selector, so the next set starts on its first assigned pad.
+function CuePad({
+  live,
+  first,
+  padLabel,
+}: {
+  live: LiveSession;
+  first: number;
+  padLabel: (slot: number) => string;
+}) {
+  const [pad, setPad] = useState(String(first));
+  const { waiting, cueBlock } = live.decks;
+  const blocked =
+    cueBlock &&
+    {
+      mixing: "Finish mix first",
+      queued: "Mix queued",
+      projected: "Deck " + waiting + " projected",
+    }[cueBlock];
+  return (
+    <div className={s.padHead}>
+      <Field
+        label="Cue pad"
+        hint="Prepare this pad on the waiting deck now. Cut to switch immediately, use the fader to blend, or choose Auto for the next beat. A deck sent to a projector surface cannot be cued privately."
+      >
+        <Select
+          label="Cue pad"
+          value={pad}
+          options={slots.map((n) => ({
+            value: String(n),
+            label: n + " · " + padLabel(n),
+            disabled: !live.pads[n - 1],
+          }))}
+          onChange={setPad}
+        />
+      </Field>
+      <Button
+        data-tip={blocked ?? withKey("Cue to waiting deck", "live-cue-" + pad)}
+        disabled={!!blocked || !live.pads[Number(pad) - 1]}
+        onClick={() => live.cueWaiting(Number(pad))}
+      >
+        {blocked ?? "Cue to " + waiting}
+      </Button>
+    </div>
+  );
+}
+
+export function LiveDecks({
+  live,
+  visible,
+  openMedia,
+  mediaName,
+  padLabel,
+}: {
+  live: LiveSession;
+  visible: boolean;
+  openMedia: () => void;
+  mediaName: (id: string) => string;
+  padLabel: (slot: number) => string;
+}) {
+  const first = slots.find((n) => live.pads[n - 1]);
   const [length, editLength] = useState<string | null>(null);
   const decks = live.decks;
   const state = decks.state();
   const ready = state.A.ready && state.B.ready;
   const auto = decks.auto();
+  const pending = decks.queuedMix;
+  const motion = state.move;
+  const destination = motion && (motion.to === 0 ? "A" : motion.to === 1 ? "B" : null);
   const bin = live.bin;
   return (
     <div className={s.section}>
       <div className={s.decks}>
-        <Monitor live={live} deck="A" visible={visible} />
-        <Monitor live={live} deck="B" visible={visible} />
+        <Monitor live={live} deck="A" visible={visible} mediaName={mediaName} />
+        <Monitor live={live} deck="B" visible={visible} mediaName={mediaName} />
       </div>
-      <div className={s.padHead}>
-        <Field label="Cue pad">
-          <Select
-            label="Cue pad"
-            value={pad}
-            options={slots.map((n) => {
-              const p = live.pads[n - 1];
-              return { value: String(n), label: n + " · " + (p ? padName(p) : "Empty") };
-            })}
-            onChange={setPad}
-          />
-        </Field>
-        <Button
-          data-tip={withKey("Cue to waiting deck", "live-cue-" + pad)}
-          disabled={state.onAir === "mix" || !live.pads[Number(pad) - 1]}
-          onClick={() => live.cueWaiting(Number(pad))}
-        >
-          {state.onAir === "mix" ? "Finish mix to cue privately" : "Cue to " + decks.waiting}
-        </Button>
-      </div>
+      {first ? (
+        <CuePad live={live} first={first} padLabel={padLabel} />
+      ) : (
+        <div className={s.padHead}>
+          <p>No pads assigned</p>
+          <Button onClick={openMedia}>Assign pads</Button>
+        </div>
+      )}
       <div className={s.fader}>
         <strong>Crossfader · {Math.round(state.value * 100)}% B</strong>
         <Slider
@@ -213,28 +291,39 @@ export function LiveDecks({ live, visible }: { live: LiveSession; visible: boole
             Cut to {d}
           </Button>
         ))}
-        <Button
-          disabled={!ready}
-          data-tip={withKey("Auto mix", "live-mix")}
-          onClick={() => live.autoMix()}
-        >
-          Auto to {decks.waiting}
-        </Button>
+        {pending?.driver === "person" ? (
+          <Button variant="outline" onClick={() => live.cancel(pending.id, "person")}>
+            Cancel auto
+          </Button>
+        ) : (
+          <Button
+            disabled={!ready || !!motion || !!pending}
+            data-tip={withKey("Mix on the next beat", "live-mix")}
+            onClick={() => live.autoMix()}
+          >
+            {motion
+              ? destination
+                ? "Mixing to " + destination
+                : "Mixing"
+              : pending
+                ? "Mix queued"
+                : "Auto to " + decks.waiting}
+          </Button>
+        )}
       </div>
       <Disclosure
         label="Decks and transitions"
         summary={
-          labels[live.show.effect?.type ?? "fade"] +
+          effectLabels[live.show.effect?.type ?? "fade"] +
           " · " +
           auto.beats +
           (auto.beats === 1 ? " beat" : " beats")
         }
       >
-        <p>
-          Auto starts on the next beat and takes {auto.beats} {auto.beats === 1 ? "beat" : "beats"}.
-          A pad can override the show transition.
-        </p>
-        <Field label="Transition beats">
+        <Field
+          label="Transition beats"
+          hint="Auto starts on the next beat. Each pad can override the show’s transition and duration."
+        >
           <TextField
             type="number"
             min={0}
@@ -272,12 +361,9 @@ export function LiveDecks({ live, visible }: { live: LiveSession; visible: boole
         )}
         {getMidiStatus() === "unsupported" || getMidiStatus() === "blocked" ? (
           <p>MIDI unavailable. Use the slider or keys.</p>
-        ) : (
-          <p>
-            Move the knob through the current position to pick up the fader. You can always use the
-            slider.
-          </p>
-        )}
+        ) : live.learning === "fader" || (live.faderControl && !live.faderPicked) ? (
+          <p>Move the knob through the current fader position to take control.</p>
+        ) : null}
         {(["A", "B"] as const).map(
           (deck) =>
             decks.ready(deck) && (

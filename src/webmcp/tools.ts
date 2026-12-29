@@ -75,6 +75,7 @@ export type WebMCPBindings = {
   projects?: {
     /** `shown` is counted from 0. Null if none is open. */
     current: () => Promise<{
+      libraryItems?: number;
       name: string;
       pictures: { id: string; name: string }[];
       shown: number;

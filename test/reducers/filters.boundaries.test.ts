@@ -279,7 +279,7 @@ describe("filters reducer boundary decisions", () => {
     expect(video.srcObject).toBeNull();
   });
 
-  it("preserves optional render telemetry and persists both acceleration states", () => {
+  it("preserves optional render telemetry and switches WebGL acceleration", () => {
     const output = document.createElement("canvas");
     const state = {
       ...initialState,
@@ -299,10 +299,8 @@ describe("filters reducer boundary decisions", () => {
     expect(reducer(state, { type: "SET_WEBGL_ACCELERATION", value: false }).webglAcceleration).toBe(
       false,
     );
-    expect(localStorage.getItem("ditherer-webgl-accel")).toBe("0");
     expect(reducer(state, { type: "SET_WEBGL_ACCELERATION", value: true }).webglAcceleration).toBe(
       true,
     );
-    expect(localStorage.getItem("ditherer-webgl-accel")).toBe("1");
   });
 });

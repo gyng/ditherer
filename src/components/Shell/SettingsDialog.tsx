@@ -1,6 +1,5 @@
-import { showArchivedFilters, showArchivedPalettes } from "@src/ui/archiveSettings";
-import { useId, useRef, useState, type RefObject } from "react";
-import { useFilter } from "context/useFilter";
+import type { Command } from "./commands";
+import { useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Button, Dialog, Field, Switch } from "@src/ui";
 import { webMCPOn } from "@src/webmcp";
 import { useShortcuts, withKey } from "utils/shortcuts";
@@ -60,48 +59,99 @@ export const ThemePicker = ({
   ));
 };
 
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  const id = useId();
+  return (
+    <section className={s.section} aria-labelledby={id}>
+      <h3 id={id} className={s.title}>
+        {title}
+      </h3>
+      {children}
+    </section>
+  );
+}
+
 export const SettingsDialog = ({
+  commands,
+  focusTheme,
   app,
   onAbout,
   onShortcuts,
   onStartup,
   onClose,
 }: {
+  commands: Command[];
+  focusTheme: boolean;
   app: ShellApp;
   onAbout: () => void;
   onShortcuts: () => void;
   onStartup: () => void;
   onClose: () => void;
 }) => {
-  const { state, actions } = useFilter();
-  const archived = showArchivedFilters.use();
-  const palettes = showArchivedPalettes.use();
+  useShortcuts();
   const selectedRef = useRef<HTMLInputElement>(null);
-  const toggle = (label: string, checked: boolean, onChange: (on: boolean) => void) => (
-    <Field label={label}>
-      <Switch label={label} checked={checked} onChange={onChange} />
-    </Field>
-  );
+  const switches = (...ids: string[]) =>
+    ids.map((id) => {
+      const command = commands.find((entry) => entry.id === id);
+      if (command?.checked === undefined || !command.run) return null;
+      const { label, checked, run, hint } = command;
+      return (
+        <Field key={id} label={label} hint={hint}>
+          <Switch
+            tip={command.shortcut ? withKey(label, id) : undefined}
+            label={label}
+            checked={checked}
+            onChange={run}
+          />
+        </Field>
+      );
+    });
   return (
-    <Dialog title="Settings" docked onClose={onClose} initialFocusRef={selectedRef}>
-      <ThemePicker value={app.theme} onChange={app.changeTheme} selectedRef={selectedRef} />
-      <div className={s.preferences}>
-        {toggle("Apply automatically", state.realtimeFiltering, actions.setRealtimeFiltering)}
-        {toggle("Show archived palettes", palettes, showArchivedPalettes.set)}
-        {toggle("Show archived filters", archived, showArchivedFilters.set)}
-        {toggle("WASM acceleration", state.wasmAcceleration, actions.setWasmAcceleration)}
-        {toggle("WebGL acceleration", state.webglAcceleration, actions.setWebglAcceleration)}
+    <Dialog
+      title="Settings"
+      docked
+      onClose={onClose}
+      initialFocusRef={focusTheme ? selectedRef : undefined}
+    >
+      <Section title="General">
+        {switches("auto", "fade-filters")}
         <Field label="Startup picture">
-          <Button onClick={onStartup} aria-label="Change startup picture">
+          <Button
+            data-tip={withKey("Startup picture", "startup-picture")}
+            onClick={onStartup}
+            aria-label="Change startup picture"
+          >
             Change
           </Button>
         </Field>
         <Field label="Keyboard shortcuts">
-          <Button onClick={onShortcuts} aria-label="Change keyboard shortcuts">
+          <Button
+            data-tip={withKey("Keyboard shortcuts", "shortcuts")}
+            onClick={onShortcuts}
+            aria-label="Change keyboard shortcuts"
+          >
             Change
           </Button>
         </Field>
+      </Section>
+      <Section title="Filter list">
+        {switches(
+          "filter-compact",
+          "filter-pictures",
+          "filter-numbers",
+          "filter-eyes",
+          "filter-timings",
+        )}
+      </Section>
+      <Section title="Performance">{switches("wasm", "webgl")}</Section>
+      <Section title="Archives">{switches("archive-palettes", "archive-filters")}</Section>
+      <Section title="Browser access">
         <WebMCPSwitch app={app} onAbout={onAbout} />
+      </Section>
+      <Section title="Themes">
+        <ThemePicker value={app.theme} onChange={app.changeTheme} selectedRef={selectedRef} />
+      </Section>
+      <Section title="About">
         <Field label="Version">
           <a href={CHANGES_URL} target="_blank" rel="noopener noreferrer" className={s.link}>
             {version} · Changelog
@@ -112,7 +162,7 @@ export const SettingsDialog = ({
             GitHub
           </a>
         </Field>
-      </div>
+      </Section>
     </Dialog>
   );
 };

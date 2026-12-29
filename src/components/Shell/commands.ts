@@ -1,4 +1,8 @@
-import { showArchivedFilters, showArchivedPalettes } from "@src/ui/archiveSettings";
+import {
+  fadeFilterChanges,
+  showArchivedFilters,
+  showArchivedPalettes,
+} from "@src/ui/editorSettings";
 import type { Workspace, Picker } from "components/ChainColumn/workspace";
 import { tabForCommand } from "./liveTabs";
 import { slots } from "@src/live/looks";
@@ -26,31 +30,20 @@ import type { Frames } from "components/LayerTools/useFrames";
 import type { LayerTools } from "components/LayerTools/useLayerTools";
 import type { ShellApp } from "./types";
 
-export type CommandGroup =
-  | "Looks"
-  | "Source"
-  | "Processing"
-  | "View"
-  | "Audio"
-  | "Slideshow"
-  | "Share"
-  | "Settings"
-  | "GitHub"
-  | "Edit"
-  | "Filter";
-
-/** Groups listed when the menu opens. Edit and Filter appear only in search. */
-export const MENU_GROUPS: CommandGroup[] = [
+export const MENU_GROUPS = [
+  "File",
+  "Edit",
   "Looks",
-  "Source",
   "Processing",
   "View",
-  "Audio",
-  "Slideshow",
+  "Audio & Live",
   "Share",
   "Settings",
-  "GitHub",
-];
+  "Help",
+] as const;
+export type MenuGroup = (typeof MENU_GROUPS)[number];
+/** Individual filters are available through search. */
+export type CommandGroup = MenuGroup | "Filter";
 
 export type Choice = { value: string; label: string };
 
@@ -64,6 +57,8 @@ export interface Command {
   /** Extra words that should find this command. */
   keywords?: string;
   shortcut?: string;
+  /** The same toggle can be shown as a switch in Settings. */
+  checked?: boolean;
   disabled?: boolean;
   /** Found by search only, as it has a button or a place in another list. */
   searchOnly?: boolean;
@@ -78,12 +73,14 @@ export interface Command {
 
 export type ShellView = "output" | "side";
 export type ShellDialog =
+  | "command-bar"
   | "looks"
   | "save"
   | "cycle"
   | "import"
   | "json"
   | "settings"
+  | "theme"
   | "startup"
   | "about-agents"
   | "new-canvas"
@@ -95,6 +92,8 @@ export type ShellDialog =
 
 type Shell = {
   workspace: Workspace;
+  panelOpen: boolean;
+  togglePanel: () => void;
   setPreference: (key: keyof Workspace, on: boolean) => void;
   pick: (kind: keyof Picker) => void;
   app: ShellApp;
@@ -116,7 +115,7 @@ type Shell = {
   pictures: boolean;
   setPictures: (on: boolean) => void;
   openDialog: (dialog: ShellDialog) => void;
-  showHistory: () => void;
+  showPanel: (panel: "filters" | "layers" | "history") => void;
   showLive: () => void;
   pickFile: () => void;
   /** With `another`, to a file that is chosen. */
@@ -178,6 +177,7 @@ export const useCommands = (shell: Shell): Command[] => {
   addRef.current = editor.add;
   const archived = showArchivedFilters.use();
   const palettes = showArchivedPalettes.use();
+  const fade = fadeFilterChanges.use();
   const filters = useMemo<Command[]>(
     () =>
       (archived ? [...filterList, ...archivedFilters] : filterList).map((filter) => ({
@@ -202,6 +202,7 @@ export const useCommands = (shell: Shell): Command[] => {
     group,
     label,
     value: onOff(on),
+    checked: on,
     stay: true,
     run: () => set(!on),
     ...(hint ? { hint } : {}),
@@ -268,41 +269,83 @@ export const useCommands = (shell: Shell): Command[] => {
       },
     },
     {
+      id: "undo",
+      group: "Edit",
+      label: "Undo",
+      disabled: !history.canUndo,
+      stay: true,
+      run: history.undo,
+    },
+    {
+      id: "redo",
+      group: "Edit",
+      label: "Redo",
+      disabled: !history.canRedo,
+      stay: true,
+      run: history.redo,
+    },
+    {
       id: "add-filter",
-      group: "Looks",
-      searchOnly: true,
+      group: "Edit",
       label: "Add filter",
       disabled: editor.isFull,
       run: () => shell.pick("add"),
     },
     {
       id: "replace-filter",
-      group: "Looks",
-      searchOnly: true,
+      group: "Edit",
       label: "Replace filter",
       disabled: editor.isEmpty,
       run: () => shell.pick("replace"),
     },
     {
-      id: "duplicate-filter",
-      group: "Looks",
+      id: "search-settings",
+      group: "Edit",
+      label: "Search active filter settings",
+      keywords: "parameters options find",
+      disabled: editor.isEmpty || !Object.keys(editor.activeEntry?.filter.optionTypes ?? {}).length,
+      run: () => shell.pick("search"),
+    },
+    {
+      id: "add-branch",
+      group: "Edit",
+      label: "Add a branch",
+      disabled: editor.isEmpty || editor.isFull || !!editor.activeEntry?.branch,
+      run: () => shell.pick("branch"),
+    },
+    {
+      id: "copy-branch",
+      group: "Edit",
       searchOnly: true,
+      label: "Copy branch",
+      disabled: !editor.activeEntry?.branch,
+      run: () => editor.activeEntry && editor.copyBranch(editor.activeEntry.id),
+    },
+    {
+      id: "randomize-filter",
+      group: "Edit",
+      searchOnly: true,
+      label: "Randomize filter settings",
+      disabled: editor.isEmpty,
+      run: () => editor.activeEntry && editor.reroll(editor.activeEntry.id),
+    },
+    {
+      id: "duplicate-filter",
+      group: "Edit",
       label: "Duplicate filter",
       disabled: editor.isEmpty || editor.isFull,
       run: () => editor.activeEntry && editor.duplicate(editor.activeEntry.id),
     },
     {
       id: "reset-filter",
-      group: "Looks",
-      searchOnly: true,
+      group: "Edit",
       label: "Reset filter",
       disabled: editor.isEmpty,
       run: () => editor.activeEntry && editor.reset(editor.activeEntry.id),
     },
     {
       id: "copy-filter",
-      group: "Looks",
-      searchOnly: true,
+      group: "Edit",
       label: "Copy filter",
       keywords: "clipboard chain step",
       disabled: editor.isEmpty,
@@ -310,7 +353,7 @@ export const useCommands = (shell: Shell): Command[] => {
     },
     {
       id: "copy-filters",
-      group: "Looks",
+      group: "Edit",
       searchOnly: true,
       label: "Copy all filters",
       keywords: "clipboard chain",
@@ -319,8 +362,7 @@ export const useCommands = (shell: Shell): Command[] => {
     },
     {
       id: "paste-filter",
-      group: "Looks",
-      searchOnly: true,
+      group: "Edit",
       label: editor.copied ? `Paste ${editor.copied.label}` : "Paste filter",
       keywords: "clipboard chain filter",
       disabled: !editor.canPaste,
@@ -328,7 +370,7 @@ export const useCommands = (shell: Shell): Command[] => {
     },
     {
       id: "clear",
-      group: "Looks",
+      group: "Edit",
       searchOnly: true,
       label: "Clear chain",
       keywords: "remove all reset",
@@ -338,14 +380,23 @@ export const useCommands = (shell: Shell): Command[] => {
 
     {
       id: "new-canvas",
-      group: "Source",
+      group: "File",
       label: "New canvas",
       keywords: "blank empty draw paint pixel art create",
       run: () => shell.openDialog("new-canvas"),
     },
     {
+      id: "draw",
+      group: "Edit",
+      label: "Paint and text",
+      keywords: "draw brush eraser layers write caption shape line",
+      value: tools.open ? "On" : "Off",
+      disabled: !state.inputImage || canvas.fullscreen,
+      run: () => tools.setOpen(!tools.open),
+    },
+    {
       id: "resize",
-      group: "Source",
+      group: "Edit",
       label: "Crop or resize",
       keywords: "canvas size trim extend scale dimensions width height",
       disabled: !state.inputImage || Boolean(state.video),
@@ -360,11 +411,27 @@ export const useCommands = (shell: Shell): Command[] => {
       run: shell.cropToSelection,
     },
     {
+      id: "open",
+      group: "File",
+      label: state.inputImage ? "Replace file" : "Open file",
+      value: media.filename ?? undefined,
+      keywords: "source load upload image video",
+      run: shell.pickFile,
+    },
+    {
+      id: "paste",
+      group: "File",
+      label: tools.open && state.inputImage ? "Paste picture as a layer" : "Paste picture",
+      keywords: "clipboard image",
+      run: shell.paste,
+    },
+    {
       id: "drawings",
-      group: "Source",
+      group: "File",
       label: "Projects",
       value: media.drawings.title ?? undefined,
-      keywords: "save name open recent drawings autosave restore reopen last kept",
+      keywords:
+        "save name open recent drawings autosave restore reopen last kept library filters configurations looks brushes palettes Live sets",
       run: () => shell.openDialog("drawings"),
     },
     ...(media.drawings.title === null
@@ -372,7 +439,7 @@ export const useCommands = (shell: Shell): Command[] => {
       : [
           {
             id: "picture-previous",
-            group: "Source" as const,
+            group: "File" as const,
             searchOnly: true,
             label: "Previous picture",
             keywords: "project strip",
@@ -380,7 +447,7 @@ export const useCommands = (shell: Shell): Command[] => {
           },
           {
             id: "picture-next",
-            group: "Source" as const,
+            group: "File" as const,
             searchOnly: true,
             label: "Next picture",
             keywords: "project strip",
@@ -388,7 +455,7 @@ export const useCommands = (shell: Shell): Command[] => {
           },
           {
             id: "project-close",
-            group: "Source" as const,
+            group: "File" as const,
             label: "Close project",
             keywords: "leave end workspace",
             run: () => void media.drawings.closeProject(),
@@ -402,25 +469,30 @@ export const useCommands = (shell: Shell): Command[] => {
           },
         ]),
     {
-      id: "paste",
-      group: "Source",
-      label: tools.open && state.inputImage ? "Paste picture as a layer" : "Paste picture",
-      keywords: "clipboard image",
-      run: shell.paste,
+      id: "project-file",
+      group: "File",
+      label: media.drawings.fileName ? "Save project" : "Save project to a file",
+      value: media.drawings.fileName ?? undefined,
+      keywords: "download backup export picture layers filters file",
+      disabled: !state.inputImage,
+      run: () => shell.saveProjectFile(false),
     },
-    {
-      id: "open",
-      group: "Source",
-      label: state.inputImage ? "Replace file" : "Open file",
-      value: media.filename ?? undefined,
-      keywords: "load upload image video",
-      run: shell.pickFile,
-    },
+    ...(media.drawings.fileName
+      ? [
+          {
+            id: "project-file-as",
+            group: "File" as const,
+            label: "Save project as",
+            keywords: "copy another file",
+            run: () => shell.saveProjectFile(true),
+          },
+        ]
+      : []),
     ...(isLiveVideo(state.video)
       ? [
           {
             id: "live-stop",
-            group: "Source" as const,
+            group: "File" as const,
             label: media.camera ? "Take photo" : "Stop screen capture",
             keywords: "live share end camera freeze still",
             run: media.stopLive,
@@ -430,7 +502,7 @@ export const useCommands = (shell: Shell): Command[] => {
     ...(media.camera
       ? [
           toggle(
-            "Source",
+            "File",
             "camera-mirror",
             "Mirror the camera",
             media.camera.mirrored,
@@ -440,7 +512,7 @@ export const useCommands = (shell: Shell): Command[] => {
             ? [
                 {
                   id: "camera-switch",
-                  group: "Source" as const,
+                  group: "File" as const,
                   label: "Switch camera",
                   keywords: "front back rear selfie",
                   run: media.switchCamera,
@@ -451,7 +523,7 @@ export const useCommands = (shell: Shell): Command[] => {
       : []),
     {
       id: "camera",
-      group: "Source",
+      group: "File",
       label: "Use the camera",
       keywords: "webcam phone selfie live photo video",
       disabled: !canUseCamera() || Boolean(media.camera),
@@ -459,7 +531,7 @@ export const useCommands = (shell: Shell): Command[] => {
     },
     {
       id: "live",
-      group: "Source",
+      group: "File",
       label: "Capture screen or window",
       keywords: "live share desktop tab display record stream",
       disabled: !canCaptureScreen(),
@@ -467,19 +539,19 @@ export const useCommands = (shell: Shell): Command[] => {
     },
     {
       id: "example-image",
-      group: "Source",
+      group: "File",
       label: "Example image",
       choices: withRandom(media.images, media.loadImage, media.randomImage),
     },
     {
       id: "example-video",
-      group: "Source",
+      group: "File",
       label: "Example video",
       choices: withRandom(media.videos, media.loadVideo, media.randomVideo),
     },
     {
       id: "random-image",
-      group: "Source",
+      group: "File",
       searchOnly: true,
       label: "Random example image",
       stay: true,
@@ -487,7 +559,7 @@ export const useCommands = (shell: Shell): Command[] => {
     },
     {
       id: "random-video",
-      group: "Source",
+      group: "File",
       searchOnly: true,
       label: "Random example video",
       stay: true,
@@ -495,7 +567,7 @@ export const useCommands = (shell: Shell): Command[] => {
     },
     {
       id: "mark-start",
-      group: "Source",
+      group: "File",
       searchOnly: true,
       label: "Set start here",
       keywords: "mark in from range trim export video",
@@ -504,7 +576,7 @@ export const useCommands = (shell: Shell): Command[] => {
     },
     {
       id: "mark-end",
-      group: "Source",
+      group: "File",
       searchOnly: true,
       label: "Set end here",
       keywords: "mark out to range trim export video",
@@ -513,7 +585,7 @@ export const useCommands = (shell: Shell): Command[] => {
     },
     {
       id: "clear-marks",
-      group: "Source",
+      group: "File",
       searchOnly: true,
       label: "Clear marks",
       keywords: "start end range trim export video",
@@ -528,6 +600,37 @@ export const useCommands = (shell: Shell): Command[] => {
       keywords: "size resolution pixels performance slow",
       hint: "Resizes the source before filtering. Smaller is faster.",
       range: { value: state.scale, min: 0.05, max: 16, step: 0.05, set: actions.setScale },
+    },
+    {
+      id: "output-scale",
+      group: "Processing",
+      label: "Output scale",
+      value: times(state.outputScale),
+      hint: "Resizes the result. Exports use this size.",
+      range: {
+        value: state.outputScale,
+        min: 0.05,
+        max: 16,
+        step: 0.05,
+        set: actions.setOutputScale,
+      },
+    },
+    {
+      id: "scaling",
+      group: "Processing",
+      label: "Scaling",
+      value: SCALING_ALGORITHM_OPTIONS.options.find(
+        (option) => option.value === state.scalingAlgorithm,
+      )?.name,
+      keywords: "smooth pixelated algorithm",
+      choices: {
+        options: SCALING_ALGORITHM_OPTIONS.options.map((option) => ({
+          value: String(option.value),
+          label: option.name ?? String(option.value),
+        })),
+        selected: state.scalingAlgorithm,
+        pick: actions.setScalingAlgorithm,
+      },
     },
     {
       id: "adaptive",
@@ -571,7 +674,7 @@ export const useCommands = (shell: Shell): Command[] => {
     ),
     {
       id: "output-to-input",
-      group: "Source",
+      group: "File",
       label: "Use result as source",
       keywords: "copy output to input bake",
       disabled: !state.outputImage,
@@ -623,37 +726,6 @@ export const useCommands = (shell: Shell): Command[] => {
       run: () => canvas.enterFullscreen("cover"),
     },
     {
-      id: "output-scale",
-      group: "Processing",
-      label: "Output scale",
-      value: times(state.outputScale),
-      hint: "Resizes the result. Exports use this size.",
-      range: {
-        value: state.outputScale,
-        min: 0.05,
-        max: 16,
-        step: 0.05,
-        set: actions.setOutputScale,
-      },
-    },
-    {
-      id: "scaling",
-      group: "Processing",
-      label: "Scaling",
-      value: SCALING_ALGORITHM_OPTIONS.options.find(
-        (option) => option.value === state.scalingAlgorithm,
-      )?.name,
-      keywords: "smooth pixelated algorithm",
-      choices: {
-        options: SCALING_ALGORITHM_OPTIONS.options.map((option) => ({
-          value: String(option.value),
-          label: option.name ?? String(option.value),
-        })),
-        selected: state.scalingAlgorithm,
-        pick: actions.setScalingAlgorithm,
-      },
-    },
-    {
       id: "size-in",
       group: "Processing",
       label: "Input size",
@@ -666,6 +738,20 @@ export const useCommands = (shell: Shell): Command[] => {
       label: "Result size",
       value: size(state.outputImage),
       disabled: true,
+    },
+    {
+      id: "command-bar",
+      group: "View",
+      label: "Command bar",
+      keywords: "palette search actions commands",
+      run: () => shell.openDialog("command-bar"),
+    },
+    {
+      id: "toggle-panel",
+      group: "View",
+      label: shell.panelOpen ? "Collapse panel" : "Expand panel",
+      keywords: "hide show slide sidebar right tools filters restore",
+      run: shell.togglePanel,
     },
     toggle("View", "filter-compact", "Compact workspace", shell.workspace.compact, (on) =>
       shell.setPreference("compact", on),
@@ -709,16 +795,15 @@ export const useCommands = (shell: Shell): Command[] => {
 
     {
       id: "audio-chain",
-      group: "Audio",
+      group: "Audio & Live",
       label: "Audio mixer",
       keywords: "map mapping chain visualizer microphone bpm beat modulation midi controller knob",
       value: onOff(app.audio.chainMapped),
-      disabled: !editor.canMix,
       run: app.audio.openChain,
     },
     {
       id: "audio-filter",
-      group: "Audio",
+      group: "Audio & Live",
       label: editor.activeEntry
         ? `Audio mixer for ${editor.activeEntry.displayName}`
         : "Audio mixer for a filter",
@@ -728,7 +813,7 @@ export const useCommands = (shell: Shell): Command[] => {
 
     {
       id: "live-panel",
-      group: "View",
+      group: "Audio & Live",
       label: "Live",
       keywords: "show vj projector output signals bpm automatic play lfo",
       run: shell.showLive,
@@ -736,7 +821,7 @@ export const useCommands = (shell: Shell): Command[] => {
     ...showCommands,
     {
       id: "slideshow",
-      group: "Slideshow",
+      group: "Audio & Live",
       label: "Slideshow",
       keywords: "screensaver fullscreen vj",
       run: app.slideshow.show,
@@ -807,35 +892,14 @@ export const useCommands = (shell: Shell): Command[] => {
       run: () => shell.openDialog("separations"),
     },
     {
-      id: "project-file",
-      group: "Share",
-      label: media.drawings.fileName ? "Save project" : "Save project to a file",
-      value: media.drawings.fileName ?? undefined,
-      keywords: "download backup export picture layers filters file",
-      disabled: !state.inputImage,
-      run: () => shell.saveProjectFile(false),
-    },
-    ...(media.drawings.fileName
-      ? [
-          {
-            id: "project-file-as",
-            group: "Share" as const,
-            label: "Save project as",
-            keywords: "copy another file",
-            run: () => shell.saveProjectFile(true),
-          },
-        ]
-      : []),
-    {
       id: "export-json",
-      group: "Share",
-      searchOnly: true,
+      group: "File",
       label: "Export project JSON",
       run: () => shell.openDialog("json"),
     },
     {
       id: "import-json",
-      group: "Source",
+      group: "File",
       label: "Import project JSON",
       run: () => shell.openDialog("import"),
     },
@@ -848,18 +912,24 @@ export const useCommands = (shell: Shell): Command[] => {
       run: () => shell.openDialog("startup"),
     },
     {
+      id: "settings",
+      group: "Settings",
+      label: "Settings",
+      run: () => shell.openDialog("settings"),
+    },
+    {
       id: "theme",
       group: "Settings",
       label: "Theme",
       value: THEMES.find((theme) => theme.value === app.theme)?.label,
       keywords: `appearance palette color skin ${THEMES.map((theme) => theme.label).join(" ")}`,
-      run: () => shell.openDialog("settings"),
+      run: () => shell.openDialog("theme"),
     },
     ...(install
       ? [
           {
             id: "install",
-            group: "Settings" as const,
+            group: "Help" as const,
             label: "Install app",
             keywords: "pwa offline desktop home screen download",
             run: install,
@@ -868,7 +938,7 @@ export const useCommands = (shell: Shell): Command[] => {
       : []),
     {
       id: "shortcuts",
-      group: "Settings",
+      group: "Help",
       label: "Keyboard shortcuts",
       keywords: "keys bindings hotkeys",
       run: () => shell.openDialog("shortcuts"),
@@ -879,6 +949,14 @@ export const useCommands = (shell: Shell): Command[] => {
       "Apply automatically",
       state.realtimeFiltering,
       actions.setRealtimeFiltering,
+    ),
+    toggle(
+      "Settings",
+      "fade-filters",
+      "Fade between filters",
+      fade,
+      fadeFilterChanges.set,
+      "Dissolve the previous result when filters or looks change.",
     ),
     toggle(
       "Settings",
@@ -894,7 +972,13 @@ export const useCommands = (shell: Shell): Command[] => {
       archived,
       showArchivedFilters.set,
     ),
-    { id: "apply", group: "Edit", label: "Apply chain", keywords: "render run", run: app.apply },
+    {
+      id: "apply",
+      group: "Processing",
+      label: "Apply chain",
+      keywords: "render run",
+      run: app.apply,
+    },
     toggle(
       "Settings",
       "wasm",
@@ -929,28 +1013,19 @@ export const useCommands = (shell: Shell): Command[] => {
     },
     {
       id: "changelog",
-      group: "GitHub",
-      label: "What’s new",
-      keywords: "what's new changelog release notes updates changes",
+      group: "Help",
+      label: "Changelog",
+      keywords: "what’s new what's new changelog release notes updates changes",
       run: () => window.open(CHANGES_URL, "_blank", "noopener,noreferrer"),
     },
     {
       id: "github",
-      group: "GitHub",
+      group: "Help",
       label: "GitHub",
       keywords: "source code repository repo bugs issues",
       run: () => window.open(REPOSITORY_URL, "_blank", "noopener"),
     },
 
-    {
-      id: "draw",
-      group: "Source",
-      label: "Paint and text",
-      keywords: "draw brush eraser layers write caption shape line",
-      value: tools.open ? "On" : "Off",
-      disabled: !state.inputImage || canvas.fullscreen,
-      run: () => tools.setOpen(!tools.open),
-    },
     ...DRAW_TOOLS.map(([tool, label]): Command => ({
       id: `tool-${tool}`,
       group: "Edit",
@@ -1044,7 +1119,7 @@ export const useCommands = (shell: Shell): Command[] => {
     },
     {
       id: "bling",
-      group: "Source",
+      group: "Edit",
       label: "Bling it",
       keywords: "blingee glitter stickers sparkle frame gif random",
       disabled: !state.inputImage || !tools.canBling,
@@ -1052,7 +1127,7 @@ export const useCommands = (shell: Shell): Command[] => {
     },
     {
       id: "animate",
-      group: "Source",
+      group: "Edit",
       label: "Animate frame by frame",
       keywords: "frames animation flipbook onion skin gif draw cel",
       value: onOff(Boolean(frames.animation)),
@@ -1104,27 +1179,23 @@ export const useCommands = (shell: Shell): Command[] => {
         }))
       : []),
     {
+      id: "filters-panel",
+      group: "View",
+      label: "Filters panel",
+      run: () => shell.showPanel("filters"),
+    },
+    {
+      id: "layers-panel",
+      group: "View",
+      label: "Layers panel",
+      run: () => shell.showPanel("layers"),
+    },
+    {
       id: "history",
       group: "View",
       label: "History",
       keywords: "steps undo back",
-      run: shell.showHistory,
-    },
-    {
-      id: "undo",
-      group: "Edit",
-      label: "Undo",
-      disabled: !history.canUndo,
-      stay: true,
-      run: history.undo,
-    },
-    {
-      id: "redo",
-      group: "Edit",
-      label: "Redo",
-      disabled: !history.canRedo,
-      stay: true,
-      run: history.redo,
+      run: () => shell.showPanel("history"),
     },
     ...filters,
   ];
@@ -1223,7 +1294,7 @@ const liveCommands = (
   ];
   return actions.map(([id, label, run]) => ({
     id: "live-" + id,
-    group: "View",
+    group: "Audio & Live",
     label,
     keywords: "live show",
     searchOnly: true,

@@ -29,6 +29,17 @@
   gap: 6px;
 }
 
+.infoHeading {
+  align-items: center;
+  min-height: var(--ui-row);
+  font: inherit;
+  text-align: start;
+}
+
+.infoHeading svg {
+  color: var(--ui-mute);
+}
+
 .labelText {
   min-width: 0;
 }

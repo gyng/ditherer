@@ -1,11 +1,10 @@
-import { ariaKeys } from "utils/shortcuts";
-import { useRef, useState, type RefObject } from "react";
+import { ariaKeys, shortcutLabel, withKey } from "utils/shortcuts";
+import { useState, type RefObject } from "react";
 import { Command as Cmdk } from "cmdk";
-import { Button, Popover } from "@src/ui";
-import useMediaQuery from "@src/hooks/useMediaQuery";
+import { Button, Dialog, Popover } from "@src/ui";
 import { cx } from "@src/ui/cx";
-import { Icon } from "@src/ui/Icon";
-import { MENU_GROUPS, type Command, type CommandGroup } from "./commands";
+import { Icon, type IconName } from "@src/ui/Icon";
+import { MENU_GROUPS, type Command, type CommandGroup, type MenuGroup } from "./commands";
 import { ScaleControl } from "./ScaleControl";
 import s from "./CommandMenu.module.css";
 
@@ -19,14 +18,52 @@ type CommandMenuProps = {
 };
 
 const MAX_RESULTS = 40;
-/** These have buttons beside the wide menu. */
-const WITH_BUTTONS: CommandGroup[] = ["Audio", "Slideshow", "Share"];
+const QUICK_ACTIONS = [
+  "add-filter",
+  "replace-filter",
+  "looks",
+  "open",
+  "drawings",
+  "export",
+  "settings",
+  "shortcuts",
+];
+const groupIcons: Record<MenuGroup, IconName> = {
+  File: "folder",
+  Edit: "pencil",
+  Looks: "look",
+  Processing: "filters",
+  View: "eye",
+  "Audio & Live": "mixer",
+  Share: "share",
+  Settings: "gear",
+  Help: "info",
+};
+
+// Keep related actions together when browsing. Search results stay compact.
+const startsSection = new Set([
+  "drawings",
+  "camera",
+  "example-image",
+  "export-json",
+  "add-filter",
+  "draw",
+  "save-chain",
+  "grayscale",
+  "command-bar",
+  "filter-compact",
+  "filters-panel",
+  "live-panel",
+  "export",
+  "changelog",
+]);
 
 const search = (commands: Command[], query: string) => {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const score = (command: Command) => {
     const label = command.label.toLowerCase();
-    const text = `${label} ${command.group} ${command.keywords ?? ""}`.toLowerCase();
+    const text =
+      `${label} ${command.group} ${command.group === "File" ? "source" : ""} ${command.keywords ?? ""}`.toLowerCase();
     if (!words.every((word) => text.includes(word))) return 0;
     const start = label.startsWith(words[0]) ? 4 : label.includes(words[0]) ? 2 : 1;
     return start + (command.group === "Filter" ? 0 : 1);
@@ -46,7 +83,7 @@ const shortcutOf = (commands: Command[], group: CommandGroup) => {
   const members = commands.filter((command) => command.group === group);
   // Settings has its own dialog; its commands stay searchable.
   return (
-    members.find((command) => command.id === "theme") ??
+    members.find((command) => command.id === "settings") ??
     (members.length === 1 ? members[0] : undefined)
   );
 };
@@ -57,20 +94,18 @@ const opensGroup = (commands: Command[], group: CommandGroup) => {
 };
 
 const Panel = ({
-  commands: all,
+  commands,
   start = null,
-  home = null,
+  bar = false,
   close,
 }: {
   commands: Command[];
   start?: string | null;
-  /** Shows only this group, where it has a button of its own. */
-  home?: CommandGroup | null;
+  bar?: boolean;
   close: () => void;
 }) => {
-  const commands = home ? all.filter((command) => command.group === home) : all;
   const [query, setQuery] = useState("");
-  const [group, setGroup] = useState<CommandGroup | null>(home);
+  const [group, setGroup] = useState<CommandGroup | null>(null);
   const [openId, setOpenId] = useState<string | null>(start);
   const [highlighted, setHighlighted] = useState("");
   const opened = commands.find((command) => command.id === openId);
@@ -78,17 +113,17 @@ const Panel = ({
   const back = () => {
     setQuery("");
     if (openId) setOpenId(null);
-    else setGroup(home);
+    else setGroup(null);
   };
 
   const select = (command: Command) => {
     if (opensMore(command)) {
       setOpenId(command.id);
-      setGroup(command.group);
+      if (!bar) setGroup(command.group);
       setQuery("");
       return;
     }
-    if (!command.stay) close();
+    if (bar || !command.stay) close();
     command.run?.();
   };
 
@@ -103,8 +138,14 @@ const Panel = ({
     );
   }
 
-  const atRoot = group === home && !opened;
-  const results = query && !opened ? search(commands, query) : null;
+  const atRoot = group === null && !opened;
+  const results = opened
+    ? null
+    : query.trim()
+      ? search(commands, query.trim())
+      : bar
+        ? QUICK_ACTIONS.flatMap((id) => commands.find((entry) => entry.id === id) ?? [])
+        : null;
   const choices = opened?.choices?.options.filter((option) =>
     option.label.toLowerCase().includes(query.toLowerCase()),
   );
@@ -125,11 +166,12 @@ const Panel = ({
       className={s.menu}
       shouldFilter={false}
       loop
-      label="Search menu"
+      label={bar ? "Search commands and filters" : "Search menu"}
       value={value}
       onValueChange={setHighlighted}
     >
       <div className={s.head}>
+        {bar && atRoot && <Icon name="search" />}
         {atRoot ? null : (
           <Button className={s.back} onClick={back}>
             Back
@@ -140,7 +182,9 @@ const Panel = ({
           value={query}
           onValueChange={setQuery}
           placeholder={
-            opened ? `Search ${opened.label.toLowerCase()}` : (group ?? "Search everything")
+            opened
+              ? `Search ${opened.label.toLowerCase()}`
+              : (group ?? (bar ? "Search commands and filters…" : "Search everything"))
           }
           onKeyDown={(event) => {
             if (!query && !atRoot && (event.key === "Backspace" || event.key === "ArrowLeft")) {
@@ -150,7 +194,9 @@ const Panel = ({
           }}
           autoFocus
         />
-        {atRoot && !home && !query ? <kbd className={s.quiet}>/</kbd> : null}
+        {atRoot && !query && (
+          <kbd className={s.quiet}>{shortcutLabel(bar ? "command-bar" : "menu")}</kbd>
+        )}
       </div>
       <Cmdk.List className={s.list}>
         <Cmdk.Empty className={s.empty}>Nothing matches</Cmdk.Empty>
@@ -176,6 +222,7 @@ const Panel = ({
             ? MENU_GROUPS.map((name) => (
                 <Cmdk.Item
                   key={name}
+                  data-divider={name === "Audio & Live" || name === "Settings" || undefined}
                   value={name}
                   className={s.item}
                   data-part="item"
@@ -185,7 +232,10 @@ const Panel = ({
                     else setGroup(name);
                   }}
                 >
-                  {name}
+                  <span className={s.groupLabel}>
+                    <Icon name={groupIcons[name]} />
+                    {name}
+                  </span>
                   {opensGroup(commands, name) ? <Icon name="right" /> : null}
                 </Cmdk.Item>
               ))
@@ -194,6 +244,7 @@ const Panel = ({
                   <Cmdk.Item
                     key={command.id}
                     value={command.id}
+                    data-divider={(!results && startsSection.has(command.id)) || undefined}
                     className={s.item}
                     data-part="item"
                     disabled={command.disabled ?? false}
@@ -206,7 +257,9 @@ const Panel = ({
                       ) : null}
                     </span>
                     <span className={s.quiet}>
-                      {command.value ?? command.shortcut ?? (results ? command.group : null)}
+                      {command.value ?? (results && !command.shortcut ? command.group : null)}
+                      {command.value && command.shortcut ? " · " : null}
+                      {command.shortcut ? <kbd>{command.shortcut}</kbd> : null}
                     </span>
                     {opensMore(command) ? <Icon name="right" /> : null}
                   </Cmdk.Item>
@@ -222,41 +275,26 @@ const Panel = ({
   );
 };
 
-/** One group of the menu, opened from its own button where there is room for it. */
-const GroupMenu = ({ commands, group }: { commands: Command[]; group: CommandGroup }) => {
-  const [open, setOpen] = useState(false);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const shortcut = shortcutOf(commands, group);
-  if (shortcut && !opensMore(shortcut))
-    return (
-      <Button className={s.trigger} onClick={shortcut.run}>
-        {group}
-      </Button>
-    );
+export function CommandBar({ commands, close }: { commands: Command[]; close: () => void }) {
   return (
-    <Popover
-      label={group}
-      side="top"
-      align="end"
-      open={open}
-      onOpenChange={setOpen}
-      trigger={
-        <Button ref={triggerRef} className={s.trigger}>
-          {group}
-        </Button>
-      }
-    >
-      <Panel
-        commands={commands}
-        home={group}
-        close={() => {
-          triggerRef.current?.focus();
-          setOpen(false);
-        }}
-      />
-    </Popover>
+    <Dialog title="Command bar" onClose={close}>
+      <div className={s.bar}>
+        <Panel
+          bar
+          commands={commands.filter(
+            ({ id, run, choices, range }) => id !== "command-bar" && (run || choices || range),
+          )}
+          close={close}
+        />
+        <div className={s.help} aria-hidden="true">
+          <span>↑ ↓ Navigate</span>
+          <span>↵ Select</span>
+          <span>Esc Close</span>
+        </div>
+      </div>
+    </Dialog>
   );
-};
+}
 
 export const CommandMenu = ({
   commands,
@@ -265,43 +303,35 @@ export const CommandMenu = ({
   triggerRef,
   start = null,
 }: CommandMenuProps) => {
-  const wide = useMediaQuery("(min-width: 1500px)");
   return (
-    <>
-      {wide
-        ? MENU_GROUPS.filter((group) => !WITH_BUTTONS.includes(group)).map((group) => (
-            <GroupMenu key={group} commands={commands} group={group} />
-          ))
-        : null}
-      <Popover
-        label="Menu"
-        side="top"
-        align="end"
-        open={open}
-        onOpenChange={onOpenChange}
-        trigger={
-          <Button
-            ref={triggerRef}
-            className={cx(s.trigger, s.menuButton)}
-            aria-label="Menu"
-            data-tip={wide ? "Search everything" : undefined}
-            aria-keyshortcuts={ariaKeys("menu")}
-          >
-            <Icon name="menu" />
-            {wide ? null : <span className={s.menuLabel}>Menu</span>}
-          </Button>
-        }
-      >
-        <Panel
-          commands={commands}
-          start={start}
-          close={() => {
-            // Before the command runs, so a dialog it opens returns focus here.
-            triggerRef.current?.focus();
-            onOpenChange(false);
-          }}
-        />
-      </Popover>
-    </>
+    <Popover
+      label="Menu"
+      side="top"
+      align="end"
+      open={open}
+      onOpenChange={onOpenChange}
+      trigger={
+        <Button
+          ref={triggerRef}
+          className={cx(s.trigger, s.menuButton)}
+          aria-label="Menu"
+          data-tip={withKey("Menu", "menu")}
+          aria-keyshortcuts={ariaKeys("menu")}
+        >
+          <Icon name="menu" />
+          <span className={s.menuLabel}>Menu</span>
+        </Button>
+      }
+    >
+      <Panel
+        commands={commands}
+        start={start}
+        close={() => {
+          // Before the command runs, so a dialog it opens returns focus here.
+          triggerRef.current?.focus();
+          onOpenChange(false);
+        }}
+      />
+    </Popover>
   );
 };

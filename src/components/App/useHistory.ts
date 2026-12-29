@@ -128,8 +128,16 @@ export const useHistory = (state: FilterState, actionsRef: RefObject<FilterActio
       return;
     }
 
-    pendingSnapshotRef.current = snapshot;
-    const timeout = window.setTimeout(() => commitSnapshot(snapshot), 220);
+    // Group rapid adjustments, but let the first one be undone immediately.
+    // Returning to the current step before the delay preserves any redo steps.
+    const wasPending = pendingSnapshotRef.current !== null;
+    const changed = snapshot !== historyRef.current[historyIndexRef.current];
+    pendingSnapshotRef.current = changed ? snapshot : null;
+    if (wasPending !== changed) setHistoryVersion((version) => version + 1);
+    if (!changed) return;
+    const timeout = window.setTimeout(() => {
+      if (pendingSnapshotRef.current === snapshot) commitSnapshot(snapshot);
+    }, 220);
     return () => window.clearTimeout(timeout);
   }, [
     pictureId,
@@ -243,9 +251,10 @@ export const useHistory = (state: FilterState, actionsRef: RefObject<FilterActio
     setHistoryVersion((version) => version + 1);
   }, []);
 
-  const canUndo = historyVersion >= 0 && historyIndexRef.current > 0;
+  const pending = pendingSnapshotRef.current !== null;
+  const canUndo = historyIndexRef.current > 0 || (pending && historyIndexRef.current === 0);
 
-  const canRedo = historyVersion >= 0 && historyIndexRef.current < historyRef.current.length - 1;
+  const canRedo = !pending && historyIndexRef.current < historyRef.current.length - 1;
 
   return {
     canUndo,

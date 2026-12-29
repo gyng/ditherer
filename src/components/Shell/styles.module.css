@@ -24,8 +24,27 @@
   min-height: 0;
 }
 
-.column {
+.columnSlot {
   grid-area: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: clip;
+}
+.columnSlot[inert] {
+  visibility: hidden;
+}
+@media (min-width: 961px) and (prefers-reduced-motion: no-preference) {
+  .columnSlot[inert] {
+    transition: visibility 0s linear calc(var(--ui-quick) * 1.5);
+  }
+  .shell {
+    transition: grid-template-columns calc(var(--ui-quick) * 1.5) var(--ui-ease);
+  }
+}
+.column {
+  /* Keep the settings at full width as the stage takes their place. */
+  width: var(--ui-column);
+  height: 100%;
   min-height: 0;
   /* Room on the left for the grips and for a lifted row. */
   padding: 24px 12px 24px 36px;
@@ -52,6 +71,24 @@
   align-items: center;
   gap: 4px;
   padding-top: 16px;
+  min-height: 0;
+  overflow: auto;
+}
+
+.fold {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  margin-top: auto;
+  margin-bottom: 16px;
+  color: var(--ui-mute);
+}
+.fold:hover {
+  color: var(--ui-fg);
+  background: var(--ui-fill);
+}
+.fold[data-expanded="false"] svg {
+  scale: -1 1;
 }
 
 .panelButton {
@@ -148,12 +185,6 @@
 
 .quiet:hover:not(:disabled) {
   color: var(--ui-fg);
-}
-
-.withIcon {
-  display: inline-flex;
-  gap: 6px;
-  align-items: center;
 }
 
 .steady {
@@ -343,14 +374,10 @@
   white-space: normal;
 }
 
-.tools,
 .actions {
   display: flex;
   flex: none;
   gap: 24px;
-}
-
-.actions {
   margin-left: auto;
 }
 
@@ -386,7 +413,11 @@
       "line" auto / minmax(0, 1fr);
   }
 
+  .columnSlot[inert] {
+    display: none;
+  }
   .column {
+    width: 100%;
     padding: 8px 16px;
   }
 
@@ -396,6 +427,18 @@
     padding: 4px 12px 0;
   }
 
+  .fold {
+    margin: 0 auto 0 0;
+    order: -1;
+    width: 44px;
+    height: 44px;
+  }
+  .fold svg {
+    rotate: 90deg;
+  }
+  .fold[data-expanded="false"] svg {
+    scale: 1 -1;
+  }
   .panelButton,
   .panelMark {
     width: 44px;
@@ -440,7 +483,6 @@
     border-top: 1px solid var(--ui-line);
   }
 
-  .tools,
   .actions {
     gap: 16px;
   }
@@ -452,8 +494,7 @@
 
   .fileName,
   .readout,
-  .quality,
-  .line[data-crowded="true"] .tools {
+  .quality {
     display: none;
   }
 }
@@ -472,26 +513,13 @@
 }
 
 /* These are in the Menu too. */
-@media (max-width: 480px) {
-  .share,
+@media (max-width: 530px) {
   .history {
     display: none;
   }
 
-  .line,
-  .tools,
-  .actions {
-    gap: 8px;
-  }
-
   .showOriginal {
     margin-left: -8px;
-  }
-}
-
-@media (max-width: 370px) {
-  .tools {
-    display: none;
   }
 }
 
@@ -543,5 +571,45 @@
   }
   .quickScales span {
     gap: 2px;
+  }
+}
+.projects {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+@media (max-width: 960px) {
+  .projects span {
+    display: none;
+  }
+  .projects {
+    width: 44px;
+    min-height: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+}
+@media (max-width: 640px) {
+  .line,
+  .actions {
+    gap: 8px;
+  }
+  .file {
+    min-width: 56px;
+  }
+}
+@media (max-width: 450px) {
+  .line {
+    padding-inline: 8px;
+    gap: 4px;
+  }
+  .line[data-crowded="true"] [data-part="wordmark"] {
+    display: none;
+  }
+}
+@media (max-width: 350px) {
+  .line [data-part="wordmark"] {
+    display: none;
   }
 }

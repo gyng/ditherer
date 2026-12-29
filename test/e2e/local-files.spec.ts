@@ -6,8 +6,6 @@ import {
   expectSteps,
   fileInput,
   loadLook,
-  menu,
-  menuSearch,
   openApp,
   PHONE,
   runCommand,
@@ -170,8 +168,9 @@ test("what is opened while a project is saved never gets into its file", async (
   await letGo(page);
   await status(page, "Saved to airplane.png.ditherer");
   await page.keyboard.press("ControlOrMeta+k");
-  await menuSearch(page).fill("Save project");
-  await expect(menu(page).getByRole("option", { name: /^Save project to a file/ })).toBeVisible();
+  const bar = page.getByRole("dialog", { name: "Command bar" });
+  await bar.getByRole("combobox").fill("Save project");
+  await expect(bar.getByRole("option", { name: /^Save project to a file/ })).toBeVisible();
 });
 
 test("a project keeps its file through other files, broken ones, and being opened twice", async ({
@@ -354,7 +353,7 @@ test("a save right after a slideshow does not take its video", async ({ page }) 
     await document.exitFullscreen();
   });
   await restoring;
-  await expect(page.getByRole("button", { name: "Slideshow" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Menu", exact: true })).toBeVisible();
   await saveShortcut(page);
   await status(page, "Something is still opening. Save again in a moment");
   expect(await sizeOf(page, "akiyo.mp4.ditherer")).toBe(size);

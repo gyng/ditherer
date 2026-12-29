@@ -20,6 +20,10 @@
 
 /* The icon keeps the name out of the way of the other tools. */
 @media (max-width: 600px) {
+  .menuButton {
+    min-width: 44px;
+    justify-content: center;
+  }
   .menuLabel {
     display: none;
   }
@@ -136,4 +140,71 @@
 
 .item > .quiet + svg {
   margin-left: -16px;
+}
+
+.bar .menu,
+.bar .range {
+  width: 100%;
+}
+
+.bar .head {
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius);
+  min-height: 44px;
+}
+
+.bar .head:focus-within {
+  border-color: var(--ui-accent);
+}
+
+.bar .list {
+  height: min(340px, 46dvh);
+  max-height: none;
+  margin-block: 8px;
+}
+
+.bar .item {
+  min-height: max(var(--ui-row), 40px);
+}
+
+.bar kbd {
+  font: inherit;
+}
+
+.help {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  border-top: 1px solid var(--ui-line);
+  padding-top: 12px;
+  font-size: var(--ui-small);
+  color: var(--ui-mute);
+}
+
+@media (max-width: 960px) {
+  .bar .item {
+    min-height: 44px;
+  }
+}
+
+.groupLabel {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.groupLabel svg {
+  color: var(--ui-mute);
+}
+
+.item[data-divider] {
+  position: relative;
+  margin-top: 9px;
+}
+
+.item[data-divider]::before {
+  content: "";
+  position: absolute;
+  inset: -5px 8px auto;
+  border-top: 1px solid var(--ui-line);
 }

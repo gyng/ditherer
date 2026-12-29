@@ -16,7 +16,17 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { Button, Disclosure, Field, Heading, Select, Slider, TextField, Tabs } from "@src/ui";
+import {
+  Button,
+  Disclosure,
+  Field,
+  Heading,
+  InfoHeading,
+  Select,
+  Slider,
+  TextField,
+  Tabs,
+} from "@src/ui";
 import {
   subscribeAudioViz,
   getActiveAudioVizChannel,
@@ -124,7 +134,11 @@ const SignalControls = ({ live }: { live: LiveSession }) => {
     `${signals[key].value.toFixed(2)} · ${signals[key].driver}`;
   return (
     <div className={s.section}>
-      <Field label="Signal" stacked>
+      <Field
+        label="Signal"
+        stacked
+        hint="Hold, ramp, pulse or cycle a signal with or without sound. Release to follow the source. Removing an LFO holds its current value."
+      >
         <Select
           label="Signal"
           value={signal}
@@ -161,7 +175,10 @@ const SignalControls = ({ live }: { live: LiveSession }) => {
       )}
       {mode === "lfo" && (
         <>
-          <Field label="Shape">
+          <Field
+            label="Shape"
+            hint="The signal cycles between zero and the selected depth. Release a held value to see or hear the cycle."
+          >
             <Select
               label="LFO shape"
               options={shapes.map((value) => ({ value, label: labelOf(value) }))}
@@ -179,9 +196,6 @@ const SignalControls = ({ live }: { live: LiveSession }) => {
           />
           <NumberField label="Phase" value={phase} set={setPhase} min={0} max={1} step={0.01} />
           <NumberField label="Depth" value={depth} set={setDepth} min={0} max={1} step={0.01} />
-          <p>
-            The signal cycles from zero to depth. Release a held value to hear or see the cycle.
-          </p>
         </>
       )}
       {!["release", "lfo", "unlfo"].includes(mode) && (
@@ -211,7 +225,10 @@ const SignalControls = ({ live }: { live: LiveSession }) => {
       )}
       {mode === "pulse" && (
         <>
-          <Field label="Beat pattern">
+          <Field
+            label="Beat pattern"
+            hint="Use 1 for a pulse and 0 for a rest. The pattern repeats."
+          >
             <TextField
               label="Beat pattern"
               maxLength={64}
@@ -220,7 +237,6 @@ const SignalControls = ({ live }: { live: LiveSession }) => {
               aria-invalid={!valid}
             />
           </Field>
-          <p>Repeat 1 for a pulse and 0 for a rest.</p>
         </>
       )}
       <Field label="When">
@@ -271,11 +287,9 @@ const SignalControls = ({ live }: { live: LiveSession }) => {
           >
             {live.learning ? "Cancel MIDI learn" : "Learn on MIDI"}
           </Button>
-          <p>
-            {live.learning
-              ? "Move a control or play a note. Learning replaces its current assignment."
-              : "Learn the selected action. A knob can hold any value."}
-          </p>
+          {live.learning && (
+            <p>Move a control or play a note. Learning replaces its current assignment.</p>
+          )}
         </>
       )}
       <Disclosure label="All signals">
@@ -439,10 +453,6 @@ export const LivePanel = memo(function LivePanel({
             (Object.keys(show.lfos).length ? " · " + Object.keys(show.lfos).length + " LFO" : "")
           }
         >
-          <p>
-            Hold, ramp, pulse or set a clocked LFO with or without sound. Release to follow the
-            source. Removing an LFO holds its current value.
-          </p>
           <SignalControls live={live} />
         </Disclosure>
       </div>
@@ -458,7 +468,7 @@ export const LivePanel = memo(function LivePanel({
     <div className={s.section}>
       <Heading>Gear</Heading>
       {midi === "unsupported" ? (
-        <p>MIDI unavailable. This browser has no Web MIDI. Use buttons or keys.</p>
+        <p>MIDI unavailable. Use buttons or keys.</p>
       ) : (
         <>
           <Button
@@ -535,10 +545,12 @@ export const LivePanel = memo(function LivePanel({
     );
   const setup = (
     <div className={s.section}>
-      {agents}
       <div className={s.section}>
         <div className={s.reading}>
-          <Heading>Output</Heading>
+          <InfoHeading
+            label="Output"
+            hint="Open a window for the audience or use this screen. Tap the picture or press Escape to return. Playback may pause if both windows are hidden. Set safe look replaces the initial still with the current picture."
+          />
           {output && (
             <span>
               {output.where === "window" ? "Output open" : "Preview"} · {live.fps} fps
@@ -567,18 +579,16 @@ export const LivePanel = memo(function LivePanel({
             Use this screen
           </Button>
         </div>
-        <p>
-          {output?.where === "window"
-            ? output.fullscreen
-              ? "Fullscreen"
-              : tip("fullscreen", "Click the output picture for fullscreen")
-            : "On this screen, tap the picture or press Escape to come back."}
-        </p>
-        {output && !output.drivenByOutput && (
+        {output?.needsPlacement && !output.fullscreen && <p>{output.note}</p>}
+        {output?.where === "window" && (
           <p>
-            Without a visible output window the picture may pause when covered. The clock catches up
-            on return.
+            {output.fullscreen
+              ? "Fullscreen"
+              : tip("fullscreen", "Click the picture for fullscreen")}
           </p>
+        )}
+        {output?.where === "window" && !output.drivenByOutput && (
+          <p>Keep the output window visible to prevent pauses.</p>
         )}
 
         {output && !navigator.wakeLock && (
@@ -587,7 +597,6 @@ export const LivePanel = memo(function LivePanel({
       </div>
       {output && (
         <>
-          {" "}
           <Disclosure label="Output settings">
             <Button
               disabled={!output.ready}
@@ -596,8 +605,6 @@ export const LivePanel = memo(function LivePanel({
             >
               Set safe look
             </Button>
-
-            <p>The safe look keeps a still of the live result. It starts with the first picture.</p>
 
             <NumberField
               label="Flashes per second"
@@ -620,6 +627,7 @@ export const LivePanel = memo(function LivePanel({
         </>
       )}
       {gear}
+      <div className={s.section}>{agents}</div>
     </div>
   );
   const tempo = Math.round(show.bpm * 10) / 10 + " BPM · " + tempoLabel;
@@ -635,7 +643,7 @@ export const LivePanel = memo(function LivePanel({
       agentWarning={agentWarning}
       clock={
         <>
-          <span>{tempo}</span>
+          <span>{show.running ? tempo : "Clock stopped"}</span>
           <span>
             Bar {bar} · Beat {beat}
           </span>
@@ -672,14 +680,19 @@ function Workspace({
   agentWarning: string;
 }) {
   const panel = useRef<HTMLDivElement>(null);
+  const focusMedia = useRef(false);
   useLayoutEffect(() => {
     // A show key can select a different tab without a pointer or Radix moving focus.
     const list = panel.current?.querySelector('[role="tablist"]');
-    if (list?.contains(document.activeElement))
+    if (list && (focusMedia.current || list.contains(document.activeElement)))
       list.querySelector<HTMLElement>('[aria-selected="true"]')?.focus({ preventScroll: true });
+    focusMedia.current = false;
   }, [tab]);
   const { show, output } = live;
-  const pads = useLivePads(live, tab === "Play");
+  const pads = useLivePads(live, tab === "Play", () => {
+    focusMedia.current = true;
+    selectTab("Media");
+  });
   const pending = useSyncExternalStore(subscribeReview, reviewPending);
   const audioError = useSyncExternalStore(subscribeAudioViz, sourceWarning);
   const midi = getMidiStatus();
@@ -705,7 +718,7 @@ function Workspace({
     Sound: [clockNotice, audioError],
     Media: [pads?.warning, output && live.storageNote],
     Setup: [
-      output?.note,
+      !output?.needsPlacement && output?.note,
       map?.warning,
       map?.scan && "Calibration patterns on output. Cancel in Setup.",
       map?.note && !map.note.startsWith("Map saved") && map.note,
@@ -723,13 +736,29 @@ function Workspace({
       <>
         <PendingCode />
         {pads?.play ?? (
-          <p>Start a show to play pads, mix decks and run a setlist. Assign pads in Media.</p>
+          <div className={s.guide}>
+            <Heading>Preview a show</Heading>
+            <p>
+              Choose <strong>Start show</strong> to preview your picture here. When you’re ready,
+              choose an output in Setup.
+            </p>
+            <dl>
+              <dt>Media</dt>
+              <dd>Assign looks and clips to pads or load a saved set.</dd>
+              <dt>Play</dt>
+              <dd>Trigger pads and mix between decks A and B.</dd>
+              <dt>Sound</dt>
+              <dd>Set the tempo or sync to audio.</dd>
+              <dt>Setup</dt>
+              <dd>Open an audience window or use this screen.</dd>
+            </dl>
+          </div>
         )}
         {queue}
       </>
     ),
     Sound: sound,
-    Media: pads?.media ?? <p>Start a show to assign pads, add media or load a set.</p>,
+    Media: pads?.media ?? <p>Start a show to assign pads or load a set in private preview.</p>,
     Setup: setup,
   };
   for (const { name, message } of Object.values(inline)) issues[name].push(message);
@@ -742,18 +771,24 @@ function Workspace({
         {output && <Monitor live={live} />}
         <div className={s.details}>
           {pads && (
-            <strong aria-live="polite" aria-atomic="true">
-              {pads.onAir}
-            </strong>
+            <div className={s.program} data-tip={pads.underlying ?? pads.program}>
+              <strong aria-live="polite" aria-atomic="true">
+                <b data-on-air={output?.where === "window" || undefined}>{pads.outputLabel} ·</b>{" "}
+                {pads.program}
+              </strong>
+              {pads.underlying && <span>{pads.underlying}</span>}
+            </div>
           )}
-          <div className={s.reading}>{clock}</div>
+          <div className={s.clock}>{clock}</div>
           <div className={s.reading}>
-            <span>
+            <span className={s.operator}>
               {show.agent === "playing"
                 ? "Agent playing"
                 : show.agent === "blocked"
                   ? "Agent blocked"
-                  : "Manual"}
+                  : output
+                    ? "Manual"
+                    : "Show stopped"}
             </span>
             {show.agent === "blocked" ? (
               <Button onClick={() => live.allow()}>Allow agents</Button>

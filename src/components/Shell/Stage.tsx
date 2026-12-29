@@ -279,7 +279,7 @@ export const Stage = ({
           aria-label="Result"
           aria-hidden={original || undefined}
         />
-        <Dissolve image={state.outputImage} look={look} style={outputStyle} />
+        <Dissolve opened={opened} image={state.outputImage} look={look} style={outputStyle} />
         {comparing || original ? (
           <canvas
             ref={canvas.comparison}

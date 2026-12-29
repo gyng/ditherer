@@ -42,15 +42,8 @@ export type Look = {
   ramps: Ramp[];
 };
 
-export const savedLooks = () => {
-  try {
-    return loadUserChains().filter(
-      (x) => typeof x?.name === "string" && typeof x.stateJson === "string",
-    );
-  } catch {
-    return [];
-  }
-};
+export const savedLooks = loadUserChains;
+
 export function editorLook(chain: ChainEntry[]): Look {
   return {
     name: "Editor chain",

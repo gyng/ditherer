@@ -11,6 +11,8 @@ import type { Opening } from "./useSourceMedia";
 import type { FilterActions, FilterState } from "context/filterContextValue";
 import {
   copyProject,
+  readProjectLibrary,
+  keepImportedProject,
   deleteProject,
   drawingOfTab,
   drawingOfFile,
@@ -629,7 +631,11 @@ export const useAutosave = ({
         else open = drawings.push(now) - 1;
       }
       if (drawings.length === 0) throw new Error("There is nothing to save");
-      const file = await writeProjectFile(drawings, Math.max(0, open));
+      const file = await writeProjectFile(
+        drawings,
+        Math.max(0, open),
+        set ? await readProjectLibrary(set) : [],
+      );
       const [{ title: titled, name }] = drawings;
       return {
         file,
@@ -647,7 +653,7 @@ export const useAutosave = ({
       wantRef.current += 1;
       const want = wantRef.current;
       const isWanted = () => opening.turn === before && wantRef.current === want;
-      const { drawings, open: first } = await readProjectFile(file);
+      const { drawings, open: first, library } = await readProjectFile(file);
       // Before anything that is open is let go of.
       for (const drawing of drawings) {
         const size = await mediaSize(drawing.source).catch(() => {
@@ -676,7 +682,11 @@ export const useAutosave = ({
       if (known && opened) {
         // Read again, as opening it saves what was changed last.
         const now = await readProject(setOf(known));
-        if (idRef.current === known.id && !isSameWork(now, drawings))
+        const savedLibrary = await readProjectLibrary(setOf(known));
+        if (
+          idRef.current === known.id &&
+          (!isSameWork(now, drawings) || JSON.stringify(savedLibrary) !== JSON.stringify(library))
+        )
           setOlderFile({ file, handle: handle! });
         return;
       }
@@ -686,11 +696,10 @@ export const useAutosave = ({
         for (const drawing of drawings) drawing.file = { handle, modified: file.lastModified };
       let isKept = true;
       try {
-        for (const drawing of drawings) await keepDrawing(drawing, null);
+        await keepImportedProject(drawings, library);
       } catch {
-        await deleteProject(setOf(drawings[0])).catch(() => {});
         // One picture still opens, as nothing else would be missing.
-        if (drawings.length > 1)
+        if (drawings.length > 1 || library.length)
           throw new Error("This browser has no room to keep the pictures of that project");
         isKept = false;
       }
@@ -860,6 +869,7 @@ export const useAutosave = ({
 
   return {
     title,
+    projectKey: setRef.current,
     /** Those of the open project, in their order. */
     pictures,
     openId,
@@ -914,6 +924,7 @@ export const useAutosave = ({
         if (set === null) return null;
         const all = await picturesOf(set);
         return {
+          ...(flush ? { libraryItems: (await readProjectLibrary(set)).length } : {}),
           name: titleRef.current ?? "",
           pictures: all.map(({ id, name }) => ({ id, name })),
           shown: all.findIndex(({ id }) => id === idRef.current),

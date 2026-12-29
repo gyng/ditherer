@@ -86,7 +86,9 @@ export const Dialog = ({
           }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
-            if (opener instanceof HTMLElement) opener.focus();
+            // A command can already have focused its next dialog or picker.
+            if (document.activeElement === document.body && opener instanceof HTMLElement)
+              opener.focus();
           }}
         >
           <header data-part="dialog-header" className={s.header}>

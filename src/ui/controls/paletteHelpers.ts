@@ -1,4 +1,6 @@
-import { medianCutPalette, THEMES, uniqueColors } from "@gyng/ditherer-filters";
+import { writePreference } from "utils/preferences";
+import type { ControlSetter } from "./types";
+import { ARCHIVED_THEMES, medianCutPalette, THEMES, uniqueColors } from "@gyng/ditherer-filters";
 
 export const TOP = "TOP";
 export const RGB_ADAPT_MID = "RGB_ADAPT_MID";
@@ -35,6 +37,19 @@ export const EXTRACT_ALGORITHMS: { name: string; value: ExtractMode }[] = [
 ];
 
 export type PaletteColor = number[];
+
+/** Changing colors leaves the distance algorithm alone. Only an explicit
+ * archive choice keeps the archive label when multiple themes share colors. */
+export function applyPaletteColors(
+  set: ControlSetter,
+  previousArchive: unknown,
+  colors: PaletteColor[],
+  key?: string,
+) {
+  const archived = key && ARCHIVED_THEMES[key] ? key : undefined;
+  if (previousArchive !== archived) set("archivedTheme", archived);
+  set("colors", colors);
+}
 
 // Convert a desired color count to median cut recursion depth (rounds up to nearest power of 2)
 const colorCountToDepth = (n: number): number => Math.max(1, Math.ceil(Math.log2(n)));
@@ -75,7 +90,7 @@ export const readPaletteNames = (key: string): string[] => {
 
 export const rememberRecentPalette = (recents: string[], name: string): string[] => {
   const next = [name, ...recents.filter((entry) => entry !== name)].slice(0, 8);
-  localStorage.setItem(PALETTE_RECENTS_KEY, JSON.stringify(next));
+  writePreference(PALETTE_RECENTS_KEY, JSON.stringify(next));
   return next;
 };
 
@@ -83,7 +98,7 @@ export const toggleFavoritePalette = (favorites: string[], name: string): string
   const next = favorites.includes(name)
     ? favorites.filter((entry) => entry !== name)
     : [...favorites, name];
-  localStorage.setItem(PALETTE_FAVORITES_KEY, JSON.stringify(next));
+  writePreference(PALETTE_FAVORITES_KEY, JSON.stringify(next));
   return next;
 };
 

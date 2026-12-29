@@ -1,5 +1,10 @@
 export type Workspace = { compact: boolean; numbers: boolean; eyes: boolean };
-export type Picker = { add: () => void; replace: () => void };
+export type Picker = {
+  search: () => void;
+  branch: () => void;
+  add: () => void;
+  replace: () => void;
+};
 
 // An absent choice follows the viewport. Both saved booleans override it.
 export function readWorkspace(): Omit<Workspace, "compact"> & { compact?: boolean } {

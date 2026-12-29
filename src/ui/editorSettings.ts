@@ -1,15 +1,16 @@
 import { useSyncExternalStore } from "react";
 
-// These preferences affect discovery only. Projects and links never change them.
-const archiveSetting = (key: string) => {
+// Browser preferences are independent of projects and shared links.
+const booleanSetting = (key: string, fallback = false) => {
   const listeners = new Set<() => void>();
   let temporary: boolean | undefined;
   const read = () => {
     if (temporary !== undefined) return temporary;
     try {
-      return localStorage.getItem(key) === "true";
+      const stored = localStorage.getItem(key);
+      return stored === null ? fallback : stored === "true";
     } catch {
-      return false;
+      return fallback;
     }
   };
   const subscribe = (notify: () => void) => {
@@ -31,5 +32,6 @@ const archiveSetting = (key: string) => {
   };
   return { use: () => useSyncExternalStore(subscribe, read), set };
 };
-export const showArchivedFilters = archiveSetting("ditherer-show-archived-filters");
-export const showArchivedPalettes = archiveSetting("ditherer-show-archived-palettes");
+export const showArchivedFilters = booleanSetting("ditherer-show-archived-filters");
+export const showArchivedPalettes = booleanSetting("ditherer-show-archived-palettes");
+export const fadeFilterChanges = booleanSetting("ditherer-fade-filters", true);

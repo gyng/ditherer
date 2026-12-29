@@ -45,6 +45,8 @@ test("a branch is added, blended, survives a reload and goes back into the chain
   await page.reload();
   // Compact shows Join in the selected branch's inspector.
   await page.getByRole("button", { name: /^Sepia ?, on a branch/ }).click();
+  await expect(page.getByRole("dialog", { name: "Replace Sepia" })).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "Join" })).toContainText("Difference, 50%");
 
   await page.getByRole("button", { name: /^Sepia ?, on a branch/ }).click({ button: "right" });
@@ -148,7 +150,7 @@ test("a copied link restores branch routing, blend, mask and strength without lo
     await expect(filters(visitor)).toHaveCount(3);
     await expect(filters(visitor).nth(1)).toContainText("on a branch");
     await expect(filters(visitor).nth(2)).toContainText("on a branch");
-    await visitor.getByRole("button", { name: /^Sepia ?, on a branch/ }).click();
+    await visitor.getByRole("button", { name: /^Sepia ?, on a branch/ }).press("Enter");
     const join = visitor.getByRole("button", { name: "Join" });
     await expect(join).toContainText("Difference, 37%");
     await join.click();

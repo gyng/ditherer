@@ -186,3 +186,38 @@ test("a repeatedly hung step keeps the last picture until the step is turned off
   await expect.poll(() => canvasPixels(result(page))).toBe(plain);
   expect(await stats()).toEqual({ workers: 2, attempts: 2 });
 });
+
+for (const mode of ["blocked", "full"] as const) {
+  test(`the editor works with ${mode} preference storage and reports a failed palette save`, async ({
+    page,
+  }) => {
+    await page.addInitScript((mode) => {
+      if (mode === "blocked") {
+        Object.defineProperty(window, "localStorage", {
+          get() {
+            throw new DOMException("Storage disabled", "SecurityError");
+          },
+        });
+      } else {
+        Storage.prototype.setItem = () => {
+          throw new DOMException("Full", "QuotaExceededError");
+        };
+      }
+    }, mode);
+    await openApp(page);
+    await runCommand(page, "WebGL acceleration");
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: /^Color 1,/ }).press("Delete");
+    await page.getByRole("button", { name: "Palette actions" }).click();
+    await page.getByRole("menuitem", { name: "Save", exact: true }).click();
+    const saver = page.getByRole("dialog", { name: "Save palette" });
+    await saver.getByRole("textbox").fill("Custom ink");
+    await saver.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(saver.getByRole("alert")).toContainText(/could not save/i);
+    await page.keyboard.press("Escape");
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Palette actions" }).click();
+    await page.getByRole("menuitem", { name: "Export", exact: true }).click();
+    expect((await download).suggestedFilename()).toBe("palette.json");
+  });
+}

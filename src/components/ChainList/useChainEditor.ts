@@ -46,8 +46,6 @@ export interface ChainEditor {
   activeEntry: ChainEntry | null;
   /** Only the "None" placeholder is left. */
   isEmpty: boolean;
-  /** Whether any group has a filter that the mixer could move. */
-  canMix: boolean;
   isFull: boolean;
   maxLength: number;
   inputCanvas: HTMLCanvasElement | null;
@@ -96,6 +94,8 @@ export interface ChainEditor {
   /** Null or 0 stops. Returns false, changing nothing, for an invalid number. */
   setCycleSeconds: (seconds: number | null) => boolean;
 
+  /** The current area as a look, without the picture or drawing. */
+  exportLook: () => string;
   savedChains: SavedChain[];
   /** The saved chain loaded last, until another look is loaded. */
   loadedSavedChain: SavedChain | null;
@@ -260,6 +260,7 @@ export const useChainEditor = (showing = false): ChainEditor => {
     return () => window.removeEventListener(SAVED_CHAINS_EVENT, syncSavedChains);
   }, []);
 
+  const exportLook = () => actions.exportState(state, { area });
   const saveChain = (rawName: string) => {
     const name = rawName.trim();
     if (!name) return false;
@@ -268,7 +269,7 @@ export const useChainEditor = (showing = false): ChainEditor => {
       name,
       desc: filters.join(" -> "),
       filters,
-      stateJson: actions.exportState(state, { area }),
+      stateJson: exportLook(),
     };
     try {
       localStorage.setItem(USER_CHAIN_PREFIX + name, JSON.stringify(saved));
@@ -487,7 +488,6 @@ export const useChainEditor = (showing = false): ChainEditor => {
     activeIndex,
     activeEntry,
     isEmpty,
-    canMix: allFilters.some(({ displayName }) => displayName !== "None"),
     isFull,
     maxLength: MAX_CHAIN_LENGTH,
     inputCanvas: state.inputCanvas instanceof HTMLCanvasElement ? state.inputCanvas : null,
@@ -568,6 +568,7 @@ export const useChainEditor = (showing = false): ChainEditor => {
       randomCycleSeconds ?? getLastRandomCycleSeconds() ?? DEFAULT_CYCLE_SECONDS,
     setCycleSeconds,
 
+    exportLook,
     savedChains,
     loadedSavedChain: savedChains.find((saved) => saved.name === loadedSavedName) ?? null,
     saveChain,

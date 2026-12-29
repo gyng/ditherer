@@ -19,6 +19,19 @@ import s from "./ShortcutsDialog.module.css";
 /** What cannot be changed, as it is part of how something is held or typed. */
 const FIXED = [
   {
+    label: "On a focused filter name",
+    rows: [
+      { label: "Focus previous or next filter", keys: "↑ / ↓" },
+      { label: "Open settings, then choose a replacement", keys: "Enter" },
+      { label: "Turn filter on or off", keys: "Space" },
+      {
+        label: "Move filter up or down",
+        keys: comboLabel("Alt+ArrowUp") + " / " + comboLabel("Alt+ArrowDown"),
+      },
+      { label: "Remove filter", keys: "Delete / Backspace" },
+    ],
+  },
+  {
     label: "With the mouse",
     rows: [
       { label: "Pan", keys: "Space + drag" },

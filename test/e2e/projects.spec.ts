@@ -447,3 +447,188 @@ test("a picture of a project that is only cropped stays cropped", async ({ page 
   await expect(source(page)).toHaveText("lenna.png");
   await expect.poll(width).toBe(200);
 });
+
+test("a named filter configuration travels with a project copy", async ({ page }) => {
+  await openApp(page);
+  await loadLook(page, "Amber Terminal");
+  await save(page, "Studio");
+  const dialog = projects(page);
+  await dialog.getByRole("textbox", { name: "Item name" }).fill("Gold");
+  await dialog.getByRole("button", { name: "Add to project" }).click();
+  await expect(dialog.getByRole("button", { name: "Use Gold" })).toBeVisible();
+  await dialog.getByRole("textbox", { name: "Name of the project" }).fill("Second");
+  await dialog.getByRole("button", { name: "Save copy" }).click();
+  await expect(dialog.getByRole("status")).toContainText("Second");
+  await page.keyboard.press("Escape");
+  await loadLook(page, "Gameboy Screen");
+  await page.getByRole("button", { name: "Projects", exact: true }).click();
+  await dialog.getByRole("button", { name: "Use Gold" }).click();
+  await expectSteps(page, AMBER);
+});
+
+test("only chosen library items travel to another browser", async ({ page, browser }, info) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("ditherer-brushes", JSON.stringify([{ tip: "ink", size: 0.02 }]));
+    localStorage.setItem(
+      "_palette_ink",
+      JSON.stringify({
+        type: "PALETTE",
+        name: "🎨 Ink",
+        colors: [
+          [0, 0, 0, 255],
+          [200, 200, 200, 255],
+        ],
+      }),
+    );
+    for (const name of ["Dots", "Private"])
+      localStorage.setItem(
+        "_chain_" + name,
+        JSON.stringify({
+          name,
+          desc: "",
+          filters: ["Ordered"],
+          stateJson: JSON.stringify({ v: 2, chain: [{ n: "Ordered" }] }),
+        }),
+      );
+  });
+  await openApp(page);
+  await page.evaluate(() => Reflect.deleteProperty(window, "showSaveFilePicker"));
+  await save(page, "Collection");
+  const dialog = projects(page);
+  for (const option of ["Dots", "Ink", "ink · 2.0% (1)", "Live set"]) {
+    await choose(dialog, "Add from", option);
+    if (option === "Live set")
+      await dialog.getByLabel("Live set file").setInputFiles({
+        name: "Stage.ditherer-live",
+        mimeType: "application/json",
+        buffer: Buffer.from(JSON.stringify({ version: 1, pads: Array(8).fill(null), media: [] })),
+      });
+    await dialog.getByRole("button", { name: "Add to project" }).click();
+    await expect(
+      dialog.getByRole("button", {
+        name: option === "Live set" ? "Download Stage" : "Use " + option,
+        exact: true,
+      }),
+    ).toBeVisible();
+  }
+  await page.keyboard.press("Escape");
+  const download = page.waitForEvent("download");
+  await runCommand(page, "Save project to a file");
+  const path = info.outputPath("collection.ditherer");
+  await (await download).saveAs(path);
+  const context = await browser.newContext({
+    serviceWorkers: "block",
+    viewport: { width: 390, height: 800 },
+  });
+  const other = await context.newPage();
+  await openApp(other);
+  await fileInput(other).setInputFiles(path);
+  await expect(pictures(other)).toHaveCount(1);
+  await other.getByRole("button", { name: "Projects", exact: true }).click();
+  const library = projects(other).getByRole("region", { name: "Project library" });
+  await expect(library.getByRole("button", { name: "Download Stage" })).toBeVisible();
+  await expect(library.getByRole("button", { name: /^Use / })).toHaveCount(3);
+  await expect(library).not.toContainText("Private");
+  await expectNoSidewaysScroll(other, "Library");
+  expect(await other.evaluate(() => localStorage.getItem("_chain_Dots"))).toBeNull();
+  await other.keyboard.press("Escape");
+  const distance = other.getByRole("combobox", { name: /color distance/i });
+  await distance.click();
+  await other.getByRole("option", { name: "OKLab", exact: true }).click();
+  await other.getByRole("button", { name: "Projects", exact: true }).click();
+  await library.getByRole("button", { name: "Use Ink", exact: true }).click();
+  const colors = other.getByRole("button", { name: /^Color \d+,/ });
+  await expect(colors).toHaveCount(2);
+  await expect(distance).toHaveText("OKLab");
+  await choose(other, "Palette", "Nearest");
+  await expect(colors).toHaveCount(0);
+  await other.getByRole("button", { name: "Projects", exact: true }).click();
+  await library.getByRole("button", { name: "Use Ink", exact: true }).click();
+  await expect(colors).toHaveCount(2);
+  await other.getByRole("button", { name: "Projects", exact: true }).click();
+  await library.getByRole("button", { name: "Remove Ink", exact: true }).click();
+  await library.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(library.getByRole("button", { name: "Use Ink", exact: true })).toHaveCount(0);
+  await context.close();
+});
+
+test("a former drawing can leave its project without taking the library", async ({ page }) => {
+  await openApp(page);
+  await save(page, "Original");
+  await page.keyboard.press("Escape");
+  const add = async (name: string) => {
+    await page
+      .getByLabel("Pictures for the project")
+      .setInputFiles("public/test-assets/image/" + name);
+    await expect(source(page)).toHaveText(name);
+  };
+  const takeOut = async (name: string) => {
+    await pictures(page).filter({ hasText: name }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Take out of project" }).click();
+  };
+  await add("lenna.png");
+  await takeOut("lenna.png");
+  await expect(pictures(page)).toHaveText(["pepper.png"]);
+  await runCommand(page, "Projects");
+  const dialog = projects(page);
+  await dialog.getByRole("button", { name: "Actions for lenna.png" }).click();
+  await page.getByRole("menuitem", { name: "Keep as a project" }).click();
+  const field = dialog.getByRole("textbox", { name: "Name", exact: true });
+  await field.fill("Promoted");
+  await field.press("Enter");
+  await dialog.getByRole("button", { name: /^Open Promoted,/ }).click();
+  await expect(source(page)).toHaveText("lenna.png");
+  await runCommand(page, "Projects");
+  await dialog.getByRole("textbox", { name: "Item name" }).fill("Ink");
+  await dialog.getByRole("button", { name: "Add to project" }).click();
+  await expect(dialog.getByRole("button", { name: "Use Ink" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await add("fruits.png");
+  await takeOut("lenna.png");
+  await expect(pictures(page)).toHaveText(["fruits.png"]);
+  await runCommand(page, "Projects");
+  await expect(dialog.getByRole("button", { name: "Use Ink" })).toBeVisible();
+  await dialog.getByRole("button", { name: /^Open lenna.png,/ }).click();
+  await expect(source(page)).toHaveText("lenna.png");
+  await runCommand(page, "Projects");
+  await expect(dialog.getByRole("region", { name: "Project library" })).toHaveCount(0);
+});
+
+test("a library write failure leaves no partial project in this browser", async ({ page }) => {
+  await openApp(page);
+  await save(page, "Original");
+  await page.keyboard.press("Escape");
+  const before = await records(page);
+  await page.evaluate(() => {
+    // Simulate a browser rejecting the library after the picture was queued.
+    for (const method of ["add", "put"] as const) {
+      const write = IDBObjectStore.prototype[method];
+      IDBObjectStore.prototype[method] = function (...args) {
+        if (this.name === "libraries") throw new DOMException("Full", "QuotaExceededError");
+        return write.apply(this, args);
+      };
+    }
+  });
+  const project = {
+    ditherer: 1,
+    title: "Imported",
+    name: "airplane.png",
+    source: { type: "image/png" },
+    images: {},
+    project: { v: 2, chain: [{ n: "Ordered" }] },
+    library: [{ kind: "palette", name: "Ink", colors: [[0, 0, 0, 255]] }],
+  };
+  await fileInput(page).setInputFiles({
+    name: "import.ditherer",
+    mimeType: "",
+    buffer: Buffer.from(
+      zipSync({
+        "project.json": strToU8(JSON.stringify(project)),
+        source: await readFile("public/test-assets/image/airplane.png"),
+      }),
+    ),
+  });
+  await expect(page.getByText(/no room to keep/)).toBeVisible();
+  await expect(source(page)).toHaveText("pepper.png");
+  expect(await records(page)).toEqual(before);
+});

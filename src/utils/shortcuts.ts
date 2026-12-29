@@ -24,6 +24,16 @@ export const SHORTCUT_GROUPS: { label: string; shortcuts: Shortcut[] }[] = [
       { id: "batch", label: "Export many pictures", keys: ["Shift+E"] },
       { id: "separations", label: "Print separations", keys: ["Shift+I"] },
       { id: "drawings", label: "Projects", keys: ["Shift+O"] },
+      { id: "project-close", label: "Close project", keys: [] },
+      { id: "project-file-as", label: "Save project as", keys: [] },
+      { id: "project-pictures", label: "Export all pictures", keys: [] },
+      { id: "link", label: "Copy link to filters", keys: [] },
+      { id: "resize", label: "Resize picture", keys: [] },
+      { id: "import-json", label: "Import project JSON", keys: [] },
+      { id: "export-json", label: "Export project JSON", keys: [] },
+      { id: "output-to-input", label: "Use result as source", keys: [] },
+      { id: "camera-switch", label: "Switch camera", keys: [] },
+      { id: "camera-mirror", label: "Mirror the camera", keys: [] },
       { id: "picture-previous", label: "Previous picture of the project", keys: ["PageUp"] },
       { id: "picture-next", label: "Next picture of the project", keys: ["PageDown"] },
     ],
@@ -33,28 +43,66 @@ export const SHORTCUT_GROUPS: { label: string; shortcuts: Shortcut[] }[] = [
     shortcuts: [
       { id: "add-filter", label: "Add filter", keys: ["Alt+A"] },
       { id: "replace-filter", label: "Replace filter", keys: ["Alt+R"] },
+      { id: "search-settings", label: "Search active filter settings", keys: ["Alt+S"] },
+      { id: "add-branch", label: "Add a branch", keys: ["Alt+B"] },
+      { id: "copy-filter", label: "Copy filter", keys: ["Alt+C"] },
+      { id: "copy-filters", label: "Copy all filters", keys: ["Alt+Shift+C"] },
+      { id: "paste-filter", label: "Paste filters", keys: ["Alt+V"] },
+      { id: "copy-branch", label: "Copy branch", keys: [] },
+      { id: "randomize-filter", label: "Randomize filter settings", keys: [] },
+      { id: "random-chain", label: "Random chain", keys: [] },
+      { id: "clear", label: "Clear chain", keys: [] },
+      { id: "apply", label: "Apply chain", keys: [] },
+      { id: "auto", label: "Apply automatically", keys: [] },
       { id: "duplicate-filter", label: "Duplicate filter", keys: ["Alt+Shift+D"] },
       { id: "reset-filter", label: "Reset filter", keys: ["Alt+Shift+R"] },
       { id: "undo", label: "Undo", keys: ["Mod+Z"] },
       { id: "redo", label: "Redo", keys: ["Mod+Shift+Z", "Mod+Y"] },
-      { id: "history", label: "History", keys: ["Shift+H"] },
-      { id: "menu", label: "Menu", keys: ["/", "Mod+K"] },
+      { id: "history", label: "History", keys: ["Shift+H", "Alt+Shift+3"] },
+      { id: "menu", label: "Menu", keys: ["/"] },
+      { id: "command-bar", label: "Command bar", keys: ["Mod+K"] },
       { id: "looks", label: "Browse looks", keys: ["Shift+L"] },
       { id: "save-chain", label: "Save as a look", keys: ["Shift+B"] },
       { id: "random-look", label: "Random look", keys: ["Shift+R"] },
+      { id: "cycle", label: "Cycle random chains", keys: [] },
       { id: "webmcp-toggle", label: "Toggle WebMCP", keys: [] },
-      { id: "theme", label: "Settings", keys: ["Mod+,"] },
+      { id: "settings", label: "Settings", keys: ["Mod+,"] },
+      { id: "startup-picture", label: "Startup picture", keys: [] },
+      { id: "fade-filters", label: "Fade between filters", keys: [] },
+      { id: "archive-palettes", label: "Show archived palettes", keys: [] },
+      { id: "archive-filters", label: "Show archived filters", keys: [] },
       { id: "shortcuts", label: "Keyboard shortcuts", keys: ["?"] },
+    ],
+  },
+  {
+    label: "Processing",
+    shortcuts: [
+      { id: "fit-input", label: "Fit input to screen", keys: [] },
+      { id: "keep-width", label: "Keep width for new files", keys: [] },
+      { id: "grayscale", label: "Grayscale", keys: [] },
+      { id: "gamma", label: "Gamma-correct", keys: [] },
+      { id: "wasm", label: "WASM acceleration", keys: [] },
+      { id: "webgl", label: "WebGL acceleration", keys: [] },
     ],
   },
   {
     label: "View",
     shortcuts: [
+      { id: "filters-panel", label: "Filters panel", keys: ["Alt+Shift+1"] },
+      { id: "layers-panel", label: "Layers panel", keys: ["Alt+Shift+2"] },
+      { id: "toggle-panel", label: "Collapse or expand panel", keys: ["\\"] },
+      { id: "filter-pictures", label: "Filter previews", keys: ["Alt+P"] },
+      { id: "filter-compact", label: "Compact workspace", keys: [] },
+      { id: "filter-numbers", label: "Show filter numbers", keys: [] },
+      { id: "filter-eyes", label: "Always show filter visibility buttons", keys: [] },
+      { id: "filter-timings", label: "Show filter timings", keys: [] },
+      { id: "original", label: "Show original", keys: [] },
       { id: "zoom-in", label: "Zoom in", keys: ["=", "+"] },
       { id: "zoom-out", label: "Zoom out", keys: ["-"] },
       { id: "zoom-fit", label: "Fit", keys: ["0"] },
       { id: "zoom-actual", label: "Zoom to 100%", keys: ["1"] },
       { id: "fullscreen", label: "Fullscreen", keys: ["Shift+F"] },
+      { id: "fullscreen-fill", label: "Fullscreen, fill screen", keys: [] },
       { id: "compare", label: "Compare", keys: ["C"] },
       { id: "side-by-side", label: "Side by side", keys: ["Shift+C"] },
       { id: "slideshow", label: "Slideshow", keys: ["Shift+P"] },
@@ -63,7 +111,7 @@ export const SHORTCUT_GROUPS: { label: string; shortcuts: Shortcut[] }[] = [
   {
     label: "Live",
     shortcuts: [
-      { id: "audio-chain", label: "Audio mixer", keys: [] },
+      { id: "audio-chain", label: "Audio mixer", keys: ["Alt+Shift+4"] },
       { id: "audio-filter", label: "Audio mixer for a filter", keys: [] },
       { id: "live-reset-pads", label: "Replace stored pads", keys: [] },
       { id: "live-restore-pads", label: "Restore my pads", keys: [] },
@@ -73,7 +121,7 @@ export const SHORTCUT_GROUPS: { label: string; shortcuts: Shortcut[] }[] = [
       { id: "live-lfo", label: "Cycle level over four beats", keys: [] },
       { id: "live-unlfo", label: "Remove level LFO", keys: [] },
       { id: "live-auto", label: "Follow source tempo", keys: [] },
-      { id: "live-panel", label: "Live", keys: ["Shift+J"] },
+      { id: "live-panel", label: "Live", keys: ["Shift+J", "Alt+Shift+5"] },
       { id: "live-window", label: "Open output", keys: [] },
       { id: "live-fullscreen", label: "Fullscreen output", keys: ["Shift+U"] },
       { id: "live-start", label: "Start show", keys: [] },
@@ -131,6 +179,7 @@ export const SHORTCUT_GROUPS: { label: string; shortcuts: Shortcut[] }[] = [
       { id: "mute", label: "Mute", keys: ["Shift+M"] },
       { id: "mark-start", label: "Set start here", keys: ["I"] },
       { id: "mark-end", label: "Set end here", keys: ["O"] },
+      { id: "clear-marks", label: "Clear marks", keys: [] },
     ],
   },
   {
@@ -138,6 +187,8 @@ export const SHORTCUT_GROUPS: { label: string; shortcuts: Shortcut[] }[] = [
     shortcuts: [
       { id: "tool-move", label: "Move", keys: ["V"] },
       { id: "tool-select", label: "Select", keys: ["A"] },
+      { id: "crop-selection", label: "Crop to selection", keys: [] },
+      { id: "bling", label: "Bling it", keys: [] },
       { id: "tool-brush", label: "Brush", keys: ["B"] },
       { id: "tool-pencil", label: "Pencil", keys: ["P"] },
       { id: "tool-area", label: "Filter brush", keys: ["F"] },
@@ -181,6 +232,7 @@ export const IS_MAC =
   typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
 const FORMER_IDS: Record<string, string> = {
+  theme: "settings",
   "frame-play": "play",
   "export-json": "project-file",
 };
@@ -280,7 +332,7 @@ export const shortcutLabel = (id: string) => {
 };
 /** What a button does, and its key. Call `useShortcuts` where this is shown. */
 export const withKey = (label: string, id: string) => {
-  const key = shortcutLabel(id);
+  const key = keysOf(id).map(comboLabel).join(" / ");
   return key ? `${label} (${key})` : label;
 };
 /** For `aria-keyshortcuts`. */

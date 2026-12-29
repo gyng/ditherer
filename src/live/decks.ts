@@ -1,4 +1,5 @@
 import { USE_WORKER } from "@gyng/ditherer-filters/client";
+import type { Pad } from "./looks";
 import { Program, type Frame } from "./program";
 import type { MediaBin } from "./media";
 import type { Show, Result } from "./show";
@@ -49,10 +50,33 @@ export class Decks {
   get waiting(): Deck {
     return this.value < 0.5 ? "B" : "A";
   }
+  get queuedMix() {
+    return this.show().queue.find((c) => c.request.action === "fader");
+  }
+  get cueBlock() {
+    if (!endpoint(this.value) || this.motion) return "mixing";
+    if (this.queuedMix) return "queued";
+    if (this.output.projects(this.waiting)) return "projected";
+    return null;
+  }
   cueWaiting() {
-    if (!endpoint(this.value) || this.motion)
-      throw new Error("Finish the mix before cueing privately.");
-    return this.waiting;
+    switch (this.cueBlock) {
+      case "mixing":
+        throw new Error("Finish the mix before cueing privately.");
+      case "queued":
+        throw new Error("Wait for the queued mix or cancel it before cueing privately.");
+      case "projected":
+        throw new Error(
+          "Deck " +
+            this.waiting +
+            " is visible on a projector. Change its surface source in Setup first.",
+        );
+      default:
+        return this.waiting;
+    }
+  }
+  matches(deck: Deck, pad: Pad) {
+    return this.ready(deck) && !!this.programs[deck]?.matches(pad);
   }
   get programsNow() {
     return Object.values(this.programs);

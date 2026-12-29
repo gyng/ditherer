@@ -117,6 +117,9 @@ for (const [name, width, height] of [
   ["a small desktop", 1024, 768],
   ["a tablet", 900, 900],
   ["a phone", 390, 844],
+  ["a narrow tablet", 561, 720],
+  ["a wide phone", 421, 800],
+  ["a small phone", 320, 640],
   // 1440×1000 at 200% zoom.
   ["200% zoom", 720, 500],
 ] as const) {
@@ -278,4 +281,101 @@ test("the wheel zooms at the pointer, and a drag pans without pausing", async ({
   await readout.click();
   await page.getByRole("menuitem", { name: "Fit" }).click();
   await expect(readout).toHaveText(label!);
+});
+
+test("the side panel slides away and returns to the same filter settings", async ({ page }) => {
+  await page.setViewportSize(DESKTOP);
+  await openApp(page);
+  const rail = page.getByRole("navigation", { name: "Panels" });
+  const search = page.getByRole("searchbox", { name: "Search active filter settings" });
+  await search.fill("serpentine");
+  const width = () => page.getByRole("main").evaluate((el) => el.clientWidth);
+  const before = await width();
+  await rail.getByRole("button", { name: "Collapse panel" }).click();
+  await expect(search).toHaveCount(0);
+  await expect.poll(width).toBeGreaterThan(before + 300);
+  await page.keyboard.press("Backslash");
+  await expect(search).toHaveValue("serpentine");
+  await expect.poll(width).toBe(before);
+  await runCommand(page, "Collapse panel");
+  await expect(rail.getByRole("button", { name: "Expand panel" })).toBeVisible();
+  await page.keyboard.press("Alt+a");
+  await expect(page.getByRole("dialog", { name: "Add a filter" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(search).toHaveValue("serpentine");
+});
+
+test("collapse can return to Live and to History", async ({ page }) => {
+  await openApp(page);
+  const rail = page.getByRole("navigation", { name: "Panels" });
+  for (const name of ["History", "Live"]) {
+    await rail.getByRole("button", { name, exact: true }).click();
+    const current = page.getByRole(name === "History" ? "complementary" : "dialog", {
+      name,
+      exact: true,
+    });
+    await expect(current).toBeVisible();
+    await rail.getByRole("button", { name: "Collapse panel" }).click();
+    await expect(current).toBeHidden();
+    await rail.getByRole("button", { name: "Expand panel" }).click();
+    await expect(current).toBeVisible();
+  }
+});
+
+test("on a phone the collapsed panel gives the picture more height", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await openApp(page);
+  const rail = page.getByRole("navigation", { name: "Panels" });
+  const height = () => page.getByRole("main").evaluate((el) => el.clientHeight);
+  const before = await height();
+  await rail.getByRole("button", { name: "Collapse panel" }).click();
+  await expect.poll(height).toBeGreaterThan(before);
+  await expect(rail.getByRole("button", { name: "Live", exact: true })).toBeInViewport({
+    ratio: 1,
+  });
+  await rail.getByRole("button", { name: "Filters", exact: true }).click();
+  await expect.poll(height).toBe(before);
+});
+
+test("panel shortcuts select panels in rail order", async ({ page }) => {
+  await openApp(page);
+  const rail = page.getByRole("navigation", { name: "Panels" });
+  for (const [key, name] of [
+    [2, "Layers"],
+    [3, "History"],
+    [4, "Mixer"],
+    [5, "Live"],
+    [1, "Filters"],
+  ] as const) {
+    await page.keyboard.press("Alt+Shift+Digit" + key);
+    await expect(rail.getByRole("button", { name, exact: true })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+  }
+});
+
+test("open Mixer from an empty chain by keyboard", async ({ page }) => {
+  await openApp(page);
+  await page.getByRole("button", { name: "Clear chain" }).click();
+  await page.keyboard.press("Alt+Shift+Digit4");
+  await expect(
+    page.getByRole("navigation", { name: "Panels" }).getByRole("button", { name: "Mixer" }),
+  ).toHaveAttribute("aria-expanded", "true");
+});
+test("keyboard opens search from a different panel", async ({ page }) => {
+  await openApp(page);
+  await page.keyboard.press("Alt+Shift+Digit2");
+  await runCommand(page, "Search active filter settings");
+  await expect(
+    page.getByRole("searchbox", { name: "Search active filter settings" }),
+  ).toBeFocused();
+});
+test("panel shortcuts can leave the Live dialog on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 780 });
+  await openApp(page);
+  await page.keyboard.press("Alt+Shift+Digit5");
+  await expect(page.getByRole("dialog", { name: "Live", exact: true })).toBeVisible();
+  await page.keyboard.press("Alt+Shift+Digit1");
+  await expect(page.getByRole("dialog", { name: "Live", exact: true })).toBeHidden();
 });

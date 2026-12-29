@@ -1,4 +1,4 @@
-import { ARCHIVED_THEMES } from "@gyng/ditherer-filters";
+import { applyPaletteColors } from "./paletteHelpers";
 import { CodeEditor } from "./CodeEditor";
 import { filterCode, knobLabels } from "@gyng/ditherer-filters";
 import { memo, useId } from "react";
@@ -351,12 +351,9 @@ export const FilterControls = memo(function FilterControls(props: FilterControls
                 inputCanvas={inputCanvas}
                 onAdd={onAddPaletteColor}
                 archivedTheme={options.archivedTheme}
-                onChange={(colors, key) => {
-                  const archived = key && ARCHIVED_THEMES[key] ? key : undefined;
-                  if (options.archivedTheme !== archived)
-                    onSetPaletteOption("archivedTheme", archived);
-                  onSetPaletteOption("colors", colors);
-                }}
+                onChange={(colors, key) =>
+                  applyPaletteColors(onSetPaletteOption, options.archivedTheme, colors, key)
+                }
                 onSave={onSaveColorPalette}
                 onDelete={onDeleteColorPalette}
               />

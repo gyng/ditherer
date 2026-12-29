@@ -185,3 +185,37 @@ describe("FilterPicker", () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 });
+
+it("keeps focus in a second picker opened before the first returns focus", () => {
+  vi.useFakeTimers();
+  try {
+    const show = (active: string) =>
+      act(() =>
+        root.render(
+          <>
+            {["First", "Second"].map((label) => (
+              <FilterPicker
+                key={label}
+                label={label}
+                anchor={<button type="button">{label}</button>}
+                onSelect={onSelect}
+                open={active === label}
+                onOpenChange={() => {}}
+                restoreFocus={() => container.querySelector("button")}
+              />
+            ))}
+          </>,
+        ),
+      );
+    show("First");
+    show("Second");
+    const next = document.querySelector<HTMLInputElement>(
+      '[aria-label="Second"] [role="combobox"]',
+    )!;
+    expect(document.activeElement).toBe(next);
+    act(() => vi.runOnlyPendingTimers());
+    expect(document.activeElement).toBe(next);
+  } finally {
+    vi.useRealTimers();
+  }
+});

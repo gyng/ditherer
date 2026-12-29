@@ -1,5 +1,6 @@
 import { strFromU8, strToU8, unzip, zip, type AsyncZippable } from "fflate";
 import { assertProject } from "context/shareStateTypes";
+import { readLibrary, type ProjectItem } from "./projectLibrary";
 import type { Drawing } from "./drawings";
 
 /**
@@ -33,7 +34,11 @@ type Contents = {
 const bytesOf = async (blob: Blob) => new Uint8Array(await blob.arrayBuffer());
 
 /** All the pictures of a project, and which of them was open. */
-export const writeProjectFile = async (drawings: Drawing[], open = 0): Promise<Blob> => {
+export const writeProjectFile = async (
+  drawings: Drawing[],
+  open = 0,
+  library: ProjectItem[] = [],
+): Promise<Blob> => {
   checkPictureCount(drawings.length);
   const total = drawings.reduce(
     (sum, { source, images }) =>
@@ -67,9 +72,12 @@ export const writeProjectFile = async (drawings: Drawing[], open = 0): Promise<B
     JSON.stringify({
       ditherer: isOne ? 1 : VERSION,
       title: title ?? name,
+      ...(library.length ? { library } : {}),
       ...(isOne ? pictures[0] : { open, pictures }),
     }),
   );
+  if (total + files["project.json"].length > MOST_BYTES * 0.98)
+    throw new Error("This project is too large for one file");
   const packed = await new Promise<Uint8Array>((resolve, reject) =>
     zip(files, (error, data) => (error ? reject(error) : resolve(data))),
   );
@@ -142,7 +150,7 @@ const readPicture = (
 /** Throws a message for people if it is not a project. */
 export const readProjectFile = async (
   file: File,
-): Promise<{ drawings: Drawing[]; open: number }> => {
+): Promise<{ drawings: Drawing[]; open: number; library: ProjectItem[] }> => {
   const packed = await bytesOf(file);
   let total = 0;
   const files = await new Promise<Record<string, Uint8Array>>((resolve, reject) =>
@@ -178,6 +186,7 @@ export const readProjectFile = async (
   const title = textOf(contents.title, read[0].name);
   const set = crypto.randomUUID();
   return {
+    library: await readLibrary(contents.library),
     drawings: read.map((drawing, order) => ({ ...drawing, title, set, order })),
     open: typeof open === "number" && read[open] ? open : 0,
   };

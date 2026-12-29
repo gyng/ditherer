@@ -1,3 +1,4 @@
+import { readPreference } from "utils/preferences";
 export type Skin = "modern" | "win98" | "xp" | "aero" | "aqua";
 
 export const THEME_STORAGE_KEY = "ditherer-theme";
@@ -34,7 +35,7 @@ export const THEMES: ReadonlyArray<ThemeOption> = [
 ];
 
 export const readStoredTheme = () => {
-  const stored = localStorage.getItem(THEME_STORAGE_KEY);
+  const stored = readPreference(THEME_STORAGE_KEY);
   return THEMES.some((option) => option.value === stored) ? stored! : DEFAULT_THEME;
 };
 

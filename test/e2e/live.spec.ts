@@ -51,6 +51,13 @@ test("Live keeps the operator strip, drafts and show keys across tabs and rememb
   await expect(selected("Media")).toBeFocused();
   await choose(live, "Preset", "Amber Terminal");
   await button(page, "Assign pad").click();
+  const transition = live.getByRole("button", { name: /^Transition settings/ });
+  await transition.click();
+  await choose(live, "Pad transition", "Custom transition");
+  const draft = live.getByRole("textbox", { name: "Transition code" });
+  await draft.fill("// work in progress");
+  await transition.click();
+  await expect(transition).toContainText("Custom transition");
   await choose(live, "Content", "Media");
   const url = live.getByRole("textbox", { name: "Media URL" });
   await url.fill("https://example.org/still.png");
@@ -62,6 +69,8 @@ test("Live keeps the operator strip, drafts and show keys across tabs and rememb
   ).toBeVisible();
   await tab(page, "Media");
   await expect(url).toHaveValue("https://example.org/still.png");
+  await transition.click();
+  await expect(draft).toHaveValue("// work in progress");
   await button(page, "End show").click();
   await button(page, "Start show").click();
   await choose(live, "Content", "Media");
@@ -88,6 +97,52 @@ test("Live keeps the operator strip, drafts and show keys across tabs and rememb
     }
     expect(await pane.evaluate((p) => p.scrollWidth - p.clientWidth)).toBeLessThanOrEqual(1);
   }
+  await button(page, "End show").click();
+});
+
+test("a sparse Live set can be assigned and cued privately on a narrow phone", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await openApp(page);
+  await page.keyboard.press("Shift+J");
+  await button(page, "Start show").click();
+  const live = panel(page);
+  const padHeight = () =>
+    live.getByRole("group", { name: "Pads", exact: true }).evaluate((el) => el.clientHeight);
+  const emptyHeight = await padHeight();
+  await button(page, "Assign pads").press("Enter");
+  await expect(live.getByRole("tab", { name: "Media" })).toBeFocused();
+  await choose(live, "Assign to", "Pad 6");
+  await choose(live, "Preset", "Amber Terminal");
+  await button(page, "Assign pad").click();
+  await expect(live.getByRole("status").filter({ hasText: "Pad 6" })).toContainText(
+    "Amber Terminal",
+  );
+  await tab(page, "Play");
+  const cue = live.getByRole("combobox", { name: "Cue pad" });
+  await expect(cue).toContainText("6 · Amber Terminal");
+  expect(await padHeight()).toBe(emptyHeight);
+  await button(page, "Cue to B").click();
+  await expectDrawn(live.getByRole("img", { name: "Deck B preview" }));
+  await expect(live).toContainText("Preview · A · Editor picture");
+  await tab(page, "Media");
+  await choose(live, "Assign to", "Pad 2");
+  await button(page, "Assign pad").click();
+  await tab(page, "Play");
+  await expect(cue).toContainText("6 · Amber Terminal");
+  await tab(page, "Media");
+  await choose(live, "Assign to", "Pad 6");
+  await button(page, "Clear pad").click();
+  await tab(page, "Play");
+  await expect(cue).toContainText("6 · Empty");
+  await expect(button(page, "Cue to B")).toBeDisabled();
+  await choose(live, "Cue pad", "2 · Amber Terminal");
+  const fader = live.getByRole("slider", { name: "Crossfader" });
+  await fader.press("PageUp");
+  await expect(live).toContainText("Finish mix");
+  expect(
+    await live.getByRole("tabpanel").evaluate((el) => el.scrollWidth - el.clientWidth),
+  ).toBeLessThanOrEqual(1);
+  await expectNoSidewaysScroll(page, "Live");
   await button(page, "End show").click();
 });
 
@@ -120,21 +175,32 @@ test("a clean second window follows the result, freezes and recalls a safe still
   await page.keyboard.press("Shift+J");
   const audience = await openOutput(page);
   const picture = audience.locator("canvas");
-  await expect(panel(page)).toContainText("by hand");
+  const status = panel(page)
+    .locator('[aria-live="polite"]')
+    .filter({ hasText: /^(On air|Preview) ·/ });
+  await expect(status).toContainText("On air ·");
+  await expect(panel(page).getByRole("tabpanel")).toContainText("by hand");
+  await tab(page, "Play");
+  await expect(page.getByText("Move the window to the projector by hand.")).not.toBeVisible();
+  await tab(page, "Setup");
   await expect(audience.locator("body > *")).toHaveCount(1);
   await expect(picture).toHaveCSS("cursor", "none");
   const first = await canvasPixels(picture);
   await audience.keyboard.press("3");
   await expect(button(page, "Freeze")).toHaveAttribute("aria-pressed", "true");
+  await expect(status).toHaveText("On air · Frozen");
   await loadLook(page, "Amber Terminal");
   await expect.poll(() => canvasPixels(result(page))).not.toBe(first);
   expect(await canvasPixels(picture)).toBe(first);
   await page.keyboard.press("3");
+  await expect(status).toContainText("On air · A");
   await expect.poll(() => canvasPixels(picture)).not.toBe(first);
   await audience.keyboard.press("2");
+  await expect(status).toHaveText("On air · Blackout");
   await expect.poll(() => isDrawn(picture)).toBe(false);
   await expectDrawn(result(page));
   await audience.keyboard.press("4");
+  await expect(status).toHaveText("On air · Safe look");
   await expect.poll(() => canvasPixels(picture)).toBe(first);
   await picture.click();
   await expect
@@ -142,7 +208,9 @@ test("a clean second window follows the result, freezes and recalls a safe still
     .toBe("CANVAS");
   await audience.close();
   await expect(button(page, "Open output")).toBeVisible();
+  await expect(status).toContainText("Preview ·");
   const again = await openOutput(page);
+  await expect(status).toContainText("On air ·");
   await button(page, "End show").click();
   await expect.poll(() => again.isClosed()).toBe(true);
 });
@@ -159,6 +227,8 @@ test("a blocked popup leaves a clean single-screen option and a working silent c
   await tab(page, "Setup");
   await button(page, "Open output").click();
   await expect(panel(page)).toContainText("Pop-ups are blocked");
+  await expect(panel(page)).toContainText("Preview · A");
+  await expect(panel(page)).not.toContainText("On air");
   await tab(page, "Sound");
   await panel(page)
     .getByRole("button", { name: /^Clock/ })
@@ -421,14 +491,36 @@ test("the phone can preload and play a media pad without replacing the picture",
   await tab(page, "Media");
   await choose(panel(page), "Content", "Media");
   await choose(panel(page), "Media bin", "akiyo.mp4");
-  await button(page, "Preload").click();
+  const storageHelp = page.getByText(/Files use storage on this device/);
+  await expect(storageHelp).not.toBeVisible();
+  const about = button(page, "About Add media");
+  await about.click();
+  await expect(storageHelp).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(storageHelp).not.toBeVisible();
+  await expect(about).toBeFocused();
+  await panel(page)
+    .getByRole("tabpanel")
+    .evaluate((el) => (el.scrollTop = 0));
+  const preload = button(page, "Preload");
+  await expect(preload).toContainText("0/3");
+  await preload.click();
+  await expect(preload).toContainText("1/3");
+  const timing = panel(page).getByRole("button", { name: /^Clip timing/ });
+  await expect(timing).toBeVisible();
+  await expect(button(page, "Assign pad")).toBeInViewport({ ratio: 1 });
+  await timing.click();
   await panel(page).getByRole("spinbutton", { name: "Out (seconds)" }).fill("1");
+  await timing.click();
+  await expect(timing).toContainText("1 s");
   await button(page, "Assign pad").click();
   await tab(page, "Play");
   await button(page, "Pad 1 · akiyo.mp4").click();
   await expect(
     panel(page).locator('[aria-live="polite"]').filter({ hasText: "Editor chain · akiyo.mp4" }),
   ).toBeVisible();
+  await expect(button(page, "Pad 1 · akiyo.mp4")).toHaveAccessibleDescription("Loaded on deck A");
+  await expect(button(page, "Pad 1 · akiyo.mp4")).not.toContainText("loading");
   const monitor = panel(page).getByRole("img", { name: "Audience preview" });
   const first = await canvasPixels(monitor);
   await expect.poll(() => canvasPixels(monitor)).not.toBe(first);
@@ -560,6 +652,50 @@ test("the shader editor checks drafts privately and keeps the last good picture 
       }),
     )
     .toBeLessThan(5);
+});
+
+test("rehearse a private cue, cancel Auto and take the next beat to the audience", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await openApp(page);
+  await page.keyboard.press("Shift+J");
+  const audience = await openOutput(page);
+  const picture = audience.locator("canvas");
+  const original = await canvasPixels(picture);
+  const live = panel(page);
+  await tab(page, "Sound");
+  await live.getByRole("button", { name: /^Clock/ }).click();
+  await button(page, "Stop clock").click();
+  await tab(page, "Media");
+  await choose(live, "Preset", "Amber Terminal");
+  await button(page, "Assign pad").click();
+  await tab(page, "Play");
+  await choose(live, "Launch", "Next bar");
+  const pad = button(page, "Pad 1 · Amber Terminal");
+  await pad.click();
+  await expect(pad).toHaveAccessibleDescription("Queued");
+  await live.getByRole("button", { name: /^Cancel cue / }).click();
+  await expect(pad).not.toHaveAccessibleDescription("Queued");
+  await button(page, "Cue to B").click();
+  await expect(pad).toHaveAccessibleDescription("Loaded on deck B");
+  await expectDrawn(live.getByRole("img", { name: "Deck B preview" }));
+  await button(page, "Auto to B").click();
+  await expect(button(page, "Mix queued")).toBeDisabled();
+  await expect(live).toContainText("Clock stopped");
+  await button(page, "Cancel auto").click();
+  await expect(button(page, "Cue to B")).toBeEnabled();
+  expect(await canvasPixels(picture)).toBe(original);
+  await button(page, "Auto to B").click();
+  await tab(page, "Sound");
+  await button(page, "Start clock").click();
+  await tab(page, "Play");
+  await expect(live).toContainText("On air · B · Amber Terminal");
+  await expect.poll(() => canvasPixels(picture)).not.toBe(original);
+  await button(page, "Cut to A").click();
+  await expect.poll(() => canvasPixels(picture)).toBe(original);
+  await button(page, "End show").click();
+  await expect.poll(() => audience.isClosed()).toBe(true);
 });
 
 test("cue privately, scrub both ways and cut back if a mixed deck fails", async ({ page }) => {

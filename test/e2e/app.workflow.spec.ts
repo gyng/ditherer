@@ -350,6 +350,10 @@ test("filters still run with WASM and WebGL acceleration off", async ({ page }) 
     await runCommand(page, backend);
     await expectCommandValue(page, "Settings", backend, "Off");
   }
+  await page.reload();
+  await expectDrawn(result(page));
+  for (const backend of ["WASM acceleration", "WebGL acceleration"])
+    await expectCommandValue(page, "Settings", backend, "Off");
   const before = await canvasPixels(result(page));
   await runCommand(page, "Invert");
   await expect.poll(() => canvasPixels(result(page))).not.toBe(before);

@@ -36,6 +36,7 @@
     0 8px 24px light-dark(rgb(0 0 0 / 0.1), rgb(0 0 0 / 0.6));
   /* Controls that are on or filled, and headings. Palettes color them. */
   --ui-accent: var(--ui-fg);
+  --ui-on-air: var(--ui-accent);
   --ui-heading-color: currentcolor;
   --ui-danger: light-dark(#b3261e, #ff8a80);
 
@@ -103,6 +104,11 @@
   --ui-z-popover: 300;
 
   --field-font-size: var(--ui-text);
+}
+
+/* A red tally distinguishes audience output in the monochrome themes. */
+[data-theme^="modern"] {
+  --ui-on-air: light-dark(#bd2039, #ff8492);
 }
 
 [data-theme="modern-light"] {

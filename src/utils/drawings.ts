@@ -2,6 +2,7 @@
  * Drawings that are kept in this browser while people work, in IndexedDB as pictures are too
  * large for localStorage. Nothing here leaves the device.
  */
+import type { ProjectItem } from "./projectLibrary";
 export type LinkedFile = { handle: FileSystemFileHandle; modified: number };
 export type Drawing = {
   id: string;
@@ -43,6 +44,7 @@ export const setOf = ({ id, set }: Pick<Drawing, "id" | "set">) => set ?? id;
 const byPlace = (one: DrawingEntry, other: DrawingEntry) =>
   (one.order ?? one.saved) - (other.order ?? other.saved);
 
+const LIBRARY = "libraries";
 const STORE = "drawings";
 const MOST = 12;
 /** Which one this tab works on. It is the tab's own, and outlives a reload. */
@@ -57,8 +59,11 @@ const settle = <T>(request: IDBRequest<T>) =>
 let opened: Promise<IDBDatabase> | null = null;
 const open = () => {
   opened ??= new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open("ditherer", 1);
-    request.onupgradeneeded = () => request.result.createObjectStore(STORE, { keyPath: "id" });
+    const request = indexedDB.open("ditherer", 2);
+    request.onupgradeneeded = ({ oldVersion }) => {
+      if (!oldVersion) request.result.createObjectStore(STORE, { keyPath: "id" });
+      request.result.createObjectStore(LIBRARY);
+    };
     request.onsuccess = () => {
       // Lets another tab with a newer version go on.
       request.result.onversionchange = () => {
@@ -105,6 +110,25 @@ export const readDrawing = async (id: string): Promise<Drawing | null> => {
   }
 };
 
+/** Project files already have fresh ids and named pictures. Commit the entire
+ * import together, without autosave's conflict handling or recent-drawing cleanup. */
+export const keepImportedProject = async (pictures: Drawing[], library: ProjectItem[]) => {
+  const tx = (await open()).transaction([STORE, LIBRARY], "readwrite");
+  const drawings = tx.objectStore(STORE);
+  await new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error("Could not save the project."));
+    try {
+      for (const picture of pictures) drawings.add(picture);
+      if (library.length) tx.objectStore(LIBRARY).add(library, setOf(pictures[0]));
+    } catch (error) {
+      // A synchronous clone failure doesn't abort requests already queued.
+      tx.abort();
+      reject(error);
+    }
+  });
+};
+
 /** Each project once, by the picture of it that was worked on last. */
 export const listProjects = async (): Promise<Project[]> => {
   const projects = new Map<string, Project>();
@@ -134,8 +158,10 @@ export const deleteDrawing = async (id: string) => {
 const changeAll = async (
   isMeant: (drawing: Drawing) => boolean,
   change: (drawing: Drawing) => Drawing | null,
+  deleteLibrary?: string,
 ) => {
-  const { transaction } = await store("readwrite");
+  const transaction = (await open()).transaction([STORE, LIBRARY], "readwrite");
+  if (deleteLibrary) transaction.objectStore(LIBRARY).delete(deleteLibrary);
   const drawings = transaction.objectStore(STORE);
   await new Promise<void>((resolve, reject) => {
     transaction.oncomplete = () => resolve();
@@ -145,8 +171,8 @@ const changeAll = async (
       for (const drawing of request.result as Drawing[]) {
         if (!isMeant(drawing)) continue;
         const next = change(drawing);
+        if (next?.id !== drawing.id) drawings.delete(drawing.id);
         if (next) drawings.put(next);
-        else drawings.delete(drawing.id);
       }
     };
   });
@@ -154,7 +180,12 @@ const changeAll = async (
 const changeProject = (key: string, change: (drawing: Drawing) => Drawing | null) =>
   changeAll((drawing) => setOf(drawing) === key, change);
 
-export const deleteProject = (key: string) => changeProject(key, () => null);
+export const deleteProject = (key: string) =>
+  changeAll(
+    (drawing) => setOf(drawing) === key,
+    () => null,
+    key,
+  );
 export const renameProject = (key: string, title: string) =>
   changeProject(key, (drawing) => ({ ...drawing, title, set: key }));
 /** After its file was written. */
@@ -163,7 +194,12 @@ export const linkProject = (key: string, file: LinkedFile) =>
 /** Another one with the same pictures. Gives the new id of each. */
 export const copyProject = async (key: string, to: string, title: string) => {
   const ids = new Map<string, string>();
-  const { transaction } = await store("readwrite");
+  const transaction = (await open()).transaction([STORE, LIBRARY], "readwrite");
+  const libraries = transaction.objectStore(LIBRARY);
+  const library = libraries.get(key);
+  library.onsuccess = () => {
+    if (library.result) libraries.put(library.result, to);
+  };
   const drawings = transaction.objectStore(STORE);
   await new Promise<void>((resolve, reject) => {
     transaction.oncomplete = () => resolve();
@@ -194,8 +230,11 @@ export const takeOut = (id: string) =>
   changeAll(
     (drawing) => drawing.id === id,
     // As of now, or the next that is kept would push it out.
-    ({ title: _title, set: _set, order: _order, file: _file, ...rest }) => ({
+    ({ title: _title, set, order: _order, file: _file, ...rest }) => ({
       ...rest,
+      // A promoted drawing lent its id to the project. A loose drawing with
+      // that same id would still be grouped with it by setOf.
+      id: set === rest.id ? crypto.randomUUID() : rest.id,
       saved: Date.now(),
     }),
   );
@@ -308,4 +347,30 @@ export const setDrawingOfTab = (id: string | null) => {
   } catch {
     // It is offered after a reload in place of coming back by itself.
   }
+};
+
+export const readProjectLibrary = async (key: string): Promise<ProjectItem[]> =>
+  (await settle<ProjectItem[] | undefined>(
+    (await open()).transaction(LIBRARY).objectStore(LIBRARY).get(key),
+  )) ?? [];
+
+/** Read and edit together so another tab's additions survive. */
+export const changeLibrary = async (key: string, edit: (items: ProjectItem[]) => ProjectItem[]) => {
+  const tx = (await open()).transaction(LIBRARY, "readwrite");
+  const libraries = tx.objectStore(LIBRARY);
+  return new Promise<ProjectItem[]>((resolve, reject) => {
+    let next: ProjectItem[] = [];
+    tx.oncomplete = () => resolve(next);
+    tx.onabort = () => reject(new Error("Could not save this project library."));
+    const request = libraries.get(key);
+    request.onsuccess = () => {
+      try {
+        next = edit(request.result ?? []);
+        libraries.put(next, key);
+      } catch (error) {
+        reject(error);
+        tx.abort();
+      }
+    };
+  });
 };
