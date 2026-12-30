@@ -4,20 +4,24 @@ import { expect, it } from "vitest";
 
 const source = readFileSync("src/pwa/serviceWorker.js", "utf8");
 
-/** Runs the install step with files, and gives what it asks the cache to add. */
-const install = async (files: string[]) => {
+const worker = (files: string[], caches: object, request = fetch) => {
   const listeners = new Map<string, (event: unknown) => void>();
-  const added: Request[] = [];
-  const caches = {
-    open: async () => ({ addAll: async (requests: Request[]) => void added.push(...requests) }),
-  };
   const self = {
     location: { href: "https://example.com/ditherer/sw.js" },
     addEventListener: (type: string, listener: (event: unknown) => void) =>
       listeners.set(type, listener),
   };
   const code = source.replace("__VERSION__", "1").replace("__FILES__", JSON.stringify(files));
-  new Function("self", "caches", code)(self, caches);
+  new Function("self", "caches", "fetch", code)(self, caches, request);
+  return listeners;
+};
+
+/** Runs the install step with files, and gives what it asks the cache to add. */
+const install = async (files: string[]) => {
+  const added: Request[] = [];
+  const listeners = worker(files, {
+    open: async () => ({ addAll: async (requests: Request[]) => void added.push(...requests) }),
+  });
   let done: Promise<unknown> = Promise.resolve();
   listeners.get("install")!({ waitUntil: (work: Promise<unknown>) => (done = work) });
   await done;
@@ -33,3 +37,31 @@ it("never takes files without a hash from the browser's cache, which may have a 
     ["https://example.com/ditherer/test-assets/video/akiyo.mp4", "reload"],
   ]);
 });
+
+const earlier = "Wed, 30 Dec 2026 12:20:00 GMT";
+const later = "Wed, 30 Dec 2026 12:28:00 GMT";
+
+it.each([
+  ["", later, earlier, "installed"],
+  ["?testMedia=image%3Apepper.png", later, earlier, "installed"],
+  ["index.html", earlier, later, "fetched"],
+  ["", later, undefined, "fetched"],
+  ["", undefined, later, "fetched"],
+])(
+  "opens /%s with the installed page dated %s and the fetched page dated %s",
+  async (path, installed, fetched, expected) => {
+    const page = (body: string, date?: string) =>
+      new Response(body, { headers: date ? { "Last-Modified": date } : {} });
+    const listeners = worker(
+      ["index.html"],
+      { match: async () => page("installed", installed) },
+      async () => page("fetched", fetched),
+    );
+    let response: Promise<Response> | undefined;
+    listeners.get("fetch")!({
+      request: { method: "GET", mode: "navigate", url: "https://example.com/ditherer/" + path },
+      respondWith: (work: Promise<Response>) => (response = work),
+    });
+    expect(await (await response)?.text()).toBe(expected);
+  },
+);

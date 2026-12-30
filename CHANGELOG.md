@@ -105,6 +105,7 @@ Ditherer asks you to review JavaScript in **Program** before it runs. Only appro
 
 #### Rendering fixes
 
+- After an update, reopening the app or a shared example uses the installed page if the browser still has an older copy. Close all Ditherer tabs to let an update take over.
 - WebGPU now matches how the browser rounds colors when blending filters at partial strength. This fixes small color shifts where several branches meet, including chains with **Delay**.
 - Switching quickly between project pictures or dropping a new file keeps the last completed frame visible. Previously, Ditherer could clear that frame too early and stop drawing.
 - Bundled examples opened from a link or the menu now reopen offline after the first visit, even if installation finishes while the file is loading. Seeking continues to work when playback switches from the network to the offline copy.

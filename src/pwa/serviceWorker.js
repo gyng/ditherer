@@ -49,18 +49,23 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+const modified = (response) => Date.parse(response.headers.get("Last-Modified") ?? "");
+
 /** The newest page there is, or the one that is kept. */
 const openPage = async (request) => {
-  const kept = await caches.match(page);
+  const kept = await caches.match(page, { cacheName: APP });
   if (!kept) return fetch(request);
   let timer;
   try {
-    return await Promise.race([
+    const fetched = await Promise.race([
       fetch(request),
       new Promise((_, reject) => {
         timer = setTimeout(reject, PATIENCE_MS, new Error("slow"));
       }),
     ]);
+    // The HTTP cache may still have an older home page or example link
+    // after this worker installed index.html. Missing dates favor the fetch.
+    return modified(fetched) < modified(kept) ? kept : fetched;
   } catch {
     return kept;
   } finally {
