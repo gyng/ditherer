@@ -156,16 +156,21 @@ export function jitterOffsets(
   const rng = mulberry32(frameIndex * 7919 + 31337);
   const jitterYMap = new Int32Array(W);
   const jitterXMap = new Int32Array(H);
+  // A spread above one amplifies the carry exponentially. Wrap it before
+  // a float texture loses single-pixel precision or an integer overflows.
+  const limit = 2 ** 24;
   let jitterFactor = 0;
   for (let i = 0; i < W; i++) {
     jitterFactor += rng() * jitterY;
-    jitterYMap[i] = Math.round(jitterFactor);
+    if (jitterFactor >= limit) jitterFactor %= H;
+    jitterYMap[i] = Math.round(jitterFactor) % H;
     jitterFactor *= jitterYSpread;
   }
   jitterFactor = 0;
   for (let i = 0; i < H; i++) {
     jitterFactor += rng() * jitterX;
-    jitterXMap[i] = Math.round(jitterFactor);
+    if (jitterFactor >= limit) jitterFactor %= W;
+    jitterXMap[i] = Math.round(jitterFactor) % W;
     jitterFactor *= jitterXSpread;
   }
 

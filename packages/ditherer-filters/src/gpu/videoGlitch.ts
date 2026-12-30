@@ -16,10 +16,6 @@ function jitter(o: FilterOptionValues, w: number, h: number, frame: number): Pas
   };
   if (Object.values(values).some((v) => !Number.isFinite(v) || v < 0)) return null;
   const { jitterXMap, jitterYMap } = jitterOffsets(w, h, frame, values);
-  // Large carry factors can overflow a signed texel coordinate. Leave
-  // those settings to the renderer which produced the original look.
-  const unsafe = (v: number) => v < 0 || v > 2147483520 - Math.max(w, h);
-  if (jitterXMap.some(unsafe) || jitterYMap.some(unsafe)) return null;
   return [
     {
       args: [...jitterYMap, ...jitterXMap],
@@ -206,7 +202,7 @@ function tear(o: FilterOptionValues, _w: number, h: number, frame: number): Pass
  let n=fract(sin(k*12.9898+arg(3))*43758.5453);
  var shift=(p.y%2)*i32(arg(1));
  if(y>arg(2)){shift+=i32(arg(0)+floor(n*arg(0)*0.3));}
- else if(abs(y-arg(2))<5.0){
+ else if(arg(0)>0.0&&abs(y-arg(2))<5.0){
     shift+=i32(floor(arg(0)*(1.0-abs(y-arg(2))/5.0)+n*10.0));
  }
  let x=((p.x-shift)%size.x+size.x)%size.x;

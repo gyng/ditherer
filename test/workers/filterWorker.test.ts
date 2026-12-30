@@ -1,9 +1,14 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { runWorkerFilterRequest } from "workers/filterWorker";
+import { logFilterBackend, logFilterWasmStatus } from "utils";
+import * as convolveGL from "filters/convolveGL";
+import * as paletteGL from "../../packages/ditherer-filters/src/palettes/paletteGL";
+import { createPalette } from "../../packages/ditherer-filters/src/palettes/user";
 import {
   filterIndex,
   getCanvasPoolStats,
   resetCanvasPoolStats,
+  runFilterChain,
   takePooledCanvas,
 } from "@gyng/ditherer-filters";
 import type { FilterCanvas } from "filters/types";
@@ -44,6 +49,105 @@ const baseRequest = () => ({
 });
 
 describe("runWorkerFilterRequest", () => {
+  it.each(["worker", "runtime"])(
+    "reports only the current %s draw, including an overlapping async fallback",
+    async (path) => {
+      const name = "Projection film";
+      const draw = async () => {
+        if (path === "runtime") {
+          const result = await runFilterChain(
+            makeCanvas(4, 4),
+            [{ id: "a", filter: name }],
+            baseRequest(),
+          );
+          return result.steps[0].backend;
+        }
+        const result = await runWorkerFilterRequest(
+          {
+            ...baseRequest(),
+            width: 4,
+            height: 4,
+            imageData: seedImageData(4, 4),
+            chain: [{ id: "a", filterName: name, displayName: name, options: {} }],
+          },
+          makeCanvas as never,
+        );
+        return result.stepTimes[0].backend;
+      };
+      const spy = vi.spyOn(filterIndex[name], "func");
+      try {
+        spy.mockImplementationOnce((input) => {
+          logFilterBackend(name, "WebGL2", "accelerated");
+          return input;
+        });
+        expect(await draw()).toMatch(/^WebGL2/);
+        // The software fallback has no reason of its own to log.
+        spy.mockImplementationOnce((input) => input);
+        expect(await draw()).toMatch(/^JS/);
+
+        let finish!: () => void;
+        spy.mockImplementationOnce(
+          (input) =>
+            new Promise<FilterCanvas>((resolve) => {
+              finish = () => resolve(input);
+            }),
+        );
+        const older = draw();
+        spy.mockImplementationOnce((input) => {
+          logFilterWasmStatus(name, true, "newer frame");
+          return input;
+        });
+        expect(await draw()).toMatch(/^WASM/);
+        finish();
+        expect(await older).toMatch(/^JS/);
+      } finally {
+        spy.mockRestore();
+      }
+    },
+  );
+
+  it("respects disabled WebGL for VHS blur and palette matching", async () => {
+    const available = vi.spyOn(convolveGL, "convolveGLAvailable").mockReturnValue(true);
+    const blur = vi.spyOn(convolveGL, "renderConvolveGL").mockReturnValue(null);
+    const palette = vi.spyOn(paletteGL, "renderColorsGL").mockReturnValue(null);
+    try {
+      const result = await runFilterChain(
+        makeCanvas(8, 6),
+        [
+          {
+            id: "v",
+            filter: "VHS emulation",
+            options: { blur: true, palette: createPalette([[50, 140, 220, 255]]) },
+          },
+        ],
+        baseRequest(),
+      );
+      expect(result.steps[0].error).toBeUndefined();
+      expect(blur).not.toHaveBeenCalled();
+      expect(palette).not.toHaveBeenCalled();
+    } finally {
+      palette.mockRestore();
+      blur.mockRestore();
+      available.mockRestore();
+    }
+  });
+
+  it("distinguishes an explicit opt-out from a worker without WebGPU", async () => {
+    const request = {
+      ...baseRequest(),
+      width: 4,
+      height: 4,
+      chain: [{ id: "a", filterName: "Invert", displayName: "Invert", options: {} }],
+    };
+    for (const webgpu of [true, false]) {
+      const result = await runWorkerFilterRequest(
+        { ...request, webgpu, imageData: seedImageData(4, 4) },
+        makeCanvas as never,
+      );
+      expect(result.stepTimes[0].webgpuReason).toBe(webgpu ? "unavailable" : "disabled");
+    }
+  });
+
   beforeAll(() => {
     // JSDOM exposes HTMLCanvasElement but the dispatcher defaults to
     // OffscreenCanvas; we inject makeCanvas via the factory argument so

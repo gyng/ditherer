@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
+import { PATTERN_SIZE, thresholdPattern, thresholdPatternBytes } from "filters/thresholdMap";
 
 import {
   ALTERNATE_3X3,
@@ -216,6 +217,8 @@ describe("every threshold map is well formed", () => {
     [BAYER_4X4, 16],
     [BAYER_8X8, 64],
     [BAYER_16X16, 256],
+    [BLUE_NOISE_16X16, 256],
+    [BLUE_NOISE_64X64, 4096],
     [CORNER_4X4, 16],
     [DISPERSED_DOT_3X3, 9],
   ])("%s is a permutation of 0..%i-1 — no duplicate or missing level", (key, levels) => {
@@ -227,6 +230,27 @@ describe("every threshold map is well formed", () => {
       .sort((a, b) => a - b);
     expect(values).toEqual(Array.from({ length: levels }, (_, i) => i));
   });
+
+  it.each([BLUE_NOISE_16X16, BLUE_NOISE_64X64])(
+    "%s disperses sparse highlights and shadows across tile boundaries",
+    (key) => {
+      const { thresholdMap: tile, width: n } = preview(key);
+      for (const high of [false, true]) {
+        const marked = (x: number, y: number) =>
+          high ? tile[y % n][x % n] >= 0.9 : tile[y % n][x % n] < 0.1;
+        let neighbors = 0;
+        for (let y = 0; y < n; y++) {
+          for (let x = 0; x < n; x++) {
+            if (!marked(x, y)) continue;
+            neighbors += Number(marked(x + 1, y)) + Number(marked(x, y + 1));
+          }
+        }
+        // Independent white noise would give 2 × n² × 0.1² adjacent pairs.
+        // Blue noise at this density should suppress most of them.
+        expect(neighbors).toBeLessThan(0.5 * 2 * n * n * 0.1 ** 2);
+      }
+    },
+  );
 });
 
 describe("map metadata matches the data", () => {
@@ -250,5 +274,21 @@ describe("map metadata matches the data", () => {
   it("falls back to a real map for an unknown key rather than throwing", () => {
     const p = preview("NOT_A_MAP");
     expect(p.thresholdMap.length).toBeGreaterThan(0);
+  });
+});
+
+describe("Threshold Map", () => {
+  it.each([8, 16])("centers every rank in a %i-wide Bayer tile", (size) => {
+    const pattern = `BAYER_${size}X${size}`;
+    const ranks = bayer(size);
+    const expected = (x: number, y: number) => (ranks[y % size][x % size] + 0.5) / (size * size);
+    const tile = thresholdPattern(pattern);
+    for (let i = 0; i < tile.length; i++)
+      expect(tile[i]).toBe(expected(i % PATTERN_SIZE, Math.floor(i / PATTERN_SIZE)));
+    // Existing consumers can still request an arbitrary square of bytes.
+    const bytes = thresholdPatternBytes(pattern, 19);
+    expect(bytes).toHaveLength(19 * 19);
+    for (let i = 0; i < bytes.length; i++)
+      expect(bytes[i]).toBe(Math.round(255 * expected(i % 19, Math.floor(i / 19))));
   });
 });

@@ -17,6 +17,10 @@ import {
   getOrderedThresholdMapPreview,
 } from "filters/ordered";
 import riemersma from "filters/riemersma";
+import { nearest, user } from "palettes";
+import * as utils from "utils";
+import { COLOR_DISTANCE_ALGORITHM } from "constants/controlTypes";
+import { hilbertOrder } from "../../packages/ditherer-filters/src/utils/hilbertOrder";
 import { filterList } from "@gyng/ditherer-filters";
 import { initWasmFromBinary, wasmIsLoaded } from "@gyng/ditherer-filters";
 
@@ -45,6 +49,7 @@ const makeGradientCanvas = (width: number, height: number) => {
   return {
     width,
     height,
+    data,
     getContext: (type: string) =>
       type === "2d"
         ? {
@@ -110,6 +115,22 @@ describe("ditherpunk ordered maps", () => {
   });
 });
 
+// Index each coordinate independently, instead of walking quadrants as the
+// WASM implementation does. Sorting only actual coordinates clips the curve.
+const hilbertIndex = (x: number, y: number, side: number) => {
+  let rank = 0;
+  for (let bit = side / 2; bit >= 1; bit /= 2) {
+    const rx = Number((x & bit) !== 0);
+    const ry = Number((y & bit) !== 0);
+    rank += bit * bit * ((3 * rx) ^ ry);
+    if (!ry) {
+      if (rx) [x, y] = [bit - 1 - x, bit - 1 - y];
+      [x, y] = [y, x];
+    }
+  }
+  return rank;
+};
+
 describe("Riemersma dither", () => {
   beforeAll(async () => {
     if (!wasmIsLoaded()) {
@@ -129,6 +150,61 @@ describe("Riemersma dither", () => {
     expect(filterList.some((entry) => entry.displayName === "Riemersma")).toBe(true);
   });
 
+  it.each([
+    [1, 79],
+    [63, 2],
+    [33, 31],
+    [7, 20],
+    [19, 9],
+  ])("clips the padded curve to %i × %i without skipping or reordering pixels", (width, height) => {
+    const side = 2 ** Math.ceil(Math.log2(Math.max(width, height)));
+    const rank = (i: number) => hilbertIndex(i % width, Math.floor(i / width), side);
+    const expected = Array.from({ length: width * height }, (_, i) => i).sort(
+      (a, b) => rank(a) - rank(b),
+    );
+    expect([...hilbertOrder(width, height)]).toEqual(expected);
+  });
+
+  it.each([false, true])(
+    "carries signed errors along a clipped Hilbert curve (linear %s)",
+    (_linearize) => {
+      // The odd rectangle is long enough to roll the history storage over.
+      const input = makeGradientCanvas(35, 31);
+      const { width, height, data } = input;
+      for (let i = 0; i < data.length; i++) data[i] = (i * 73 + (i >> 2) * 29 + 51) % 256;
+      const order = Array.from({ length: width * height }, (_, i) => ({
+        i,
+        rank: hilbertIndex(i % width, Math.floor(i / width), 64),
+      })).sort((a, b) => a.rank - b.rank);
+      const work = (s: number) =>
+        !_linearize ? s : s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+      const expected = data.slice();
+      // Four taps with the oldest weighted 1/8 as much as the newest have
+      // normalized exponential weights [8, 4, 2, 1] / 15.
+      for (let channel = 0; channel < 3; channel++) {
+        const recent = [0, 0, 0, 0];
+        for (const { i } of order) {
+          const at = 4 * i + channel;
+          const carry = (8 * recent[0] + 4 * recent[1] + 2 * recent[2] + recent[3]) / 15;
+          const target = Math.min(1, Math.max(0, work(data[at] / 255) + carry * 0.75));
+          const bit = Number(target >= work(0.5));
+          expected[at] = bit * 255;
+          recent.unshift(target - bit);
+          recent.pop();
+        }
+      }
+      const settings = {
+        ...riemersma.defaults,
+        memoryLength: 4,
+        falloffRatio: 0.125,
+        errorStrength: 0.75,
+        _linearize,
+      };
+      expect(runAndCapture(input, settings)).toEqual(expected);
+      expect(runAndCapture(input, { ...settings, _wasmAcceleration: false })).toEqual(expected);
+    },
+  );
+
   it("quantizes along its Hilbert error-memory path", () => {
     const output = runAndCapture(makeGradientCanvas(4, 4), {
       ...riemersma.defaults,
@@ -144,19 +220,99 @@ describe("Riemersma dither", () => {
     expect(new Set(rgb)).toEqual(new Set([0, 255]));
   });
 
-  it("leaves the canvas untouched when WASM acceleration is disabled", () => {
-    const input = makeGradientCanvas(4, 4);
-    const output = runAndCapture(input, {
-      ...riemersma.defaults,
-      palette: binaryPalette,
-      memoryLength: 8,
-      falloffRatio: 0.125,
-      errorStrength: 1,
-      _linearize: false,
-      _wasmAcceleration: false,
-    });
-
-    expect(wasmIsLoaded()).toBe(true);
-    expect(output).toBeNull();
+  it("dithers before WASM has loaded and keeps the same source alpha", () => {
+    const input = makeGradientCanvas(3, 1);
+    input.data.set([90, 145, 239, 21, 90, 145, 239, 88, 90, 145, 239, 154]);
+    // The clipped curve visits x = 0, 1, 2. A one-entry memory gives
+    // the second pixel the first pixel's entire signed error.
+    const ready = vi.spyOn(utils, "wasmIsLoaded").mockReturnValue(false);
+    try {
+      expect(runAndCapture(input, { ...riemersma.defaults, memoryLength: 1 })).toEqual(
+        Uint8ClampedArray.of(0, 255, 255, 21, 255, 0, 255, 88, 0, 255, 255, 154),
+      );
+    } finally {
+      ready.mockRestore();
+    }
   });
+
+  it.each([false, true])(
+    "breaks an RGB tie toward the first ink and passes on the signed error (WASM %s)",
+    (_wasmAcceleration) => {
+      const input = makeGradientCanvas(3, 1);
+      input.data.set([110, 0, 0, 5, 95, 0, 0, 29, 95, 0, 0, 60]);
+      const colors = [
+        [60, 0, 0, 255],
+        [160, 0, 0, 0],
+      ];
+      const palette = { ...user, options: { colors, colorDistanceAlgorithm: "RGB" } };
+      // Targets in scan order: 110 (tie), 95 + 50, 95 - 15.
+      const output = runAndCapture(input, {
+        ...riemersma.defaults,
+        palette,
+        memoryLength: 1,
+        _wasmAcceleration,
+      });
+      expect(output).toEqual(Uint8ClampedArray.of(60, 0, 0, 5, 160, 0, 0, 29, 60, 0, 0, 60));
+    },
+  );
+
+  it.each([false, true])(
+    "uses custom JS-only matchers and preserves alpha (linear %s)",
+    (_linearize) => {
+      const input = makeGradientCanvas(2, 1);
+      input.data.set([165, 127, 29, 10, 12, 48, 80, 113]);
+      const colors = [
+        [15, 18, 47, 0],
+        [230, 204, 11, 255],
+      ];
+      const palette = {
+        name: "Red split",
+        options: { colors, colorDistanceAlgorithm: "RED_SPLIT" },
+        getColor: (pixel: number[]) => colors[Number(pixel[0] >= 150)],
+      };
+      const expected = Uint8ClampedArray.of(230, 204, 11, 10, 15, 18, 47, 113);
+      const settings = { ...riemersma.defaults, _linearize, palette, errorStrength: 0 };
+      expect(runAndCapture(input, settings)).toEqual(expected);
+      expect(runAndCapture(input, { ...settings, palette: { ...palette, options: {} } })).toEqual(
+        expected,
+      );
+    },
+  );
+
+  it.each([false, true])(
+    "agrees with bundled WASM on levels and user palettes (linear %s)",
+    (_linearize) => {
+      const input = makeGradientCanvas(17, 11);
+      for (let i = 0; i < input.data.length; i++) input.data[i] = (i * 41 + (i >> 3) * 29) % 256;
+      const colors = [
+        [7, 4, 10, 1],
+        [255, 244, 230, 0],
+        [200, 97, 40, 100],
+        [26, 133, 92, 255],
+      ];
+      const palettes = [
+        ...[1, 2, 7, 19, 256].map((levels) => ({ ...nearest, options: { levels } })),
+        ...COLOR_DISTANCE_ALGORITHM.options.map(({ value: colorDistanceAlgorithm }) => ({
+          ...user,
+          options: { colors, colorDistanceAlgorithm },
+        })),
+        { ...user, options: { colors: [] } },
+      ];
+      for (const palette of palettes) {
+        const settings = {
+          ...riemersma.defaults,
+          palette,
+          _linearize,
+          memoryLength: 13,
+          falloffRatio: 0.17,
+          errorStrength: 1.25,
+        };
+        const wasm = runAndCapture(input, settings);
+        expect(utils.getFilterWasmStatuses().get("Riemersma")?.didWasm).toBe(true);
+        const js = runAndCapture(input, { ...settings, _wasmAcceleration: false });
+        expect(utils.getFilterWasmStatuses().get("Riemersma")?.didWasm).toBe(false);
+        expect(js, JSON.stringify(palette.options)).toEqual(wasm);
+      }
+    },
+  );
 });

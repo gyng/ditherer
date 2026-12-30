@@ -229,6 +229,30 @@ export const runBloomLinearGlow = (): Result => {
 
 /** Bokeh spreads a point highlight into a disc larger than the source point. */
 export const runBokehHighlightSpread = (): Result => {
+  // At radius four the highlight gather visits every source pixel. A
+  // circular aperture with all asymmetric effects off must center its
+  // disc exactly on the point of light, even at the rim.
+  const point = paintCanvas(17, 17, (x, y) =>
+    x === 8 && y === 8 ? [255, 255, 255, 255] : [0, 0, 0, 255],
+  );
+  const disc = run("Bokeh", point, {
+    radius: 4,
+    shape: "CIRCLE",
+    softness: 0,
+    edgeRing: 0,
+    bubble: 0,
+    catsEye: 0,
+    edgeFringe: 0,
+    localDetect: 0,
+    rotation: 0,
+  });
+  if (!disc) return { ok: false, reason: "Bokeh point readback failed" };
+  for (let i = 0; i < 17 * 17; i++) {
+    const a = disc[4 * i],
+      b = disc[4 * (17 * 17 - 1 - i)];
+    if (Math.abs(a - b) > 2)
+      return { ok: false, reason: `Bokeh disc off center: opposite pixels ${a} and ${b}` };
+  }
   const w = 64,
     h = 64;
   const dot = paintCanvas(w, h, (x, y) => {
@@ -261,6 +285,19 @@ export const runBokehHighlightSpread = (): Result => {
 /** Motion Blur must average light in linear space: a horizontal blur across a
  *  dark/bright step lands brighter than the naive gamma average of the tones. */
 export const runMotionBlurLinearStreak = (): Result => {
+  // Length 1 integrates two half-pixel offsets. Their interpolated sRGB
+  // samples are 0 and 120 at the left, 120 and 240 at the right.
+  const strip = paintCanvas(2, 1, (x) => (x ? [240, 240, 240, 255] : [0, 0, 0, 128]));
+  const halfPixels = run("Motion Blur", strip, { angle: 0, length: 1 });
+  if (halfPixels && (halfPixels[3] !== 128 || halfPixels[7] !== 255)) {
+    return { ok: false, reason: "Motion Blur averaged alpha between half-pixel taps" };
+  }
+  if (!halfPixels || Math.abs(halfPixels[0] - 86) > 1 || Math.abs(halfPixels[4] - 192) > 1) {
+    return {
+      ok: false,
+      reason: `Motion Blur length 1: expected 86 and 192, got ${halfPixels?.[0]} and ${halfPixels?.[4]}`,
+    };
+  }
   const w = 64,
     h = 8;
   const dark = 20,
@@ -625,6 +662,36 @@ export const runAnaglyphDuboisNoLeftLeak = (): Result => {
 export const runConvolveEdgeClamp = (): Result => {
   const w = 8,
     h = 8;
+  // Kernels are written top-to-bottom. A +10 ramp gives a signed +80
+  // Sobel response (+40 at a replicated border), or +60 over the source
+  // for the diagonal Emboss kernel (+30 at the border).
+  for (const kernel of ["SOBEL_HORIZONTAL", "SOBEL_VERTICAL", "EMBOSS_3X3"]) {
+    const vertical = kernel === "SOBEL_VERTICAL";
+    const ramp = paintCanvas(w, h, (x, y) => {
+      const v = 32 + 10 * (vertical ? x : y);
+      return [v, v, v, 255];
+    });
+    for (const _webglAcceleration of [false, true]) {
+      const out = run("Convolve", ramp, {
+        kernel,
+        strength: 1,
+        _webglAcceleration,
+        _linearize: false,
+      });
+      if (!out) return { ok: false, reason: `${kernel} readback failed` };
+      for (let i = 0; i < w; i++) {
+        const response = i === 0 || i === w - 1 ? 0.5 : 1;
+        const expected = kernel === "EMBOSS_3X3" ? 32 + 10 * i + 60 * response : 80 * response;
+        const actual = out[(vertical ? i : i * w) * 4];
+        if (Math.abs(actual - expected) > 1) {
+          return {
+            ok: false,
+            reason: `${kernel} GL=${_webglAcceleration} at ${i}: ${actual}, expected ${expected}`,
+          };
+        }
+      }
+    }
+  }
   const field = paintCanvas(w, h, (x, y) => {
     const edge = x === w - 1 || y === h - 1;
     const v = edge ? 220 : 40;

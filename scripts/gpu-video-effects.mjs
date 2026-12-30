@@ -5,6 +5,7 @@ export async function videoEffectChecks(only) {
     await import("/packages/ditherer-filters/src/workers/filterWorker.ts");
   const { computeChain } = await import("/packages/ditherer-filters/src/gpu/chain.ts");
   const { filterIndex } = await import("/packages/ditherer-filters/src/filters/index.ts");
+  const { VIDEO_GLITCH } = await import("/src/components/ChainList/pickerDefaults.ts");
   const { serializeOptions } = await import("/src/utils/serializeOptions.ts");
   const device = await import("/packages/ditherer-filters/src/gpu/device.ts");
   await device.gpuDevice();
@@ -188,6 +189,8 @@ export async function videoEffectChecks(only) {
       "CRC Stripe Reject",
       { pattern: "TILE", conceal: "NEAREST_VALID", jitter: 7, rejectChance: 0.55 },
     ],
+    ["Glitch", VIDEO_GLITCH],
+    ["Glitch", { ...VIDEO_GLITCH, newDamage: "cumulative", rate: 20, patterns: 4, area: "BURST" }],
     ["Glitch Blocks", {}],
     [
       "Glitch Blocks",
@@ -334,8 +337,12 @@ export async function videoEffectChecks(only) {
     for (const [j, frameIndex] of frames.entries()) {
       const outputs = [];
       for (let side = 0; side < 2; side++) {
-        // Glitch Blocks deliberately incorporates its slot in the random seed.
-        const entry = step(name, name === "Glitch Blocks" ? 101 : 101 + side, options);
+        // Both Glitch filters incorporate their slot in the random seed.
+        const entry = step(
+          name,
+          name === "Glitch Blocks" || name === "Glitch" ? 101 : 101 + side,
+          options,
+        );
         if (name === "Beat Slicer" && options.pattern === "reverse")
           entry.options._beats = frameIndex / 3;
         const req = {

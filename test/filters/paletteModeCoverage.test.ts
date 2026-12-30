@@ -12,8 +12,7 @@ import { WASM_PALETTE_MODE, colorAlgorithmToWasmMode } from "utils";
 //     is matched on the CPU: correct, but up to a hundred times slower.
 //
 //   colorAlgorithmToWasmMode (utils) — unknown returns null. Error diffusion
-//     drops to the per-pixel JS loop (correct, just slow), but Riemersma is
-//     noGL with no JS fallback and returns the image *unfiltered*.
+//     and Riemersma drop to the slower JS scan.
 //
 // OKLab was missing from both, one commit apart: 38292fe fixed the shader table and pinned
 // it, and missed the WASM sibling — which is the failure this file exists to
@@ -46,8 +45,7 @@ describe("every colour-distance algorithm has a WASM palette mode", () => {
     expect(
       mode,
       `${algo} is offered in the UI but colorAlgorithmToWasmMode returns null ` +
-        `— Riemersma would return the image unfiltered and error diffusion ` +
-        `would silently drop to the JS loop`,
+        `— Riemersma and error diffusion would silently drop to the JS loop`,
     ).not.toBeNull();
     expect(mode).not.toBe(WASM_PALETTE_MODE.LEVELS);
   });

@@ -5,12 +5,14 @@ import {
   cloneCanvas,
   fillBufferPixel,
   getBufferIndex,
-  rgba,
-  paletteGetColor,
   logFilterBackend,
   logFilterWasmStatus,
 } from "../utils/index";
-import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
+import {
+  applyPalettePassToCanvas,
+  applyPaletteToBuffer,
+  paletteIsIdentity,
+} from "../palettes/backend";
 import {
   drawPass,
   ensureTexture,
@@ -99,6 +101,7 @@ export const defaults = {
 type UltrasoundOptions = Partial<typeof defaults> & {
   _frameIndex?: number;
   _webglAcceleration?: boolean;
+  _wasmAcceleration?: boolean;
 };
 
 const hash01 = (x: number, y: number, seed: number): number => {
@@ -479,8 +482,7 @@ const ultrasound = (input: any, options: UltrasoundOptions = defaults) => {
       const g = Math.round(lum * (180 + 40 * amberMix));
       const b2 = Math.round(lum * (120 - 40 * amberMix));
 
-      const color = paletteGetColor(palette, rgba(r, g, b2, buf[i + 3]), palette.options, false);
-      fillBufferPixel(outBuf, i, color[0], color[1], color[2], buf[i + 3]);
+      fillBufferPixel(outBuf, i, r, g, b2, buf[i + 3]);
     }
   }
 
@@ -511,6 +513,7 @@ const ultrasound = (input: any, options: UltrasoundOptions = defaults) => {
       }
     }
 
+  applyPaletteToBuffer(outBuf, outBuf, W, H, palette, options._wasmAcceleration !== false);
   outputCtx.putImageData(new ImageData(outBuf, W, H), 0, 0);
   return output;
 };

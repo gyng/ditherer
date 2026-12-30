@@ -267,6 +267,10 @@ describe("filter wiring", () => {
 });
 
 describe("paletteColorsFor", () => {
+  it("only offers black when nearest is reduced to a single level", () => {
+    expect(paletteColorsFor({ options: { levels: 1 } })).toEqual([[0, 0, 0, 255]]);
+  });
+
   it("passes explicit palette colors through", () => {
     expect(paletteColorsFor({ options: { colors: BLACK_WHITE } })).toEqual(BLACK_WHITE);
   });
@@ -281,6 +285,17 @@ describe("paletteColorsFor", () => {
   it("clamps synthesized levels so the cube fits the shader's palette limit", () => {
     // 5^3 = 125 would overflow MAX_PAL (64); 4^3 = 64 is the largest that fits.
     expect(paletteColorsFor({ options: { levels: 8 } })).toHaveLength(64);
+  });
+
+  it.each([5, 8, 15, 256])("keeps actual %i-level inks in the reduced RGB cube", (levels) => {
+    const cube = paletteColorsFor({ options: { levels } });
+    const allowed = new Set(
+      Array.from({ length: levels }, (_, i) => Math.round((i * 255) / (levels - 1))),
+    );
+    const used = new Set(cube.flatMap((ink) => ink.slice(0, 3)));
+    expect([...used].every((byte) => allowed.has(byte))).toBe(true);
+    expect(used.size).toBe(4);
+    expect(used.has(0) && used.has(255)).toBe(true);
   });
 
   it("keeps an at-cap palette exactly as given", () => {

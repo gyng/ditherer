@@ -161,6 +161,41 @@ describe("Pixel Sort is a permutation", () => {
 });
 
 describe("Pixel Sort actually sorts", () => {
+  it.each(DIRECTIONS)("applies the palette to every selected position in %s", (direction) => {
+    const { out } = run({ direction, palette: { ...nearest, options: { levels: 2 } } }, () => [
+      100, 150, 60,
+    ]);
+    for (let i = 0; i < out.length; i += 4)
+      expect([...out.slice(i, i + 4)]).toEqual([0, 255, 0, 255]);
+  });
+
+  it("sorts each concentric ring as a single interval in angular order", () => {
+    const next = ITERATORS.CIRCULAR({ x: 0, y: 0, i: 0, w: W, h: H });
+    const seen = new Set<number>();
+    const width = (Math.ceil(Math.hypot(W / 2, H / 2)) * 3) / Math.min(W, H);
+    let previous = -Infinity;
+    let current = -1;
+    for (let p = next(); p; p = next()) {
+      const dx = p.x - W / 2,
+        dy = p.y - H / 2;
+      const ring = Math.floor(Math.hypot(dx, dy) / width);
+      if (current === -1) {
+        expect(seen.has(ring), `split ring ${ring}`).toBe(false);
+        seen.add(ring);
+        current = ring;
+      }
+      expect(ring).toBe(current);
+      const angle = Math.atan2(dy, dx);
+      expect(angle).toBeGreaterThanOrEqual(previous);
+      previous = angle;
+      if (p.endInterval) {
+        current = -1;
+        previous = -Infinity;
+      }
+    }
+    expect(current).toBe(-1);
+  });
+
   it("comes to an end on a single pixel", () => {
     // The diagonal walk used to step past the only pixel and never return.
     const step = ITERATORS.DIAGONAL_TOP_RIGHT({ x: 0, y: 0, i: 0, w: 1, h: 1 });
@@ -218,6 +253,35 @@ describe("Pixel Sort actually sorts", () => {
 });
 
 describe("Pixel Sort luminance gates", () => {
+  it.each(["ROW", "COLUMN"])("starts the luminance delta at zero for every %s", (direction) => {
+    const { out } = run({ direction, sortPixelLuminanceChangeAbove: 0 }, (x, y) => {
+      const v = (direction === "ROW" ? x : y) === 0 ? 150 : 65;
+      return [v, v, v];
+    });
+    // Every line is identical and decreasing. The jump back to 150
+    // between lines does not belong to either sortable run.
+    for (let i = 0; i < W * H; i++) {
+      const pos = direction === "ROW" ? i % W : Math.floor(i / W);
+      expect(out[4 * i]).toBe(pos === W - 1 ? 150 : 65);
+    }
+  });
+
+  it("sorts by input colors and applies the palette only to selected spans", () => {
+    const { out } = run(
+      {
+        direction: "ROW",
+        sortPixelLuminanceAbove: 50,
+        sortPixelLuminanceBelow: 200,
+        palette: { ...nearest, options: { levels: 2 } },
+      },
+      (x) => {
+        const v = [24, 180, 80, 233][x % 4];
+        return [v, v, v];
+      },
+    );
+    expect([...out.filter((_, i) => i % 4 === 0).slice(0, 4)]).toEqual([24, 0, 255, 233]);
+  });
+
   it("leaves the image alone when no pixel qualifies", () => {
     // An impossible window (only sort pixels brighter than 255 and darker than
     // 0) must select nothing, so the image passes through.

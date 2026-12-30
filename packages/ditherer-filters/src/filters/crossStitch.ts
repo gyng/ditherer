@@ -39,7 +39,11 @@ export const optionTypes = {
     default: 1,
     desc: "Padding between neighboring stitched tiles",
   },
-  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
+  palette: {
+    type: PALETTE,
+    default: nearest,
+    desc: "Choose Palette-mapped under Thread color to limit thread colors to this palette.",
+  },
 };
 
 export const defaults = {

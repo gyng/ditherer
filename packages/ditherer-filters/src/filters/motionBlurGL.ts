@@ -1,3 +1,4 @@
+import { PALETTE_NEAREST_GLSL } from "../palettes/backend";
 import {
   drawPass,
   ensureTexture,
@@ -28,8 +29,9 @@ uniform sampler2D u_source;
 uniform vec2  u_res;
 uniform float u_dx;
 uniform float u_dy;
-uniform int   u_halfLen;  // length / 2, integer floor; kernel is 2*halfLen+1
+uniform int   u_length;
 uniform float u_levels;
+${PALETTE_NEAREST_GLSL}
 ${SRGB_GLSL}
 
 void main() {
@@ -40,25 +42,21 @@ void main() {
   float baseY = u_res.y - 0.5 - floor(px.y);
 
   vec3 accLin = vec3(0.0);
-  float count = 0.0;
-  float centerAlpha = 0.0;
-  for (int t = -50; t <= 50; t++) {
-    if (t < -u_halfLen || t > u_halfLen) continue;
-    float sx = baseX + float(t) * u_dx;
-    float sy = baseY + float(t) * u_dy;
+  // Odd lengths have two middle taps, neither at the center itself.
+  float centerAlpha = texelFetch(u_source, ivec2(px), 0).a;
+  for (int j = 0; j <= 50; j++) {
+    if (j > u_length) break;
+    float t = float(j) - 0.5 * float(u_length);
+    float sx = baseX + t * u_dx;
+    float sy = baseY + t * u_dy;
     vec2 uv = vec2(sx / u_res.x, 1.0 - sy / u_res.y);
     vec4 c = texture(u_source, clamp(uv, vec2(0.0), vec2(1.0)));
     accLin += oc_srgbToLinear(c.rgb);
-    if (t == 0) centerAlpha = c.a;
-    count += 1.0;
   }
 
-  vec3 outLin = accLin / count;
+  vec3 outLin = accLin / float(u_length + 1);
   vec3 rgb = oc_linearToSrgb(outLin);
-  if (u_levels > 1.5) {
-    float q = u_levels - 1.0;
-    rgb = floor(rgb * q + 0.5) / q;
-  }
+  rgb = nearestRGB(rgb, u_levels);
   fragColor = vec4(rgb, centerAlpha);
 }
 `;
@@ -74,7 +72,7 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
       "u_res",
       "u_dx",
       "u_dy",
-      "u_halfLen",
+      "u_length",
       "u_levels",
     ] as const),
   };
@@ -100,7 +98,6 @@ export const renderMotionBlurGL = (
   const rad = (angle * Math.PI) / 180;
   const dx = Math.cos(rad);
   const dy = Math.sin(rad);
-  const halfLenInt = Math.floor(length / 2);
 
   resizeGLCanvas(canvas, width, height);
   const sourceTex = ensureTexture(gl, "motionBlur:source", width, height);
@@ -122,7 +119,7 @@ export const renderMotionBlurGL = (
       gl.uniform2f(cache.prog.uniforms.u_res, width, height);
       gl.uniform1f(cache.prog.uniforms.u_dx, dx);
       gl.uniform1f(cache.prog.uniforms.u_dy, dy);
-      gl.uniform1i(cache.prog.uniforms.u_halfLen, halfLenInt);
+      gl.uniform1i(cache.prog.uniforms.u_length, length);
       gl.uniform1f(cache.prog.uniforms.u_levels, levels);
     },
     vao,

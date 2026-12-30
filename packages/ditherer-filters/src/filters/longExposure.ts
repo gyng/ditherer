@@ -1,4 +1,4 @@
-import { resetWithGL } from "../gl/lifetime";
+import { clearFrameRing, frameTurn, updateFrameTexture } from "./frameRing";
 import { ACTION, ENUM, RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { logFilterBackend } from "../utils/index";
@@ -75,14 +75,17 @@ export const optionTypes = {
     step: 0.01,
     default: 0.05,
     desc: "How fast old light fades in accumulation modes",
-    visibleWhen: (options: LongExposureOptions) => options.mode !== MODE.SHUTTER,
+    visibleWhen: (options: LongExposureOptions) =>
+      options.mode === MODE.MAX ||
+      options.mode === MODE.ADDITIVE ||
+      options.mode === MODE.RUNNING_AVERAGE,
   },
   brightnessThreshold: {
     type: RANGE,
     range: [0, 255],
     step: 5,
     default: 30,
-    desc: "Only accumulate pixels brighter than this in long-exposure modes",
+    desc: "Only accumulate pixels at least this bright in long-exposure modes",
     visibleWhen: (options: LongExposureOptions) =>
       options.mode === MODE.MAX || options.mode === MODE.ADDITIVE,
   },
@@ -128,6 +131,8 @@ type LongExposureOptions = FilterOptionValues & {
   animSpeed?: number;
   _prevOutput?: Uint8ClampedArray | null;
   _frameIndex?: number;
+  _chainIndex?: number;
+  _chainEntryId?: string;
 };
 
 const MAX_SHUTTER = 30;
@@ -169,7 +174,7 @@ uniform float u_havePrev;
 uniform int   u_mode;          // 0 BLEND, 1 MAX, 2 ADDITIVE, 3 RUNNING_AVERAGE
 uniform float u_blendFactor;
 uniform float u_decay;
-uniform float u_brightThresh;  // sRGB 0..1
+uniform float u_brightThresh;  // sRGB 0..255
 ${SRGB_GLSL}
 // Every accumulation mode integrates light over frames, so blend / max / add /
 // running-average all combine in linear light (source and history are stored
@@ -201,8 +206,9 @@ void main() {
     return;
   }
   if (u_mode == 1 || u_mode == 2) {
-    float lum = (curS.r + curS.g + curS.b) / 3.0;
-    bool above = lum >= u_brightThresh;
+    // Compare byte totals so every hue at the cutoff is treated alike.
+    vec3 codes = round(curS * 255.0);
+    bool above = codes.r + codes.g + codes.b >= 3.0 * u_brightThresh;
     if (u_mode == 1) {
       vec3 dec = oc_linearToSrgb(prev * retain);
       if (u_decay > 0.0) dec = settle(dec, prevS, vec3(0.0));
@@ -223,12 +229,6 @@ void main() {
 
 let _shutterProg: Program | null = null;
 let _accumProg: Program | null = null;
-let _shutterHead = 0;
-let _shutterFilled = 0;
-let _shutterW = 0;
-let _shutterH = 0;
-let _shutterWindow = 0;
-
 const getShutterProg = (gl: WebGL2RenderingContext): Program => {
   if (_shutterProg) return _shutterProg;
   _shutterProg = linkProgram(gl, SHUTTER_FS, ["u_frames", "u_filled"] as const);
@@ -247,34 +247,6 @@ const getAccumProg = (gl: WebGL2RenderingContext): Program => {
     "u_brightThresh",
   ] as const);
   return _accumProg;
-};
-
-let _shutterArrayTex: WebGLTexture | null = null;
-
-const ensureShutterArray = (gl: WebGL2RenderingContext, w: number, h: number) => {
-  if (_shutterArrayTex && _shutterW === w && _shutterH === h) return _shutterArrayTex;
-  if (_shutterArrayTex) gl.deleteTexture(_shutterArrayTex);
-  const tex = gl.createTexture();
-  if (!tex) return null;
-  gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
-  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.texImage3D(
-    gl.TEXTURE_2D_ARRAY,
-    0,
-    gl.RGBA8,
-    w,
-    h,
-    MAX_SHUTTER,
-    0,
-    gl.RGBA,
-    gl.UNSIGNED_BYTE,
-    null,
-  );
-  _shutterArrayTex = tex;
-  return tex;
 };
 
 const modeId = (m: string) =>
@@ -301,40 +273,24 @@ const longExposure = (input: any, options: LongExposureOptions = defaults) => {
   const vao = getQuadVAO(gl);
   resizeGLCanvas(canvas, W, H);
 
-  const sourceTex = ensureTexture(gl, "longExposure:source", W, H);
-  uploadSourceTexture(gl, sourceTex, input);
+  const turn =
+    mode === MODE.SHUTTER
+      ? frameTurn(
+          "Long Exposure",
+          W,
+          H,
+          windowSize,
+          frameIndex,
+          options._chainIndex ?? 0,
+          1,
+          options._chainEntryId,
+        )
+      : null;
 
-  if (mode === MODE.SHUTTER) {
+  if (turn) {
     const prog = getShutterProg(gl);
-    const arrTex = ensureShutterArray(gl, W, H);
+    const arrTex = updateFrameTexture(gl, turn, input, W, H, windowSize);
     if (!arrTex) return glUnavailableStub(W, H);
-
-    if (_shutterW !== W || _shutterH !== H || _shutterWindow !== windowSize || frameIndex === 0) {
-      _shutterW = W;
-      _shutterH = H;
-      _shutterWindow = windowSize;
-      _shutterHead = 0;
-      _shutterFilled = 0;
-    }
-
-    const layer = _shutterHead % windowSize;
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, arrTex);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-    gl.texSubImage3D(
-      gl.TEXTURE_2D_ARRAY,
-      0,
-      0,
-      0,
-      layer,
-      W,
-      H,
-      1,
-      gl.RGBA,
-      gl.UNSIGNED_BYTE,
-      input as TexImageSource,
-    );
-    _shutterHead++;
-    _shutterFilled = Math.min(_shutterFilled + 1, windowSize);
 
     drawPass(
       gl,
@@ -346,11 +302,13 @@ const longExposure = (input: any, options: LongExposureOptions = defaults) => {
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D_ARRAY, arrTex);
         gl.uniform1i(prog.uniforms.u_frames, 0);
-        gl.uniform1i(prog.uniforms.u_filled, _shutterFilled);
+        gl.uniform1i(prog.uniforms.u_filled, turn.count);
       },
       vao,
     );
   } else {
+    const sourceTex = ensureTexture(gl, "longExposure:source", W, H);
+    uploadSourceTexture(gl, sourceTex, input);
     const prog = getAccumProg(gl);
     const prevTex = ensureTexture(gl, "longExposure:prev", W, H);
     const havePrev = !!prev && prev.length === W * H * 4;
@@ -377,7 +335,7 @@ const longExposure = (input: any, options: LongExposureOptions = defaults) => {
         gl.uniform1i(prog.uniforms.u_mode, modeId(mode));
         gl.uniform1f(prog.uniforms.u_blendFactor, blendFactor);
         gl.uniform1f(prog.uniforms.u_decay, decay);
-        gl.uniform1f(prog.uniforms.u_brightThresh, brightnessThreshold / 255);
+        gl.uniform1f(prog.uniforms.u_brightThresh, brightnessThreshold);
       },
       vao,
     );
@@ -385,6 +343,8 @@ const longExposure = (input: any, options: LongExposureOptions = defaults) => {
 
   const rendered = readoutToCanvas(canvas, W, H);
   if (rendered) {
+    if (turn) turn.commit();
+    else clearFrameRing("Long Exposure", options._chainIndex ?? 0, options._chainEntryId);
     logFilterBackend("Long Exposure", "WebGL2", `mode=${mode}`);
     return rendered;
   }
@@ -402,9 +362,4 @@ export default defineFilter({
     "Blend, average, or accumulate recent frames for ghost trails, slow-shutter smear, and long-exposure light painting",
   temporal: true,
   requiresGL: true,
-});
-
-resetWithGL(() => {
-  _shutterArrayTex = null;
-  _shutterFilled = _shutterHead = _shutterW = _shutterH = _shutterWindow = 0;
 });

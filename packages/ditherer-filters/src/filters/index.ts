@@ -1635,7 +1635,8 @@ const catalog = [
     displayName: "Glitch",
     filter: glitchblob,
     category: "Glitch",
-    description: "Randomly corrupt pixel data to simulate digital artifacts",
+    description:
+      "Corrupt image data for digital artifacts, from shifting slices to cumulative glitch patterns",
   },
   {
     displayName: "Glitch blocks",
@@ -2711,7 +2712,7 @@ const catalog = [
     filter: fftDephase,
     category: "Advanced",
     description:
-      "Zero the FFT phase, keep magnitude — inverse transform becomes the image's autocorrelation (symmetric feature halo)",
+      "Align the phases of the image frequencies to form a centered, symmetric halo while keeping their magnitudes",
   },
   {
     displayName: "FFT Angular Wedge",

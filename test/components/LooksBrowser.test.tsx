@@ -99,6 +99,21 @@ describe("LooksBrowser", () => {
     expect(callbacks.onClose).toHaveBeenCalledTimes(1);
   });
 
+  it.each([false, true])("previews the new Glitch pick and keeps edits (video %s)", (video) => {
+    render({
+      initialView: "filters",
+      initialQuery: "Glitch",
+      previewVideo: video ? document.createElement("video") : null,
+    });
+    click(options().find((item) => item.textContent === "Glitch")!);
+    expect(document.querySelector('[role="combobox"][aria-label="Format"]')?.textContent).toContain(
+      video ? "BMP" : "JPEG",
+    );
+    click(document.querySelector<HTMLElement>('[role="switch"][aria-label="Scramble data"]')!);
+    click(button("Add to chain"));
+    expect(callbacks.onAddFilter.mock.calls[0][0].filter.options.errSubstitute).toBe(video);
+  });
+
   it("adds a filter with the options tried in the preview", () => {
     render({ initialView: "filters", initialQuery: "False Floyd-Steinberg" });
     click(document.querySelector<HTMLElement>('[role="switch"][aria-label="Serpentine"]')!);

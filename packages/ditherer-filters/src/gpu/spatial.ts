@@ -6,6 +6,7 @@ import { CA_FS } from "../filters/chromaticAberration";
 import { screenMaterial } from "./fixedMaterials";
 import { postPalette } from "./palette";
 import { parseCssColorRgb } from "../filters/halftoneGL";
+import { splitPixelateRows } from "../filters/pixelateGL";
 import { sigmaForRadius } from "../filters/opticalConvolutionContracts";
 import type { FilterOptionValues } from "../filters/types";
 
@@ -59,34 +60,73 @@ function halftone(o: FilterOptionValues, w: number, h: number): Pass[] | null {
   ];
   const palette = nearest ? null : postPalette(o.palette, args.length);
   if (!nearest && !palette) return null;
-  // Match the native byte attachment before the dot pass scales cell values.
-  const scratch = nx * ny * 4;
+  // One packed color per dot. Large cells also keep three full-precision
+  // channel sums per row in the tail of the same scratch buffer.
+  const split = side > 32;
+  const scratch = (nx * ny + (split ? 3 * nx * h : 0)) * 4;
+  const start = `
+ let cols=i32(arg(5));
+ let grid=vec2i(i32(i)%cols,i32(i)/cols);
+ let origin=grid*blockSize;
+ let end=min(size,origin+blockSize);
+ var avg=vec3f(0);
+ var codes=vec3u(0);`;
+  const read = `
+ for(var y=origin.y;y<end.y;y++){
+  for(var x=origin.x;x<end.x;x++){
+   let tap=sampleAt(vec2i(x,y)).rgb;
+   if(params[2]>0.0){avg+=light(tap);}else{codes+=vec3u(round(tap*255.0));}
+  }
+ }`;
+  const rows: Pass[] = [];
+  if (split) {
+    rows.push({
+      args,
+      scratch,
+      count: nx * h,
+      prepare: true,
+      body: `
+ let blockSize=vec2i(i32(arg(0)),1);
+ ${start}
+ ${read}
+ let at=u32(cols*i32(arg(6)))+3u*i;
+ let row=select(codes,bitcast<vec3u>(avg),params[2]>0.0);
+ tmp[at]=row.r;tmp[at+1u]=row.g;tmp[at+2u]=row.b;`,
+    });
+  }
   return [
+    ...rows,
     {
       args,
       scratch,
       count: nx * ny,
       prepare: true,
       body: `
- let cell=vec2i(i32(i)%i32(arg(5)),i32(i)/i32(arg(5)))*i32(arg(0));
- let extent=min(size-cell,vec2i(i32(arg(0))));
- let steps=min(extent,vec2i(32));
- var avg=vec3f(0);
- for(var y=0;y<steps.y;y++){for(var x=0;x<steps.x;x++){
- // The GL texture counts from the bottom. At an integer texel boundary
- // (e.g. every 64-pixel cell) its nearest row is the one just above it.
- let at=vec2f(cell)+(vec2f(f32(x),f32(y))+0.5)*(vec2f(extent)/vec2f(steps));
- let q=vec2i(i32(at.x),i32(ceil(at.y))-1);
- let tap=sampleAt(q).rgb;
- if(params[2]>0.0){avg+=light(tap);}else{avg+=round(tap*255.0);}
- }}
- let count=steps.x*steps.y;
- if(params[2]>0.0){
-  avg=floor(screen(avg/f32(count))*arg(4)+0.5)/arg(4);
- }else{
-  let divisor=255*count;
-  avg=vec3f((vec3i(avg)*i32(arg(4))+divisor/2)/divisor)/arg(4);
+ let blockSize=vec2i(i32(arg(0)));
+ ${start}
+ ${
+   split
+     ? `
+ for(var y=origin.y;y<end.y;y++){
+   let at=u32(cols*i32(arg(6))+3*(y*cols+grid.x));
+   let row=vec3u(tmp[at],tmp[at+1u],tmp[at+2u]);
+   if(params[2]>0.0){avg+=bitcast<vec3f>(row);}else{codes+=row;}
+ }`
+     : read
  }
+ let extent=end-origin;
+ let count=u32(extent.x*extent.y);
+ let q=u32(arg(4));
+ var level=vec3u(0);
+ if(params[2]>0.0){
+  level=vec3u(floor(screen(avg/f32(count))*arg(4)+0.5));
+ }else{
+  // Same exact half-level decision as GL. Splitting the mean avoids
+  // overflowing codes*q on dense 512-pixel cells.
+  let twice=2u*q*(codes/count)+(2u*q*(codes%count))/count;
+  level=(twice+255u)/510u;
+ }
+ avg=vec3f((level*255u+q/2u)/q)/255.0;
  tmp[i]=pack4x8unorm(vec4f(avg,1));`,
     },
     {
@@ -112,6 +152,87 @@ function halftone(o: FilterOptionValues, w: number, h: number): Pass[] | null {
  }}
  c[ch]=1.0-(1.0-arg(8u+u32(ch)))*left;
  }` + (palette?.body ?? ""),
+    },
+  ];
+}
+
+function pixelate(o: FilterOptionValues, w: number, h: number): Pass[] | null {
+  const nx = Math.max(1, Math.floor(w * Number(o.scaleXOverride || o.scale)));
+  const ny = Math.max(1, Math.floor(h * Number(o.scaleYOverride || o.scale)));
+  if (nx > w || ny > h) return null;
+  // Use the same integer cell boundaries as the WebGL renderer.
+  const grid = [nx, ny];
+  const palette = postPalette(o.palette, grid.length);
+  if (!palette) return null;
+  const count = nx * ny;
+  const reuse = count * 2 <= w * h;
+  const lookup = "p*vec2i(i32(arg(0)),i32(arg(1)))/size";
+  const cell = reuse ? "vec2i(i32(i)%down.x,i32(i)/down.x)" : lookup;
+  const split = splitPixelateRows(w, h, nx, ny);
+  const scratch = (count + (split ? 3 * nx * h : 0)) * 4;
+  const rowSum = `
+   var row=vec3f(0);
+   for(var x=lo.x;x<hi.x;x++){
+     row+=working(sampleAt(vec2i(x,y)).rgb);
+   }`;
+  const bounds = `
+ let down=vec2i(i32(arg(0)),i32(arg(1)));
+ let cell=${cell};
+ let lo=(cell*size+down-1)/down;
+ let hi=((cell+1)*size+down-1)/down;`;
+  // Reserve the front of scratch for the finished colors. Keep row
+  // sums at full precision so a later threshold sees the same bytes.
+  const rows: Pass[] = split
+    ? [
+        {
+          args: grid,
+          prepare: true,
+          scratch,
+          count: nx * h,
+          body: `${bounds}
+ let y=cell.y;
+ ${rowSum}
+ let at=u32(down.x*down.y)+3u*i;
+ tmp[at]=bitcast<u32>(row.r);tmp[at+1u]=bitcast<u32>(row.g);tmp[at+2u]=bitcast<u32>(row.b);`,
+        },
+      ]
+    : [];
+  // Sample and match only once per block when at least two pixels share
+  // it. Near full size the second dispatch and scratch buffer cost more.
+  const mean = {
+    args: [...grid, ...palette.args],
+    extra: palette.extra,
+    body: `${bounds}
+ var total=vec3f(0);
+ for(var y=lo.y;y<hi.y;y++){
+   ${
+     split
+       ? `let at=u32(down.x*down.y+3*(y*down.x+cell.x));
+   let row=bitcast<vec3f>(vec3u(tmp[at],tmp[at+1u],tmp[at+2u]));`
+       : rowSum
+   }
+   total+=row;
+ }
+ c=shown(total/f32((hi.x-lo.x)*(hi.y-lo.y)));
+ ${palette.body}`,
+  };
+  if (!reuse) return [{ ...mean, native: true }];
+  return [
+    ...rows,
+    {
+      ...mean,
+      prepare: true,
+      scratch,
+      count,
+      body: mean.body + "tmp[i]=pack4x8unorm(vec4f(c,1));",
+    },
+    {
+      args: grid,
+      prepare: true,
+      scratch,
+      body: `
+ let cell=${lookup};
+ dst[i]=tmp[u32(cell.y*i32(arg(0))+cell.x)];`,
     },
   ];
 }
@@ -185,54 +306,8 @@ export function spatial(
         ...num("strength", "radius", "softness"),
         +(o.shape === "ELLIPSE"),
       );
-    case "Pixelate": {
-      const nx = Math.max(1, Math.floor(w * Number(o.scaleXOverride || o.scale)));
-      const ny = Math.max(1, Math.floor(h * Number(o.scaleYOverride || o.scale)));
-      if (nx > w || ny > h) return null;
-      // Use the same integer cell boundaries as the WebGL renderer.
-      const grid = [nx, ny];
-      const palette = postPalette(o.palette, grid.length);
-      if (!palette) return null;
-      const count = nx * ny;
-      const reuse = count * 2 <= w * h;
-      const lookup = "p*vec2i(i32(arg(0)),i32(arg(1)))/size";
-      const cell = reuse ? "vec2i(i32(i)%down.x,i32(i)/down.x)" : lookup;
-      // Sample and match only once per block when at least two pixels share
-      // it. Near full size the second dispatch and scratch buffer cost more.
-      const mean = {
-        args: [...grid, ...palette.args],
-        extra: palette.extra,
-        body: `
- let down=vec2i(i32(arg(0)),i32(arg(1)));
- let cell=vec2f(${cell});
- var total=vec3f(0);
- for(var y=0;y<8;y++){for(var x=0;x<8;x++){
- let q=vec2i((cell+(vec2f(f32(x),f32(y))+0.5)/8.0)*(res/vec2f(down)));
- total+=working(sampleAt(q).rgb);
- }}
- c=shown(total/64.0);
- ${palette.body}`,
-      };
-      if (!reuse) return [{ ...mean, native: true }];
-      const scratch = count * 4;
-      return [
-        {
-          ...mean,
-          prepare: true,
-          scratch,
-          count,
-          body: mean.body + "tmp[i]=pack4x8unorm(vec4f(c,1));",
-        },
-        {
-          args: grid,
-          prepare: true,
-          scratch,
-          body: `
- let cell=${lookup};
- dst[i]=tmp[u32(cell.y*i32(arg(0))+cell.x)];`,
-        },
-      ];
-    }
+    case "Pixelate":
+      return pixelate(o, w, h);
     case "Channel Mixer":
       return pass(
         "c=vec3f(dot(c,triple(0)),dot(c,triple(3)),dot(c,triple(6)));",
@@ -284,7 +359,7 @@ export function spatial(
  let side=i32(arg(0));var v=vec3f(0);
  for(var j=0;j<side*side;j++){
  let q=vec2i(j%side,j/side)-side/2;
- let s=sampleAt(p+select(q*vec2i(1,-1),q,arg(1)>0.0)).rgb;
+ let s=sampleAt(p+q).rgb;
  v+=select(working(s),s,arg(1)>0.0)*arg(u32(j)+3u);
  }
  c=select(shown(clamp(v,vec3f(0),vec3f(1))),mix(v+128.0/255.0,c,arg(2)),arg(1)>0.0);`,

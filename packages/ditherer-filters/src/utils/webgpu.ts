@@ -16,10 +16,10 @@ fn process(@builtin(global_invocation_id) id:vec3u) {
       let y=((c&255u)+((c>>8u)&255u)+((c>>16u)&255u)+1u)/3u;
       c=(c&0xff000000u)|(y*65793u);
     }else if(op>=0x2000000u){
-      let band=bitcast<f32>(op);
+      let steps=op-0x2000000u;
       let rgb=vec3u(c,c>>8u,c>>16u)&vec3u(255u);
-      let level=floor(vec3f(rgb)/band+vec3f(0.5));
-      let q=vec3u(floor(level*band+vec3f(0.5)));
+      let level=(rgb*steps+vec3u(127u))/255u;
+      let q=(level*255u+vec3u(steps/2u))/steps;
       c=(c&0xff000000u)|q.r|(q.g<<8u)|(q.b<<16u);
     }else{ c=c^op; }
     if(arrayLength(&pixels)>ops[0]){pixels[(k-1u)*ops[0]+i]=c;}
@@ -42,8 +42,7 @@ export async function computeColor(
       words[i + 1] = (op.red ? 255 : 0) | (op.green ? 65280 : 0) | (op.blue ? 16711680 : 0);
     else if (op?.kind === "gray") words[i + 1] = 0x1000000;
     else if (op?.kind === "posterize" && validPosterizeLevels(op.levels))
-      // Match WebGL's single-precision band width, including half-byte ties.
-      new Float32Array(words.buffer)[i + 1] = 255 / (op.levels - 1);
+      words[i + 1] = 0x2000000 + op.levels - 1;
     else return null;
   }
   const ctx = await gpuDevice();

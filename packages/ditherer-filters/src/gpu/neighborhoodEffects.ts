@@ -1,3 +1,4 @@
+import { normalizeRangeOption } from "../utils/filterOptions";
 import { projection } from "./projectionFilm";
 import { lineArt } from "./lineArt";
 import { COLORMAPS } from "../filters/contourMap";
@@ -105,20 +106,19 @@ function relief(o: FilterOptionValues): Pass[] | null {
 // Motion Blur integrates bilinear samples in linear light independently of the editor setting.
 function motion(o: FilterOptionValues): Pass[] | null {
   const angle = (Number(o.angle) * Math.PI) / 180;
-  const half = Math.floor(Number(o.length) / 2);
-  if (half < 0 || half > 50) return null;
+  const length = normalizeRangeOption(o.length, 10, 1, 50, true);
   return [
     {
-      args: [Math.cos(angle), Math.sin(angle), half],
+      args: [Math.cos(angle), Math.sin(angle), length],
       body: `
   let direction = vec2f(arg(0),arg(1));
-  let r = i32(arg(2));
+  let span = i32(arg(2));
   var sum = vec3f(0);
-  for (var j = -r; j <= r; j++) {
-    let offset = f32(j)*direction;
+  for (var j = 0; j <= span; j++) {
+    let offset = (f32(j)-0.5*arg(2))*direction;
     sum += light(bilinear(vec2f(p)+offset).rgb);
   }
-  c = screen(sum/f32(2*r+1));`,
+  c = screen(sum/f32(span+1));`,
     },
   ];
 }

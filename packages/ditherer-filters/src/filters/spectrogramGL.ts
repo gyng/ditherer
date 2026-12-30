@@ -1,3 +1,4 @@
+import { PALETTE_NEAREST_GLSL } from "../palettes/backend";
 import {
   drawPass,
   ensureTexture,
@@ -85,6 +86,7 @@ uniform int   u_logFrequency;
 uniform int   u_stopCount;
 uniform vec3  u_stops[${SPECTROGRAM_MAX_STOPS}];
 uniform float u_levels;
+${PALETTE_NEAREST_GLSL}
 
 vec3 sampleColormap(float t) {
   float tc = clamp(t, 0.0, 1.0);
@@ -111,10 +113,7 @@ void main() {
   float mag = texture(u_mags, vec2((x + 0.5) / u_res.x, (float(bin) + 0.5) / float(u_numBins))).r;
   vec3 rgb = sampleColormap(mag);
   rgb = clamp(rgb, 0.0, 255.0) / 255.0;
-  if (u_levels > 1.5) {
-    float q = u_levels - 1.0;
-    rgb = floor(rgb * q + 0.5) / q;
-  }
+  rgb = nearestRGB(rgb, u_levels);
   float alpha = texture(u_source, vec2((x + 0.5) / u_res.x, 1.0 - (y_js + 0.5) / u_res.y)).a;
   fragColor = vec4(rgb, alpha);
 }

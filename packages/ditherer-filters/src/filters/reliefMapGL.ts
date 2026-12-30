@@ -1,3 +1,4 @@
+import { PALETTE_NEAREST_GLSL } from "../palettes/backend";
 import {
   drawPass,
   ensureTexture,
@@ -29,6 +30,7 @@ uniform float u_specular;
 uniform int   u_baseMode;    // 0 ORIGINAL, 1 GRAYSCALE, 2 TINT
 uniform vec3  u_tint;        // 0..255
 uniform float u_levels;
+${PALETTE_NEAREST_GLSL}
 
 vec2 jsUV(float x, float y_js) {
   return vec2((x + 0.5) / u_res.x, 1.0 - (y_js + 0.5) / u_res.y);
@@ -67,10 +69,7 @@ void main() {
 
   float shading = 0.35 + diffuse * 0.9;
   vec3 rgb = clamp(base * shading + spec * 255.0, 0.0, 255.0) / 255.0;
-  if (u_levels > 1.5) {
-    float q = u_levels - 1.0;
-    rgb = floor(rgb * q + 0.5) / q;
-  }
+  rgb = nearestRGB(rgb, u_levels);
   fragColor = vec4(rgb, src.a);
 }
 `;

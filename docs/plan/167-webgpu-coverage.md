@@ -6,7 +6,7 @@ To see which renderer drew a frame, turn on **View → Show filter timings** or 
 
 A single filter’s worker time includes waiting for its finished pixels. In a longer chain the worker can submit several WebGL draws before it reads the result. Those individual times can exclude a shared wait. Use the total in **Frame profile** to judge whether the full chain fits the frame budget. Renderer comparisons include readback either way.
 
-## Coverage on 30 December 2026
+## Coverage on 31 December 2026
 
 The [planning report](../../scripts/report-webgpu-presets.mjs) uses an opaque 640 × 360 video frame, the editor's preset resolver and the worker planner. It can run without a GPU. A supported step may still use the original renderer at another size, with a different palette or when the measured speed or pixels do not qualify.
 
@@ -14,7 +14,7 @@ The [planning report](../../scripts/report-webgpu-presets.mjs) uses an opaque 64
 | -------------------------------------------------------------------------- | ---------: |
 | Distinct filter implementations with WebGPU code                           |        385 |
 | Picker entries with at least one eligible configuration, including aliases | 389 of 391 |
-| Picker defaults                                                            | 387 of 391 |
+| New video picks at their default settings                                  | 388 of 391 |
 | Dithering defaults                                                         |   25 of 25 |
 | Complete looks                                                             | 185 of 194 |
 | Additional looks with a group the worker can accelerate                    |          6 |
@@ -25,7 +25,7 @@ A WebGPU path can include CPU work. For example, K-means starts from the same se
 ### Cases that use the existing renderer
 
 - **Program** and **Custom shader** run user code through their existing execution paths. The compute renderer uses built-in code only.
-- **Glitch** defaults to browser JPEG corruption. Its seeded BMP mode can use WebGPU.
+- **Glitch** defaults to browser JPEG corruption for library calls and stills. New video picks use seeded BMP shifts at four changes per second, which can run on WebGPU. **Cumulative** can use the same path with up to 64 combined hits. Larger stacks use the byte encoder.
 - **CRT Degauss** is idle until triggered in its default manual mode. A manual pulse can use WebGPU with an identity palette. Automatic triggers keep WebGL. Motion and Flow use the previous input, while Scene Cut and Luma Spike use the running average.
 - **Mavica FD7** can run alone on WebGPU. It shares the original white balance and JPEG settings, and restores the picture from the 640 × 480 sensor when the source exceeds that size. Selecting **Native resolution ceiling** keeps the existing renderer.
 - **Motion Vectors** can run a 12-pixel **Luma** grid with a 6-pixel search radius on WebGPU during playback. The first frame establishes a reference. Later frames can use a compute pass to find the best displacement for each block. The original drawing code still handles smoothing and glyphs. Split channels, other grid sizes and other search radii use the original path.
@@ -36,6 +36,14 @@ A WebGPU path can include CPU work. For example, K-means starts from the same se
 ## What can look different
 
 Parallel error diffusion divides a moving video frame into overlapping sections. Riemersma follows shorter sections of its curve. Individual dots can move. The worker checks alpha and legal output colors throughout the picture for direct diffusion, then checks local tone and contrast. Once a later effect mixes colors, the final check compares the picture after that effect. A changing dot pattern is unsuitable as input to another hard threshold.
+
+For [direct diffusion](../../packages/ditherer-filters/src/gpu/diffusionQuality.ts), the check starts from the actual input at the filter's working resolution. It runs a scalar scan with the selected kernel, direction, palette, distance and transfer function. Neighboring pixels prime the row scan. Riemersma starts from the preceding part of the full Hilbert curve. An input made entirely of exact inks must remain unchanged.
+
+The worker samples 4,096 pixels on a typical trial and can check up to 8,192 before rejecting a result. It compares 16 × 16 blocks, allowing up to 5 bytes of mean absolute difference in block colors, with at most 4% of the checked area above 14. It checks the change in horizontal and vertical edge contrast for each channel separately. Sampling is an estimate. [Kernel checks](../../scripts/gpu-diffusion-kernels.mjs) cover scan order, weights and known signals separately. A speed comparison still times the normal implementation, including readback, but matching its exact dots earns no advantage.
+
+On 20 frames of the bundled Akiyo clip, Floyd-Steinberg with the CGA NTSC palette could turn a brown patch on the subject’s shoulder teal. At 5.5 seconds the patch averaged RGB (175, 149, 138) in the source and (33, 150, 140) in the old sequential scan. Limiting how far an out-of-gamut color can carry error brought it to (174, 148, 138) in WASM and (175, 148, 138) in WebGPU.
+
+Across those frames, mean absolute channel error against the source fell from 7.81 to 4.31 for WASM and measured 4.20 for WebGPU. This diagnostic averages 16 × 16 blocks in linear light, converts the means to sRGB bytes and weights partial blocks by area. It measures broad color drift on that clip. It cannot establish whether a particular diffusion kernel is correct.
 
 - Both `isAnimating` and `hasVideoInput` are required. Still images and frame-by-frame exports keep the original scan sequence. Saving or copying the playing frame, recording in real time or capturing a live source takes the displayed result. To keep the original sequence in those captures too, disable WebGPU before playback.
 - The parallel path handles the default horizontal scan, vertical scans and alternate row patterns. It declines perceptual error diffusion and nonzero temporal feedback. Supported fixed-direction binary scans use an ordered wavefront.
@@ -50,6 +58,8 @@ Two inputs need extra checks. In **Pen and Wash**, the worker checks the unblend
 On an active CRT Degauss pulse, a distorted channel can land on an adjacent pixel at a sharp edge. The worker bounds how often this happens and checks the overall color error. Mavica FD7 can round highlights differently within a JPEG block, especially with flash. Both checks require identical alpha. These allowances apply only to a single filter’s finished picture.
 
 ## How a worker chooses
+
+Hover a timing in the filter list or **Quality → Frame profile** for the decision behind the current draw. Worker clients can read `stepTimes[].webgpuReason`. A browser may expose the API without granting an adapter to the worker. That case has a separate reason from WebGPU being off, a device error, or the filter missing the speed target.
 
 1. Start with the current WebGL, WASM or JavaScript implementation while the optional WebGPU code loads. For video diffusion at or above 262,144 working pixels, a cold worker gives WASM up to 80 ms to load once when enabled. This avoids blocking later frames behind a long initial JavaScript scan. The wait is outside the timing comparison. The library requires `webgpu: true`. The editor retains its local preference. Small, exact transforms also have a packed byte path.
 2. For a repeated eligible workload, keep warm reference timings and discard cold startup timings. During playback, send the frame to the editor before running the comparison and keep at most one comparison in flight. An outstanding trial never adds another pending trial. The GPU and reference renderer can still contend for the same device.
@@ -66,6 +76,19 @@ Live can bypass a filter before the worker finishes comparing the renderers. Whe
 Playback omits intermediate images by default. A pinned preview uses that entry's requested size and stays separate from full-size history. Live keeps input, output and running averages by step when a slow filter is bypassed. A new look gets separate history. A filter with feedback uses its own result before strength or branch mixing. The editor and Live can time bitmap transfers after a compatible hardware draw. They remeasure when eligibility changes or new settings settle, so a costly earlier look cannot hide a slow transfer. A returned bitmap replaces the final byte buffer. See the [worker API](../../packages/ditherer-filters/README.md#worker-rendering-and-previews) and [original playback design](166-webgpu.md).
 
 ## Measurements on Apple M4
+
+### 31 December 2026
+
+In Chromium 161.0.8219.4 with ANGLE Metal, the moving photo test accepted 388 fresh video defaults at each size. All 6,596 frame comparisons per size passed. The table averages each filter’s median over seven frames after ten warm-up frames. The count includes a filter if it used WebGPU on at least four of those seven frames.
+
+| Input      | WebGPU on most frames | WebGPU off |    Auto |
+| ---------- | --------------------: | ---------: | ------: |
+| 640 × 360  |            228 of 388 |    3.17 ms | 2.43 ms |
+| 1280 × 720 |            333 of 388 |   16.32 ms | 9.24 ms |
+
+At 720p, Floyd-Steinberg went from 15.2 to 8.3 ms and Glitch from 21.3 to 10.6 ms. At 360p both stayed on their original paths. At 720p, 24 of 25 dithers switched in the catalog run. Two separate dither runs selected 25 and 23. In the latter, Median Cut and Stucki stayed on their original paths. These measurements include readback and vary with system load. They exclude presentation. See [how to reproduce the checks](#reproducing-the-checks).
+
+### Earlier measurements
 
 These results were collected on 30 December 2026 in Chromium 151.0.7922.34 using ANGLE Metal and a hardware WebGPU adapter. They describe one machine. The worker makes its own choice in each browser.
 
@@ -138,7 +161,7 @@ Use a secure origin or localhost and a browser with hardware acceleration. Run o
 
 | Command                                               | What to check                                                                                                         |
 | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `npx playwright test test/e2e/webgpu.smoke.spec.ts`   | Browser CI checks dithering, video history and device recovery on SwiftShader                                         |
+| `npx playwright test test/e2e/webgpu.smoke.spec.ts`   | Browser CI checks dithering, color, geometry, simulation, video history and device recovery on SwiftShader            |
 | `npm run report:webgpu`                               | Picker defaults, aliases, whole looks and groups in mixed chains                                                      |
 | `npm run bench:webgpu`                                | Pixel comparisons, previews, motion history and recovery after device loss                                            |
 | `WEBGPU_LOOKS=1 npm run bench:webgpu`                 | Small, odd-sized frames in sRGB and linear light. Add `WEBGPU_HD=1` for 720p                                          |

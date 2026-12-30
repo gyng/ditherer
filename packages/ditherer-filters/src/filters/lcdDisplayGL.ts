@@ -1,3 +1,4 @@
+import { PALETTE_NEAREST_GLSL } from "../palettes/backend";
 import {
   drawPass,
   ensureTexture,
@@ -26,6 +27,7 @@ uniform int   u_layout;       // 0 STRIPE, 1 PENTILE, 2 DIAMOND
 uniform float u_brightness;
 uniform float u_gapDarkness;
 uniform float u_levels;
+${PALETTE_NEAREST_GLSL}
 
 float diamondDistance(vec2 p, vec2 center) {
   return abs(p.x - center.x) + abs(p.y - center.y);
@@ -83,10 +85,7 @@ void main() {
   }
 
   rgb = clamp(rgb, 0.0, 255.0) / 255.0;
-  if (u_levels > 1.5) {
-    float q = u_levels - 1.0;
-    rgb = floor(rgb * q + 0.5) / q;
-  }
+  rgb = nearestRGB(rgb, u_levels);
   fragColor = vec4(rgb, alpha);
 }
 `;

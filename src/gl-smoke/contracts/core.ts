@@ -2,6 +2,7 @@ import {
   filterIndex,
   getFilterHistory,
   mixWithInput,
+  nearest,
   runFilterChain,
   serializePalette,
   THEMES,
@@ -17,6 +18,7 @@ import { renderColorsGL } from "../../../packages/ditherer-filters/src/palettes/
 import { makeGradientCanvas, makeSmoothRamp } from "../fixtures";
 import { glCalls } from "../instrumentation";
 import { shaderValidationOverrides } from "../profiles";
+import { halftoneSamples } from "./halftone";
 
 // Browser Canvas readback is needed to test both the GLSL and CPU paths.
 export const runColorFusion = async (): Promise<{ ok: true } | { ok: false; reason: string }> => {
@@ -940,6 +942,28 @@ export const runHalftoneBackends = (): { ok: true } | { ok: false; reason: strin
   const js = render(false);
   if (!gl || !js) return { ok: false, reason: "Halftone readback failed" };
 
+  for (const { name, width, height, input, options, linear, check } of halftoneSamples()) {
+    const source = document.createElement("canvas");
+    source.width = width;
+    source.height = height;
+    source.getContext("2d")!.putImageData(new ImageData(input, width, height), 0, 0);
+    for (const webgl of [false, true]) {
+      const out = filter.func(source, {
+        ...filter.defaults,
+        ...options,
+        _linearize: linear,
+        _webglAcceleration: webgl,
+      }) as HTMLCanvasElement;
+      const reason = check(out.getContext("2d")!.getImageData(0, 0, width, height).data);
+      if (reason)
+        return { ok: false, reason: `Halftone ${webgl ? "GL" : "CPU"} ${name} ${reason}` };
+    }
+  }
+  // A transparent CSS background must not become opaque black on the GPU.
+  const clear = render(true, { background: "transparent", sizeMultiplier: 0 });
+  if (!clear || clear.some((v, i) => i % 4 === 3 && v !== 0))
+    return { ok: false, reason: "Halftone lost transparent background" };
+
   // The JS path must actually draw something. Blank output here would mean the
   // compositing fallback is broken and nobody would know.
   const jsMean = meanLuma(js);
@@ -1221,6 +1245,56 @@ export const runPaletteBackendAgreement = (): { ok: true } | { ok: false; reason
   source.height = 64;
   const context = source.getContext("2d");
   if (!context) return { ok: false, reason: "2d context unavailable" };
+  // These shaders match levels directly, before the final RGBA8 target.
+  // A single level is black. Every other channel must land on a legal ink,
+  // including the rounded middle ink of an odd-sized palette.
+  context.fillStyle = "rgb(128,128,128)";
+  context.fillRect(0, 0, 96, 64);
+  for (const name of [
+    "Camera Shake",
+    "Frequency Filter",
+    "CRT Degauss",
+    "Mirror",
+    "Scanline",
+    "Motion Blur",
+    "rgbStripe",
+    "Sharpen",
+    "Mode 7",
+    "Projection film",
+    "Risograph",
+    "Lens distortion",
+    "Pinch",
+    "Spectrogram",
+    "LCD Display",
+    "Edge Glow",
+    "Scan Line Shift",
+    "Spherize",
+    "Liquify",
+    "Displace",
+    "CRC Stripe Reject",
+    "Relief Map",
+  ]) {
+    const filter = filterIndex[name];
+    for (const levels of [1, 15, 67]) {
+      const inks = new Set(
+        Array.from({ length: levels }, (_, i) => Math.round((i * 255) / Math.max(1, levels - 1))),
+      );
+      const drawn = filter.func(source, {
+        ...filter.defaults,
+        _webglAcceleration: true,
+        _frameIndex: 7,
+        _crtBurstFrame: 2,
+        _chainIndex: 73,
+        // The CRT optionally blurs the already quantized phosphors.
+        ...(name === "rgbStripe" ? { blur: false } : {}),
+        palette: { ...nearest, options: { levels } },
+      }) as HTMLCanvasElement;
+      const data = drawn.getContext("2d")!.getImageData(0, 0, 96, 64).data;
+      const wrong = data.find((byte, i) => i % 4 !== 3 && data[i | 3] === 255 && !inks.has(byte));
+      if (wrong !== undefined)
+        return { ok: false, reason: `${name} emitted ${wrong} with palette size ${levels}` };
+    }
+  }
   const noise = context.createImageData(96, 64);
   for (let i = 0; i < noise.data.length; i += 1) {
     noise.data[i] = i % 4 === 3 ? 255 : (Math.imul(i + 1, 2654435761) >>> 11) & 255;

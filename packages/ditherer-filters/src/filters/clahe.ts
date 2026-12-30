@@ -1,3 +1,4 @@
+import { sourcePixels } from "../utils/sourcePixels";
 import { RANGE, PALETTE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { nearest } from "../palettes/index";
@@ -53,13 +54,12 @@ const clahe = (input: any, options: ClaheOptions = defaults) => {
   );
   const palette = options.palette ?? defaults.palette;
   const output = cloneCanvas(input, false);
-  const inputCtx = input.getContext("2d");
   const outputCtx = output.getContext("2d");
-  if (!inputCtx || !outputCtx) return input;
+  const buf = sourcePixels(input, output);
+  if (!buf || !outputCtx) return input;
 
   const W = input.width,
     H = input.height;
-  const buf = inputCtx.getImageData(0, 0, W, H).data;
 
   // Integer weights agree with both shaders at exact half-levels.
   // A floating-point tie can otherwise change the whole tile's histogram.

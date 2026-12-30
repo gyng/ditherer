@@ -96,7 +96,7 @@ for the verified GitHub Packages release procedure.
 
 Pass `webgpu: true` to allow the worker to use compatible compute shaders. Unsupported settings and devices fall back to the existing renderer. Each worker learns which chains are faster on this device. The decision is local to that worker. For separate WebGL draws during comparisons, set both `autoFuse` and `webgpu` to `false`. When using Vite, set `worker: { format: "es" }` to let the worker load WebGPU on demand. A single-file worker bundles the optional renderer up front.
 
-When `isAnimating` and `hasVideoInput` are both true, the default diffusion scans may use parallel sections. Their dot positions can differ from the original sequence. Calibration checks legal colors and alpha on every pixel, then compares local tone and contrast. Use `webgpu: false` when exact scan order matters. See [renderer coverage](../../docs/plan/167-webgpu-coverage.md).
+When `isAnimating` and `hasVideoInput` are both true, the default diffusion scans may use parallel sections. Their dot positions can differ from the original sequence. For a single diffusion step, calibration checks legal colors and alpha on every pixel, then checks local tone and texture against a scalar scan of the input using the requested settings. Use `webgpu: false` when exact scan order matters. See [renderer coverage](../../docs/plan/167-webgpu-coverage.md).
 
 Worker calls return full step outputs by default. For a read-only consumer, set `shareFinalOutput: true` to let the last step and `result.imageData` use the same buffer. Treat both as immutable and transfer a shared buffer only once.
 
@@ -107,6 +107,8 @@ With `runFilterChain`, pass `retainStepCanvases: false` to release intermediate 
 During playback with `isAnimating: true` and `stepOutputs: false`, the worker sends the frame before running optional WebGPU comparisons. It runs at most one comparison at a time. If `result.bitmapEligible` is true, this video chain has a hardware path ready to benchmark with browser images. Keep sending pixels when the flag is absent.
 
 The `stepTimes` array reports the backend and time in milliseconds for each step. A combined WebGPU draw reports its total on the first step, with `groupSize` covering the whole group. If you adapt quality, use `budgetMs ?? ms` per step to attribute that cost to the slowest member. A reduced draw can include `resizeMs`, the part of `ms` spent shrinking and restoring the picture. Wait briefly while `calibrating` is true before judging a new renderer.
+
+The optional `webgpuReason` on each timing explains the decision for that draw. For example, `adapter` means the worker could not obtain an adapter, `playback` means the parallel scan needs moving video, `checking` means a comparison is underway, and `speed` means WebGPU missed the speed target. Use `backend` to identify what rendered the frame. A missing reason does not indicate failure.
 
 Video callers may transfer an `inputBitmap` with an empty `imageData` buffer. The worker consumes the input. When a result has a `bitmap`, draw it and call `close()` even if a newer frame arrived. Otherwise read `imageData` as usual. Pixel-only requests always return pixels.
 

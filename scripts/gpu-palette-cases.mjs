@@ -38,6 +38,82 @@ export async function paletteChecks() {
     degaussFrame: -1,
   };
   let count = 0;
+  async function field(name, gray, settings, linearize) {
+    const frame = await computeChain({
+      ...request,
+      hasVideoInput: true,
+      frameIndex: 0,
+      imageData: new Uint8Array(imageData).map((_, i) => (i % 4 === 3 ? 255 : gray)).buffer,
+      chain: [step(name, settings)],
+      linearize,
+    });
+    if (!frame) throw Error(name + " field unavailable");
+    count++;
+    return new Uint8Array(frame.imageData);
+  }
+  for (const linearize of [false, true]) {
+    // Byte 43 is already a legal ink. No pixel should pick 85 instead.
+    for (const name of [
+      "Random",
+      "Triangle dither",
+      "Ordered",
+      "Stable Dither",
+      "Posterize Dither",
+    ]) {
+      const settings =
+        name === "Posterize Dither"
+          ? { levelsR: 7, levelsG: 7, levelsB: 7, matrixSize: "8x8" }
+          : { palette: levels(7), thresholdMap: "BAYER_16X16" };
+      const pixels = await field(name, 43, settings, linearize);
+      if (pixels.some((v, i) => v !== (i % 4 === 3 ? 255 : 43)))
+        throw Error(name + " added noise to an exact 7-level ink");
+    }
+    const grays = [0, 255].map((v) => [v, v, v, 255]);
+    const white = await field(
+      "Ordered",
+      255,
+      { palette: levels(17), thresholdMap: "BAYER_8X8" },
+      linearize,
+    );
+    if (white.some((v) => v !== 255)) throw Error("Ordered darkened an exact white threshold tie");
+    const bright = [211, 213].map((v) => [v, v, v, 255]);
+    for (const inks of [levels(7), palette(bright, "RGB")]) {
+      const pixels = await field("Stable Dither", 213, { palette: inks }, linearize);
+      if (pixels.some((v, i) => v !== (i % 4 === 3 ? 255 : 213)))
+        throw Error("Stable Dither added noise to an exact bright ink");
+    }
+    const reds = Array.from({ length: 63 }, (_, i) => [255, i >> 4, i % 16, 255]);
+    for (const algorithm of ["RGB", "RGB_APPROX"]) {
+      const palette65 = palette([...grays, ...reds], algorithm);
+      const pixels = await field("Quantize", 150, { palette: palette65 }, linearize);
+      if (pixels.some((v, i) => v !== (i % 4 === 3 || !linearize ? 255 : 0)))
+        throw Error("Quantize changed " + algorithm + " distance above 64 inks");
+    }
+    const tone = 1 - 2 * (1 - 160 / 255) ** 2;
+    const expected = linearize ? ((tone + 0.055) / 1.055) ** 2.4 : tone;
+    for (const inks of [levels(2), palette(grays, "RGB")]) {
+      const pixels = await field("Triangle dither", 160, { palette: inks }, linearize);
+      const lit = pixels.reduce((n, v, i) => n + Number(i % 4 === 0 && v === 255), 0);
+      if (Math.abs(lit / (width * height) - expected) > 0.02)
+        throw Error("Triangle dither shifted tone with " + inks.name);
+    }
+  }
+  for (const n of [1, 15, 67]) {
+    const allowed = new Set(
+      Array.from({ length: n }, (_, i) => Math.round((255 * i) / Math.max(1, n - 1))),
+    );
+    const gpu = await computeChain({
+      ...request,
+      linearize: false,
+      chain: [step("Scanline", { palette: levels(n) })],
+    });
+    if (
+      !gpu ||
+      new Uint8Array(gpu.imageData).some((v, i) => (i % 4 === 3 ? v !== 255 : !allowed.has(v)))
+    )
+      throw Error("Scanline used an unavailable ink or changed alpha at " + n + " levels");
+    count++;
+  }
   async function compare(label, req, tolerance = 0) {
     const ref = await run(req);
     const gpu = await computeChain(req);

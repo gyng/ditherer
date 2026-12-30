@@ -46,7 +46,7 @@ import { EntrySettings } from "./EntrySettings";
 import { Starters } from "./Starters";
 import { StepPreview } from "./StepPreview";
 import type { Resolutions } from "utils/adaptiveResolution";
-import { formatStepTime } from "utils/frameTiming";
+import { formatStepTime, stepTimingTip } from "utils/frameTiming";
 import { useLineMotion } from "./useLineMotion";
 import { useSettle } from "./useSettle";
 import { lanesOf } from "reducers/branches";
@@ -82,23 +82,6 @@ type ChainColumnProps = {
   /** What filters that are on Auto work at. */
   autoResolutions: Resolutions;
 };
-
-const StepTiming = (step: StepTime) => (
-  <span
-    className={s.timing}
-    data-tip={
-      step.groupSize
-        ? `${step.backend} time for ${step.groupSize} filters together`
-        : step.backend === "Fused"
-          ? "Rendered with neighboring filters that share one time"
-          : step.backend === "Resident"
-            ? "WebGL keeps this result on the GPU for the next filter"
-            : step.backend
-    }
-  >
-    {formatStepTime(step)}
-  </span>
-);
 
 /** On the line below a stop, where a plus follows the pointer. */
 const InsertButton = ({
@@ -523,7 +506,17 @@ export const ChainColumn = memo(function ChainColumn({
             const beside = lanes.filter(({ start, last }) => index >= start && index <= last);
             const own = beside.find(({ first }) => entry.branch && index >= first);
             const joining = own?.last === index ? own : undefined;
-            const timing = showTimings && step ? <StepTiming {...step} /> : null;
+            const timing =
+              showTimings && step ? (
+                <span className={s.timing} data-tip={stepTimingTip(step, false, stepTimes)}>
+                  {formatStepTime(step)}
+                </span>
+              ) : null;
+            const slowTip =
+              isSlow &&
+              (slowStep.group
+                ? `${slowStep.group} take ${slowStep.ms} ms per frame together`
+                : `${name} takes ${slowStep.ms} ms per frame`);
             return (
               <li
                 key={entryId}
@@ -581,11 +574,9 @@ export const ChainColumn = memo(function ChainColumn({
                       ));
                     }}
                     data-tip={
-                      isSlow
-                        ? slowStep.group
-                          ? `${slowStep.group} take ${slowStep.ms} ms per frame together`
-                          : `${name} takes ${slowStep.ms} ms per frame`
-                        : step && formatStepTime(step)
+                      [slowTip, step && stepTimingTip(step, !isSlow, stepTimes)]
+                        .filter(Boolean)
+                        .join("\n") || undefined
                     }
                     // Below it would cover the next one.
                     data-tip-side="left"

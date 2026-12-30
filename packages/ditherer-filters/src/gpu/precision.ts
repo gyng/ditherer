@@ -3,6 +3,7 @@ import { filterList } from "../filters/index";
 import { plots } from "./spectrumPlots";
 import { proceduralEffects } from "./fixedEffects";
 import { parallelFeedback } from "./parallelDiffusion";
+import { checkDiffusion, type DiffusionSource } from "./diffusionQuality";
 import { sameClusters, similarDots, similarTexture, adjacentInk } from "./visual";
 import { branchStart } from "../utils/branch";
 import { hardDecisions, matchesPalette, resampling, temporal } from "./registry";
@@ -155,6 +156,20 @@ export function sharedRefraction(chain: readonly WorkerChainEntry[]) {
   );
 }
 
+// A reduced, composited or transformed picture needs the chain checks.
+// Only a standalone, full-size scan has the original pixels here.
+export function directDiffusion(chain: readonly WorkerChainEntry[]) {
+  const [e] = chain;
+  return (
+    chain.length === 1 &&
+    !e.area &&
+    !e.branch &&
+    !e.mix &&
+    (e.resolution ?? 1) === 1 &&
+    parallelFeedback(e)
+  );
+}
+
 export function compatibleOutput(
   chain: readonly WorkerChainEntry[],
   width: number,
@@ -162,10 +177,12 @@ export function compatibleOutput(
   a: ArrayBuffer,
   b: ArrayBuffer,
   playbackCheck = false,
+  source?: DiffusionSource,
 ) {
   if (a.byteLength !== b.byteLength || a.byteLength !== 4 * width * height || !a.byteLength)
     return false;
   const end = chain[chain.length - 1];
+  if (source && directDiffusion(chain)) return checkDiffusion(end, width, height, a, source);
   if (chain.some(parallelFeedback)) {
     return similarDots(parallelFeedback(end) ? end : undefined, width, height, a, b, playbackCheck);
   }

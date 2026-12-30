@@ -55,17 +55,22 @@ fn paletteApprox(a:vec3f,b:vec3f)->f32{
   return (2.0+red/256.0)*d.r*d.r+4.0*d.g*d.g+(2.0+(255.0-red)/256.0)*d.b*d.b;
 }
 fn nearestColor(rgb:vec3f,base:u32)->vec3f{
-  let count=u32(arg(base));let space=u32(arg(base+1u));let small=arg(base+2u)>0.0;
+  let count=u32(arg(base));let space=u32(arg(base+1u));let quantizeRGB=arg(base+2u)>0.0;
+  let small=quantizeRGB && count<=64u;
   var query=rgb*255.0;
-  if(small){
+  if(quantizeRGB){
     query=working(rgb);
+    if(!small){query*=255.0;}
   }else if(space==3u){query=paletteHsv(rgb);}
   else if(space==4u){query=paletteLab(rgb);}
   else if(space==5u){query=paletteOklab(rgb);}
   var least=1e20;var best=0u;
   for(var j=0u;j<count;j++){
     var v=triple(base+6u+6u*j);
-    if(small && params[2]==0.0){v=triple(base+3u+6u*j);}
+    if(quantizeRGB && params[2]==0.0){
+      v=triple(base+3u+6u*j);
+      if(!small){v=round(v*255.0);}
+    }
     var score:f32;
     if(space==2u){
       // Match Quantize's GLSL expression. Scaling the difference instead
@@ -82,16 +87,15 @@ fn nearestColor(rgb:vec3f,base:u32)->vec3f{
   return triple(base+3u+6u*best);
 }`;
 
-// Quantize alone has a dedicated shader for small RGB palettes. It measures
-// normalized values, switching to linear light when the user requests it.
+// Quantize compares RGB in the working space. Its small shader uses
+// normalized values, the shared large-palette matcher uses 0..255.
 export function matchColors(palette: unknown, quantize = false) {
   const colors = (palette as { options?: { colors?: number[][] } })?.options?.colors;
   const algorithm = resolvePaletteColorAlgorithm(palette);
   const space = spaces.indexOf(algorithm ?? "") + 1;
   if (!space || !Array.isArray(colors) || !colors.length || colors.length > MAX_COLORS) return null;
-  const small =
-    quantize && colors.length <= 64 && (algorithm === RGB_NEAREST || algorithm === RGB_APPROX);
-  const args = [colors.length, space, +small];
+  const quantizeRGB = quantize && (algorithm === RGB_NEAREST || algorithm === RGB_APPROX);
+  const args = [colors.length, space, +quantizeRGB];
   for (const color of colors) {
     if (
       !Array.isArray(color) ||
@@ -102,7 +106,7 @@ export function matchColors(palette: unknown, quantize = false) {
       return null;
     const rgb = color.slice(0, 3);
     let place = rgb;
-    if (small) place = rgb.map(srgbToLinearF);
+    if (quantizeRGB) place = rgb.map((v) => srgbToLinearF(v) * (colors.length <= 64 ? 1 : 255));
     else if (algorithm === HSV_NEAREST) place = rgba2hsva(color).slice(0, 3);
     else if (algorithm === LAB_NEAREST) place = rgba2laba(color).slice(0, 3);
     else if (algorithm === OKLAB_NEAREST) place = rgba2oklaba(color).slice(0, 3);

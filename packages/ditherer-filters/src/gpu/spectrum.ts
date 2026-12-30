@@ -128,7 +128,6 @@ const finish = `
  c=mix(c,clamp(rgb,vec3f(0),vec3f(1)),arg(3));`;
 
 const stockhamForward = new Set([
-  "FFT Phase Only",
   "FFT Phase Plot",
   "FFT Log-Polar",
   "FFT Magnitude Plot",
@@ -213,28 +212,33 @@ const operations: Record<string, Transform> = {
     guard: true,
     args: [Number(o.gain), Number(o.amount)],
     body: `
-  if(i!=0u){
-   let mag=length(v);
-   // Dividing by an almost-zero bin amplifies sub-byte FFT roundoff
-   // into a different picture on flat colours and repeating patterns.
-   if(mag<1e-5*sqrt(f32(d.x*d.y))&&arg(3)>0.0){uncertain();}
-   let flattened=arg(2)*0.01*sqrt(f32(d.x*d.y));
-   let phase=atan2(v.y,v.x);
-   v=mix(mag,flattened,arg(3))*vec2f(cos(phase),sin(phase));
+  let mag=length(v);
+  let scale=sqrt(f32(d.x*d.y));
+  // As in the WebGL radix-2 transform, zero bins have no phase.
+  if(i!=0u&&mag>1e-6*scale){
+   if(mag<1e-5*scale&&arg(3)>0.0){uncertain();}
+   let flattened=arg(2)*0.01*scale;
+   v*=mix(1.0,flattened/mag,arg(3));
   }`,
   }),
   "FFT Dephase": (o) => ({
     args: [Number(o.amount)],
     body: `
-   let freq=select(point,point-padRes,point>=padRes*0.5)/padRes;
-   let center=-tau*dot(freq,floor(vec2f(size)*0.5));
-   let phase=atan2(v.y,v.x);
-   let off=phase-center;
-   // WGSL round resolves halves to even. A different choice here
-   // reverses the rotation of a whole periodic component at pi.
-   let turns=sign(off)*floor(abs(off/tau)+0.5);
-   let angle=center+(off-tau*turns)*(1.0-arg(2));
-   v=length(v)*vec2f(cos(angle),sin(angle));`,
+   if(arg(2)>0.0&&any(v!=vec2f(0))){
+    let shift=vec2f((pixel*(vec2u(size)/2u))%d)/padRes;
+    var angle=-tau*fract(shift.x+shift.y);
+    if(arg(2)<1.0){
+     var off=atan2(v.y,v.x)-angle;
+     off-=tau*floor(off/tau+0.5);
+     // Opposite rotations keep conjugate bins paired, even at pi.
+     if(abs(abs(off)-tau*0.5)<1e-5){
+      let partner=(d-pixel)%d;
+      off=select(-tau*0.5,tau*0.5,i<partner.y*d.x+partner.x);
+     }
+     angle+=off*(1.0-arg(2));
+    }
+    v=length(v)*vec2f(cos(angle),sin(angle));
+   }`,
   }),
   "FFT Phase Scramble": (o, frame) => ({
     args: [Number(o.amount), frame & 65535, frame >>> 16],

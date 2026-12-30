@@ -1,4 +1,5 @@
 import { updateAverage } from "./average";
+import { explain } from "./timing";
 import type { DeferTrial } from "../gpu/route";
 import { opaqueRGBA } from "../utils/opaque";
 import { canvasPreview } from "./preview";
@@ -16,7 +17,7 @@ import { deserializeOptions, getOptionObject } from "./options";
 import { grayscale } from "../filters/index";
 import {
   logFilterDispatched,
-  getFilterWasmStatuses,
+  getFilterStatus,
   releasePooledCanvas,
   logFilterBackend,
   wasmReady,
@@ -57,13 +58,13 @@ const has2dContext = (canvas: unknown): canvas is WorkerCanvasLike =>
 
 type GpuRouter = typeof import("../gpu/route");
 let loadingRouter: Promise<GpuRouter | null> | undefined;
-let readyRouter: GpuRouter | undefined;
+let readyRouter: GpuRouter | null | undefined;
 
 // During playback show the normal frame while the optional chunk loads.
 function gpuRouter(background = false) {
   loadingRouter ??= import("../gpu/route").then(
     (route) => (readyRouter = route),
-    () => null,
+    () => (readyRouter = null),
   );
   return background ? readyRouter : loadingRouter;
 }
@@ -177,8 +178,16 @@ export const runWorkerFilterRequest = async (
         progress,
         defer,
       );
+    return explain(
+      await runExisting(request, createCanvas, progress),
+      route === null ? "failed" : "loading",
+    );
   }
-  return runExisting(request, createCanvas, progress);
+  const result = await runExisting(request, createCanvas, progress);
+  if (request.webgpu === undefined) return result;
+  if (!request.webgpu) return explain(result, "disabled");
+  if (typeof navigator === "undefined" || !navigator.gpu) return explain(result, "unavailable");
+  return explain(result, "settings");
 };
 const runExisting = async (
   {
@@ -424,14 +433,23 @@ const runExisting = async (
         Object.assign(opts, { [spatialIO]: { read: index > 0, write: index + 1 < resident } });
       const t0 = performance.now();
       let output: FilterCanvas | undefined;
+      let backend: string | undefined;
       if (filter.requiresGL && !glAvailable()) {
         output = glUnavailableStub(work.width, work.height) as FilterCanvas;
         logFilterBackend(filter.name, "GL-unavailable", "WebGL2 required but unavailable");
+        backend = getFilterStatus(filter.name)?.label;
       } else {
         try {
+          const previous = getFilterStatus(filter.name);
           const raw = group
             ? renderColorRun(work, group, !!linearize)
             : (filter.func(work, opts) as FilterCanvas | Promise<FilterCanvas> | undefined);
+          backend =
+            index + 1 < resident
+              ? "Resident"
+              : group
+                ? "WebGL2"
+                : logFilterDispatched(filter.name, filter, previous);
           // Filters may return a Promise for async work (e.g. glitchblob
           // round-trips the canvas through Blob+ImageBitmap). The sync
           // return shape stays untouched; the promise branch just gives
@@ -448,19 +466,12 @@ const runExisting = async (
           continue;
         }
       }
-      logFilterDispatched(filter.name, { noGL: filter.noGL, noWASM: filter.noWASM });
       const drawn = has2dContext(output) ? output : null;
       const unmixed = drawn && restoreFromFilter(drawn, work, canvas, opts);
       const restored =
         unmixed &&
         (mixWithInput(canvas, unmixed, validMix(entry.mix), webglAcceleration) as WorkerCanvasLike);
       const stepMs = performance.now() - t0 + shrinkMs;
-      const backend =
-        index + 1 < resident
-          ? "Resident"
-          : group
-            ? "WebGL2"
-            : getFilterWasmStatuses().get(filter.name)?.label;
       stepTimes.push(
         backend
           ? { id: entry.id, name: entry.displayName, filterName: filter.name, ms: stepMs, backend }

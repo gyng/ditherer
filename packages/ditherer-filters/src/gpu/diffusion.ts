@@ -10,7 +10,8 @@ import {
   stuckiKernel,
 } from "../filters/errorDiffusing";
 import type { FilterOptionValues } from "../filters/types";
-import { srgbToLinearF, wasmIsLoaded } from "../utils/index";
+import { srgbToLinearF } from "../utils/index";
+import { buildNearestLUT } from "../palettes/backend";
 import type { Pass } from "./device";
 
 type Kernel = typeof fsKernel;
@@ -59,8 +60,7 @@ function scan({ kernel, offset }: Kernel) {
 const bytes = Array.from({ length: 256 }, (_, i) => i);
 const light = bytes.map(srgbToLinearF);
 
-// With no error feedback the Hilbert walk has independent steps. Mirror
-// the WASM f32 level quantizer, including its rounding on half steps.
+// With no error feedback the Hilbert walk has independent steps.
 export function independentLevels(o: FilterOptionValues): Pass[] | null {
   const palette = o.palette as { name?: string; options?: { levels?: number; colors?: unknown } };
   const levels = palette?.options?.levels ?? 2;
@@ -69,15 +69,13 @@ export function independentLevels(o: FilterOptionValues): Pass[] | null {
     palette?.name !== "nearest" ||
     palette.options?.colors ||
     !Number.isInteger(levels) ||
-    levels < 2 ||
+    levels < 1 ||
     levels > 256
   )
     return null;
-  const step = Math.fround(255 / (levels - 1));
-  const nearest = (n: number) => Math.floor(Math.fround(Math.fround(n) + 0.5));
   return [
     {
-      args: bytes.map((v) => nearest(nearest(v / step) * step)),
+      args: Array.from(buildNearestLUT(levels)),
       body: "for(var j=0;j<3;j++){c[j]=arg(u32(round(c[j]*255.0)))/255.0;}",
     },
   ];
@@ -89,7 +87,6 @@ export function diffusion(
   width: number,
   height: number,
   linear: boolean,
-  wasmAcceleration: boolean,
 ): Pass[] | null {
   const kernel = diffusionKernels.get(name);
   const vertical = o.scanOrder === "VERTICAL";
@@ -108,13 +105,7 @@ export function diffusion(
   )
     return null;
   const { stride, lines, shares } = scan(kernel);
-  // The WASM quantizer rounds each division and addition in f32.
-  // Immediately below 127.5, (value/255)+0.5 already rounds to 1.
-  const threshold = linear
-    ? srgbToLinearF(127.5)
-    : wasmAcceleration && wasmIsLoaded()
-      ? 127.5 - 2 ** -17
-      : 127.5;
+  const threshold = linear ? srgbToLinearF(127.5) : 127.5;
   return [
     {
       group: true,

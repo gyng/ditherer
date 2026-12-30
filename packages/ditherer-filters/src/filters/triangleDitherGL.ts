@@ -22,6 +22,7 @@ import {
 // colour palette mixes the two colours that come closest to the source.
 const FS = `#version 300 es
 precision highp float;
+precision highp int;
 in vec2 v_uv;
 out vec4 fragColor;
 uniform sampler2D u_source;
@@ -43,11 +44,6 @@ float hashF01(int x, int y, uint seed) {
   return float(hash32(x, y, seed)) / 4294967296.0;
 }
 
-// The share of values v, triangular on 0..1, that lie below t.
-vec3 triangularCdf(vec3 t) {
-  return mix(2.0 * t * t, 1.0 - 2.0 * (1.0 - t) * (1.0 - t), step(0.5, t));
-}
-
 void main() {
   vec2 px = v_uv * u_res;
   int jsX = int(floor(px.x));
@@ -59,16 +55,9 @@ void main() {
   // tone. That curve is applied to the value, which an even threshold then dithers,
   // so that gamma-correct mode shows the same tones.
   float noise = hashF01(jsX, jsY, u_seed);
-  vec3 rgb;
-  if (u_ditherCount > 0) {
-    rgb = dl_pickColor(c.rgb, noise, u_linear);
-  } else {
-    float levels = max(u_levels, 2.0);
-    vec3 position = c.rgb * (levels - 1.0);
-    vec3 lower = min(floor(position), levels - 2.0);
-    vec3 toned = (lower + triangularCdf(position - lower)) / (levels - 1.0);
-    rgb = dl_pickLevel(toned, vec3(noise + 1e-6), vec3(levels), u_linear);
-  }
+  vec3 rgb = u_ditherCount > 0
+    ? dl_pickColor(c.rgb, noise, u_linear, true)
+    : dl_pickLevel(c.rgb, vec3(noise + 1e-6), vec3(u_levels), u_linear, true);
   fragColor = vec4(rgb, c.a);
 }
 `;

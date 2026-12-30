@@ -6,6 +6,8 @@ vi.mock("utils", async (importOriginal) => {
 });
 
 import kmeans, { defaults as kmeansDefaults } from "filters/kmeans";
+import pixelDrift from "filters/pixelDrift";
+import pixelScatter from "filters/pixelScatter";
 import pixelsort, { defaults as pixelsortDefaults } from "filters/pixelsort";
 import voronoi, { defaults as voronoiDefaults, closestVoronoiSeeds } from "filters/voronoi";
 import nearest from "palettes/nearest";
@@ -49,6 +51,42 @@ const variedPixels = (width: number, height: number): Pixel[] =>
   });
 
 afterEach(() => vi.restoreAllMocks());
+
+describe("Palette on moving pixels", () => {
+  const palette = { ...nearest, options: { levels: 2 } };
+  const dark: Pixel = [80, 80, 80, 97];
+  const gray: Pixel = [190, 190, 190, 201];
+  const light: Pixel = [231, 231, 231, 255];
+  it.each(["DOWN", "UP", "LEFT", "RIGHT"])(
+    "only recolors where a dark pixel lands drifting %s",
+    (direction) => {
+      const vertical = direction === "DOWN" || direction === "UP";
+      const reverse = direction === "UP" || direction === "LEFT";
+      const source = [dark, gray, light];
+      const expected = [dark, gray, [0, 0, 0, 97]];
+      const fixture = makeCanvas(
+        vertical ? 1 : 3,
+        vertical ? 3 : 1,
+        reverse ? source.reverse() : source,
+      );
+      pixelDrift.func(fixture.canvas, { ...pixelDrift.defaults, direction, strength: 50, palette });
+      expect([...fixture.output()]).toEqual((reverse ? expected.reverse() : expected).flat());
+    },
+  );
+  it("scatters the center pixel along the Sobel gradient and keeps the rest of the picture", () => {
+    // A 3×3 picture has just one possible source. Its gradient points right.
+    const fixture = makeCanvas(3, 3, [dark, gray, light, dark, gray, light, dark, gray, light]);
+    pixelScatter.func(fixture.canvas, {
+      ...pixelScatter.defaults,
+      spread: 15,
+      density: 1,
+      palette,
+    });
+    const expected = fixture.source.slice();
+    expected.set([255, 255, 255, 201], 5 * 4);
+    expect(fixture.output()).toEqual(expected);
+  });
+});
 
 describe("static stochastic filters", () => {
   it("Voronoi does not read global randomness", () => {

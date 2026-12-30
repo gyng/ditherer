@@ -4,8 +4,6 @@ import {
   cloneCanvas,
   fillBufferPixel,
   getBufferIndex,
-  rgba,
-  srgbPaletteGetColor,
   sampleBilinear,
   logFilterBackend,
 } from "../utils/index";
@@ -417,6 +415,7 @@ const mode7 = (input: any, options = defaults) => {
   const W = input.width;
   const H = input.height;
   const frameIndex = (options as { _frameIndex?: number })._frameIndex || 0;
+  const wasm = (options as { _wasmAcceleration?: boolean })._wasmAcceleration;
   const { yawRad, pitchRad, rollRad, animatedCameraX, animatedCameraY, animatedCameraZ } =
     mode7Camera(options, frameIndex);
 
@@ -461,7 +460,7 @@ const mode7 = (input: any, options = defaults) => {
       }) as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
       if (rCtx) {
         const pixels = rCtx.getImageData(0, 0, W, H).data;
-        applyPaletteToBuffer(pixels, pixels, W, H, palette, true);
+        applyPaletteToBuffer(pixels, pixels, W, H, palette, wasm);
         rCtx.putImageData(new ImageData(pixels, W, H), 0, 0);
         logFilterBackend("Mode 7", "WebGL2", `tile=${tile} fly=${fly} sky=${sky}+palettePass`);
         return rendered;
@@ -543,15 +542,12 @@ const mode7 = (input: any, options = defaults) => {
       }
 
       sampleBilinear(buf, W, H, sx, sy, sample);
-      const color = srgbPaletteGetColor(
-        palette,
-        rgba(sample[0], sample[1], sample[2], sample[3]),
-        palette.options,
-      );
-      fillBufferPixel(outBuf, i, color[0], color[1], color[2], 255);
+      fillBufferPixel(outBuf, i, sample[0], sample[1], sample[2], 255);
     }
   }
 
+  // The output palette also applies to the procedural sky and blank background.
+  applyPaletteToBuffer(outBuf, outBuf, W, H, palette, wasm);
   outputCtx.putImageData(new ImageData(outBuf, W, H), 0, 0);
   return output;
 };

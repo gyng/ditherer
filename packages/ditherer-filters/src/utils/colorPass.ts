@@ -40,9 +40,11 @@ vec3 linearToSrgb(vec3 c) {
   return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
 }
 
-// Matches utils.contrast: normalise around 0.5, apply cubic shaper, back.
+// Contract toward mid-gray for negative values. Keep the positive cubic.
 vec3 applyContrast(vec3 c, float factor) {
   vec3 n = c - 0.5;
+  if (factor < 0.0) return 0.5 + n / (1.0 - 0.5 * factor);
+  n = clamp(n, -0.5, 0.5);
   return n + factor * (n - 1.0) * n * (n - 0.5) + 0.5;
 }
 
@@ -79,7 +81,9 @@ void main() {
       v=clamp(op.z+pow(t,vec3(flags.x))*(op.w-op.z),0.0,1.0);
       rgb=u_linearize==1?linearToSrgb(v):v;
     } else if(flags.w > 3.5) {
-      rgb=clamp(floor(floor(rgb*255.0/op.x+0.5)*op.x+0.5),0.0,255.0)/255.0;
+      uint steps=uint(op.x);
+      uvec3 level=uvec3(floor(rgb*op.x+0.5));
+      rgb=vec3((level*255u+steps/2u)/steps)/255.0;
     } else if(flags.w > 2.5) {
       vec3 src=rgb*255.0;
       vec3 sep=min(vec3(255.0),vec3(
@@ -147,7 +151,7 @@ export function pack(op: ColorOperation, values: number[]) {
       values.push(op.intensity, 0, 0, 0, 0, 0, 0, 3);
       break;
     case "posterize":
-      values.push(255 / (op.levels - 1), 0, 0, 0, 0, 0, 0, 4);
+      values.push(Math.max(1, Math.round(op.levels) - 1), 0, 0, 0, 0, 0, 0, 4);
       break;
     case "levels":
       values.push(

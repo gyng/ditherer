@@ -1,32 +1,69 @@
 import type { WorkerChainEntry } from "../workers/types";
 import { deserializeOptions } from "../workers/options";
 
-// A parallel diffusion scan can move dots. Check legal output colors and
-// alpha everywhere, and compare local tone and texture at the same scale
-// regardless of resolution. Avoid a second full-frame scratch buffer.
-function inkTest(entry: WorkerChainEntry) {
-  const palette = deserializeOptions(entry.options).palette as
-    | { name?: string; options?: { colors?: number[][]; levels?: number } }
-    | undefined;
-  const colors = palette?.options?.colors;
-  if (colors) {
-    const inks = new Set(colors.map(([r, g, b]) => r | (g << 8) | (b << 16)));
-    return (pixel: number) => inks.has(pixel & 0xffffff);
+// Each swatch has one bit. A pixel must match the same swatch in all three
+// channels. Intersecting three masks keeps the full-frame check inexpensive
+// even for ordered ink lists with many shared channel values.
+function paletteDots(colors: number[][], dots: Uint32Array, source: Uint32Array) {
+  const stride = 3 * 256;
+  const inks = new Uint32Array(Math.ceil(colors.length / 32) * stride);
+  for (let i = 0; i < colors.length; i++) {
+    const [r, g, b] = colors[i];
+    const base = (i >>> 5) * stride;
+    const bit = 1 << (i & 31);
+    inks[base + r] |= bit;
+    inks[base + 256 + g] |= bit;
+    inks[base + 512 + b] |= bit;
   }
-  const scale = (palette?.options?.levels ?? 2) - 1;
-  if (!(scale >= 1 && scale <= 255)) return () => false;
-  if (scale === 1) return "binary" as const;
-  const legal = new Uint8Array(256);
-  for (let i = 0; i <= scale; i++) {
-    // Both adjacent bytes represent an exact half step under f32 rounding.
-    const value = (i * 255) / scale;
-    legal[Math.round(value)] = 1;
-    if (value % 1 === 0.5) legal[Math.floor(value)] = 1;
+  pixels: for (let i = 0; i < dots.length; i++) {
+    const v = dots[i];
+    if ((v ^ source[i]) & 0xff000000) return false;
+    const r = v & 255,
+      g = 256 + ((v >>> 8) & 255),
+      b = 512 + ((v >>> 16) & 255);
+    for (let j = 0; j < inks.length; j += stride)
+      if (inks[j + r] & inks[j + g] & inks[j + b]) continue pixels;
+    return false;
   }
-  return (pixel: number) =>
-    !!(legal[pixel & 255] && legal[(pixel >>> 8) & 255] && legal[(pixel >>> 16) & 255]);
+  return true;
 }
 
+export function legalDots(ink: WorkerChainEntry | undefined, x: Uint32Array, y: Uint32Array) {
+  if (x.length !== y.length) return false;
+  if (!ink) {
+    for (let i = 0; i < x.length; i++) if ((x[i] ^ y[i]) & 0xff000000) return false;
+    return true;
+  }
+  const palette = deserializeOptions(ink.options).palette?.options as
+    | { colors?: number[][]; levels?: number }
+    | undefined;
+  if (palette?.colors) return paletteDots(palette.colors, x, y);
+  const steps = (palette?.levels ?? 2) - 1;
+  if (!(steps >= 1 && steps <= 255)) return false;
+  if (steps === 1) {
+    // Expand the low bit in each RGB byte to its full channel. A valid
+    // binary pixel is unchanged. Keep the alpha comparison independent.
+    for (let i = 0; i < x.length; i++) {
+      const v = x[i];
+      if (v >>> 24 !== y[i] >>> 24 || (v & 0xffffff) !== (v & 0x010101) * 255) return false;
+    }
+  } else {
+    const legal = new Uint8Array(256);
+    for (let i = 0; i <= steps; i++) legal[Math.round((i * 255) / steps)] = 1;
+    for (let i = 0; i < x.length; i++) {
+      const v = x[i];
+      if (
+        v >>> 24 !== y[i] >>> 24 ||
+        !(legal[v & 255] && legal[(v >>> 8) & 255] && legal[(v >>> 16) & 255])
+      )
+        return false;
+    }
+  }
+  return true;
+}
+
+// A parallel diffusion scan can move dots. Compare local tone and texture
+// at the same scale regardless of resolution. Don't allocate a full frame.
 export function similarDots(
   ink: WorkerChainEntry | undefined,
   width: number,
@@ -37,29 +74,15 @@ export function similarDots(
 ) {
   const x = new Uint32Array(a),
     y = new Uint32Array(b);
-  const allowed = ink && inkTest(ink);
-  if (allowed === "binary") {
-    // Expand the low bit in each RGB byte to its full channel. A valid
-    // binary pixel is unchanged. Keep the alpha comparison independent.
-    let invalid = 0;
-    for (let i = 0; i < x.length; i++) {
-      const v = x[i];
-      invalid |= ((v ^ y[i]) & 0xff000000) | ((v & 0xffffff) ^ ((v & 0x010101) * 255));
-    }
-    if (invalid) return false;
-  } else {
-    for (let i = 0; i < x.length; i++) {
-      if (x[i] >>> 24 !== y[i] >>> 24 || (allowed && !allowed(x[i]))) return false;
-    }
-  }
+  if (!legalDots(ink, x, y)) return false;
   // A full 4K neighbourhood comparison can delay the next frame. Spread
   // at most 512 blocks across a playback trial with a fixed jitter so the
   // sample does not lock onto repeating rows. Offline checks use them all.
   let total = 0,
     large = 0,
-    dx = 0,
-    dy = 0,
     n = 0;
+  const dx = [0, 0, 0],
+    dy = [0, 0, 0];
   // When the canvas was restored from a smaller grid, each dot occupies
   // several pixels. Compare the same 16-by-16 neighborhood in working
   // pixels. Fewer edges remain per displayed pixel at that scale.
@@ -87,14 +110,19 @@ export function similarDots(
         r += (v & 255) - (u & 255);
         g += ((v >>> 8) & 255) - ((u >>> 8) & 255);
         blue += ((v >>> 16) & 255) - ((u >>> 16) & 255);
-        if (i > start)
-          dx +=
-            Math.abs(((v >>> 8) & 255) - ((x[i - 1] >>> 8) & 255)) -
-            Math.abs(((u >>> 8) & 255) - ((y[i - 1] >>> 8) & 255));
-        if (sy > row)
-          dy +=
-            Math.abs(((v >>> 8) & 255) - ((x[i - width] >>> 8) & 255)) -
-            Math.abs(((u >>> 8) & 255) - ((y[i - width] >>> 8) & 255));
+        for (let c = 0; c < 3; c++) {
+          const shift = c * 8;
+          const left = (v >>> shift) & 255,
+            right = (u >>> shift) & 255;
+          if (i > start)
+            dx[c] +=
+              Math.abs(left - ((x[i - 1] >>> shift) & 255)) -
+              Math.abs(right - ((y[i - 1] >>> shift) & 255));
+          if (sy > row)
+            dy[c] +=
+              Math.abs(left - ((x[i - width] >>> shift) & 255)) -
+              Math.abs(right - ((y[i - width] >>> shift) & 255));
+        }
       }
     }
     const diff = Math.abs(r) + Math.abs(g) + Math.abs(blue);
@@ -104,7 +132,8 @@ export function similarDots(
   return (
     total <= 3 * 5 * n &&
     large <= 0.04 * n &&
-    Math.max(Math.abs(dx), Math.abs(dy)) <= n * 23 * scale
+    dx.every((d) => Math.abs(d) <= n * 23 * scale) &&
+    dy.every((d) => Math.abs(d) <= n * 23 * scale)
   );
 }
 

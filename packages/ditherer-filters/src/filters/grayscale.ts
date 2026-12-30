@@ -1,3 +1,4 @@
+import { sourcePixels } from "../utils/sourcePixels";
 import {
   cloneCanvas,
   fillBufferPixel,
@@ -108,12 +109,10 @@ const grayscale = (input: any, options: GrayscaleOptions = {}) => {
 
   logFilterWasmStatus("Grayscale", false, "fallback JS");
   const output = cloneCanvas(input, false);
-  const inputCtx = input.getContext("2d");
   const outputCtx = output.getContext("2d");
 
-  if (!inputCtx || !outputCtx) return input;
-
-  const buf = inputCtx.getImageData(0, 0, input.width, input.height).data;
+  const buf = sourcePixels(input, output);
+  if (!buf || !outputCtx) return input;
 
   if (linearize) {
     const floatBuf = srgbBufToLinearFloat(buf);

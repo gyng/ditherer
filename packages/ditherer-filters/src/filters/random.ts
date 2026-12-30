@@ -52,6 +52,7 @@ type RandomOptions = FilterOptionValues &
 
 const RANDOM_FS = `#version 300 es
 precision highp float;
+precision highp int;
 in vec2 v_uv;
 out vec4 fragColor;
 
@@ -87,8 +88,8 @@ void main() {
     noise = noise.rrr;
   }
   vec3 rgb = u_ditherCount > 0
-    ? dl_pickColor(src, noise.r, u_linear)
-    : dl_pickLevel(src, noise + 1e-6, vec3(max(u_levels, 2.0)), u_linear);
+    ? dl_pickColor(src, noise.r, u_linear, false)
+    : dl_pickLevel(src, noise + 1e-6, vec3(u_levels), u_linear, false);
   fragColor = vec4(rgb, c.a);
 }
 `;

@@ -1,3 +1,4 @@
+import { PALETTE_NEAREST_GLSL } from "../palettes/backend";
 import {
   drawPass,
   ensureTexture,
@@ -35,6 +36,7 @@ uniform int   u_jitter;
 uniform int   u_conceal;          // 0 BLACK, 1 HOLD, 2 PREV_ROW, 3 NEAREST_VALID
 uniform float u_frameSeed;
 uniform float u_levels;
+${PALETTE_NEAREST_GLSL}
 
 float hash1(vec2 p, float seed) {
   return fract(sin(dot(p, vec2(12.9898, 78.233)) + seed) * 43758.5453);
@@ -73,7 +75,7 @@ void main() {
       int k = i - reach;
       if (k > reach) break;
       int baseY = ((yo_js / band) + k) * band;
-      if (baseY < -band || baseY >= H) continue;
+      if (baseY < 0 || baseY >= H) continue;
       float r1 = hash1(vec2(float(baseY), 0.0), u_frameSeed);
       if (r1 >= u_rejectChance) continue;
       int offset = 0;
@@ -100,7 +102,7 @@ void main() {
         if (ki > reach) break;
         int baseY = ((yo_js / cell) + kj) * cell;
         int baseX = ((xo / cell) + ki) * cell;
-        if (baseX < -cell || baseX >= W || baseY < -cell || baseY >= H) continue;
+        if (baseX < 0 || baseX >= W || baseY < 0 || baseY >= H) continue;
         float r1 = hash1(vec2(float(baseX), float(baseY)), u_frameSeed);
         if (r1 >= u_rejectChance) continue;
         int jx = 0, jy = 0;
@@ -151,10 +153,7 @@ void main() {
   }
 
   vec3 rgb = color.rgb;
-  if (u_levels > 1.5) {
-    float q = u_levels - 1.0;
-    rgb = floor(rgb * q + 0.5) / q;
-  }
+  rgb = nearestRGB(rgb, u_levels);
   fragColor = vec4(rgb, color.a);
 }
 `;

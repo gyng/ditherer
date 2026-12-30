@@ -1,24 +1,20 @@
 // @vitest-environment node
 import { expect, it } from "vitest";
 import {
+  __testing,
   defaults,
   cellTurn,
   cellSettings,
 } from "../../packages/ditherer-filters/src/filters/cellularAutomata";
-import { brighterTies } from "../../packages/ditherer-filters/src/gpu/cellular";
 
-it("preserves the reference result when a cell lands exactly at the luminance cutoff", () => {
-  for (const threshold of [1, 71, 128, 204, 254]) {
-    const brighter = new Set(brighterTies(threshold));
-    for (let r = 0; r < 256; r++) {
-      for (let g = 0; g < 256; g++) {
-        const b = (threshold * 10000 - 2126 * r - 7152 * g) / 722;
-        if (!Number.isInteger(b) || b < 0 || b > 255) continue;
-        expect(brighter.has(r + 256 * g + 65536 * b)).toBe(
-          0.2126 * r + 0.7152 * g + 0.0722 * b > threshold,
-        );
-      }
-    }
+it("seeds only cells strictly brighter than the luminance cutoff", () => {
+  for (let threshold = 0; threshold <= 255; threshold++) {
+    const row = new Uint8ClampedArray(
+      [threshold - 1, threshold, threshold + 1].flatMap((v) => [v, v, v, 255]),
+    );
+    const grid = new Uint8Array(3);
+    __testing.injectSourceState(row, 3, 1, threshold, grid);
+    expect([...grid]).toEqual([0, 0, threshold < 255 ? 1 : 0]);
   }
 });
 it("seeds new entries from their own picture when they occupy a previously used slot", () => {

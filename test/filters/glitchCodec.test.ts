@@ -9,6 +9,10 @@ import dataBend, { defaults as dataBendDefaults } from "filters/dataBend";
 import datamosh, { defaults as datamoshDefaults } from "filters/datamosh";
 import analogStatic, { defaults as analogStaticDefaults } from "filters/analogStatic";
 import glitchBlocks from "filters/glitchBlocks";
+import bitplaneDropout from "filters/bitplaneDropout";
+import crcStripeReject from "filters/crcStripeReject";
+import interlaceTear from "filters/interlaceTear";
+import jitter from "filters/jitter";
 import nearest from "palettes/nearest";
 
 const identityPalette = { ...nearest, options: { levels: 256 } };
@@ -48,6 +52,78 @@ const solid = (
 };
 
 afterEach(() => vi.restoreAllMocks());
+
+describe("Glitch controls with known inputs", () => {
+  it.each([
+    ["DROP", 1, 255, 254],
+    ["FLIP", 128, 0, 128],
+    ["FREEZE", 12, 0, 12],
+  ] as const)(
+    "applies the shared bit mask to the selected planes in %s",
+    (mode, targetBits, value, expected) => {
+      const fixture = makeCanvas(1, 1, solid(1, 1, [value, value, value, 107]));
+      bitplaneDropout.func(fixture.canvas, {
+        ...bitplaneDropout.defaults,
+        mode,
+        targetBits,
+        perChannel: false,
+        burstChance: 1,
+        _frameIndex: 17,
+        _chainEntryId: mode,
+        _prevOutput: solid(1, 1, [255, 255, 255, 255]),
+      });
+      expect([...fixture.output()]).toEqual([expected, expected, expected, 107]);
+    },
+  );
+
+  it("applies CRC's output palette even where every packet arrived", () => {
+    const fixture = makeCanvas(1, 1, solid(1, 1, [90, 211, 140, 107]));
+    crcStripeReject.func(fixture.canvas, {
+      ...crcStripeReject.defaults,
+      rejectChance: 0,
+      palette: { ...nearest, options: { levels: 2 } },
+    });
+    expect([...fixture.output()]).toEqual([0, 255, 255, 107]);
+  });
+
+  it("keeps the alternating field shift independent when tearing is zero", () => {
+    const w = 17,
+      h = 17;
+    const source = Uint8ClampedArray.from({ length: w * h * 4 }, (_, i) =>
+      i % 4 === 3 ? 255 : i % 256,
+    );
+    const fixture = makeCanvas(w, h, source);
+    interlaceTear.func(fixture.canvas, { ...interlaceTear.defaults, tearOffset: 0, fieldShift: 2 });
+    const out = fixture.output();
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const srcX = (x + w - 2 * (y % 2)) % w;
+        expect(out[4 * (x + w * y)]).toBe(source[4 * (srcX + w * y)]);
+      }
+  });
+
+  it("wraps large Jitter carry without losing pixels or falling silent", () => {
+    const w = 17,
+      h = 600;
+    const source = Uint8ClampedArray.from({ length: w * h * 4 }, (_, i) =>
+      i % 4 === 3 ? 255 : ((i >> 2) % w) + 1,
+    );
+    const fixture = makeCanvas(w, h, source);
+    jitter.func(fixture.canvas, { ...jitter.defaults, jitterX: 100, jitterXSpread: 5, jitterY: 0 });
+    const out = fixture.output();
+    // Every shifted scanline must still be a cyclic permutation.
+    for (let y = 0; y < h; y++) {
+      const start = 4 * y * w;
+      const shift = out[start] - 1;
+      for (let x = 0; x < w; x++) {
+        if (out[start + 4 * x] !== ((x + shift) % w) + 1 || !out[start + 4 * x + 3]) {
+          throw new Error(`Jitter sampled outside row ${y} at ${x}`);
+        }
+      }
+    }
+    expect(out.slice(-4 * w * 32)).not.toEqual(source.slice(-4 * w * 32));
+  });
+});
 
 describe("Data Bend byte-stream echo", () => {
   it("darkens where the delayed sample is below the 128 midpoint (bipolar, not additive-only)", () => {

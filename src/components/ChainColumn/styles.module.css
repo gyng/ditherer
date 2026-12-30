@@ -329,6 +329,8 @@
 
 .timing {
   flex: none;
+  cursor: help;
+  user-select: none;
   color: var(--ui-mute);
   font-variant-numeric: tabular-nums;
 }

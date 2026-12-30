@@ -1,4 +1,7 @@
 import { runGuessedShape, runStableDither } from "./contracts/shape";
+import { runColorContracts } from "./contracts/color";
+import { runAdvancedContracts } from "./contracts/advanced";
+import { runNoiseTones, runOrderedTones, runQuantizeTransfer } from "./contracts/dither";
 import { filterIndex, nearest } from "@gyng/ditherer-filters";
 import {
   runCmykAngles,
@@ -109,7 +112,13 @@ import {
   runTiltShiftLinearDefocus,
   runVolumetricLightLinearShafts,
 } from "./contracts/optical";
-import { runAnalogStaticGhostAndAlpha } from "./contracts/glitch";
+import {
+  runAnalogStaticGhostAndAlpha,
+  runCrcBoundary,
+  runIndexDriftLuma,
+  runInterlaceFields,
+  runJitterWrap,
+} from "./contracts/glitch";
 import {
   runStableFluidsNoProjectionRenders,
   runStableFluidsProjectionStable,
@@ -123,6 +132,7 @@ import {
 import {
   runAnamorphicLinearRadial,
   runContourIsoLines,
+  runPixelateCellMean,
   runStampEdgeBreakup,
   runWallpaperP2Rotation,
 } from "./contracts/geometry";
@@ -148,8 +158,13 @@ export const numericalContractSuites = (): ContractSuite[] => [
       contract("specification filters", "worker-and-temporal-state", runWorkerSpecFilters),
       contract("Ordered", "nearest-palette-levels", runOrderedPaletteLevels),
       contract("Ordered", "palette-tones", runOrderedPaletteTones),
+      contract("Ordered", "level-and-matrix-tones", runOrderedTones),
+      contract("Noise dithers", "distribution-and-endpoints", runNoiseTones),
       contract("palettes", "backend-agreement", runPaletteBackendAgreement),
+      contract("Color", "known-ramps", runColorContracts),
+      contract("Advanced", "known-signals", runAdvancedContracts),
       contract("Quantize", "palette-subset", runQuantizePaletteSubset),
+      contract("Quantize", "palette-size-and-light", runQuantizeTransfer),
       contract("CMYK Halftone", "screen-angles", runCmykAngles),
       contract("Brightness/Contrast", "color-fusion", runColorFusion),
       contract("Grayscale", "gamma-and-alpha", runGrayAgreement),
@@ -950,6 +965,10 @@ export const numericalContractSuites = (): ContractSuite[] => [
     name: "glitch-codec",
     contracts: [
       contract("Analog Static", "multipath-ghost-and-alpha", runAnalogStaticGhostAndAlpha),
+      contract("CRC Stripe Reject", "packet-boundary", runCrcBoundary),
+      contract("Palette Index Drift", "locked-luma", runIndexDriftLuma),
+      contract("Interlace Tear", "zero-tear-fields", runInterlaceFields),
+      contract("Jitter", "large-carry-wrap", runJitterWrap),
     ],
   },
   {
@@ -972,6 +991,7 @@ export const numericalContractSuites = (): ContractSuite[] => [
     name: "warp-and-print",
     contracts: [
       contract("Anamorphic Cylinder", "linear-reflection-radial", runAnamorphicLinearRadial),
+      contract("Pixelate", "block-mean-and-coverage", runPixelateCellMean),
       contract("Stamp", "edge-concentrated-breakup", runStampEdgeBreakup),
       contract("Wallpaper Tiling", "p2-rotation-not-mirror", runWallpaperP2Rotation),
       contract("Contour Map", "iso-contour-lines", runContourIsoLines),

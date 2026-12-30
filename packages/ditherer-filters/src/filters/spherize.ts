@@ -1,14 +1,7 @@
 import { RANGE, PALETTE } from "../constants/controlTypes";
 import { nearest } from "../palettes/index";
-import {
-  cloneCanvas,
-  fillBufferPixel,
-  getBufferIndex,
-  rgba,
-  paletteGetColor,
-  logFilterBackend,
-} from "../utils/index";
-import { applyPalettePassToCanvas } from "../palettes/backend";
+import { cloneCanvas, fillBufferPixel, getBufferIndex, logFilterBackend } from "../utils/index";
+import { applyPaletteToBuffer, applyPalettePassToCanvas } from "../palettes/backend";
 import { defineFilter } from "./types";
 import { spherizeGLAvailable, renderSpherizeGL } from "./spherizeGL";
 
@@ -134,21 +127,13 @@ const spherize = (input: any, options = defaults) => {
         );
       };
 
-      const color = paletteGetColor(
-        palette,
-        rgba(
-          Math.round(sample(0)),
-          Math.round(sample(1)),
-          Math.round(sample(2)),
-          Math.round(sample(3)),
-        ),
-        palette.options,
-        false,
-      );
-      fillBufferPixel(outBuf, di, color[0], color[1], color[2], Math.round(sample(3)));
+      for (let channel = 0; channel < 4; channel++)
+        outBuf[di + channel] = Math.round(sample(channel));
     }
   }
 
+  const wasm = (options as { _wasmAcceleration?: boolean })._wasmAcceleration;
+  applyPaletteToBuffer(outBuf, outBuf, W, H, palette, wasm);
   outputCtx.putImageData(new ImageData(outBuf, W, H), 0, 0);
   return output;
 };

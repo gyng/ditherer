@@ -1,5 +1,7 @@
+import { DITHER_LEVELS_WGSL } from "../filters/ditherLevelsContracts";
 import {
   getOrderedThresholdMapPreview,
+  orderedOffset,
   optionTypes as orderedOptions,
   THRESHOLD_POLARITY,
 } from "../filters/ordered";
@@ -52,6 +54,7 @@ export function palettePass(name: string, o: FilterOptionValues, frame: number):
   const levels = pal.levels ?? 256;
   if (!Number.isInteger(levels) || levels < 1 || levels > 256) return null;
   if (levels === 1) return { args: [], body: "c=vec3f(0);" };
+  if (levels === 256 && name === "Ordered") return { args: [], body: "" };
   if (name === "Quantize")
     return {
       args: Array.from(buildNearestLUT(levels)),
@@ -62,15 +65,10 @@ export function palettePass(name: string, o: FilterOptionValues, frame: number):
   if (!map) return null;
   return {
     args: [levels - 1, ...map],
-    extra: threshold,
+    extra: threshold + DITHER_LEVELS_WGSL,
     body: `
- let q=arg(0);let bias=(thresholdAt(p,1u)-0.5)/q;
- var tone=floor((working(c)+bias)*q+0.5)/q;
- if(params[2]>0.0){
-  tone=shown(clamp(floor(tone*1e6+0.5)/1e6,vec3f(0),vec3f(1)));
-  if(q<255.0){tone=floor(tone*q+0.5)/q;}
- }
- c=tone;`,
+ let limit=thresholdAt(p,1u);
+ c=pickLevel(c,vec3f(arg(0)),vec3f(1.0-limit),false);`,
   };
 }
 
@@ -160,7 +158,6 @@ function thresholdMap(o: FilterOptionValues, frame: number) {
     width: w,
     height: h,
   } = getOrderedThresholdMapPreview(String(o.thresholdMap));
-  const phase = frame % phases;
   // The GL texture stores floats before applying Classic polarity.
   const cells = map.flat();
   return [
@@ -168,8 +165,7 @@ function thresholdMap(o: FilterOptionValues, frame: number) {
     h,
     sx,
     sy,
-    Math.floor((phase * w * sx) / phases),
-    Math.floor((phase * h * sy) / phases),
+    ...orderedOffset(String(o.thresholdMap), phases, frame, sx, sy),
     ...(o.thresholdPolarity === THRESHOLD_POLARITY.CLASSIC
       ? cells.map((v) => 1 - Math.fround(v))
       : cells),

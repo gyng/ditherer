@@ -49,11 +49,11 @@ fn isEdge(q:vec2i) -> bool {
 
 const outlineMask = `
 fn exceeds(tap:vec3f, q:vec2i) -> bool {
-  let d = abs(tap-sampleAt(q).rgb)*255.0;
-  return (d.r+d.g+d.b)/3.0 > arg(0);
+  let d = abs(tap-round(sampleAt(q).rgb*255.0));
+  return d.r+d.g+d.b > 3.0*arg(0);
 }
 fn isEdge(q:vec2i) -> bool {
-  let tap = sampleAt(q).rgb;
+  let tap = round(sampleAt(q).rgb*255.0);
   return exceeds(tap,q+vec2i(-1,0)) || exceeds(tap,q+vec2i(1,0)) ||
          exceeds(tap,q+vec2i(0,-1)) || exceeds(tap,q+vec2i(0,1));
 }

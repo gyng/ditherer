@@ -270,27 +270,28 @@ const baseThresholdMaps = {
     ),
     levels: 5,
   },
-  // Pre-computed 16×16 blue noise — fast, good for small/pixelated output
+  // Keep the original ordering, resolving ties in the old 64-bin map so
+  // each cell contributes exactly one of the 256 threshold steps.
   [BLUE_NOISE_16X16]: {
     width: 16,
     thresholdMap: scaleMatrix(
       [
-        [120, 24, 200, 80, 160, 40, 240, 8, 136, 56, 184, 96, 216, 32, 176, 72],
-        [48, 232, 144, 16, 112, 208, 88, 168, 104, 224, 12, 152, 64, 128, 248, 192],
-        [192, 68, 100, 252, 180, 60, 148, 28, 244, 76, 164, 212, 44, 108, 20, 140],
-        [132, 172, 36, 220, 132, 4, 236, 116, 52, 188, 36, 92, 228, 172, 84, 52],
-        [4, 84, 156, 52, 96, 196, 72, 180, 140, 100, 252, 132, 156, 0, 204, 244],
-        [244, 204, 116, 228, 28, 164, 124, 44, 216, 20, 68, 196, 40, 120, 60, 160],
-        [56, 148, 8, 176, 248, 84, 252, 92, 152, 240, 108, 176, 88, 236, 148, 28],
-        [184, 104, 72, 140, 60, 212, 12, 200, 60, 128, 48, 220, 12, 184, 100, 208],
-        [36, 224, 188, 20, 112, 168, 108, 168, 232, 84, 168, 144, 72, 52, 124, 72],
-        [128, 160, 44, 240, 200, 32, 76, 40, 4, 200, 24, 96, 248, 200, 16, 252],
-        [80, 252, 96, 64, 152, 244, 136, 224, 120, 148, 244, 56, 160, 108, 176, 40],
-        [212, 16, 136, 188, 88, 48, 180, 56, 92, 212, 76, 184, 28, 228, 136, 88],
-        [112, 168, 204, 8, 124, 228, 100, 160, 28, 172, 116, 232, 64, 152, 48, 196],
-        [60, 40, 236, 76, 196, 16, 68, 248, 132, 52, 252, 140, 96, 4, 216, 120],
-        [144, 188, 104, 156, 52, 144, 204, 36, 216, 84, 12, 192, 44, 248, 80, 24],
-        [24, 220, 68, 244, 116, 84, 176, 112, 188, 160, 100, 72, 168, 124, 164, 232],
+        [123, 19, 203, 80, 158, 35, 238, 7, 137, 53, 184, 96, 215, 28, 180, 69],
+        [46, 232, 146, 12, 115, 210, 91, 171, 106, 222, 10, 153, 64, 128, 249, 195],
+        [193, 68, 101, 253, 183, 57, 150, 23, 239, 78, 164, 212, 39, 108, 18, 141],
+        [133, 174, 33, 221, 131, 2, 233, 117, 50, 190, 32, 93, 227, 175, 83, 49],
+        [4, 87, 155, 52, 99, 198, 72, 181, 140, 103, 250, 134, 157, 0, 206, 244],
+        [243, 207, 118, 226, 27, 165, 127, 42, 217, 17, 66, 196, 38, 122, 59, 160],
+        [56, 148, 6, 179, 247, 82, 252, 94, 154, 237, 109, 176, 90, 235, 147, 26],
+        [187, 107, 70, 142, 60, 214, 8, 202, 58, 129, 45, 220, 9, 186, 104, 209],
+        [31, 223, 191, 16, 113, 168, 110, 169, 231, 86, 167, 145, 73, 47, 124, 71],
+        [130, 159, 41, 236, 204, 29, 75, 34, 3, 200, 20, 97, 245, 201, 13, 251],
+        [79, 254, 95, 62, 151, 242, 138, 224, 120, 149, 241, 55, 162, 111, 177, 37],
+        [211, 14, 136, 189, 88, 43, 182, 54, 92, 213, 76, 185, 24, 225, 135, 89],
+        [112, 170, 205, 5, 125, 228, 100, 161, 25, 173, 116, 230, 63, 152, 44, 199],
+        [61, 36, 234, 77, 197, 15, 65, 246, 132, 51, 255, 139, 98, 1, 218, 121],
+        [143, 192, 105, 156, 48, 144, 208, 30, 216, 84, 11, 194, 40, 248, 81, 22],
+        [21, 219, 67, 240, 119, 85, 178, 114, 188, 163, 102, 74, 172, 126, 166, 229],
       ],
       1 / 256,
     ),
@@ -339,7 +340,7 @@ const thresholdMapLabels: Record<ThresholdMapKey, string> = {
   [BAYER_4X4]: "Bayer 4x4",
   [BAYER_8X8]: "Bayer 8x8",
   [BAYER_16X16]: "Bayer 16x16",
-  [SQUARE_5X5]: "Digital Halftone 5x8",
+  [SQUARE_5X5]: "Digital Halftone 5x5",
   [CORNER_4X4]: "Corner 4x4",
   [BLOCK_VERTICAL_4X4]: "Block Vertical 4x4",
   [BLOCK_HORIZONTAL_4X4]: "Block Horizontal 4x4",
@@ -359,7 +360,44 @@ const thresholdMapLabels: Record<ThresholdMapKey, string> = {
 };
 
 const resolveThresholdMapKey = (key: string): ThresholdMapKey =>
-  key in thresholdMaps ? (key as ThresholdMapKey) : HATCH_2X2;
+  Object.prototype.hasOwnProperty.call(thresholdMaps, key) ? (key as ThresholdMapKey) : HATCH_2X2;
+
+// A diagonal shift never changes a checkerboard. Walk around a 2×2 cell
+// instead, then visit its neighbour. These low coordinate bits give each
+// pixel a different brightness band at two, four and eight Bayer phases.
+const phases = [
+  [0, 0],
+  [1, 0],
+  [1, 1],
+  [0, 1],
+  [2, 0],
+  [3, 0],
+  [3, 1],
+  [2, 1],
+];
+export function orderedOffset(
+  key: string,
+  count: number,
+  frame: number,
+  scaleX: number,
+  scaleY: number,
+): [number, number] {
+  if (count <= 1) return [0, 0];
+  const phase = frame % count;
+  if (key === BLUE_NOISE_16X16 || key === BLUE_NOISE_64X64 || key === WHITE_NOISE_64X64) {
+    const shift = (phase * thresholdMaps[key].width) / count;
+    return [Math.floor(shift * scaleX), Math.floor(shift * scaleY)];
+  }
+  if (key === BLOCK_HORIZONTAL_4X4 || key === BLOCK_VERTICAL_4X4) {
+    const step = Math.floor((phase * 4) / Math.min(count, 4));
+    return key === BLOCK_HORIZONTAL_4X4 ? [0, step * scaleY] : [step * scaleX, 0];
+  }
+  // Use the third row rather than wrapping a short tile back to its first cell.
+  const [x, y] = phases[phase] ?? phases[0];
+  if (x === 3 && thresholdMaps[resolveThresholdMapKey(key)].width === 3)
+    return [y * scaleX, 2 * scaleY];
+  return [x * scaleX, y * scaleY];
+}
 
 const applyThresholdPolarity = (map: Array<Array<number | null>>, polarity: string) =>
   polarity === THRESHOLD_POLARITY.CLASSIC
@@ -417,7 +455,7 @@ export const optionTypes = {
       { name: "Bayer 16×16", value: BAYER_16X16 },
       { name: "Bayer 16×16 (transposed)", value: BAYER_16X16_T },
       { name: "Dispersed Dot 3×3", value: DISPERSED_DOT_3X3 },
-      { name: "Digital Halftone 5×8", value: SQUARE_5X5 },
+      { name: "Digital Halftone 5×5", value: SQUARE_5X5 },
       { name: "Corner 4×4", value: CORNER_4X4 },
       { name: "Block Vertical 4×4", value: BLOCK_VERTICAL_4X4 },
       { name: "Block Horizontal 4×4", value: BLOCK_HORIZONTAL_4X4 },
@@ -555,14 +593,13 @@ const ordered = (input: any, options: OrderedOptions = defaults) => {
     thresholdMap: number[][];
     levels?: number;
   };
-  const thresholdMapWidth = threshold.width * thresholdMapScaleX;
-  const thresholdMapHeight = threshold.width * thresholdMapScaleY;
-
-  const phase = temporalPhases > 1 ? frameIndex % temporalPhases : 0;
-  const temporalOffsetX =
-    temporalPhases > 1 ? Math.floor((phase * thresholdMapWidth) / temporalPhases) : 0;
-  const temporalOffsetY =
-    temporalPhases > 1 ? Math.floor((phase * thresholdMapHeight) / temporalPhases) : 0;
+  const [temporalOffsetX, temporalOffsetY] = orderedOffset(
+    thresholdMapKey,
+    temporalPhases,
+    frameIndex,
+    thresholdMapScaleX,
+    thresholdMapScaleY,
+  );
 
   const pOpts = palette?.options as
     | { levels?: number; colors?: number[][]; colorDistanceAlgorithm?: string }

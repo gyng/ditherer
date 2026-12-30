@@ -20,6 +20,11 @@
   white-space: nowrap;
 }
 
+.reading > [data-tip] {
+  cursor: help;
+  user-select: none;
+}
+
 .note {
   padding: 4px 0 8px;
 }

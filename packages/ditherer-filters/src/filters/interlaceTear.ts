@@ -109,7 +109,7 @@ void main() {
   float tearShift = 0.0;
   if (y > u_tearY) {
     tearShift = u_tearOffset + floor(hash1(y) * u_tearOffset * 0.3);
-  } else if (abs(y - u_tearY) < 5.0) {
+  } else if (u_tearOffset > 0.0 && abs(y - u_tearY) < 5.0) {
     float fade = 1.0 - abs(y - u_tearY) / 5.0;
     tearShift = floor(u_tearOffset * fade + hash1(y + 7.0) * 10.0);
   }
@@ -229,7 +229,7 @@ const interlaceTear = (input: any, options = defaults) => {
     let tearShift = 0;
     if (y > tearY) {
       tearShift = tearOffset + Math.round(rng() * tearOffset * 0.3);
-    } else if (Math.abs(y - tearY) < 5) {
+    } else if (tearOffset > 0 && Math.abs(y - tearY) < 5) {
       tearShift = Math.round(tearOffset * (1 - Math.abs(y - tearY) / 5) + rng() * 10);
     }
 

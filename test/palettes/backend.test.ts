@@ -27,6 +27,31 @@ describe("palettes/backend paletteIsIdentity", () => {
 });
 
 describe("palettes/backend buildNearestLUT", () => {
+  it("returns one black ink with the input alpha, even before writing to a byte buffer", () => {
+    expect(nearest.getColor([255, 127, 0, 41], { levels: 1 })).toEqual([0, 0, 0, 41]);
+  });
+
+  it("only returns available inks for values pushed outside the gamut by incoming error", () => {
+    expect(nearest.getColor([-30, 285.1875, 35, 73], { levels: 7 })).toEqual([0, 255, 43, 73]);
+  });
+
+  it("rounds each exact half step up across all palette sizes", () => {
+    for (let steps = 1; steps <= 255; steps++) {
+      const levels = steps + 1;
+      const lut = buildNearestLUT(levels);
+      const actual = Uint8Array.from(
+        lut,
+        (_, i) => nearest.getColor([i, i, i, 255], { levels })[0],
+      );
+      const inks = Uint8Array.from(lut, (_, i) => {
+        const index = Math.floor((i * steps * 2 + 255) / 510);
+        return Math.floor((index * 510 + steps) / (2 * steps));
+      });
+      expect(lut, `${levels} levels`).toEqual(inks);
+      expect(actual, `${levels} levels`).toEqual(inks);
+    }
+  });
+
   it("is the identity at levels=256", () => {
     const lut = buildNearestLUT(256);
     for (let i = 0; i < 256; i += 1) expect(lut[i]).toBe(i);
@@ -41,7 +66,7 @@ describe("palettes/backend buildNearestLUT", () => {
   });
 
   it("matches the reference nearest.getColor across all input values", () => {
-    for (const levels of [2, 3, 4, 8, 16, 64, 255]) {
+    for (const levels of [1, 2, 3, 4, 8, 16, 64, 255]) {
       const lut = buildNearestLUT(levels);
       for (let i = 0; i < 256; i += 1) {
         const ref = nearest.getColor([i, i, i, 255], { levels });

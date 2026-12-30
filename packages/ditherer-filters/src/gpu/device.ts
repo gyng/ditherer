@@ -1,4 +1,5 @@
 import { halfShader } from "./half";
+import type { GPUAttempt } from "../workers/timing";
 import { FrameCache, type FrameHistory } from "./history";
 import { borrowSurface, releaseSurface, surfaceShaders } from "./surface";
 // Bounded per-worker cache. Checked-out buffers are never shared with another request.
@@ -44,14 +45,16 @@ export class ComputeDevice {
 // A replacement adapter must earn its own timing and pixel decisions.
 export let deviceGeneration = 0;
 export let fallbackAdapter = false;
-export let gpuUnavailable = false;
+export let gpuUnavailable: "adapter" | "device" | "timeout" | undefined;
 let active: Promise<ComputeDevice | null> | undefined;
 export function gpuDevice() {
   if (active) return active;
   const generation = deviceGeneration;
+  let failure: "adapter" | "device" = "adapter";
   active = (async () => {
     const adapter = await navigator.gpu?.requestAdapter();
     if (!adapter || generation !== deviceGeneration) return null;
+    failure = "device";
     const device = await adapter.requestDevice();
     if (generation !== deviceGeneration) {
       device.destroy();
@@ -69,7 +72,7 @@ export function gpuDevice() {
     .catch(() => null)
     .then((context) => {
       // A browser can expose navigator.gpu but refuse to grant an adapter.
-      if (!context && generation === deviceGeneration) gpuUnavailable = true;
+      if (!context && generation === deviceGeneration) gpuUnavailable = failure;
       return context;
     });
   return active;
@@ -84,7 +87,7 @@ export async function gpuDeadline<T>(run: () => Promise<T>, ms: number): Promise
   const limit = new Promise<null>((resolve) => {
     timer = setTimeout(() => {
       if (generation === deviceGeneration) {
-        gpuUnavailable = true;
+        gpuUnavailable = "timeout";
         fallbackAdapter = false;
         deviceGeneration++;
         void active?.then((ctx) => ctx?.device.destroy()).catch(() => {});
@@ -131,7 +134,7 @@ export type Pass = {
   prepare?: boolean;
   over?: "input" | "branch";
   /** May call uncertain() to reject ambiguous pixels at a hard boundary. */
-  guard?: boolean;
+  guard?: boolean | "drift";
   /** Match a floating-point shader writing directly to a normalized RGBA8 target. */
   native?: boolean;
   /** Provide asHalf() for passes using intermediate RGBA16F targets. */
@@ -254,9 +257,13 @@ export async function execute(
   bitmap?: ImageBitmap,
   // A stand-alone analysis pass can return a smaller field in place of RGBA.
   captureBytes = width * height * 4,
+  attempt?: GPUAttempt,
 ) {
   const context = await gpuDevice();
-  if (!context) return null;
+  if (!context) {
+    if (attempt) attempt.reason = gpuUnavailable ?? "device";
+    return null;
+  }
   const { device } = context;
   const passes = stages.flatMap((stage) => stage.passes);
   const textureBytes = passes.reduce((sum, p) => sum + (p.render?.bytes ?? 0), 0);
@@ -490,7 +497,7 @@ export async function execute(
             b,
             pass.count ?? (pass.group ? 256 : width * height),
             pass.args,
-            pass.guard,
+            !!pass.guard,
             feedback,
           );
       }
@@ -529,7 +536,16 @@ export async function execute(
     if (oom || invalid) throw Error(oom?.message ?? invalid?.message);
     const mapped = result.getMappedRange();
     ok = true;
-    if (flag && new Uint32Array(mapped, frameBytes, 1)[0] !== 0) return null;
+    if (flag && new Uint32Array(mapped, frameBytes, 1)[0] !== 0) {
+      // Guards share one flag. Only attribute a rejection to color drift
+      // when there is no other possible source, including bitmap alpha.
+      if (attempt)
+        attempt.reason =
+          !bitmap && passes.every((pass) => !pass.guard || pass.guard === "drift")
+            ? "drift"
+            : "quality";
+      return null;
+    }
     const frames: ArrayBuffer[] = [];
     for (const [index, start] of captures)
       frames[index] = mapped.slice(start, start + captureBytes);

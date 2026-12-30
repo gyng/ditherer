@@ -18,6 +18,7 @@ import { DITHER_LEVELS_GLSL } from "./ditherLevelsContracts";
 // prefix is active. Covers 2×2, 4×4, 8×8.
 const FS = `#version 300 es
 precision highp float;
+precision highp int;
 in vec2 v_uv;
 out vec4 fragColor;
 uniform sampler2D u_source;
@@ -48,15 +49,7 @@ void main() {
   float threshold = bayerAt(bx, by);
 
   vec3 levels = vec3(u_levelsR, u_levelsG, u_levelsB);
-  vec3 quantized = dl_pickLevel(c.rgb, vec3(threshold), levels, u_linear);
-  float r = quantized.r;
-  float g = quantized.g;
-  float b = quantized.b;
-  // Match JS's final *255 round-trip (integer RGB bytes).
-  r = floor(r * 255.0 + 0.5) / 255.0;
-  g = floor(g * 255.0 + 0.5) / 255.0;
-  b = floor(b * 255.0 + 0.5) / 255.0;
-  fragColor = vec4(r, g, b, c.a);
+  fragColor = vec4(dl_pickLevel(c.rgb, vec3(threshold), levels, u_linear, false), c.a);
 }
 `;
 

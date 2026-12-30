@@ -1,3 +1,4 @@
+import { PALETTE_NEAREST_GLSL } from "../palettes/backend";
 import {
   drawPass,
   ensureTexture,
@@ -25,6 +26,7 @@ uniform float u_k1;
 uniform float u_k2;
 uniform float u_zoom;
 uniform float u_levels;
+${PALETTE_NEAREST_GLSL}
 uniform float u_rFold;   // where the lens folds the picture back on itself
 
 // Newton steps, with a bracket for when one would leave the part before the fold.
@@ -71,10 +73,7 @@ void main() {
   vec2 uv = vec2((sx + 0.5) / u_res.x, 1.0 - (sy + 0.5) / u_res.y);
   vec4 sampled = mix(vec4(0.0, 0.0, 0.0, 1.0), texture(u_source, uv), inside);
   vec3 rgb = sampled.rgb;
-  if (u_levels > 1.5) {
-    float q = u_levels - 1.0;
-    rgb = floor(rgb * q + 0.5) / q;
-  }
+  rgb = nearestRGB(rgb, u_levels);
   fragColor = vec4(rgb, sampled.a);
 }
 `;

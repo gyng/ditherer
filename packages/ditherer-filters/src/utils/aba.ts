@@ -5,6 +5,7 @@ import { chainSlot } from "./simulation";
 import { restoreTexture, type SavedTexture } from "./temporalTextures";
 
 type Pair = {
+  entry: string | undefined;
   width: number;
   height: number;
   frame: number;
@@ -14,7 +15,7 @@ type Pair = {
 const pairs = new Map<string, (options: object) => Pair>();
 const pairOf = (name: string) =>
   createEntryState<Pair>(
-    () => ({ width: 0, height: 0, frame: -1, a: undefined, b: undefined }),
+    () => ({ entry: undefined, width: 0, height: 0, frame: -1, a: undefined, b: undefined }),
     (_, slot) => {
       releasePooledTexture(`${name}:${slot}:A`);
       releasePooledTexture(`${name}:${slot}:B`);
@@ -39,12 +40,18 @@ export function abaFrame(
   phase: number,
   reset = false,
   trial = false,
+  entry?: string,
 ) {
   let source = pairs.get(name);
   if (!source) pairs.set(name, (source = pairOf(name)));
   const last = source({ _chainIndex: slot });
   const fresh =
-    reset || frame === 0 || last.frame > frame || last.width !== width || last.height !== height;
+    reset ||
+    last.entry !== entry ||
+    frame === 0 ||
+    last.frame > frame ||
+    last.width !== width ||
+    last.height !== height;
   const seed = fresh && name !== "ABA Rebound";
   const captureA = seed || phase === 0;
   const captureB = name !== "Flicker" && (seed || phase === 1);
@@ -63,6 +70,7 @@ export function abaFrame(
     commit(current?: SavedTexture, second = current) {
       if (trial || (captureA && !current) || (captureB && !second)) return;
       Object.assign(last, {
+        entry,
         width,
         height,
         frame,
@@ -83,14 +91,15 @@ export function abaTextures(
   reset = false,
 ) {
   const slot = chainSlot(options);
+  const entry = (options as { _chainEntryId?: string })._chainEntryId;
   const { width, height } = input;
   const aTex = ensureTexture(gl, `${name}:${slot}:A`, width, height);
   const bTex = name === "Flicker" ? aTex : ensureTexture(gl, `${name}:${slot}:B`, width, height);
-  let beat = abaFrame(name, width, height, slot, frame, phase, reset);
+  let beat = abaFrame(name, width, height, slot, frame, phase, reset, false, entry);
   const expired = (saved: SavedTexture | undefined, target: TexEntry) =>
     saved && !(saved instanceof ArrayBuffer) && saved !== target;
   if (expired(beat.a, aTex) || expired(beat.b, bTex))
-    beat = abaFrame(name, width, height, slot, frame, phase, true);
+    beat = abaFrame(name, width, height, slot, frame, phase, true, false, entry);
   const bind = (target: TexEntry, saved: SavedTexture | undefined, capture: boolean) => {
     if (capture) {
       gl.bindTexture(gl.TEXTURE_2D, target.tex);

@@ -43,14 +43,14 @@ export const defaults = {
 };
 
 const colorDelta = (buf: Uint8ClampedArray, a: number, b: number) => {
-  const alphaA = buf[a + 3] / 255;
-  const alphaB = buf[b + 3] / 255;
+  const alphaA = buf[a + 3];
+  const alphaB = buf[b + 3];
   const rgb =
     (Math.abs(buf[a] * alphaA - buf[b] * alphaB) +
       Math.abs(buf[a + 1] * alphaA - buf[b + 1] * alphaB) +
       Math.abs(buf[a + 2] * alphaA - buf[b + 2] * alphaB)) /
-    3;
-  return Math.max(rgb, Math.abs(buf[a + 3] - buf[b + 3]));
+    (3 * 255);
+  return Math.max(rgb, Math.abs(alphaA - alphaB));
 };
 
 const PX_OUTLINE_FS = `#version 300 es
@@ -68,21 +68,24 @@ vec4 samplePx(float sx, float sy) {
   float cx = clamp(floor(sx + 0.5), 0.0, u_res.x - 1.0);
   float cy = clamp(floor(sy + 0.5), 0.0, u_res.y - 1.0);
   vec2 uv = vec2((cx + 0.5) / u_res.x, 1.0 - (cy + 0.5) / u_res.y);
-  return texture(u_source, uv);
+  // Compare whole bytes. A normalized difference of exactly 24/255 can
+  // otherwise exceed the threshold depending on the starting gray.
+  return round(texture(u_source, uv) * 255.0);
 }
 
-float rgbaDelta(vec4 a, vec4 b) {
-  vec3 d = abs(a.rgb * a.a - b.rgb * b.a) * 255.0;
-  return max((d.r + d.g + d.b) / 3.0, abs(a.a - b.a) * 255.0);
+bool exceeds(vec4 a, vec4 b) {
+  vec3 d = abs(a.rgb * a.a - b.rgb * b.a);
+  return d.r + d.g + d.b > u_threshold * (3.0 * 255.0)
+      || abs(a.a - b.a) > u_threshold;
 }
 
 // Is pixel (x, y) a 4-neighbour edge? (Matches the CPU edge detector.)
 bool isEdge(float x, float y) {
   vec4 c = samplePx(x, y);
-  return rgbaDelta(c, samplePx(x - 1.0, y)) > u_threshold
-      || rgbaDelta(c, samplePx(x + 1.0, y)) > u_threshold
-      || rgbaDelta(c, samplePx(x, y - 1.0)) > u_threshold
-      || rgbaDelta(c, samplePx(x, y + 1.0)) > u_threshold;
+  return exceeds(c, samplePx(x - 1.0, y))
+      || exceeds(c, samplePx(x + 1.0, y))
+      || exceeds(c, samplePx(x, y - 1.0))
+      || exceeds(c, samplePx(x, y + 1.0));
 }
 
 void main() {

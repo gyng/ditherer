@@ -13,6 +13,7 @@ import {
   type TexEntry,
 } from "../gl/index";
 import { nearest } from "../palettes/index";
+import { ORDERED_LEVELS_GLSL } from "./ditherLevelsContracts";
 import {
   COLORS_GLSL,
   COLOR_UNIFORMS,
@@ -247,6 +248,7 @@ uniform int u_byColor;
 uniform int u_linearize;
 out vec4 fragColor;
 ${COLORS_GLSL}
+${ORDERED_LEVELS_GLSL}
 vec3 mixing(vec3 c) { return u_linearize == 1 ? toLight(c) : c; }
 
 vec3 byColor(vec3 color, float threshold) {
@@ -273,13 +275,10 @@ vec3 byColor(vec3 color, float threshold) {
 }
 
 vec3 byLevel(vec3 color, float threshold) {
-  float count = float(max(u_levels - 1, 1));
-  vec3 at = (u_linearize == 1 ? toLight(color) : color) * count;
-  vec3 low = floor(min(at, count - 1e-4)), light = at - low;
-  vec3 result = low + vec3(greaterThan(light, vec3(mix(0.999, 0.001, threshold))));
-  result /= count;
-  if (u_linearize == 0) return result;
-  return clamp(mix(result * 12.92, 1.055 * pow(max(result, 0.0), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, result)), 0.0, 1.0);
+  if (u_levels <= 1) return vec3(0.0);
+  if (u_levels >= 256) return color;
+  float cut = mix(0.999, 0.001, threshold);
+  return dl_pickLevel(color, vec3(cut), vec3(u_levels), u_linearize == 1, false);
 }
 
 void main() {
@@ -288,6 +287,9 @@ void main() {
   vec2 p = vec2(gl_FragCoord.x, u_res.y - gl_FragCoord.y);
   vec2 offset = texelFetch(u_carried, min(ivec2(p) / ${BLOCK}, textureSize(u_carried, 0) - 1), 0).rg;
   vec3 color = texelFetch(u_calm, at, 0).rgb;
+  // RGBA16F stores may truncate, up to a full step at the bright end.
+  // Restore an exact source channel within that error before matching.
+  color = mix(color, source.rgb, lessThan(abs(color - source.rgb), vec3(1.0 / 2048.0)));
   vec2 cells = vec2(textureSize(u_threshold, 0));
   vec2 cell = mod(floor((p + offset) / u_scale), cells);
   float threshold = texelFetch(u_threshold, ivec2(cell), 0).r;
@@ -373,7 +375,7 @@ export function stableSettings(options: Options) {
     pattern,
     noise: pattern === BLUE_NOISE_64X64 ? limited(options.temporalNoise, 0, 0, 1) : 0,
     palette,
-    levels: Math.round(limited(palette.options?.levels, 2, 2, 256)),
+    levels: Math.round(limited(palette.options?.levels, 2, 1, 256)),
   };
 }
 

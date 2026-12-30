@@ -5,16 +5,20 @@ import { renderPreview } from "utils/renderPreview";
 import glitch, { IMAGE_BMP } from "filters/glitchblob";
 import { runWorkerFilterRequest } from "workers/filterWorker";
 
-// BMP stores raw pixels. Read those before the browser decoder, which jsdom lacks.
+// jsdom records canvas commands without painting. Capture the RGB channels
+// of the completed picture, including when the worker owns its canvas.
 let pixels: Uint8Array | undefined;
 beforeEach(() => {
+  pixels = undefined;
   vi.stubGlobal("Blob", Blob);
-  vi.stubGlobal("createImageBitmap", async (blob: Blob) => {
-    pixels = new Uint8Array(await blob.arrayBuffer()).slice(54);
-    return document.createElement("canvas");
+  vi.spyOn(CanvasRenderingContext2D.prototype, "putImageData").mockImplementation((image) => {
+    pixels = Uint8Array.from(image.data.filter((_v, i) => i % 4 !== 3));
   });
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 const options = { format: IMAGE_BMP, errTranspose: false, errSubstitute: true, errors: 8 };
 const draw = async (
@@ -38,6 +42,25 @@ const draw = async (
   return pixels!;
 };
 
+it("applies BMP damage even when a bitmap renderer owns the input canvas", async () => {
+  const input = document.createElement("canvas");
+  input.width = input.height = 32;
+  Object.defineProperty(input, "getContext", { value: () => null });
+  await glitch.func(input, { ...glitch.defaults, ...options, _mediaTime: 0 });
+  expect(pixels?.some((v) => v !== 0)).toBe(true);
+  expect(pixels).toEqual(await draw(0, 0));
+});
+
+it("releases each decoded compressed image after compositing its frame", async () => {
+  const close = vi.fn();
+  vi.stubGlobal("createImageBitmap", async () =>
+    Object.assign(document.createElement("canvas"), { close }),
+  );
+  const input = document.createElement("canvas");
+  await glitch.func(input, glitch.defaults);
+  expect(close).toHaveBeenCalledOnce();
+});
+
 it("defaults old looks to the source frame, including after seeking back", async () => {
   const first = await draw(3, 0, 0.01);
   expect(await draw(4, 0, 0.03)).toEqual(first);
@@ -54,6 +77,26 @@ it("holds damage across changing source frames and ticks on the playback clock",
   expect(await draw(201, 0, 0, rate)).toEqual(first);
 });
 
+it("builds cumulative damage in playback time, drops old hits and reconstructs it after seeking", async () => {
+  const single = { newDamage: "rate", rate: 4 };
+  const cumulative = { ...single, newDamage: "cumulative", patterns: 3 };
+  // With only Scramble data on a black image, each hit is a bytewise XOR.
+  // The combined runs can be reconstructed from separate single patterns.
+  const pattern = (tick: number) => draw(77, 10, tick / 4, single);
+  const a = await pattern(0);
+  const b = await pattern(1);
+  const c = await pattern(2);
+  const d = await pattern(3);
+  expect(await draw(99, 3, 0, cumulative)).toEqual(a);
+  expect(await draw(100, 3, 0.25, cumulative)).toEqual(a.map((v, i) => v ^ b[i]));
+  const late = b.map((v, i) => v ^ c[i] ^ d[i]);
+  expect(await draw(133, 19, 0.98, cumulative)).toEqual(late);
+  expect(await draw(134, 19, 0.5, cumulative)).toEqual(a.map((v, i) => v ^ b[i] ^ c[i]));
+  expect(await draw(140, 11, 0.75, cumulative)).toEqual(late);
+  const held = { hold: true, seed: 3 };
+  expect(await draw(140, 11, 0.75, { ...cumulative, ...held })).toEqual(await draw(1, 0, 0, held));
+});
+
 it("can still change every redraw or hold one seed regardless of rate", async () => {
   const redraw = { newDamage: "redraw" };
   expect(await draw(0, 0, 0, redraw)).not.toEqual(await draw(1, 0, 0, redraw));
@@ -61,33 +104,43 @@ it("can still change every redraw or hold one seed regardless of rate", async ()
   expect(await draw(0, 0, 0, held)).toEqual(await draw(57, 2, 2, held));
 });
 
-it("uses the same damage in the preview worker and the page export runtime", async () => {
-  const expected = await draw(3, 0.125);
-  pixels = undefined;
-  await runWorkerFilterRequest(
-    {
-      width: 32,
-      height: 32,
-      imageData: new ArrayBuffer(32 * 32 * 4),
-      chain: [{ id: "g", filterName: "Glitch", displayName: "Glitch", options }],
-      frameIndex: 90,
-      mediaTime: 0.125,
-      playbackTime: 0.15,
-      hasVideoInput: true,
-      isAnimating: true,
-      linearize: false,
-      wasmAcceleration: false,
-      webglAcceleration: false,
-      convertGrayscale: false,
-      prevOutputs: {},
-      prevInputs: {},
-      emaMaps: {},
-      degaussFrame: -1,
-    },
-    (width, height) => Object.assign(document.createElement("canvas"), { width, height }),
-  );
-  expect(pixels).toEqual(expected);
-});
+it.each([{}, { newDamage: "cumulative", rate: 12, patterns: 3 }])(
+  "uses the same damage in the preview worker and the page export runtime with %o",
+  async (settings) => {
+    const expected = await draw(3, 0.125, 0.35, settings);
+    pixels = undefined;
+    await runWorkerFilterRequest(
+      {
+        width: 32,
+        height: 32,
+        imageData: new ArrayBuffer(32 * 32 * 4),
+        chain: [
+          {
+            id: "g",
+            filterName: "Glitch",
+            displayName: "Glitch",
+            options: { ...options, ...settings },
+          },
+        ],
+        frameIndex: 90,
+        mediaTime: 0.125,
+        playbackTime: 0.35,
+        hasVideoInput: true,
+        isAnimating: true,
+        linearize: false,
+        wasmAcceleration: false,
+        webglAcceleration: false,
+        convertGrayscale: false,
+        prevOutputs: {},
+        prevInputs: {},
+        emaMaps: {},
+        degaussFrame: -1,
+      },
+      (width, height) => Object.assign(document.createElement("canvas"), { width, height }),
+    );
+    expect(pixels).toEqual(expected);
+  },
+);
 
 it("uses the completed async Glitch picture in previews without workers", async () => {
   const input = document.createElement("canvas");

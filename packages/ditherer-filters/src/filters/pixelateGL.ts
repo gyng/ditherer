@@ -10,14 +10,21 @@ import {
   uploadSourceTexture,
   type Program,
 } from "../gl/index";
+import { ensureWholeTexture } from "../gl/motionSearch";
 
-// One pass: finds the block of each pixel and mixes 8 by 8 samples from all over it.
-const FS = `#version 300 es
+// Give wide, tall blocks a thread per row. Otherwise one invocation can
+// have to sum tens of thousands of pixels while the other lanes sit idle.
+export const splitPixelateRows = (w: number, h: number, nx: number, ny: number) =>
+  nx * 32 <= w && ny * 32 <= h;
+
+type Step = "cells" | "rows" | "sum";
+
+// Average each block once at grid resolution. Expansion reads one texel per output pixel.
+const meanShader = (maxSide: number, step: Step) => `#version 300 es
 precision highp float;
 precision highp int;
-in vec2 v_uv;
-out vec4 fragColor;
-uniform sampler2D u_source;
+out ${step === "rows" ? "ivec4" : "vec4"} fragColor;
+uniform highp ${step === "sum" ? "isampler2D" : "sampler2D"} u_source;
 uniform vec2  u_res;
 uniform vec2  u_downRes;
 
@@ -30,38 +37,65 @@ vec3 toScreen(vec3 c) {
 }
 
 void main() {
-  vec2 px = v_uv * u_res;
-  float jsX = floor(px.x);
-  float jsY = u_res.y - 1.0 - floor(px.y);
+  ivec2 size = ivec2(u_res);
+  ivec2 grid = ivec2(u_downRes);
+  ivec2 cell = ivec2(gl_FragCoord.xy);
+  cell.y = grid.y - 1 - cell.y;
 
-  // A rounded reciprocal can shift the first column of a block to the
-  // preceding block. Divide the integer pixel coordinates exactly.
-  ivec2 cellIndex = ivec2(jsX, jsY) * ivec2(u_downRes) / ivec2(u_res);
-
-  // The mean of the whole cell: one pixel of it would be noise. Transparent pixels have no color.
-  vec2 cell = u_res / u_downRes;
+  // Invert floor(pixel * grid / size) with integer ceiling division.
+  // Adjacent blocks share a boundary, never a sample.
+  ivec2 lo = (cell * size + grid - 1) / grid;
+  ivec2 hi = ((cell + 1) * size + grid - 1) / grid;
+  ivec2 span = hi - lo;
   vec4 total = vec4(0.0);
-  for (int j = 0; j < 8; j++) {
-    for (int i = 0; i < 8; i++) {
-      vec2 at = floor((vec2(cellIndex) + (vec2(float(i), float(j)) + 0.5) / 8.0) * cell);
-      at = min(at, u_res - 1.0);
-      vec4 taken = texelFetch(u_source, ivec2(at.x, u_res.y - 1.0 - at.y), 0);
-      total += vec4((u_linearize ? toLight(taken.rgb) : taken.rgb) * taken.a, taken.a);
+  for (int j = 0; j < ${maxSide}; j++) {
+    if (j >= span.y) break;
+    vec4 row = vec4(0.0);
+    int y = size.y - 1 - lo.y - j;
+    ${
+      step === "sum"
+        ? `row = intBitsToFloat(texelFetch(u_source, ivec2(cell.x, y), 0));`
+        : `for (int i = 0; i < ${maxSide}; i++) {
+      if (i >= span.x) break;
+      vec4 c = texelFetch(u_source, ivec2(lo.x + i, y), 0);
+      row += vec4((u_linearize ? toLight(c.rgb) : c.rgb) * c.a, c.a);
+    }`
     }
+    total += row;
   }
-  vec3 color = total.a > 0.0 ? total.rgb / total.a : vec3(0.0);
-  fragColor = vec4(u_linearize ? toScreen(color) : color, total.a / 64.0);
+  ${
+    step === "rows"
+      ? `fragColor = floatBitsToInt(total);`
+      : `vec3 color = total.a > 0.0 ? total.rgb / total.a : vec3(0.0);
+  fragColor = vec4(u_linearize ? toScreen(color) : color, total.a / float(span.x * span.y));`
+  }
 }
 `;
 
-type Cache = { prog: Program };
-let _cache: Cache | null = null;
-const initCache = (gl: WebGL2RenderingContext): Cache => {
-  if (_cache) return _cache;
-  _cache = {
-    prog: linkProgram(gl, FS, ["u_source", "u_res", "u_downRes", "u_linearize"] as const),
-  };
-  return _cache;
+const EXPAND_FS = `#version 300 es
+precision highp float;
+precision highp int;
+out vec4 fragColor;
+uniform sampler2D u_source;
+uniform vec2 u_res;
+void main() {
+  ivec2 grid = textureSize(u_source,0);
+  ivec2 size = ivec2(u_res);
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  p.y = size.y - 1 - p.y;
+  ivec2 cell = p * grid / size;
+  fragColor = texelFetch(u_source, ivec2(cell.x, grid.y - 1 - cell.y), 0);
+}
+`;
+
+// Full precision row sums keep both paths equivalent even before dithering.
+const programs: Partial<Record<Step | "expand", Program>> = {};
+const programFor = (gl: WebGL2RenderingContext, step: Step | "expand") => {
+  return (programs[step] ??= linkProgram(
+    gl,
+    step === "expand" ? EXPAND_FS : meanShader(gl.getParameter(gl.MAX_TEXTURE_SIZE), step),
+    ["u_source", "u_res", "u_downRes", "u_linearize"],
+  ));
 };
 
 export const pixelateGLAvailable = (): boolean => glAvailable();
@@ -77,24 +111,54 @@ export const renderPixelateGL = (
   const ctx = getGLCtx();
   if (!ctx) return null;
   const { gl, canvas } = ctx;
-  const cache = initCache(gl);
+  const expand = programFor(gl, "expand");
   const vao = getQuadVAO(gl);
   resizeGLCanvas(canvas, width, height);
   const sourceTex = ensureTexture(gl, "pixelate:source", width, height);
   uploadSourceTexture(gl, sourceTex, source);
+  const gridW = Math.max(1, Math.min(width, downW));
+  const gridH = Math.max(1, Math.min(height, downH));
+  const cells =
+    gridW === width && gridH === height
+      ? sourceTex
+      : ensureTexture(gl, "pixelate:cells", gridW, gridH);
+  const average = (step: Step, source: typeof sourceTex, target: typeof sourceTex) => {
+    const mean = programFor(gl, step);
+    drawPass(
+      gl,
+      target,
+      target.w,
+      target.h,
+      mean,
+      () => {
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, source.tex);
+        gl.uniform1i(mean.uniforms.u_source, 0);
+        gl.uniform2f(mean.uniforms.u_res, width, height);
+        gl.uniform2f(mean.uniforms.u_downRes, target.w, target.h);
+        gl.uniform1i(mean.uniforms.u_linearize, linearize ? 1 : 0);
+      },
+      vao,
+    );
+  };
+  if (splitPixelateRows(width, height, gridW, gridH)) {
+    const rows = ensureWholeTexture(gl, "pixelate:rows", gridW, height, "ivec4");
+    average("rows", sourceTex, rows);
+    average("sum", rows, cells);
+  } else if (cells !== sourceTex) {
+    average("cells", sourceTex, cells);
+  }
   drawPass(
     gl,
     null,
     width,
     height,
-    cache.prog,
+    expand,
     () => {
       gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
-      gl.uniform1i(cache.prog.uniforms.u_source, 0);
-      gl.uniform2f(cache.prog.uniforms.u_res, width, height);
-      gl.uniform2f(cache.prog.uniforms.u_downRes, Math.max(1, downW), Math.max(1, downH));
-      gl.uniform1i(cache.prog.uniforms.u_linearize, linearize ? 1 : 0);
+      gl.bindTexture(gl.TEXTURE_2D, cells.tex);
+      gl.uniform1i(expand.uniforms.u_source, 0);
+      gl.uniform2f(expand.uniforms.u_res, width, height);
     },
     vao,
   );

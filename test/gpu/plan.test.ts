@@ -130,12 +130,19 @@ it("retains the selected custom ink colors on the way to the dither worker", () 
   }
 });
 
-it("preserves Hilbert and serpentine dependencies unless the settings remove them", () => {
-  expect(planChain(request(entry("Riemersma")))).toBeNull();
-  expect(planChain(request(entry("Riemersma", { errorStrength: 0 })))).not.toBeNull();
-  expect(
-    planChain({ ...request(entry("Riemersma", { errorStrength: 0 })), wasmAcceleration: false }),
-  ).toBeNull();
+it.each([false, true])(
+  "allows Riemersma on WebGPU independently of WASM (%s)",
+  (wasmAcceleration) => {
+    const scan = { ...request(entry("Riemersma")), wasmAcceleration };
+    expect(planChain(scan)).toBeNull();
+    expect(planChain({ ...scan, hasVideoInput: true })).not.toBeNull();
+    expect(
+      planChain({ ...scan, chain: [entry("Riemersma", { errorStrength: 0 })] }),
+    ).not.toBeNull();
+  },
+);
+
+it("preserves serpentine dependencies unless the settings remove them", () => {
   for (const name of diffusionKernels.keys()) {
     expect(planChain(request(entry(name))), name).toBeNull();
     expect(planChain(request(entry(name, { serpentine: false }))), name).not.toBeNull();
@@ -485,6 +492,25 @@ it("only plans Glitch when the raw BMP damage is reproducible", () => {
   expect(bmp({ hold: true })).toBeTruthy();
   expect(bmp({ newDamage: "frame" })).toBeTruthy();
   expect(bmp({ newDamage: "rate" })).toBeNull();
+  expect(bmp({ newDamage: "cumulative", errors: 12 })).toBeNull();
+  const cumulative = (patterns: number, playbackTime = 4) =>
+    planChain({
+      ...request(
+        entry("Glitch", {
+          format: "IMAGE_BMP",
+          newDamage: "cumulative",
+          rate: 4,
+          errors: 12,
+          patterns,
+        }),
+      ),
+      playbackTime,
+    });
+  expect(cumulative(4)).toBeTruthy();
+  expect(cumulative(6)).toBeNull();
+  // An oversized window is already ineligible while it is filling. The
+  // measured renderer decision is shared by all times, including after a seek.
+  expect(cumulative(6, 0)).toBeNull();
   expect(bmp({ format: "IMAGE_JPEG" })).toBeNull();
   expect(bmp({ errors: Infinity })).toBeNull();
 });

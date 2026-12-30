@@ -9,9 +9,11 @@ import type {
 import { computeChain } from "./chain";
 import { fallbackAdapter } from "./device";
 import { parallelFeedback } from "./parallelDiffusion";
+import { checkDiffusion } from "./diffusionQuality";
 import {
   compatible,
   compatibleOutput,
+  directDiffusion,
   dithers,
   independentInk,
   sharedRefraction,
@@ -140,6 +142,14 @@ export async function checkTransitions(req: Request, run: Run, tolerance: number
   };
   const result = await computeChain(probe);
   if (!result) return false;
+  // The source already specifies the scan. A second full render of this
+  // synthetic transition cannot tell us whether the algorithm is correct.
+  if (tolerance && directDiffusion(probe.chain))
+    return (
+      result.width === width &&
+      result.height === height &&
+      checkDiffusion(probe.chain[0], width, height, result.imageData, probe)
+    );
   const ref = await run(probe, 0, true);
   if (result.width !== ref.width || result.height !== ref.height) return false;
   const ink = tolerance && independentInk(req.chain);
@@ -159,12 +169,30 @@ export async function checkTransitions(req: Request, run: Run, tolerance: number
     const b = ref.prevOutputs[id];
     if (!a || !b) return false;
     if (ink || (parallelFeedback(req.chain[i]) && tolerance)) {
-      if (!compatibleOutput(req.chain.slice(0, i + 1), width, height, a.imageData, b.imageData))
+      if (
+        !compatibleOutput(
+          req.chain.slice(0, i + 1),
+          width,
+          height,
+          a.imageData,
+          b.imageData,
+          false,
+          probe,
+        )
+      )
         return false;
     } else if (!compatible(a.imageData, b.imageData, 0)) return false;
   }
   const stacked = req.chain.filter((e) => resampling.has(e.filterName)).length > 1;
   return (stacked && !sharedRefraction(req.chain)) || !tolerance
     ? compatible(result.imageData, ref.imageData, 0)
-    : compatibleOutput(req.chain, ref.width, ref.height, result.imageData, ref.imageData);
+    : compatibleOutput(
+        req.chain,
+        ref.width,
+        ref.height,
+        result.imageData,
+        ref.imageData,
+        false,
+        probe,
+      );
 }

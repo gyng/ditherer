@@ -11,9 +11,7 @@ import {
   type Program,
 } from "../gl/index";
 
-// Matches the JS LUT: for each channel, step = 255/(levels-1), output is
-// round(round(byte/step)*step)/255. We compute in float but keep the same
-// rounding semantics.
+// Convert the chosen level to a byte using integer half-up rounding.
 const FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
@@ -22,10 +20,9 @@ uniform sampler2D u_source;
 uniform vec3 u_levels;   // R, G, B quantization levels
 
 float quantize(float v, float levels) {
-  float step255 = 255.0 / (levels - 1.0);
-  float byte = v * 255.0;
-  float q = floor(byte / step255 + 0.5) * step255;
-  return floor(q + 0.5) / 255.0;
+  uint steps = uint(max(1.0, floor(levels + 0.5) - 1.0));
+  uint level = uint(floor(v * float(steps) + 0.5));
+  return float((level * 255u + steps / 2u) / steps) / 255.0;
 }
 
 void main() {

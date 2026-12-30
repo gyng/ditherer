@@ -1,7 +1,7 @@
 import { useRef } from "react";
 
 import type { StepTime as Step } from "reducers/filters";
-import { budgetTime } from "utils/frameTiming";
+import { budgetTime, timingGroupEnd } from "utils/frameTiming";
 
 const SMOOTHING = 0.1;
 /** Another step has to be this much slower to take over, so the mark does not jump. */
@@ -14,13 +14,15 @@ type Track = { names: string; steps: string[]; averages: number[]; culprit: numb
 /** Follows running averages of the steps, and says which one holds the video up. */
 export const trackSlowStep = (track: Track | null, steps: Step[]): Track => {
   const labels = steps.map((step) => step.name);
-  for (const [start, { groupSize }] of steps.entries()) {
-    if (!groupSize) continue;
-    const group = steps.slice(start, start + groupSize);
+  for (let start = 0, end = 0; start < steps.length; start = end) {
+    end = timingGroupEnd(steps, start);
+    if (end <= start + 1 || end > steps.length) continue;
+    const group = steps.slice(start, end);
     // Point to the same control Auto would adjust, while naming every
     // filter covered by the measured duration.
     const assigned = group.findIndex((step) => (step.budgetMs ?? 0) > 0);
-    labels[start + Math.max(0, assigned)] = group.map((step) => step.name).join(" + ");
+    const measured = steps[start].groupSize ? start : end - 1;
+    labels[assigned < 0 ? measured : start + assigned] = group.map((step) => step.name).join(" + ");
   }
   const names = labels.join();
   const known = track?.names === names ? track : null;

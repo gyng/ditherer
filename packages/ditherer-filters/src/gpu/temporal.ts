@@ -8,6 +8,8 @@ import { callWindowsStage } from "./callWindows";
 import { material } from "./fixedMaterials";
 import { fragmentSource } from "../utils/fragmentFilter";
 import { filterIndex } from "../filters/index";
+import { clearFrameRing } from "../filters/frameRing";
+import { afterDraw } from "./pending";
 import type { FilterOptionValues } from "../filters/types";
 import type { WorkerFilterRequest } from "../workers/types";
 
@@ -118,13 +120,13 @@ export function temporalPass(
       )
   )
     return null;
-  return stage({
+  const exposure = stage({
     args: [
       +!!history.output,
       mode,
       Number(o.blendFactor),
       Number(o.decay),
-      Number(o.brightnessThreshold) / 255,
+      Number(o.brightnessThreshold),
     ],
     native: true,
     extra: `
@@ -139,7 +141,8 @@ export function temporalPass(
       let cur=light(c);
       let decay=arg(3);
       let retained=prev*(1.0-decay);
-      let above=(c.r+c.g+c.b)/3.0>=arg(4);
+      let codes=round(c*255.0);
+      let above=codes.r+codes.g+codes.b>=3.0*arg(4);
       switch i32(arg(1)){
         case 0:{c=settle(screen(prev*arg(2)+cur*(1.0-arg(2))),last,c);}
         case 1:{
@@ -160,4 +163,7 @@ export function temporalPass(
       }
     }`,
   });
+  return afterDraw(exposure, () =>
+    clearFrameRing("Long Exposure", req.chain[index].place ?? index, id),
+  );
 }

@@ -12,7 +12,7 @@ import { trimUploadPool, releasePooledTextures, glAvailable, glUnavailableStub }
 import { releaseFloatTextures } from "./gl/fft2d";
 import {
   clearCanvasPool,
-  getFilterWasmStatuses,
+  getFilterStatus,
   logFilterBackend,
   logFilterDispatched,
   releasePooledCanvas,
@@ -296,6 +296,7 @@ export const runFilterChain = async (
       }
 
       const started = now();
+      let backend: string | undefined;
       let errorMessage: string | undefined;
       let caughtError: Error | undefined;
       let drawn: FilterCanvas = work;
@@ -306,10 +307,14 @@ export const runFilterChain = async (
         if (filter.requiresGL && !glAvailable()) {
           drawn = glUnavailableStub(work.width, work.height);
           logFilterBackend(filter.name, "GL-unavailable", "WebGL2 required but unavailable");
+          backend = getFilterStatus(filter.name)?.label;
         } else {
-          const candidate = group
+          const previous = getFilterStatus(filter.name);
+          const raw = group
             ? renderColorRun(work, group, linearize)
-            : await filter.func(work, options, frame.dispatch);
+            : filter.func(work, options, frame.dispatch);
+          backend = group ? "WebGL2" : logFilterDispatched(filter.name, filter, previous);
+          const candidate = group ? raw : await raw;
           if (isCanvas(candidate)) {
             drawn = candidate;
           }
@@ -336,10 +341,6 @@ export const runFilterChain = async (
         break;
       }
       if (caughtError) runtime.onError?.(caughtError, entry);
-      logFilterDispatched(filter.name, {
-        noGL: filter.noGL,
-        noWASM: filter.noWASM,
-      });
       const elapsed = now() - started + shrinkMs;
       totalTime += elapsed;
 
@@ -378,7 +379,6 @@ export const runFilterChain = async (
           for (const one of left.spent) if (!isKept(one)) releasePooledCanvas(one);
       }
 
-      const backend = group ? "WebGL2" : getFilterWasmStatuses().get(filter.name)?.label;
       const step: FilterStepResult = {
         id: entry.id,
         name: entry.displayName ?? filter.name,

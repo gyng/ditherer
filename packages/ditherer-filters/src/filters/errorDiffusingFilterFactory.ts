@@ -26,6 +26,7 @@ import {
   WASM_ROW_ALT,
   WASM_ERR_STRATEGY,
 } from "../utils/index";
+import { hilbertOrder } from "../utils/hilbertOrder";
 import { ROW_ALT, reverseRow } from "../utils/diffusionRows";
 import type { FilterDefinition, FilterOptionValues } from "./types";
 
@@ -135,6 +136,7 @@ type ErrorDiffusingRuntimeOptions = FilterOptionValues & {
   errorStrategy?: string;
   _frameIndex?: number;
   _chainIndex?: number;
+  _chainEntryId?: string;
   _inputPixels?: Uint8ClampedArray | null;
   _prevInput?: Uint8ClampedArray | null;
   _prevOutput?: Uint8ClampedArray | null;
@@ -426,38 +428,6 @@ const snapDirection = (dx: number, dy: number): number => {
 
 // === Visit-order builders for custom-order scan modes ===
 
-// Hilbert space-filling curve. Pad image to next power-of-2 for the curve,
-// then drop out-of-bounds points. Adapted from the standard d2xy mapping.
-const hilbertOrder = (W: number, H: number): Uint32Array => {
-  let n = 1;
-  while (n < W || n < H) n *= 2;
-  const order = new Uint32Array(W * H);
-  let idx = 0;
-  for (let d = 0; d < n * n; d += 1) {
-    let x = 0;
-    let y = 0;
-    let t = d;
-    for (let s = 1; s < n; s *= 2) {
-      const rx = 1 & (t >> 1);
-      const ry = 1 & (t ^ rx);
-      if (ry === 0) {
-        if (rx === 1) {
-          x = s - 1 - x;
-          y = s - 1 - y;
-        }
-        const tmp = x;
-        x = y;
-        y = tmp;
-      }
-      x += s * rx;
-      y += s * ry;
-      t >>= 2;
-    }
-    if (x < W && y < H) order[idx++] = y * W + x;
-  }
-  return order;
-};
-
 // Clockwise outside-in spiral.
 const spiralOrder = (W: number, H: number): Uint32Array => {
   const order = new Uint32Array(W * H);
@@ -622,6 +592,8 @@ export const errorDiffusingFilter = (
       height: number;
       depth: number;
       lastFrameIndex: number;
+      entry: string | undefined;
+      inks: string;
     }
   >();
 
@@ -922,6 +894,15 @@ export const errorDiffusingFilter = (
     const _pix = [0, 0, 0, 0];
 
     if (!didWasm) {
+      // An ink missing from the palette can build up many pixels' worth
+      // of error in one channel and tint the next region. Carry at most
+      // one channel's range, preserving signed fractional differences.
+      // Leave the matcher, level quantizers and OKLab coordinates alone.
+      const range = useLinear ? 1 : 255;
+      const residual =
+        !match && palette.options?.colors
+          ? (v: number) => Math.max(-range, Math.min(range, f32(v)))
+          : f32;
       if (isCustomOrder) {
         // Custom-order scan: walk a precomputed visit order, push error only to
         // not-yet-visited targets. The errorStrategy option picks how the error
@@ -968,9 +949,9 @@ export const errorDiffusingFilter = (
             const color = match
               ? match(_pix, i)
               : linearPaletteGetColor(palette, _pix, palette.options);
-            er = f32(_pix[0] - (color[0] ?? 0));
-            eg = f32(_pix[1] - (color[1] ?? 0));
-            eb = f32(_pix[2] - (color[2] ?? 0));
+            er = residual(_pix[0] - (color[0] ?? 0));
+            eg = residual(_pix[1] - (color[1] ?? 0));
+            eb = residual(_pix[2] - (color[2] ?? 0));
             linearBuf![i] = color[0] ?? 0;
             linearBuf![i + 1] = color[1] ?? 0;
             linearBuf![i + 2] = color[2] ?? 0;
@@ -994,9 +975,9 @@ export const errorDiffusingFilter = (
               color[2] ?? 0,
               readU8(buf, i + 3),
             );
-            er = f32(pr - (color[0] ?? 0));
-            eg = f32(pg - (color[1] ?? 0));
-            eb = f32(pb - (color[2] ?? 0));
+            er = residual(pr - (color[0] ?? 0));
+            eg = residual(pg - (color[1] ?? 0));
+            eb = residual(pb - (color[2] ?? 0));
           }
 
           // Choose this step's tuple set. ROTATE looks one step ahead in the
@@ -1070,9 +1051,9 @@ export const errorDiffusingFilter = (
               const color = match
                 ? match(_pix, i)
                 : linearPaletteGetColor(palette, _pix, palette.options);
-              const er = f32(_pix[0] - (color[0] ?? 0));
-              const eg = f32(_pix[1] - (color[1] ?? 0));
-              const eb = f32(_pix[2] - (color[2] ?? 0));
+              const er = residual(_pix[0] - (color[0] ?? 0));
+              const eg = residual(_pix[1] - (color[1] ?? 0));
+              const eb = residual(_pix[2] - (color[2] ?? 0));
 
               linearBuf![i] = color[0] ?? 0;
               linearBuf![i + 1] = color[1] ?? 0;
@@ -1120,9 +1101,9 @@ export const errorDiffusingFilter = (
                 color[2] ?? 0,
                 readU8(buf, i + 3),
               );
-              const er = f32(pr - (color[0] ?? 0));
-              const eg = f32(pg - (color[1] ?? 0));
-              const eb = f32(pb - (color[2] ?? 0));
+              const er = residual(pr - (color[0] ?? 0));
+              const eg = residual(pg - (color[1] ?? 0));
+              const eb = residual(pb - (color[2] ?? 0));
 
               for (let h = 0; h < kernelHeight; h += 1) {
                 for (let w = 0; w < kernelWidth; w += 1) {
@@ -1204,9 +1185,14 @@ export const errorDiffusingFilter = (
     }
     if (temporalMode === TEMPORAL_MODE.VOTE) {
       const chainIndex = Number(options._chainIndex || 0);
+      // The worker deserializes a fresh palette each frame. Compare the
+      // actual inks so a changed palette cannot keep voting for old colors.
+      const inks = JSON.stringify([palette.name, palette.options?.colors, palette.options?.levels]);
       let vote = votes.get(chainIndex);
       if (
         !vote ||
+        vote.entry !== options._chainEntryId ||
+        vote.inks !== inks ||
         vote.width !== realW ||
         vote.height !== realH ||
         vote.depth !== voteWindow ||
@@ -1219,6 +1205,8 @@ export const errorDiffusingFilter = (
           height: realH,
           depth: voteWindow,
           lastFrameIndex: -1,
+          entry: options._chainEntryId,
+          inks,
         };
         votes.set(chainIndex, vote);
       }
@@ -1235,7 +1223,12 @@ export const errorDiffusingFilter = (
 
       const votedBuf = new Uint8ClampedArray(finalBuf.length);
       const voted = wholePixels(votedBuf);
-      for (let i = 0; i < voted.length; i += 1) voted[i] = majorityColorAt(orderedFrames, i);
+      const now = wholePixels(finalBuf);
+      for (let i = 0; i < voted.length; i += 1) {
+        voted[i] = majorityColorAt(orderedFrames, i);
+        // An old opaque pixel must not cover a newly transparent one.
+        if (votedBuf[i * 4 + 3] !== finalBuf[i * 4 + 3]) voted[i] = now[i];
+      }
 
       outputCtx.putImageData(new ImageData(votedBuf, realW, realH), 0, 0);
       return output;

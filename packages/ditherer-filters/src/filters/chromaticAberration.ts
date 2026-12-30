@@ -317,7 +317,7 @@ const chromaticAberration = (input: any, options = defaults) => {
       const b = sampleBilinear(buf, W, H, bX, bY, picked)[2];
 
       const col = srgbPaletteGetColor(palette, rgba(r, g, b, buf[i + 3]), palette.options);
-      fillBufferPixel(outBuf, i, col[0], col[1], col[2], col[3]);
+      fillBufferPixel(outBuf, i, col[0], col[1], col[2], buf[i + 3]);
     }
   }
 

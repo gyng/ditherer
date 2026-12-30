@@ -495,7 +495,11 @@ describe("FilterProvider processing reset", () => {
     await act(async () => latest.actions.setFilterOption("levels", 6, 2));
     await act(async () => latest.actions.filterImageAsync(input));
     expect(resourceMocks.workerRPC.mock.calls[1][0].chain).toHaveLength(1);
-    expect(latest.state.stepTimes).toEqual([{ ...first, ms: 0 }, { ...middle, ms: 0 }, posterize]);
+    expect(latest.state.stepTimes).toEqual([
+      { ...first, ms: 0, cached: true },
+      { ...middle, ms: 0, cached: true },
+      posterize,
+    ]);
     await act(async () => root.unmount());
   });
 

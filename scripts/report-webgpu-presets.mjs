@@ -16,6 +16,7 @@ try {
     "/src/components/ChainList/randomLook.ts",
   );
   const { serializeOptions } = await server.ssrLoadModule("/src/utils/serializeOptions.ts");
+  const { freshFilter } = await server.ssrLoadModule("/src/components/ChainList/pickerDefaults.ts");
   const gpu = "/packages/ditherer-filters/src/gpu/";
   const { planChain } = await server.ssrLoadModule(gpu + "chain.ts");
   const { mixedSpans } = await server.ssrLoadModule(gpu + "route.ts");
@@ -30,6 +31,8 @@ try {
     height: 360,
     linearize: false,
     frameIndex: 0,
+    mediaTime: 0,
+    playbackTime: 0,
     isAnimating: true,
     hasVideoInput: true,
     stepOutputs: false,
@@ -49,7 +52,7 @@ try {
     .filter((entry) => entry.category !== "None")
     .map(({ displayName, filter, category }) => {
       const filterName = filter.name;
-      const options = serializeOptions(filter.options ?? filter.defaults);
+      const options = serializeOptions(freshFilter(filter, true).options ?? filter.defaults);
       return {
         displayName,
         category,

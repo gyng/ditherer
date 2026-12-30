@@ -33,7 +33,14 @@ export function driftStage(size: number): Stage | null {
     if(distance<best){best=distance;index=u32(arg(at+3u));}
   }
   c=triple(5u+index*4u);
-  if(arg(3)>0.0){c*=lum(source)/max(1.0,lum(c));}
+  if(arg(3)>0.0){
+    let srcLum=lum(source);
+    let dstLum=lum(c);
+    let peak=max(max(c.r,c.g),c.b);
+    if(peak==min(min(c.r,c.g),c.b)){c=vec3f(srcLum);}
+    else if(srcLum*peak<=255.0*dstLum){c*=srcLum/dstLum;}
+    else{c=vec3f(255.0)-(vec3f(peak)-c)*((255.0-srcLum)/(peak-dstLum));}
+  }
   c/=255.0;`,
       },
     ],
@@ -47,6 +54,7 @@ export function bindIndexDrift(req: WorkerFilterRequest, stage: Stage) {
       ...defaults,
       ...deserializeOptions(entry.options),
       _chainIndex: entry.place ?? stage.index,
+      _chainEntryId: entry.id,
       _frameIndex: req.frameIndex,
       _isAnimating: req.isAnimating,
     });

@@ -2,7 +2,11 @@ import { ACTION, BOOL, RANGE, PALETTE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { nearest } from "../palettes/index";
 import { cloneCanvas, fillBufferPixel, getBufferIndex, logFilterBackend } from "../utils/index";
-import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
+import {
+  applyPalettePassToCanvas,
+  applyPaletteToBuffer,
+  paletteIsIdentity,
+} from "../palettes/backend";
 import { vhsGLAvailable, renderVHSGL } from "./vhsGL";
 
 import convolve, { GAUSSIAN_3X3_WEAK, defaults as convolveDefaults } from "./convolve";
@@ -180,6 +184,7 @@ type VhsOptions = FilterOptionValues & {
   _prevOutput?: Uint8ClampedArray | null;
   _frameIndex?: number;
   _webglAcceleration?: boolean;
+  _wasmAcceleration?: boolean;
 };
 
 // Simple seeded pseudo-random for deterministic per-frame noise
@@ -487,6 +492,7 @@ const vhs = (input: any, options: VhsOptions = defaults) => {
     const maybeBlurred = convolve.func(output, {
       ...convolveDefaults,
       kernel: GAUSSIAN_3X3_WEAK,
+      _webglAcceleration: options._webglAcceleration !== false,
     });
     // Duck-type check — HTMLCanvasElement is undefined in Worker scope,
     // so `instanceof HTMLCanvasElement` would ReferenceError there.
@@ -498,8 +504,13 @@ const vhs = (input: any, options: VhsOptions = defaults) => {
     }
   }
 
-  const identity = paletteIsIdentity(palette);
-  return identity ? output : (applyPalettePassToCanvas(output, W, H, palette) ?? output);
+  if (paletteIsIdentity(palette)) return output;
+  const ctx = output.getContext("2d");
+  if (!ctx) return output;
+  const image = ctx.getImageData(0, 0, W, H);
+  applyPaletteToBuffer(image.data, image.data, W, H, palette, options._wasmAcceleration !== false);
+  ctx.putImageData(image, 0, 0);
+  return output;
 };
 
 export default defineFilter({

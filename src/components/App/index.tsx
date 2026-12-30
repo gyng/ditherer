@@ -20,6 +20,7 @@ import { setAudioVizVideo } from "utils/audioVizBridge";
 import { setCycleBeatChannel, getCurrentScreensaverCycleSeconds } from "utils/randomCycleBridge";
 import { applyTheme, readStoredTheme, THEME_STORAGE_KEY } from "@src/ui/skin";
 import { WebMCPAccess } from "@src/webmcp";
+import { webGPUAcceleration } from "@src/ui/editorSettings";
 import { useStayAwake } from "@src/pwa/attention";
 import { TEST_IMAGE_OPTIONS, TEST_VIDEO_OPTIONS } from "./bundledMedia";
 import { useAudioMapping } from "./useAudioMapping";
@@ -66,6 +67,7 @@ type PreviousCanvasProps = {
 
 const App = () => {
   const { state, actions, filterList, filterError } = useFilter();
+  const webgpu = webGPUAcceleration.use();
 
   const [theme, setTheme] = useState(readStoredTheme);
 
@@ -487,6 +489,7 @@ const App = () => {
     state.linearize,
     state.wasmAcceleration,
     state.webglAcceleration,
+    webgpu,
     state.convertGrayscale,
     state.realtimeFiltering,
     state.inputImage,
@@ -602,6 +605,7 @@ const App = () => {
       state.linearize,
       state.wasmAcceleration,
       state.webglAcceleration,
+      webgpu,
     ],
   );
   const [appliedInputs, setAppliedInputs] = useState(renderInputs);

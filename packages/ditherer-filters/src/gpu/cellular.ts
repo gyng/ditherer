@@ -4,29 +4,6 @@ import type { WorkerFilterRequest } from "../workers/types";
 import type { Stage, Pass } from "./device";
 import { postPalette } from "./palette";
 
-// One different seed can change every future generation. Integer weights
-// handle all comparisons except exact ties, where JS binary64 arithmetic
-// may put the sum just above the threshold. Store only those exceptional
-// RGB triples. Every packed RGB value is exactly representable as f32.
-const ties = new Map<number, number[]>();
-export function brighterTies(threshold: number) {
-  let result = ties.get(threshold);
-  if (result) return result;
-  result = [];
-  for (let r = 0; r < 256; r++) {
-    const remainder = threshold * 10000 - 2126 * r;
-    const low = Math.max(0, Math.ceil((remainder - 722 * 255) / 7152));
-    const high = Math.min(255, Math.floor(remainder / 7152));
-    for (let g = low; g <= high; g++) {
-      const b = (remainder - 7152 * g) / 722;
-      if (Number.isInteger(b) && 0.2126 * r + 0.7152 * g + 0.0722 * b > threshold)
-        result.push(r + 256 * g + 65536 * b);
-    }
-  }
-  ties.set(threshold, result);
-  return result;
-}
-
 export function cellPass(
   req: WorkerFilterRequest,
   index: number,
@@ -56,7 +33,6 @@ export function cellPass(
   const width = Math.ceil(req.width / cellSize),
     height = Math.ceil(req.height / cellSize);
   const count = width * height;
-  const exceptions = brighterTies(threshold);
   // The device snapshots the second plane. Choose the first write by
   // parity so the last generation always lands there, without a copy.
   let read = steps % 2 ? 0 : count;
@@ -64,7 +40,7 @@ export function cellPass(
     {
       group: true,
       count,
-      args: [width, cellSize, threshold * 10000, read, 0, 0, exceptions.length, ...exceptions],
+      args: [width, cellSize, threshold * 10000, read, 0, 0],
       body: `
     if(i>=u32(params[3])){return;}
     var alive=0u;
@@ -77,11 +53,6 @@ export function cellPass(
       let luma=(color&255u)*2126u+((color>>8u)&255u)*7152u+(color>>16u)*722u;
       let threshold=u32(arg(2));
       if(luma>threshold){alive=1u;}
-      if(luma==threshold){
-        for(var k=0u;k<u32(arg(6));k++){
-          if(color==u32(arg(7u+k))){alive=1u;break;}
-        }
-      }
     }
     tmp[i+u32(arg(3))]=alive;`,
     },

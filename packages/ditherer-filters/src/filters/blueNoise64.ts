@@ -1,137 +1,98 @@
-// 64×64 blue noise threshold map generated via void-and-cluster algorithm.
-// Runs once at module load (~10ms). Produces organic, film-grain-like dithering
-// with no repeating grid artifacts — superior to Bayer for photographic content.
-
+// A periodic void-and-cluster tile. Integer energies make ties independent
+// of floating-point accumulation order, with a worst-case sum below 2³¹.
 const SIZE = 64;
-const N = SIZE * SIZE; // 4096
-
-// Gaussian energy contribution from a point at (dx, dy), wrapped toroidally
-const gaussian = (dx: number, dy: number, sigma: number) => {
-  // Toroidal wrap
-  if (dx > SIZE / 2) dx -= SIZE;
-  if (dy > SIZE / 2) dy -= SIZE;
-  if (dx < -SIZE / 2) dx += SIZE;
-  if (dy < -SIZE / 2) dy += SIZE;
-  return Math.exp(-(dx * dx + dy * dy) / (2 * sigma * sigma));
-};
+const N = SIZE * SIZE;
 
 const generate = (): number[][] => {
+  const grid = new Uint8Array(N);
+  const energy = new Int32Array(N);
+  const rank = new Uint16Array(N);
   const sigma = 1.5;
-  const grid = new Uint8Array(N); // 1 = filled, 0 = empty
-  const energy = new Float64Array(N);
-  const rank = new Uint16Array(N); // output: threshold rank per pixel
+  const radius = Math.ceil(4 * sigma);
+  const taps: number[] = [];
+  for (let y = -radius; y <= radius; y++) {
+    for (let x = -radius; x <= radius; x++) {
+      taps.push(Math.round(1e7 * Math.exp(-(x * x + y * y) / (2 * sigma * sigma))));
+    }
+  }
 
-  // Seed: place ~10% of points randomly (deterministic PRNG)
-  let seed = 42;
-  const rng = () => {
-    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
-    return seed / 0x7fffffff;
+  // Update only the Gaussian footprint, wrapping across the tile boundaries.
+  const mark = (i: number, filled: 0 | 1) => {
+    grid[i] = filled;
+    const sign = filled ? 1 : -1;
+    const x = i % SIZE;
+    const y = (i / SIZE) | 0;
+    let tap = 0;
+    for (let dy = -radius; dy <= radius; dy++) {
+      const row = ((y + dy) & (SIZE - 1)) * SIZE;
+      for (let dx = -radius; dx <= radius; dx++) {
+        energy[row + ((x + dx) & (SIZE - 1))] += sign * taps[tap++];
+      }
+    }
   };
+  const tightestCluster = () => {
+    let best = -1;
+    let index = 0;
+    for (let i = 0; i < N; i++) {
+      if (grid[i] && energy[i] > best) {
+        best = energy[i];
+        index = i;
+      }
+    }
+    return index;
+  };
+  const largestVoid = () => {
+    let best = Infinity;
+    let index = 0;
+    for (let i = 0; i < N; i++) {
+      if (!grid[i] && energy[i] < best) {
+        best = energy[i];
+        index = i;
+      }
+    }
+    return index;
+  };
+
+  // Seed 10% of the tile, then move crowded dots into empty regions until
+  // the tightest dot cannot improve. Ranking the seed directly would leave
+  // ordinary white noise at exactly this coverage.
   const initialCount = Math.floor(N * 0.1);
-  const positions: number[] = [];
-  for (let i = 0; i < N; i++) positions.push(i);
-  // Fisher-Yates shuffle
-  for (let i = positions.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    const tmp = positions[i];
-    positions[i] = positions[j];
-    positions[j] = tmp;
+  let seed = 42;
+  for (let count = 0; count < initialCount;) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    const location = Math.floor((seed / 2 ** 32) * N);
+    if (grid[location]) continue;
+    mark(location, 1);
+    count++;
   }
-  for (let i = 0; i < initialCount; i++) grid[positions[i]] = 1;
-
-  // Compute initial energy field
-  const recomputeEnergy = () => {
-    energy.fill(0);
-    for (let i = 0; i < N; i++) {
-      if (!grid[i]) continue;
-      const px = i % SIZE,
-        py = (i / SIZE) | 0;
-      // Only compute within ~4σ radius for performance
-      const r = Math.ceil(sigma * 4);
-      for (let dy = -r; dy <= r; dy++) {
-        for (let dx = -r; dx <= r; dx++) {
-          const nx = (((px + dx) % SIZE) + SIZE) % SIZE;
-          const ny = (((py + dy) % SIZE) + SIZE) % SIZE;
-          energy[ny * SIZE + nx] += gaussian(dx, dy, sigma);
-        }
-      }
+  for (let moves = 0; moves < N; moves++) {
+    const from = tightestCluster();
+    mark(from, 0);
+    const to = largestVoid();
+    if (energy[to] >= energy[from]) {
+      mark(from, 1);
+      break;
     }
-  };
-
-  const addEnergy = (idx: number, sign: number) => {
-    const px = idx % SIZE,
-      py = (idx / SIZE) | 0;
-    const r = Math.ceil(sigma * 4);
-    for (let dy = -r; dy <= r; dy++) {
-      for (let dx = -r; dx <= r; dx++) {
-        const nx = (((px + dx) % SIZE) + SIZE) % SIZE;
-        const ny = (((py + dy) % SIZE) + SIZE) % SIZE;
-        energy[ny * SIZE + nx] += sign * gaussian(dx, dy, sigma);
-      }
-    }
-  };
-
-  recomputeEnergy();
-
-  // Phase 1: Remove points from tightest clusters, assign low ranks
-  let filledCount = initialCount;
-  const phase1Removed: number[] = [];
-
-  while (filledCount > 0) {
-    // Find tightest cluster (highest energy among filled points)
-    let maxE = -Infinity,
-      maxIdx = 0;
-    for (let i = 0; i < N; i++) {
-      if (grid[i] && energy[i] > maxE) {
-        maxE = energy[i];
-        maxIdx = i;
-      }
-    }
-    grid[maxIdx] = 0;
-    addEnergy(maxIdx, -1);
-    phase1Removed.push(maxIdx);
-    filledCount--;
+    mark(to, 1);
   }
 
-  // Assign ranks: first removed gets lowest rank
-  for (let i = phase1Removed.length - 1; i >= 0; i--) {
-    rank[phase1Removed[i]] = phase1Removed.length - 1 - i;
+  // Removing the tightest dots first leaves the most isolated ones with
+  // the lowest ranks. Restore the seed and fill the largest voids in order.
+  const seedGrid = grid.slice();
+  for (let k = initialCount - 1; k >= 0; k--) {
+    const i = tightestCluster();
+    rank[i] = k;
+    mark(i, 0);
   }
-
-  // Phase 2: Re-place initial points, then fill remaining by largest void
-  for (const idx of phase1Removed) {
-    grid[idx] = 1;
+  for (let i = 0; i < N; i++) if (seedGrid[i]) mark(i, 1);
+  for (let k = initialCount; k < N; k++) {
+    const i = largestVoid();
+    rank[i] = k;
+    mark(i, 1);
   }
-  recomputeEnergy();
-
-  let currentRank = initialCount;
-
-  // Phase 2: Fill voids
-  while (currentRank < N) {
-    // Find largest void (lowest energy among empty points)
-    let minE = Infinity,
-      minIdx = 0;
-    for (let i = 0; i < N; i++) {
-      if (!grid[i] && energy[i] < minE) {
-        minE = energy[i];
-        minIdx = i;
-      }
-    }
-    grid[minIdx] = 1;
-    addEnergy(minIdx, 1);
-    rank[minIdx] = currentRank++;
-  }
-
-  // Convert rank array to 2D threshold map normalized to [0, 1)
-  const map: number[][] = [];
-  for (let y = 0; y < SIZE; y++) {
-    const row: number[] = [];
-    for (let x = 0; x < SIZE; x++) {
-      row.push(rank[y * SIZE + x] / N);
-    }
-    map.push(row);
-  }
-  return map;
+  return Array.from({ length: SIZE }, (_, y) =>
+    Array.from(rank.subarray(y * SIZE, (y + 1) * SIZE), (value) => value / N),
+  );
 };
 
 export const BLUE_NOISE_MAP = generate();

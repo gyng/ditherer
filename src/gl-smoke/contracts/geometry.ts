@@ -20,6 +20,66 @@ const run = (
   );
 };
 
+// Average the exact set of pixels assigned to each output block. A sampled
+// grid can miss thin lines or pick a single phase of a repeating pattern.
+export const runPixelateCellMean = (): Result => {
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d")!;
+  for (const { values, scale, expected, linear = false } of [
+    { values: [0, 255, 0], scale: 0.3, expected: [85, 85, 85] },
+    { values: [0, 255, 0], scale: 0.3, expected: [156, 156, 156], linear: true },
+    { values: [0, 0, 0, 255, 255], scale: 0.4, expected: [0, 0, 0, 255, 255] },
+    {
+      values: Array.from({ length: 16 }, (_, x) => 255 * (x % 2)),
+      scale: 0.06,
+      expected: Array(16).fill(128),
+    },
+    { values: [67, 130, 255], scale: 1, expected: [67, 130, 255] },
+  ]) {
+    for (const vertical of [false, true]) {
+      canvas.width = vertical ? 1 : values.length;
+      canvas.height = vertical ? values.length : 1;
+      const image = ctx.createImageData(canvas.width, canvas.height);
+      values.forEach((v, i) => image.data.set([v, v, v, 255], 4 * i));
+      ctx.putImageData(image, 0, 0);
+      const out = run("Pixelate", canvas, { scale, _linearize: linear });
+      if (!out || expected.some((value, i) => Math.abs(out[4 * i] - value) > 1)) {
+        return {
+          ok: false,
+          reason: `Pixelate ${canvas.width}×${canvas.height} at ${scale}: expected ${expected}, got ${out?.filter((_, i) => i % 4 === 0)}`,
+        };
+      }
+    }
+  }
+  canvas.width = 3;
+  canvas.height = 1;
+  ctx.fillStyle = "red";
+  ctx.fillRect(1, 0, 1, 1);
+  const alpha = run("Pixelate", canvas, { scale: 0.3 });
+  if (!alpha || alpha[0] !== 255 || alpha[3] !== 85)
+    return { ok: false, reason: "Pixelate lost edge color or coverage" };
+
+  // The smallest scale can put up to 199 × 199 samples in one block.
+  // Two adjacent blocks also exercise the odd boundary between their rows.
+  canvas.width = 199;
+  canvas.height = 211;
+  ctx.fillStyle = "red";
+  ctx.fillRect(0, 0, 100, 106);
+  ctx.fillStyle = "blue";
+  ctx.fillRect(0, 106, 33, 105);
+  const large = run("Pixelate", canvas, { scale: 0.01 });
+  const bottom = 4 * 199 * 106;
+  if (
+    !large ||
+    large[bottom - 4] !== 255 ||
+    large[bottom - 1] !== 128 ||
+    large[bottom + 2] !== 255 ||
+    large[bottom + 3] !== 42
+  )
+    return { ok: false, reason: "Pixelate lost color or coverage across large blocks" };
+  return { ok: true };
+};
+
 /**
  * Anamorphic Cylinder must map the annulus radius LINEARLY to the source height
  * (the reflection law), not logarithmically. On a vertical black→white source,

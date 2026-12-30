@@ -40,3 +40,14 @@ it("names a GPU group together and marks the step that can lower its cost", () =
 it("does not blame a filter on a fully cached frame", () => {
   expect(trackSlowStep(null, steps(0, 0, 0)).culprit).toBeNull();
 });
+
+it("names a slow WebGL group without taking the end of the previous WebGPU group", () => {
+  const track = trackSlowStep(null, [
+    { name: "Ordered", backend: "WebGPU", groupSize: 2, ms: 1 },
+    { name: "Bloom", backend: "Fused", ms: 0 },
+    { name: "Invert", backend: "Fused", ms: 0 },
+    { name: "Grayscale", backend: "WebGL2", ms: 29 },
+  ]);
+  expect(track.culprit).toBe(3);
+  expect(describeSlowSteps(track)).toContain("- Invert + Grayscale\t29 ms");
+});

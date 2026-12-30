@@ -435,6 +435,36 @@ export const runLegacyPrinterAndOutlineContracts = ():
     }
   }
 
+  // A 23-byte or 24-byte difference merges at 24. Only the 25-byte
+  // jump should put ink on both adjacent pixels, even for alpha alone.
+  for (const alphaOnly of [false, true]) {
+    const tones = alphaOnly ? [40, 17, 41, 66, 66] : [23, 0, 24, 49, 49];
+    const strip = makeSolidCanvas(tones.length, 1, 0);
+    const ctx = strip.getContext("2d")!;
+    const image = ctx.createImageData(tones.length, 1);
+    tones.forEach((v, x) => image.data.set(alphaOnly ? [0, 0, 0, v] : [v, v, v, 255], 4 * x));
+    ctx.putImageData(image, 0, 0);
+    for (const webgl of [false, true]) {
+      const out = canvasPixels(
+        outline.func(strip, {
+          ...outline.defaults,
+          outlineColor: [255, 0, 0],
+          outlineWidth: 1,
+          mergeThreshold: 24,
+          _webglAcceleration: webgl,
+        }) as HTMLCanvasElement,
+      );
+      if (
+        !out ||
+        tones.some((v, x) => out[4 * x] !== (x === 2 || x === 3 ? 255 : alphaOnly ? 0 : v))
+      ) {
+        return {
+          ok: false,
+          reason: `Pixel Outline misplaced ${alphaOnly ? "alpha" : "gray"} edge at threshold 24`,
+        };
+      }
+    }
+  }
   const alphaSource = document.createElement("canvas");
   alphaSource.width = 48;
   alphaSource.height = 32;

@@ -178,28 +178,27 @@ const circularIterator = (init: IteratorInit): IteratorFn => {
   const cx = w / 2;
   const cy = h / 2;
   const maxR = Math.ceil(Math.sqrt(cx * cx + cy * cy));
+  const ringWidth = Math.max(1, (maxR / Math.min(w, h)) * 3);
 
-  // Pre-compute all pixels sorted by radius, with ring boundaries
-  const pixels: { x: number; y: number; r: number }[] = [];
+  // Sort by the very same ring boundaries that end the intervals. Treating
+  // nearby radii as ties can interleave rings and split them into short runs.
+  const pixels: { x: number; y: number; ring: number }[] = [];
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const dx = x - cx;
       const dy = y - cy;
       const r = Math.sqrt(dx * dx + dy * dy);
-      pixels.push({ x, y, r });
+      pixels.push({ x, y, ring: Math.floor(r / ringWidth) });
     }
   }
-  // Sort by radius, then by angle for consistent ring ordering
   pixels.sort((a, b) => {
-    const dr = a.r - b.r;
-    if (Math.abs(dr) > 0.5) return dr;
+    if (a.ring !== b.ring) return a.ring - b.ring;
     const angA = Math.atan2(a.y - cy, a.x - cx);
     const angB = Math.atan2(b.y - cy, b.x - cx);
     return angA - angB;
   });
 
   let idx = 0;
-  const ringWidth = Math.max(1, (maxR / Math.min(w, h)) * 3);
 
   return () => {
     if (idx >= pixels.length) return null;
@@ -209,7 +208,7 @@ const circularIterator = (init: IteratorInit): IteratorFn => {
 
     // End interval when the next pixel crosses into a new ring
     const nextP = idx + 1 < pixels.length ? pixels[idx + 1] : null;
-    const endInterval = !nextP || Math.floor(nextP.r / ringWidth) !== Math.floor(p.r / ringWidth);
+    const endInterval = !nextP || nextP.ring !== p.ring;
 
     idx++;
     return { x: p.x, y: p.y, i, w, h, wrapX: false, wrapY: false, endInterval };
@@ -338,7 +337,7 @@ export const ITERATORS = {
       }
 
       i = getBufferIndex(x, y, w);
-      end = (x === w - 1 && y === h - 1) || x >= w;
+      end = x >= w;
 
       return nextResult;
     };
@@ -437,7 +436,7 @@ export const optionTypes = {
   palette: {
     type: PALETTE,
     default: palettes.nearest,
-    desc: "Optional output palette and quantization",
+    desc: "Recolor sorted pixels after sorting. Pixels outside the selected runs keep their original colors.",
   },
   linearLuminance: {
     type: BOOL,
@@ -573,7 +572,8 @@ const pixelsortFilter = (input: any, options: PixelsortOptions = defaults) => {
     const pixel = pixels[place];
     const pixelLum =
       (red[pixel & 255] + green[(pixel >>> 8) & 255] + blue[(pixel >>> 16) & 255]) * (pixel >>> 24);
-    const lumDelta = step > 0 ? lastLum - pixelLum : 0;
+    // A new row, column or ring has no preceding pixel to compare with.
+    const lumDelta = step > 0 && path[step - 1] >= 0 ? lastLum - pixelLum : 0;
     lastLum = pixelLum;
 
     const inLuminosityWindow =

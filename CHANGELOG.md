@@ -2,6 +2,12 @@
 
 [Open Ditherer](https://gyng.github.io/ditherer/) · [Detailed changelog](#detailed-changelog) · [Filter library changelog](packages/ditherer-filters/CHANGELOG.md)
 
+## 2026-12-31 · Steadier Glitch and more accurate dithering
+
+Add **Glitch** to a video for short horizontal shifts that change four times a second. Choose **New damage → Cumulative** to build up damage while the picture keeps moving. **Floyd-Steinberg** keeps more of the original color in shadows and saturated areas with limited palettes.
+
+Wondering why a filter uses WASM, WebGL or WebGPU? Hover its timing to see what ran and why. [See the rendering fixes](#2026-12-31) for changes that can affect existing looks.
+
 ## 2026-12-30 · Faster dithering and playback
 
 Every dithering filter can now try WebGPU during video playback. Ditherer checks the picture and speed before switching. Parallel diffusion can place individual dots differently. Stills and frame-by-frame exports keep the original scan order. Live captures keep the dots on screen. Turn off **Settings → Performance → WebGPU acceleration** to keep that order during playback too.
@@ -81,6 +87,41 @@ For an audience, choose **Start show**. Put looks and clips on pads in **Media**
 Ditherer asks you to review JavaScript in **Program** before it runs. Only approve code you trust. A Program filter can access your data and the network.
 
 ## Detailed changelog
+
+### 2026-12-31
+
+#### Glitch on video
+
+[Try the video default](https://gyng.github.io/ditherer/#!z:eJw1TT0LwjAQ_S9vzqI4ZVOU4lAQHEUklqQJpA1cLnYI-e8ehC73Pu69u4of9FFh8ias0K8KmRhi4MlDIYiYBRN0hUu0GBbnPp6H2-cyPmRjiRJl6IMcEf4s38yBC1toZ2K23fXBSZGpiF7tdjWLmSUBMhJUHfSptbeSd3sx7o2tk_YHCOM21w) · [Try Cumulative](https://gyng.github.io/ditherer/#!z:eJw1jkELwjAMhf_LO_ei7NSbogwPA8GjiMTRbYVukzTdDqX_3cjYJcl7yftIxgJ7NGgH8hPsM0Mr6uClHWDgVfTaZ9iMbuaRRJ1bc6qv73Nz141jnjnCHhSi8yN9onhJ4mA7CtFt7uA7DQon1ZNbLzRSrxdo05gCiV-copj-qcrgSyKOJ6VWpbyMfrCzwg5Zt6H8AH_MPbk)
+
+- **New damage → Cumulative** layers recent hits on the current frame. Choose **Rate** and **Patterns kept** (2–12). The oldest pattern drops out as a new one arrives. At four per second, the default of four patterns keeps a second of damage. Seeking and frame-by-frame export rebuild the pattern from the playhead. BMP gives the steadiest result because compressed formats can change even between hits.
+- Adding or resetting **Glitch** on a video starts with **BMP**, 12 hits, **Shift rows** on and **Scramble data** off. **New damage → At a set rate** changes the damage four times per second. Adjust **Rate** or turn on **Hold still** to keep the pattern fixed while the subject moves.
+- BMP edits run faster without WebGPU. Fixed an issue where Glitch could leave a frame untouched after another filter handed it a bitmap.
+- To get the previous effect, choose **JPEG**, set **Errors** to 30, turn on **Scramble data** and choose **Every video frame**. Still images start with JPEG. Saved looks, links and projects keep their settings, even when you change the source.
+
+#### Playback and timings
+
+- The filter timing, preview and **Quality → Frame profile** explain the renderer choice, including when WebGPU is still measuring, unavailable, slower or unable to preserve the picture. **Settings → Performance** can also report when the browser offers WebGPU but supplies no graphics adapter.
+- For a single parallel diffusion filter, Ditherer checks the requested algorithm on samples of your picture, including the palette, direction, tone and dot texture. Different dot positions are allowed. Playback switches after the result passes and WebGPU measures at least 5% faster. Stills and frame-by-frame exports keep the sequential scan.
+- Fixed stale WebGL labels after disabling acceleration and timing explanations that could move to another filter when a step was skipped. VHS now respects the WebGL switch.
+- WebGL filters that share a draw now show a combined timing. A cached step without its own measurement says **Cached**.
+
+#### Dithering and palette fixes
+
+- **Floyd-Steinberg** and related scans no longer carry an unlimited color error through regions a palette cannot reproduce. Parallel scans start at the image edge without adding artificial noise. **Riemersma** respects its memory length. Changing the palette while using temporal voting no longer leaves old colors behind.
+- **Riemersma** still dithers the picture while WASM is loading or when you turn WASM off.
+- **Ordered**, **Stable Dither**, **Random** and **Triangle dither** keep exact palette levels intact, including rounded grays. Fixed repeating threshold patterns, uneven blue noise, and differences in tone between two levels and the matching black and white palette. Blue noise patterns and individual dots in existing looks can move.
+- Fixed rounding in **Halftone**, **Posterize**, and effects that apply a palette in the shader. A one-level palette produces black. **Quantize (No dithering)** keeps linear RGB matching when the palette grows beyond 64 colors.
+- **Halftone** now averages the whole cell, so fine stripes no longer disappear into solid black or white at large sizes. Custom palettes apply to the finished dots.
+- When **N-Candidate** has to reduce a Nearest palette to 64 colors, it now picks levels from the requested ramp. For example, five levels no longer produce grays that belong only to a four-level palette.
+
+#### Other rendering fixes
+
+- **Curves** keeps small adjustments near black. **Brightness/Contrast** no longer reverses shadows or turns overexposed highlights dark. Color filters that read the previous step directly now work with bitmap video frames. Several effects preserve transparency more accurately.
+- **Pixelate** averages the full cell, including partial cells at the edge and translucent pixels. Fixed **Motion blur** centering, **Bokeh** offsets, and border sampling in convolution, edge and emboss filters.
+- Fixed seams in **Polar transform** and palette gaps in unwarped areas, the **Mode 7** sky, **Ultrasound** and **Projection film** highlights. **Speed Lines** and **Perforated Metal** can use depth maps again.
+- Fixed wraparound, diagonal runs and boundaries in **Pixelsort**, brightness locking in **Palette Index Drift**, clipped values in **Jitter**, and incorrect bit masks in **Bitplane Dropout**.
+- **Stop Motion**, **ABA Bounce** and **Long Exposure** keep frames separate across steps, seeks and retries. Returning to the shutter after blending starts a new exposure. Fixed threshold ties in **Pixel outline** and empty or half-turn frequencies in **FFT Phase Only** and **FFT Dephase**.
 
 ### 2026-12-30
 

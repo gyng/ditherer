@@ -1,3 +1,4 @@
+import { DITHER_LEVELS_WGSL } from "../filters/ditherLevelsContracts";
 import { toneBands } from "./colorEffectsBands";
 import { paperTexture } from "./colorEffectsPaper";
 import { animeGrade, cyanotype, infrared, filmGrain, polaroid, scanline } from "./colorEffectsFilm";
@@ -29,13 +30,15 @@ const hueMask =
  let distance=min(diff,360.0-diff);`;
 
 function quantize(red: number, green: number, blue: number) {
+  if (![red, green, blue].every((n) => Number.isInteger(n) && n >= 2 && n <= 256)) return null;
   return pass(
     `
- let band=triple(0);
- c=floor(floor(c*255.0/band+0.5)*band+0.5)/255.0;`,
-    255 / (red - 1),
-    255 / (green - 1),
-    255 / (blue - 1),
+ let steps=vec3u(triple(0));
+ let level=vec3u(floor(c*triple(0)+0.5));
+ c=vec3f((level*255u+steps/2u)/steps)/255.0;`,
+    red - 1,
+    green - 1,
+    blue - 1,
   );
 }
 
@@ -184,8 +187,11 @@ export const colorEffects: Record<
         : 3,
     );
     const side = o.matrixSize === "2x2" ? 2 : o.matrixSize === "8x8" ? 8 : 4;
-    return pass(
-      `
+    return [
+      {
+        args: [...steps, side],
+        extra: DITHER_LEVELS_WGSL,
+        body: `
  // The lowest two coordinate bits select a quadrant in the Bayer matrix.
  let side=i32(arg(3));
  var order=0;
@@ -195,19 +201,9 @@ export const colorEffects: Record<
    order=4*order+2*(x^y)+y;
  }
  let threshold=(f32(order)+0.5)/f32(side*side);
- let steps=triple(0);
- let lower=min(floor(c*steps+0.0001),steps-1.0);
- let a=lower/steps;
- let b=(lower+1.0)/steps;
- var share=c*steps-lower;
- if(params[2]>0.0){
-   let l=light(a);
-   share=(light(c)-l)/(light(b)-l);
- }
- c=select(a,b,share>=vec3f(threshold));`,
-      ...steps,
-      side,
-    );
+ c=pickLevel(c,triple(0),vec3f(threshold),false);`,
+      },
+    ];
   },
   "Light Leak"(o, w, h) {
     const color = o.color;

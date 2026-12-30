@@ -54,7 +54,11 @@ export const optionTypes = {
       }
     },
   },
-  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
+  palette: {
+    type: PALETTE,
+    default: nearest,
+    desc: "Recolor drifting pixels where they land. The background keeps its original colors.",
+  },
 };
 
 export const defaults = {

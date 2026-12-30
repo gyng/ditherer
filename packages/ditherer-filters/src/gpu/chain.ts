@@ -7,7 +7,6 @@ import { validPosterizeLevels } from "../utils/webgpu";
 import { delayLength, delayedSource, fitsDelay } from "../filters/delay";
 import { opaqueRGBA } from "../utils/opaque";
 import { sameTrack } from "../utils/branch";
-import { wasmIsLoaded } from "../utils/index";
 import {
   deviceGeneration,
   execute,
@@ -17,6 +16,7 @@ import {
   type Stage,
 } from "./device";
 import { previewDimensions } from "../workers/preview";
+import type { GPUAttempt } from "../workers/timing";
 import { referencePrefix } from "./precision";
 import { crtHistory } from "./displayEffectsCrt";
 import { bindVideo } from "./video";
@@ -200,16 +200,13 @@ export function planChain(req: WorkerFilterRequest, ceilLighter = false) {
         !req.hasVideoInput ||
         !req.isAnimating ||
         composite ||
-        (name === "Riemersma" && !req.wasmAcceleration) ||
         chain.some((s) => temporal(s.filterName, s.options)) ||
         chain.slice(index + 1).some((s) => !afterDots.has(s.filterName) || matchesPalette(s))
       )
         return null;
       passes = parallelDiffusion(name, o, width, height);
-    } else if (name === "Riemersma")
-      passes = req.wasmAcceleration === false ? null : independentLevels(o);
-    else if (diffusionKernels.has(name))
-      passes = diffusion(name, o, width, height, req.linearize, req.wasmAcceleration !== false);
+    } else if (name === "Riemersma") passes = independentLevels(o);
+    else if (diffusionKernels.has(name)) passes = diffusion(name, o, width, height, req.linearize);
     else if (name === "N-Candidate") passes = candidate(o, req.linearize);
     else if (Object.prototype.hasOwnProperty.call(ditherEffects, name))
       passes = ditherEffects[name](o, width, height, frameIndex);
@@ -371,7 +368,7 @@ export async function computeChain(
   req: WorkerFilterRequest,
   trial = false,
   vector?: VectorRaster,
-  validate?: (check: () => boolean) => void,
+  attempt?: GPUAttempt,
 ): Promise<WorkerFilterResult | null> {
   const generation = deviceGeneration;
   const start = performance.now();
@@ -379,9 +376,10 @@ export async function computeChain(
   if (!req.inputBitmap && imageData.byteLength !== width * height * 4) return null;
   if (!req.inputBitmap && !opaqueRGBA(imageData)) return null;
   const plan = planChain(req, canvasLighterRoundsUp(chain));
-  if (!plan) return null;
-  // Preserve Riemersma's behavior while its reference module is unavailable.
-  if (chain.some((e) => e.filterName === "Riemersma") && !wasmIsLoaded()) return null;
+  if (!plan) {
+    if (attempt) attempt.reason = "settings";
+    return null;
+  }
   // SwiftShader can change a turbulence hash, gray noise threshold or mirrored ink choice.
   // Large shared transforms can spend seconds compiling on software
   // adapters and take longer per frame than WebGL.
@@ -402,7 +400,10 @@ export async function computeChain(
     )
   ) {
     await gpuDevice();
-    if (fallbackAdapter || generation !== deviceGeneration) return null;
+    if (fallbackAdapter || generation !== deviceGeneration) {
+      if (attempt) attempt.reason = fallbackAdapter ? "software" : "device";
+      return null;
+    }
   }
   const { stages, sampleStage } = plan;
   // Read back the intermediate picture only when an adaptive palette needs
@@ -473,6 +474,8 @@ export async function computeChain(
       linearize,
       stepOutputs,
       req.inputBitmap,
+      undefined,
+      attempt,
     );
   if (!rendered) return null;
   // A timed-out frame may already have been replayed on the normal path.
@@ -493,7 +496,7 @@ export async function computeChain(
       });
     for (const [i, preview] of prefix.previews) rendered.previews.set(i, preview);
   }
-  if (!commitVideo(out, validate)) {
+  if (!commitVideo(out, attempt?.validate)) {
     rendered.output?.close();
     return null;
   }

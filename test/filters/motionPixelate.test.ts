@@ -48,6 +48,17 @@ const runAndCapture = (input: any, options: any): Uint8ClampedArray | null => {
 };
 
 describe("Motion Pixelate", () => {
+  it("averages visible color by coverage, keeping a half-covered edge bright", () => {
+    const input = makeFakeCanvas(2, 1, new Uint8ClampedArray([255, 64, 16, 255, 0, 0, 0, 0]));
+    const data = runAndCapture(input, {
+      ...motionPixelate.defaults,
+      blockSize: 4,
+      threshold: 1,
+      _ema: new Float32Array(8),
+    });
+    expect([...data!]).toEqual([255, 64, 16, 128, 255, 64, 16, 128]);
+  });
+
   it("preserves source alpha in the pass-through (no-EMA) path", () => {
     const input = makeFakeCanvas(1, 1, new Uint8ClampedArray([200, 100, 50, 128]));
     const data = runAndCapture(input, {

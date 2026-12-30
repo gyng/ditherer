@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { parseCurvePoints } from "@gyng/ditherer-filters/filters/curves";
 
 export type CurvePoint = [number, number];
 
@@ -8,32 +9,6 @@ const DEFAULT_POINTS: CurvePoint[] = [
 ];
 
 const clamp255 = (value: number) => Math.max(0, Math.min(255, Math.round(value)));
-
-const parsePoints = (value: string): CurvePoint[] => {
-  try {
-    const parsed = JSON.parse(value);
-    if (!Array.isArray(parsed)) return DEFAULT_POINTS;
-    const points = parsed
-      .filter((entry) => Array.isArray(entry) && entry.length >= 2)
-      .map((entry) => {
-        const rawX = Number(entry[0]);
-        const rawY = Number(entry[1]);
-        const normalized = rawX <= 1 && rawY <= 1;
-        return [
-          clamp255(normalized ? rawX * 255 : rawX),
-          clamp255(normalized ? rawY * 255 : rawY),
-        ] as CurvePoint;
-      })
-      .sort((a, b) => a[0] - b[0]);
-
-    if (points.length < 2) return DEFAULT_POINTS;
-    points[0] = [0, points[0][1]];
-    points[points.length - 1] = [255, points[points.length - 1][1]];
-    return points;
-  } catch {
-    return DEFAULT_POINTS;
-  }
-};
 
 const serializePoints = (points: CurvePoint[]) =>
   JSON.stringify(points.map(([x, y]) => [clamp255(x), clamp255(y)]));
@@ -45,7 +20,7 @@ export const useCurveEditor = (value: unknown, onChange: (value: string) => void
   const [draft, setDraft] = useState(
     typeof value === "string" ? value : serializePoints(DEFAULT_POINTS),
   );
-  const points = useMemo(() => parsePoints(draft), [draft]);
+  const points = useMemo(() => parseCurvePoints(draft), [draft]);
 
   useEffect(() => {
     setDraft(typeof value === "string" ? value : serializePoints(DEFAULT_POINTS));

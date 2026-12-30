@@ -1,4 +1,5 @@
 import { resetWithGL } from "../gl/lifetime";
+import { ORDERED_LEVELS_GLSL } from "./ditherLevelsContracts";
 import {
   drawPass,
   ensureTexture,
@@ -33,8 +34,8 @@ precision highp int;
 in vec2 v_uv;
 out vec4 fragColor;
 
-uniform sampler2D u_source;
-uniform sampler2D u_threshold;
+uniform highp sampler2D u_source;
+uniform highp sampler2D u_threshold;
 uniform vec2  u_res;
 uniform ivec2 u_mapBaseSize;        // unscaled threshold-map dimensions
 uniform ivec2 u_mapScale;           // thresholdMapScaleX, thresholdMapScaleY
@@ -44,10 +45,7 @@ uniform int   u_invertThreshold;    // 1 = 1.0 - threshold before bias
 uniform int   u_linearize;          // 0 = sRGB, 1 = linear
 uniform int   u_byColor;            // 1 = a list of colors
 ${COLORS_GLSL}
-vec3 toScreen(vec3 c) {
-  return mix(c * 12.92, 1.055 * pow(max(c, 0.0), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
-}
-vec3 jsRound(vec3 v) { return floor(v + 0.5); }
+${ORDERED_LEVELS_GLSL}
 
 /** Where colors are mixed. */
 vec3 mixing(vec3 c) { return u_linearize == 1 ? toLight(c) : c; }
@@ -79,17 +77,8 @@ vec3 byColor(vec3 color, float threshold) {
 
 vec3 byLevel(vec3 color, float threshold) {
   if (u_paletteLevels <= 1) return vec3(0.0);
-  float count = float(u_paletteLevels - 1);
-  float bias = (threshold - 0.5) / count;
-  if (u_linearize == 1) {
-    vec3 stepped = jsRound((toLight(color) + bias) * count) / count;
-    // Rounded as the CPU did it, so that borders fall on the same pixels.
-    stepped = clamp(floor(stepped * 1e6 + 0.5) / 1e6, 0.0, 1.0);
-    vec3 shown = clamp(toScreen(stepped), 0.0, 1.0);
-    if (u_paletteLevels >= 256) return shown;
-    return jsRound(jsRound(shown * count) / count * 255.0) / 255.0;
-  }
-  return clamp(jsRound(jsRound((color + bias) * count) / count * 255.0) / 255.0, 0.0, 1.0);
+  if (u_paletteLevels >= 256) return color;
+  return dl_pickLevel(color, vec3(1.0 - threshold), vec3(u_paletteLevels), u_linearize == 1, false);
 }
 
 void main() {

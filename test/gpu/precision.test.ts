@@ -24,6 +24,165 @@ const step = (name: string) => ({
 });
 const check = (name: string, x: Uint8Array<ArrayBuffer>, y: Uint8Array<ArrayBuffer>) =>
   compatibleOutput([step(name)], width, height, x.buffer, y.buffer);
+it("judges a standalone diffusion by its input and working light, even when both renderers make the same mistake", () => {
+  const dots = frame((x, y) => ((x + y) % 2) * 255);
+  const lost = frame(() => 0);
+  const source = { imageData: frame(() => 128).buffer, linearize: false };
+  const valid = (a: typeof dots, b: typeof dots, input = source) =>
+    compatibleOutput([step("Floyd-Steinberg")], width, height, a.buffer, b.buffer, true, input);
+  // Half of the available ink represents encoded 128, or about 188 in linear light.
+  expect(valid(dots, lost)).toBe(true);
+  expect(valid(lost, lost)).toBe(false);
+  expect(valid(dots, dots, { ...source, linearize: true })).toBe(false);
+  expect(valid(dots, lost, { imageData: frame(() => 188).buffer, linearize: true })).toBe(true);
+  const stripes = frame((x) => (x % 2) * 255);
+  expect(valid(stripes, stripes)).toBe(false);
+  const damaged = dots.slice();
+  damaged[damaged.length - 1] = 0;
+  expect(valid(damaged, damaged)).toBe(false);
+  damaged[damaged.length - 1] = 255;
+  damaged[damaged.length - 2] = 45;
+  expect(valid(damaged, damaged)).toBe(false);
+});
+it.each(["Floyd-Steinberg", "Atkinson", "Riemersma"])(
+  "%s preserves exact swatches, including when a wrong answer has the right tone and texture",
+  (name) => {
+    const source = frame((x, y) => ((x + y) % 2) * 255);
+    const negative = frame((x, y) => ((x + y + 1) % 2) * 255);
+    const valid = (a: typeof source, b: typeof source) =>
+      compatibleOutput([step(name)], width, height, a.buffer, b.buffer, true, {
+        imageData: source.buffer,
+        linearize: true,
+      });
+    expect(valid(source, negative)).toBe(true);
+    expect(valid(negative, negative)).toBe(false);
+  },
+);
+
+it.each([
+  [63, 288],
+  [288, 63],
+  [47, 480],
+  [31, 544],
+])("checks partial Hilbert squares at the image edge (%i × %i)", (w, h) => {
+  const edge = Math.min(w, h) < 32 ? 16 : 32;
+  const source = Uint32Array.from({ length: w * h }, (_, p) =>
+    (w < h ? p % w : Math.floor(p / w)) < edge ? 0xff000000 : 0xfffefefe,
+  );
+  const expected = source.map((c) => (c === 0xff000000 ? c : 0xffffffff));
+  const black = new Uint32Array(w * h).fill(0xff000000);
+  const valid = (a: Uint32Array<ArrayBuffer>) =>
+    compatibleOutput([step("Riemersma")], w, h, a.buffer, black.buffer, true, {
+      imageData: source.buffer,
+      linearize: false,
+    });
+  expect(valid(expected)).toBe(true);
+  expect(valid(black)).toBe(false);
+});
+
+it("uses the specified Riemersma feedback even if a faster proposal drops it", () => {
+  const source = frame(() => 100);
+  const lost = frame(() => 0);
+  const valid = (errorStrength: number) =>
+    compatibleOutput(
+      [{ ...step("Riemersma"), options: { ...step("Riemersma").options, errorStrength } }],
+      width,
+      height,
+      lost.buffer,
+      lost.buffer,
+      true,
+      { imageData: source.buffer, linearize: false },
+    );
+  expect(valid(1)).toBe(false);
+  expect(valid(0.05)).toBe(true);
+});
+
+it.each([
+  // A 54-byte green error costs less than 64 red in plain RGB. Redmean
+  // gives green more weight. Lab and OKLab straddle midpoint at gray 110.
+  ["RGB", [64, 0, 0], [0, 0, 0], [64, 54, 0], 1],
+  ["RGB_APPROX", [64, 0, 0], [0, 0, 0], [64, 54, 0], 0],
+  ["LAB", [110, 110, 110], [0, 0, 0], [255, 255, 255], 0],
+  ["OKLAB", [110, 110, 110], [0, 0, 0], [255, 255, 255], 1],
+  ["HSV", [255, 0, 8], [255, 16, 0], [255, 0, 128], 0],
+] as const)(
+  "checks the requested %s distance independently of the competing draw",
+  (metric, rgb, a, b, winner) => {
+    const base = step("Riemersma");
+    const colors = [
+      [...a, 255],
+      [...b, 255],
+    ];
+    const palette = { name: "User/Adaptive", options: { colors, colorDistanceAlgorithm: metric } };
+    const entry = { ...base, options: { ...base.options, palette, errorStrength: 0.01 } };
+    const constant = (color: readonly number[]) =>
+      frame(() => 0).map((v, i) => (i % 4 === 3 ? v : color[i % 4])).buffer;
+    const source = { imageData: constant(rgb), linearize: false };
+    const valid = (ink: number) => {
+      const out = constant(colors[ink]);
+      return compatibleOutput([entry], width, height, out, out, true, source);
+    };
+    expect(valid(winner)).toBe(true);
+    expect(valid(1 - winner)).toBe(false);
+  },
+);
+
+it("declines incomplete diffusion input or a malformed history size", () => {
+  const dots = frame((x, y) => ((x + y) % 2) * 255);
+  const input = frame(() => 128).buffer;
+  const base = step("Riemersma");
+  function valid(imageData: ArrayBuffer, memoryLength: number) {
+    return compatibleOutput(
+      [{ ...base, options: { ...base.options, memoryLength } }],
+      width,
+      height,
+      dots.buffer,
+      dots.buffer,
+      true,
+      { imageData, linearize: false },
+    );
+  }
+  expect(valid(input.slice(0, -1), 16)).toBe(false);
+  expect(valid(input, -6)).toBe(false);
+});
+
+it("detects texture loss outside the green channel", () => {
+  const pixels = (f: (x: number, y: number) => number) =>
+    frame(f).map((v, i) => (i % 4 === 0 || i % 4 === 3 ? v : 0));
+  const source = pixels(() => 128);
+  const stripes = pixels((x) => (x % 2) * 255);
+  expect(
+    compatibleOutput(
+      [step("Floyd-Steinberg")],
+      width,
+      height,
+      stripes.buffer,
+      stripes.buffer,
+      true,
+      { imageData: source.buffer, linearize: false },
+    ),
+  ).toBe(false);
+});
+
+it("checks more of the frame before treating one unusual patch as widespread drift", () => {
+  const source = { imageData: frame(() => 128).buffer, linearize: false };
+  const valid = (region: (x: number, y: number) => boolean) => {
+    // Increase coverage by 1/8 of the dots in affected 16-pixel blocks.
+    const dots = frame((x, y) => ((x + y) % 2 || (region(x, y) && x % 4 === 0) ? 255 : 0));
+    return compatibleOutput(
+      [step("Floyd-Steinberg")],
+      width,
+      height,
+      dots.buffer,
+      dots.buffer,
+      true,
+      source,
+    );
+  };
+  expect(valid((x, y) => x < 16 && y < 16)).toBe(true);
+  expect(valid((x, y) => x % 32 < 16 && y % 32 < 16)).toBe(false);
+});
+
 it("permits displaced diffusion dots but keeps tone, texture, palette, transparency and pixel coverage", () => {
   const a = frame((x, y) => ((x + y) % 2) * 255);
   const b = frame((x, y) => ((x + y + 1) % 2) * 255);
@@ -69,6 +228,21 @@ it("allows only the specified inks at a palette dither", () => {
   b[1] = 0;
   expect(compatibleOutput([e], width, height, b.buffer, a.buffer)).toBe(false);
 });
+
+it.each([32, 33, 64, 65])(
+  "does not combine channels from separate swatches in a %i-ink palette",
+  (count) => {
+    const colors = Array.from({ length: count }, (_, i) => [i, 255 - i, i, 255]);
+    const e = { ...step("Atkinson"), options: { palette: { name: "user", options: { colors } } } };
+    const source = new Uint8Array(width * height * 4);
+    for (let i = 0; i < width * height; i++) source.set(colors[i % count], i * 4);
+    const out = source.slice();
+    const valid = () => compatibleOutput([e], width, height, out.buffer, source.buffer, true);
+    expect(valid()).toBe(true);
+    out[0] = count > 32 ? 32 : 31;
+    expect(valid()).toBe(false);
+  },
+);
 it("compares temporal averages by entry, size and channel", () => {
   const f = (r: number, a = 255) => new Float32Array([r, 0, 0, a]).buffer;
   const ref = { a: f(100) };

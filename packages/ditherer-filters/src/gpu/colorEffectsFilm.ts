@@ -1,4 +1,5 @@
 import type { Pass } from "./device";
+import { LEVEL_BYTE_WGSL } from "../palettes/nearest";
 import type { FilterOptionValues } from "../filters/types";
 import { animeLookId } from "../filters/animeProductionContracts";
 import { cyanotypeGrainAmplitude } from "../filters/physicalImagingQualityContracts";
@@ -261,7 +262,9 @@ export function scanline(o: FilterOptionValues): Pass[] | null {
         Number(o.brightness),
         levels - 1,
       ],
-      extra: `
+      extra:
+        LEVEL_BYTE_WGSL +
+        `
  fn rasterBeam(at:f32,sigma:f32)->f32{
    let d=abs(fract(at)-0.5);
    return exp(-0.5*pow(d/max(0.01,sigma),2.0));
@@ -283,7 +286,8 @@ export function scanline(o: FilterOptionValues): Pass[] | null {
    c=vec3f(0);
    c[channel]=v;
  }
- if(arg(10)>0.0){c=floor(clamp(c,vec3f(0),vec3f(1))*arg(10)+0.5)/arg(10);}`,
+ if(arg(10)>0.0){c=levelByte(floor(clamp(c,vec3f(0),vec3f(1))*arg(10)+0.5),arg(10));}
+ else{c=vec3f(0);}`,
     },
   ];
 }

@@ -136,6 +136,69 @@ function frame({ width, height, imageData }: WorkerFilterRequest): WorkerFilterR
   return { width, height, imageData, prevInputs: {}, prevOutputs: {}, emaMaps: {}, stepTimes: [] };
 }
 
+it.each(["speed", "quality", "drift", "settings", "faster"] as const)(
+  "explains a %s decision on subsequent frames without changing the renderer label",
+  async (decision) => {
+    const req = videoRequest("Bloom", 372);
+    req.chain[0].options = { testDecision: decision };
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const run = async (r: WorkerFilterRequest) => {
+      now += 10;
+      return { ...frame(r), stepTimes: [{ name: "Bloom", backend: "WebGL2", ms: 10 }] };
+    };
+    vi.mocked(computeChain).mockImplementation(async (r, _trial, _vector, attempt) => {
+      now += decision === "speed" ? 12 : 2;
+      if (decision === "drift" || decision === "settings") {
+        if (attempt) attempt.reason = decision;
+        return null;
+      }
+      const image = r.imageData.slice(0);
+      if (decision === "quality") new Uint8Array(image)[3] = 0;
+      return {
+        ...frame(r),
+        imageData: image,
+        stepTimes: [{ name: "Bloom", backend: "WebGPU", ms: 2 }],
+      };
+    });
+    const queue: (() => Promise<void>)[] = [];
+    for (let i = 0; i < 9; i++) {
+      await render(req, run, undefined, (fn) => queue.push(fn));
+      for (const compare of queue.splice(0)) await compare();
+    }
+    const last = await render(req, run);
+    expect(last.stepTimes[0]).toMatchObject({
+      backend: decision === "faster" ? "WebGPU" : "WebGL2",
+      webgpuReason: decision,
+    });
+    const fresh = await render({ ...req, width: 186, height: 256 }, run);
+    expect(fresh.stepTimes[0].webgpuReason).toBe("sampling");
+  },
+);
+
+it("explains why paused diffusion keeps its scan instead of reporting a speed result", async () => {
+  const req = { ...videoRequest("Floyd-Steinberg", 385), isAnimating: false };
+  const result = await render(req, async () => ({
+    ...frame(req),
+    stepTimes: [{ name: "Floyd-Steinberg", ms: 3, backend: "WASM" }],
+  }));
+  expect(result.stepTimes[0].webgpuReason).toBe("playback");
+});
+
+it("keeps explanations on the rendered entries when a missing step is skipped", async () => {
+  const req = { ...videoRequest("Floyd-Steinberg", 144), isAnimating: false };
+  req.chain.unshift({ id: "lost", displayName: "Missing", filterName: "Missing", options: {} });
+  req.chain.push({ id: "b", displayName: "Sharpen", filterName: "Sharpen", options: {} });
+  const result = await render(req, async () => ({
+    ...frame(req),
+    stepTimes: [
+      { id: "a", name: "Floyd-Steinberg", ms: 3, backend: "WASM" },
+      { id: "b", name: "Sharpen", ms: 1, backend: "WebGL2" },
+    ],
+  }));
+  expect(result.stepTimes.map((t) => t.webgpuReason)).toEqual(["playback", "settings"]);
+});
+
 it.each([
   { trial: [9, 9, 9], ordinary: [11, 10, 12], keep: false },
   { trial: [7, 6, 13], ordinary: [11, 11, 7], keep: false },
@@ -1099,33 +1162,44 @@ it.each([false, true])(
   },
 );
 
-it("still accelerates detailed video if a uniform Jarvis field needs the original scan", async () => {
+it("can use a faster, correct Jarvis scan after a title even when the other renderer loses detail", async () => {
   const { filterIndex } = await import("filters/index");
-  const slate = videoRequest("Jarvis", 701);
+  const { runWorkerFilterRequest } = await import("workers/filterWorker");
+  const { Canvas, ImageData } = await import("canvas");
+  const slate = videoRequest("Jarvis", 144);
   slate.chain[0].options = { ...filterIndex.Jarvis.defaults };
   new Uint32Array(slate.imageData).fill(0xff555555);
   const video = { ...slate, imageData: slate.imageData.slice(0) };
-  new Uint32Array(video.imageData).fill(0xff999999, 0, video.width * 20);
+  const pixels = new Uint32Array(video.imageData);
+  for (let i = 0; i < pixels.length; i++) pixels[i] = 0xff000000 + (i % 256) * 0x010101;
   let now = 0;
   vi.spyOn(performance, "now").mockImplementation(() => now);
-  const paper = (r: WorkerFilterRequest) => ({
-    ...frame(r),
-    imageData: new Uint8Array(r.imageData.byteLength).fill(255).buffer,
-  });
+  // Simulate a faster GPU with a real Jarvis scan. The other renderer
+  // loses all detail. It shouldn't be asked to redraw a synthetic frame.
+  let extraDraws = 0;
   const run = async (r: WorkerFilterRequest) => {
+    if (r.imageData !== slate.imageData && r.imageData !== video.imageData) extraDraws++;
     now += 10;
-    return paper(r);
+    return { ...frame(r), imageData: new Uint8Array(r.imageData.byteLength).fill(255).buffer };
   };
   vi.mocked(computeChain).mockImplementation(async (r) => {
     now += 1;
-    return r.imageData === slate.imageData ? null : paper(r);
+    return r.imageData === slate.imageData ? null : runWorkerFilterRequest(r);
   });
-  expect(planChain(video)).toBeTruthy();
-  for (let i = 0; i < 7; i++) await render(slate, run);
-  for (let i = 0; i < 11; i++) await render(video, run);
-  expect(canPresent(video)).toBe(true);
-  for (let i = 0; i < 5; i++) await render(slate, run);
-  expect(canPresent(video)).toBe(true);
+  vi.stubGlobal("OffscreenCanvas", Canvas);
+  vi.stubGlobal("ImageData", ImageData);
+  try {
+    expect(planChain(video)).toBeTruthy();
+    for (let i = 0; i < 7; i++) await render(slate, run);
+    expect(computeChain).not.toHaveBeenCalled();
+    for (let i = 0; i < 11; i++) await render(video, run);
+    expect(canPresent(video)).toBe(true);
+    expect(extraDraws).toBe(0);
+    for (let i = 0; i < 5; i++) await render(slate, run);
+    expect(canPresent(video)).toBe(true);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 it("keeps the current Stained Glass panes when checking a faster video renderer", async () => {

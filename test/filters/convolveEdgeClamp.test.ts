@@ -17,7 +17,7 @@ const makeCanvas = (width: number, height: number, pixels: Pixel[]) => {
     width,
     height,
     // No "webgl2" support here, so convolveGLAvailable() is false and the
-    // CPU non-separable path (the one under test) is exercised.
+    // CPU path is exercised.
     getContext: (type: string) =>
       type === "2d"
         ? {
@@ -38,6 +38,39 @@ const makeCanvas = (width: number, height: number, pixels: Pixel[]) => {
 };
 
 const g = (v: number): Pixel => [v, v, v, 255];
+
+describe("Convolve separable Gaussian on narrow images", () => {
+  it.each(["GAUSSIAN_3X3", "GAUSSIAN_5X5"])(
+    "preserves constant color and center alpha for %s",
+    (kernel) => {
+      for (const [w, h] of [
+        [1, 1],
+        [1, 5],
+        [5, 1],
+        [2, 3],
+        [3, 2],
+        [3, 3],
+      ]) {
+        const pixels = Array.from({ length: w * h }, (_, i): Pixel => [47, 112, 219, 70 + i]);
+        for (const _linearize of [false, true]) {
+          const fixture = makeCanvas(w, h, pixels);
+          convolve.func(fixture.canvas, { ...convolveDefaults, kernel, strength: 1, _linearize });
+          expect([...fixture.output()], `${w}×${h} linear=${_linearize}`).toEqual(pixels.flat());
+        }
+      }
+    },
+  );
+
+  it.each([
+    [1, 2],
+    [2, 1],
+  ])("replicates both borders on a %i by %i strip", (w, h) => {
+    const fixture = makeCanvas(w, h, [g(0), g(160)]);
+    convolve.func(fixture.canvas, { ...convolveDefaults, kernel: "GAUSSIAN_5X5", strength: 1 });
+    // Taps [1,4,6,4,1]/16 reach the other pixel with total weight 5/16.
+    expect([...fixture.output()]).toEqual([...g(50), ...g(110)]);
+  });
+});
 
 describe("Convolve 2D (non-separable) CPU path clamps both edges", () => {
   it("replicates the right-edge pixel instead of wrapping into the next row", () => {

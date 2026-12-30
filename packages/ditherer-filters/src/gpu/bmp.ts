@@ -1,4 +1,5 @@
-import { bmpRuns, IMAGE_BMP, type RunDamage } from "../filters/glitchblob";
+import { bmpRuns, IMAGE_BMP, patternsKept, type RunDamage } from "../filters/glitchblob";
+import { timedDamage } from "../utils/glitchDamage";
 import type { FilterOptionValues } from "../filters/types";
 import type { Pass } from "./device";
 
@@ -15,13 +16,15 @@ export function bmpDamage(o: FilterOptionValues, width: number, height: number):
     typeof o.errors !== "number" ||
     !Number.isInteger(o.errors) ||
     o.errors < 0 ||
-    o.errors > 64 ||
+    // A timing decision covers playback and seeks. Qualify the whole
+    // stack, even when only its first pattern is visible.
+    o.errors * patternsKept(o) > 64 ||
     typeof o.hitSize !== "number" ||
     !Number.isFinite(o.hitSize) ||
     o.hitSize < 1 ||
     o.hitSize > 100 ||
     (o.hold && !Number.isFinite(o.seed)) ||
-    (!o.hold && o.newDamage === "rate" && !Number.isFinite(o._playbackTime ?? o._mediaTime))
+    (!o.hold && timedDamage(o) && !Number.isFinite(o._playbackTime ?? o._mediaTime))
   )
     return null;
   const args = [stride, 0];

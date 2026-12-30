@@ -1,11 +1,14 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
+import { filterIndex } from "filters/index";
+import { visibleOptionEntries } from "@src/ui/controls/helpers";
+import { validKeyframes } from "utils/keyframes";
 import {
   linearToSrgb,
   srgbToLinear,
 } from "../../packages/ditherer-filters/src/filters/opticalConvolutionContracts";
 
-// Long Exposure is WebGL2-only, so its shader math cannot execute under jsdom.
+// Long Exposure's shader math cannot execute under jsdom.
 // This test pins the property the shaders now guarantee: slow-shutter
 // accumulation is integration of photon flux, so frames must be averaged in
 // LINEAR light and re-encoded to sRGB once — a linear average of a bright and a
@@ -23,6 +26,21 @@ const linearAvg = (a: number, b: number): number =>
 const gammaAvg = (a: number, b: number): number => (a + b) / 2;
 
 describe("Long Exposure: linear-light accumulation", () => {
+  it("shows Decay only for modes that use it and keeps keys when hidden", () => {
+    const filter = filterIndex["Long Exposure"];
+    const showsDecay = (mode: string) =>
+      visibleOptionEntries(filter.optionTypes!, { ...filter.defaults, mode }).some(
+        ([name]) => name === "decay",
+      );
+    expect(showsDecay("BLEND")).toBe(false);
+    expect(showsDecay("SHUTTER")).toBe(false);
+    for (const mode of ["ADDITIVE", "MAX", "RUNNING_AVERAGE"]) expect(showsDecay(mode)).toBe(true);
+    const keys = { decay: [{ t: 1, v: 0.12 }] };
+    expect(
+      validKeyframes(keys, { ...filter, options: { ...filter.defaults, mode: "BLEND" } }),
+    ).toEqual(keys);
+  });
+
   it("linear shutter-average of a bright+dark frame is brighter than the gamma average", () => {
     const bright = 240;
     const dark = 16;

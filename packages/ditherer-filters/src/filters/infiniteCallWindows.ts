@@ -2,6 +2,7 @@ import { takeReadbackContext } from "../utils/readbackContext";
 import { ACTION, BOOL, ENUM, RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { cloneCanvas, logFilterBackend, releasePooledCanvas } from "../utils/index";
+import { sourcePixels } from "../utils/sourcePixels";
 import {
   drawPass,
   ensureTexture,
@@ -641,13 +642,12 @@ const infiniteCallWindows = (input: any, options: InfiniteCallWindowsOptions = d
     }
 
     const output = cloneCanvas(input, false);
-    const inputCtx = input.getContext("2d");
     const outputCtx = output.getContext("2d");
-    if (!inputCtx || !outputCtx) {
+    const buf = sourcePixels(input, output);
+    if (!buf || !outputCtx) {
       releasePooledCanvas(output);
       return input;
     }
-    const buf = inputCtx.getImageData(0, 0, W, H).data;
     const outBuf = new Uint8ClampedArray(buf.length);
     const overlayData = overlayCtx.getImageData(0, 0, W, H);
     const overlayBuf = overlayData.data;

@@ -11,6 +11,7 @@ import { chainSlot } from "./simulation";
 
 export type SavedTexture = TexEntry | ArrayBuffer;
 type Turn = {
+  entry: string | undefined;
   width: number;
   height: number;
   frame: number;
@@ -18,12 +19,20 @@ type Turn = {
   previous: SavedTexture | undefined;
   current: SavedTexture | undefined;
 };
-type Position = { _frameIndex?: unknown; _chainIndex?: unknown };
+type Position = { _frameIndex?: unknown; _chainIndex?: unknown; _chainEntryId?: string };
 const turnsOf = new Map<string, (options: object) => Turn>();
 
 const createTurns = (name: string) =>
   createEntryState<Turn>(
-    () => ({ width: 0, height: 0, frame: 0, config: "", previous: undefined, current: undefined }),
+    () => ({
+      entry: undefined,
+      width: 0,
+      height: 0,
+      frame: 0,
+      config: "",
+      previous: undefined,
+      current: undefined,
+    }),
     (_, slot) => {
       releasePooledTexture(`${name}:${slot}:0`);
       releasePooledTexture(`${name}:${slot}:1`);
@@ -45,7 +54,9 @@ export const textureFrame = (
   if (!turns) turnsOf.set(name, (turns = createTurns(name)));
   const last = turns(options);
   const frame = Number(options._frameIndex ?? 0);
+  const entry = options._chainEntryId;
   const keep =
+    last.entry === entry &&
     last.width === width &&
     last.height === height &&
     last.config === config &&
@@ -55,7 +66,7 @@ export const textureFrame = (
   return {
     previous,
     commit(current: SavedTexture) {
-      if (!trial) Object.assign(last, { width, height, frame, config, previous, current });
+      if (!trial) Object.assign(last, { entry, width, height, frame, config, previous, current });
     },
   };
 };

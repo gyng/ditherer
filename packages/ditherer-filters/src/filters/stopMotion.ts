@@ -4,6 +4,7 @@ import { cloneCanvas } from "../utils/index";
 import { defineFilter } from "./types";
 
 type State = {
+  entry: string | undefined;
   heldFrame: Uint8ClampedArray<ArrayBuffer> | null;
   lastFrame: number;
   heldW: number;
@@ -12,6 +13,7 @@ type State = {
   holdCounter: number;
 };
 const createState = (): State => ({
+  entry: undefined,
   heldFrame: null,
   lastFrame: -1,
   heldW: 0,
@@ -44,11 +46,18 @@ export function heldSource(
   frameIndex: number,
   slot: number,
   trial = false,
+  entry?: string,
 ) {
   const state = stateOf({ _chainIndex: slot });
   const valid =
-    state.heldW === width && state.heldH === height && state.lastHoldFrames === holdFrames;
-  const repeat = trial && state.lastFrame === frameIndex;
+    state.entry === entry &&
+    state.heldW === width &&
+    state.heldH === height &&
+    state.lastHoldFrames === holdFrames &&
+    frameIndex >= state.lastFrame;
+  // Repainting a paused frame does not consume another frame of the hold.
+  // A real draw at zero always starts a new sequence.
+  const repeat = valid && state.lastFrame === frameIndex && (trial || frameIndex !== 0);
   const pixels =
     valid && (repeat || (frameIndex !== 0 && state.holdCounter < holdFrames - 1))
       ? (state.heldFrame ?? undefined)
@@ -56,7 +65,8 @@ export function heldSource(
   return {
     pixels,
     commit: (input: Uint8ClampedArray) => {
-      if (trial) return;
+      if (trial || repeat) return;
+      state.entry = entry;
       state.lastFrame = frameIndex;
       if (pixels) {
         state.holdCounter++;
@@ -72,9 +82,14 @@ export function heldSource(
 }
 
 const stopMotion = (input: any, options = defaults) => {
-  const { _frameIndex = 0, _chainIndex = 0 } = options as {
+  const {
+    _frameIndex = 0,
+    _chainIndex = 0,
+    _chainEntryId,
+  } = options as {
     _frameIndex?: number;
     _chainIndex?: number;
+    _chainEntryId?: string;
   };
   const output = cloneCanvas(input, false);
   const inputCtx = input.getContext("2d");
@@ -88,6 +103,8 @@ const stopMotion = (input: any, options = defaults) => {
     options.holdFrames,
     Number(_frameIndex),
     Number(_chainIndex),
+    false,
+    _chainEntryId,
   );
   const pixels = frame.pixels ?? inputCtx.getImageData(0, 0, width, height).data;
   outputCtx.putImageData(new ImageData(pixels, width, height), 0, 0);

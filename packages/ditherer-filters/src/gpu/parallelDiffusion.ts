@@ -1,4 +1,5 @@
 import { RGB_APPROX, RGB_NEAREST } from "../constants/color";
+import { LEVEL_BYTE_WGSL } from "../palettes/nearest";
 import { resolvePaletteColorAlgorithm } from "../utils/index";
 import type { FilterOptionValues } from "../filters/types";
 import { ROW_ALT, rowBits } from "../utils/diffusionRows";
@@ -14,6 +15,37 @@ export const parallelFeedback = (e: WorkerChainEntry) =>
     ? e.options?.errorStrength !== 0
     : diffusionKernels.has(e.filterName) && e.options?.serpentine !== false;
 
+// Each Floyd pixel waits for the previous winner. Compare eight inks at
+// once inside that dependency. Overlap the last block for odd palette
+// sizes. Strict comparison keeps the first ink when distances tie.
+function rgbPicker(count: number, approximate: boolean) {
+  const stride = Math.min(8, count);
+  const compare = Array.from(
+    { length: stride },
+    (_, i) => `
+        {
+          let k=block+${i}u;
+          let v=triple(6u+6u*k);
+          ${approximate ? "let score=paletteApprox(query,v);" : "let d=query-v;let score=dot(d,d);"}
+          if(score<least){least=score;best=k;}
+        }`,
+  ).join("");
+  // In linear mode round to a byte only once. A divide/multiply by 255
+  // here can fuse into the distance expression, breaking exact ties.
+  return `
+    fn snap(want:vec3f)->vec3f {
+      var query=want*255.0;
+      if(params[2]>0.0){query=floor(shown(clamp(want,vec3f(0),vec3f(1)))*255.0+0.5);}
+      var best=0u;var least=1e20;
+      let n=u32(arg(0));
+      for(var j=0u;j<n;j+=${stride}u){
+        let block=min(j,n-${stride}u);
+        ${compare}
+      }
+      return triple(3u+6u*best);
+    }`;
+}
+
 function quantizer(name: string, o: FilterOptionValues, pixels: number) {
   const palette = o.palette as {
     name?: string;
@@ -26,7 +58,8 @@ function quantizer(name: string, o: FilterOptionValues, pixels: number) {
     return {
       args: [levels - 1],
       extra:
-        levels === 2
+        LEVEL_BYTE_WGSL +
+        (levels === 2
           ? `
     fn snap(want:vec3f)->vec3f {
       let threshold=select(0.5,0.21404114,params[2]>0.0);
@@ -35,8 +68,8 @@ function quantizer(name: string, o: FilterOptionValues, pixels: number) {
           : `
     fn snap(want:vec3f)->vec3f {
       let v=shown(clamp(want,vec3f(0),vec3f(1)));
-      return floor(floor(v*arg(0)+0.5)*(255.0/arg(0))+0.5)/255.0;
-    }`,
+      return levelByte(floor(v*arg(0)+0.5),arg(0));
+    }`),
     };
   }
   const match = matchColors(palette);
@@ -60,6 +93,11 @@ function quantizer(name: string, o: FilterOptionValues, pixels: number) {
       !neutral(255)
     )
       return null;
+    return {
+      guarded,
+      args: match.args,
+      extra: match.extra + rgbPicker(colors.length, metric === RGB_APPROX),
+    };
   }
   return {
     guarded,
@@ -92,8 +130,8 @@ function gather(name: string) {
 }
 
 // A thread walks a tile in scan order and only writes its central core.
-// Stagger the vertical joins and seed the overlap by position, never by
-// frame. Custom full-strength scans need aligned columns to check drift.
+// Stagger the joins by position, never by frame. Custom full-strength
+// scans need aligned columns to check drift.
 function rows(
   name: string,
   o: FilterOptionValues,
@@ -119,17 +157,26 @@ function rows(
   const bands = Math.ceil((vertical ? w : h) / core);
   const { terms, rows } = gather(name);
   const base = picker.args.length;
-  // Fixed overlap makes the same few rows recur at every join on a
-  // constant tone. Vary the lead-in deterministically, leaving custom
-  // palette scans and their drift bounds unchanged.
-  const stagger = base === 1;
-  const binary = stagger && picker.args[0] === 1 && pattern === ROW_ALT.BOUSTROPHEDON;
+  const levels = base === 1;
+  // A fixed palette need not span the input gamut. Preserve the signed
+  // difference, but do not forward more than one channel's range from
+  // one pixel. Clipping v before subtraction would discard valid error.
+  const residual = levels ? "delta" : "clamp(delta,vec3f(-1),vec3f(1))";
+  const binary = levels && picker.args[0] === 1 && pattern === ROW_ALT.BOUSTROPHEDON;
   const lite = binary && name === "Sierra lite";
   const jarvis = binary && name === "Jarvis";
   // Half tones in Sierra lite depend on the odd/even phase of the scan.
   // Jarvis can settle into repeating thirds, especially in linear light.
   // Only vary the halo. Each core keeps two or more neighbours per side.
   const trim = lite ? "dimsXY.x&1" : jarvis ? "select(0,i32((phase>>15u)&2u),params[2]>0.0)" : "0";
+  // Vary only the overlap, not the core. Otherwise a flat tint starts
+  // with the same quantization decisions in every tile. Keep at least
+  // one extra column on each side of Floyd and two on wider kernels.
+  const lead = guarded
+    ? "1+i32((phase>>12u)%3u)"
+    : lite || jarvis || !levels
+      ? "2+i32((phase>>12u)%u32(5-trim))"
+      : pad;
   // Reuse a little of the last same-direction error at internal joins.
   // Without this carry, Sierra lite restarts its checkerboard on every
   // row. Longer scans need more carry, odd linear scans almost none.
@@ -157,6 +204,22 @@ function rows(
      if(flatColor){uncertain();return;}
    }`
     : "";
+  // The long Jarvis kernel can restart a repeated pattern on each band
+  // of a flat fill. Estimate its missing error from the real preceding
+  // row, half weighted since this row has no incoming error of its own.
+  const priorRow = jarvis
+    ? `
+   if(y0>warmup){
+     let y=y0-warmup-1;
+     for(var j=2;j<${pitch - 2}-trim;j++){
+       let x=x0+j-2-lead;
+       if(x<0||x>=dimsXY.x){continue;}
+       let at=${vertical ? "x*size.x+y" : "y*size.x+x"};
+       let value=working(unpack4x8unorm(src[at]).rgb);
+       errors[j+${pitch * (rows - 1)}]=(value-working(snap(value)))*0.5;
+     }
+   }`
+    : "";
   const pass: Pass = {
     count: cols * bands,
     guard: jarvis,
@@ -179,17 +242,16 @@ function rows(
    let y0=band*${core};
    let dimsXY=${vertical ? "size.yx" : "size"};
    if(x0>=dimsXY.x){return;}
+   // Missing neighbours contribute zero. Even a small artificial seed
+   // here would put stray ink onto an already quantized picture.
    var errors:array<vec3f,${pitch * rows}>;
-   ${guarded ? "var drift=vec3f(0);var peak=0.0;var neutral=true;" : ""}
+   ${guarded ? "var drift=vec3f(0);var neutral=true;" : ""}
    let phase=i*2654435761u;
-   let warmup=${stagger ? "3+i32(phase>>29u)" : "6"};
+   let warmup=3+i32(phase>>29u);
    let trim=${trim};
-   let lead=${lite || jarvis ? "2+i32((phase>>12u)%u32(5-trim))" : pad};
-   var hash=i*971173u+44287u;
-   for(var x=2;x<${pitch - 2}-trim;x++){
-     hash=hash*1664525u+1013904223u;
-     errors[x+${pitch}*${rows - 1}]=vec3f((f32(hash>>8u)*0.000000059604645-0.5)*0.5);
-   }
+   let lead=${lead};
+   ${lite ? "var hash=i*971173u+44287u;" : ""}
+   ${priorRow}
    for(var r=0;r<${core}+warmup;r++){
      let y=y0+r-warmup;
      if(y<0 || y>=dimsXY.y){continue;}
@@ -206,41 +268,39 @@ function rows(
        if(x<0 || x>=dimsXY.x){continue;}
        let at=${vertical ? "x*size.x+y" : "y*size.x+x"};
        let pixel=unpack4x8unorm(src[at]);
-       var v=working(pixel.rgb);
+       let value=working(pixel.rgb);
+       var v=value;
        ${terms}
        let ink=snap(v);
        second=carry;
-       carry=v-working(ink);
+       let delta=v-working(ink);
+       carry=${residual};
        errors[here+j]=carry;
        if(r>=warmup && x>=x0 && x<x0+${core}){
          dst[at]=pack4x8unorm(vec4f(ink,pixel.a));
          ${
            guarded
-             ? `let error=abs(carry);
-         peak=max(peak,max(error.r,max(error.g,error.b)));
-         neutral=neutral&&all(pixel.rgb==pixel.rrr)&&all(ink==ink.rrr);
-         drift+=working(pixel.rgb)-working(ink);`
+             ? `neutral=neutral&&all(pixel.rgb==pixel.rrr)&&all(ink==ink.rrr);
+         drift+=carry-(v-value);`
              : ""
          }
        }
      }
    }
-   ${guarded ? "storeFloat(i,vec4f(select(drift/16.0,vec3f(0),neutral),peak));" : ""}`,
+   ${guarded ? "storeFloat(i,vec4f(select(drift/16.0,vec3f(0),neutral),0.0));" : ""}`,
   };
   if (!guarded) return [pass];
-  // A full-strength scan can carry out-of-gamut error across hundreds of
-  // rows. Check both the largest local error and the accumulated difference
-  // between input and output in each strip. For a 16x16 tile divided by
-  // 16, 3/16 allows three levels of rounding noise per sample. Cap the
-  // unadjusted drift too, so a long strip can't hide a sustained bias.
-  // In non-linear RGB_APPROX, unbounded error also changes the distance
-  // weights. Even a two-level bias can then send the scan to a different
-  // ink. Keep the strict limit there, including after a successful trial.
+  // Compare outgoing and incoming error. Their difference is the original
+  // color minus the ink, less only the excess the bounded scan cannot
+  // carry. Count it along each strip to detect a bias at repeated joins.
+  // For a 16x16 tile divided by 16, 3/16 permits three levels of rounding
+  // noise per sample. Keep the strict limit for nonlinear RGB_APPROX,
+  // where a small red shift changes the distance weights themselves.
   return [
     pass,
     {
       count: cols,
-      guard: true,
+      guard: "drift",
       prepare: true,
       args: [bands, Number(resolvePaletteColorAlgorithm(o.palette) === RGB_APPROX)],
       body: `
@@ -253,7 +313,7 @@ function rows(
       total+=residual.rgb;
       low=min(low+allowance,total);high=max(high-allowance,total);
       rawLow=min(rawLow,total);rawHigh=max(rawHigh,total);
-      if(residual.w>2.5||any(high-low>vec3f(3.0))||any(rawHigh-rawLow>vec3f(8.0))){
+      if(any(high-low>vec3f(3.0))||any(rawHigh-rawLow>vec3f(8.0))){
         uncertain();return;
       }
     }`,
@@ -303,7 +363,7 @@ const primeLevels = `
       let position=pixel.rgb*steps;
       let lower=min(floor(position),vec3f(steps-1.0));
       let threshold=working((lower+0.5)/steps);
-      let gap=working(rounded((lower+1.0)/steps))-working(rounded(lower/steps));
+      let gap=working(levelByte(lower+1.0,steps))-working(levelByte(lower,steps));
       let phase=f32(hash>>8u)/16777216.0-0.5;
       let weight=(1.0-decay)/(1.0-expired);
       let initial=threshold-value+phase*3.0*weight*gap;

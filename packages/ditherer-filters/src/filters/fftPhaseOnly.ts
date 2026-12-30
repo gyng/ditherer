@@ -19,12 +19,12 @@ import {
   ensureFloatTex,
   fft2dAvailable,
   finaliseIFFT,
-  forwardFFT2D,
+  forwardFFT2DToStage,
   inverseFFT2D,
 } from "../gl/fft2d";
 
-// The "phase only" reconstruction: set every bin's magnitude to 1 (or
-// `gain`) and keep the phase. Classic Oppenheim demo — turns out most of
+// The "phase only" reconstruction: give each nonzero bin a common
+// magnitude and keep its phase. Classic Oppenheim demo — turns out most of
 // the image's *structure* lives in the phase, so the inverse looks like
 // a harsh, flattened version of the original with strong edges and no
 // smooth tonal areas. DC is preserved so we don't black-out the image.
@@ -41,24 +41,18 @@ uniform float u_gain;
 uniform float u_amount;     // 0 = passthrough, 1 = pure phase-only
 
 void main() {
-  vec2 px = v_uv * u_padRes;
-  float x = floor(px.x);
-  float y = floor(px.y);
-  vec4 c = texelFetch(u_input, ivec2(x, y), 0);
-  float mag = length(c.rg);
-  float phase = atan(c.g, c.r);
-
-  // Preserve DC so the mean brightness survives.
-  if (x < 0.5 && y < 0.5) {
-    fragColor = vec4(c.rg, 0.0, 1.0);
-    return;
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  vec2 c = texelFetch(u_input, p, 0).rg;
+  float mag = length(c);
+  // An empty bin has no phase. Leave cancellation noise alone instead
+  // of amplifying it to full contrast. Scale both the noise floor and
+  // the target magnitude to the same unitary FFT normalization.
+  float scale = sqrt(u_padRes.x * u_padRes.y);
+  if (any(notEqual(p, ivec2(0))) && mag > 1e-6 * scale) {
+    float flatMag = u_gain * 0.01 * scale;
+    c *= mix(1.0, flatMag / mag, u_amount);
   }
-
-  // The contrast of the result is the magnitude over sqrt(N), so scale by that to
-  // look the same at every size.
-  float flatMag = u_gain * 0.01 * sqrt(u_padRes.x * u_padRes.y);
-  float newMag = mix(mag, flatMag, u_amount);
-  fragColor = vec4(newMag * cos(phase), newMag * sin(phase), 0.0, 1.0);
+  fragColor = vec4(c, 0.0, 1.0);
 }
 `;
 
@@ -75,7 +69,7 @@ export const optionTypes = {
     range: [0.1, 50],
     step: 0.1,
     default: 10,
-    desc: "Contrast of the result: the magnitude given to every frequency",
+    desc: "Contrast of the result, set by the magnitude given to each detected frequency",
   },
   palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
@@ -119,7 +113,9 @@ const fftPhaseOnly = (input: any, options = defaults) => {
       resizeGLCanvas(canvas, W, H);
       const sourceTex = ensureTexture(gl, "fftPhaseOnly:source", W, H);
       uploadSourceTexture(gl, sourceTex, input);
-      const fwd = forwardFFT2D(gl, sourceTex, W, H);
+      // Run every radix-2 butterfly. Equal samples cancel exactly before
+      // normalization, including on GPUs with low-precision trig functions.
+      const fwd = forwardFFT2DToStage(gl, sourceTex, W, H, Infinity);
       if (fwd) {
         const modified = ensureFloatTex(
           gl,

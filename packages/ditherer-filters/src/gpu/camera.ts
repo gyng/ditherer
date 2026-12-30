@@ -23,7 +23,7 @@ const demosaic = `
  fn raw(q:vec2i)->f32{
    let last=dims()-1;
    // Mirror the raw plane to keep the same color at either boundary.
-   return bitcast<f32>(tmp[indexAt(last-abs(last-abs(q)))]);
+   return bitcast<f32>(tmp[indexAt(abs(last-abs(last-abs(q))))]);
  }
  fn nearestSite(p:vec2i,channel:i32)->f32{
    var best=99;

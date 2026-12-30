@@ -327,6 +327,8 @@ export const warpEffects: Record<string, Warp> = {
         if(r>0.0){
           theta=atan2(d.y,d.x)-angle;
           if(theta<0.0){theta+=tau;}
+          // Keep an exact seam at the first column even after atan rounding.
+          if(theta>=tau-0.000002||theta<0.000002){theta=0.0;}
         }
         c=select(warpAt(vec2f(theta/tau,r/radius)*(res-1.0),true).rgb,vec3f(0),r>radius);
       }`,

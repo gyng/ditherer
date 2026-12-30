@@ -2,6 +2,12 @@ import { cameraChecks } from "./gpu-camera-effects.mjs";
 import { motionChecks } from "./gpu-motion-vectors.mjs";
 import { jpegChecks } from "./gpu-jpeg.mjs";
 import { parallelChecks } from "./gpu-parallel-diffusion.mjs";
+import { colorContractChecks } from "./gpu-color-contracts.mjs";
+import { advancedContractChecks } from "./gpu-advanced-contracts.mjs";
+import { simulateContracts } from "./gpu-simulate-contracts.mjs";
+import { distortContracts } from "./gpu-distort-contracts.mjs";
+import { diffusionKernelChecks } from "./gpu-diffusion-kernels.mjs";
+import { halftoneContractChecks } from "./gpu-halftone-contracts.mjs";
 import { pickerChecks } from "./gpu-dithering.mjs";
 import { videoEffectChecks } from "./gpu-video-effects.mjs";
 import { delayChecks } from "./gpu-delay.mjs";
@@ -61,6 +67,12 @@ try {
   console.log("bench: adapter", adapter ?? "unavailable");
   if (process.env.WEBGPU_PLAYBACK) await page.evaluate(playbackChecks, !!process.env.WEBGPU_UHD);
   else if (fallback) await page.evaluate(videoChecks, null);
+  else if (process.env.WEBGPU_COLOR_CONTRACTS) await page.evaluate(colorContractChecks);
+  else if (process.env.WEBGPU_HALFTONE_CONTRACTS) await page.evaluate(halftoneContractChecks);
+  else if (process.env.WEBGPU_ADVANCED_CONTRACTS)
+    await page.evaluate(advancedContractChecks, !adapter.fallback);
+  else if (process.env.WEBGPU_SIMULATE_CONTRACTS) await page.evaluate(simulateContracts);
+  else if (process.env.WEBGPU_DISTORT_CONTRACTS) await page.evaluate(distortContracts);
   else if (process.env.WEBGPU_PALETTES)
     await page.evaluate(
       (await import("./gpu-palette-cases.mjs")).sampledPaletteChecks,
@@ -103,14 +115,21 @@ try {
         }
       }, hd);
     }
-  } else if (process.env.WEBGPU_DIFFUSION)
+  } else if (process.env.WEBGPU_DIFFUSION) {
+    await page.evaluate(diffusionKernelChecks);
     await page.evaluate(parallelChecks, !!process.env.WEBGPU_HD);
-  else if (process.env.WEBGPU_TRANSITIONS) await page.evaluate(transitionChecks);
+  } else if (process.env.WEBGPU_TRANSITIONS) await page.evaluate(transitionChecks);
   else if (process.env.WEBGPU_LOOKS) await page.evaluate(lookChecks, !!process.env.WEBGPU_HD);
   else if (process.env.WEBGPU_VIDEO_ONLY) await page.evaluate(videoChecks, adapter);
   else {
     await page.evaluate(videoChecks, adapter);
     await page.evaluate(paletteChecks);
+    await page.evaluate(colorContractChecks);
+    await page.evaluate(halftoneContractChecks);
+    await page.evaluate(advancedContractChecks, !adapter.fallback);
+    await page.evaluate(simulateContracts);
+    await page.evaluate(distortContracts);
+    await page.evaluate(diffusionKernelChecks);
     if (!software) await page.evaluate(jpegChecks);
     await page.evaluate(stableDitherChecks);
     if (!software) await page.evaluate(motionChecks, false);

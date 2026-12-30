@@ -44,6 +44,8 @@ float getLuminance(vec3 color) {
 // Smoothstep falloff so softness feathers more naturally than linear clamp.
 // Shapes: 0=circle 1=hexagon 2=triangle 3=pentagon 4=octagon 5=star
 float getInShape(float d, float r, float s, int sh, vec2 delta) {
+    // At the center all shapes are solid and atan(0,0) is undefined.
+    if (d == 0.0) return 1.0;
     float t;
     if (sh == 0) { // CIRCLE
         t = clamp((d - r) / (s * r + 0.1), 0.0, 1.0);
@@ -71,8 +73,10 @@ void main() {
     // Sample the circle of confusion densely enough to avoid lattice gaps and
     // beating that the previous floor(radius/2) step produced at large radii.
     float stepSize = max(1.0, floor(u_radius / 4.0));
-    vec2 pixelPos = v_uv * u_res;
-    vec2 center = u_res * 0.5;
+    // gridPos indexes texel centers by integer. Use the same coordinates
+    // for the output and optical center so a point casts a centered disc.
+    vec2 pixelPos = floor(v_uv * u_res);
+    vec2 center = (u_res - vec2(1.0)) * 0.5;
 
     float startI = floor((pixelPos.x - u_radius * 1.5) / stepSize);
     float endI = ceil((pixelPos.x + u_radius * 1.5) / stepSize);

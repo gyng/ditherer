@@ -35,8 +35,8 @@ const PATTERN = {
   DIAMOND: "DIAMOND",
 };
 
-const bayer8 = (() => {
-  const m = new Float32Array(64);
+const bayer16 = (() => {
+  const m = new Float32Array(256);
   const bayer = (x: number, y: number, size: number): number => {
     if (size === 1) return 0;
     const half = size >> 1;
@@ -44,11 +44,12 @@ const bayer8 = (() => {
     const offsets = [0, 2, 3, 1];
     return offsets[quadrant] + 4 * bayer(x % half, y % half, half);
   };
-  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) m[y * 8 + x] = bayer(x, y, 8) / 64;
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) m[y * 16 + x] = bayer(x, y, 16);
   return m;
 })();
 
-const PATTERN_SIZE = 64;
+// Every tile repeats within 16 pixels on both axes.
+export const PATTERN_SIZE = 16;
 
 /**
  * Spreads the thresholds of a shape evenly over 0 to 1, keeping their order, so
@@ -66,29 +67,18 @@ const spreadEvenly = (data: Float32Array): Float32Array => {
   return data.map((value) => ranks.get(value) ?? value);
 };
 
-const generatePattern = (
-  type: string,
-  size: number,
-): { data: Float32Array; w: number; h: number } => {
-  const s = size;
+// The midpoint of each rank interval gives the nearest available coverage.
+// A zero first threshold instead lights a full diagonal on nearly black input.
+export const thresholdPattern = (type: string) => {
+  const s = PATTERN_SIZE;
   const data = new Float32Array(s * s);
 
   switch (type) {
-    case PATTERN.BAYER_8X8: {
-      for (let y = 0; y < s; y++)
-        for (let x = 0; x < s; x++) data[y * s + x] = bayer8[(y % 8) * 8 + (x % 8)];
-      return { data, w: s, h: s };
-    }
+    case PATTERN.BAYER_8X8:
     case PATTERN.BAYER_16X16: {
-      for (let y = 0; y < s; y++)
-        for (let x = 0; x < s; x++) {
-          const bx = x % 16,
-            by = y % 16;
-          const b4 = bayer8[(by % 8) * 8 + (bx % 8)];
-          const quadrant = (bx >= 8 ? 1 : 0) + (by >= 8 ? 2 : 0);
-          data[y * s + x] = b4 + [0, 2, 3, 1][quadrant] / 256;
-        }
-      return { data, w: s, h: s };
+      // Dropping the quadrant's two low bits recovers the repeating 8×8 ranks.
+      const divisor = type === PATTERN.BAYER_8X8 ? 4 : 1;
+      return bayer16.map((rank) => (Math.floor(rank / divisor) + 0.5) / (256 / divisor));
     }
     case PATTERN.HALFTONE_DOT: {
       for (let y = 0; y < s; y++)
@@ -97,11 +87,12 @@ const generatePattern = (
             cy = (y % 8) - 3.5;
           data[y * s + x] = cx * cx + cy * cy;
         }
-      return { data: spreadEvenly(data), w: s, h: s };
+      return spreadEvenly(data);
     }
     case PATTERN.DIAGONAL: {
-      for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) data[y * s + x] = ((x + y) % 8) / 8;
-      return { data, w: s, h: s };
+      for (let y = 0; y < s; y++)
+        for (let x = 0; x < s; x++) data[y * s + x] = (((x + y) % 8) + 0.5) / 8;
+      return data;
     }
     case PATTERN.CROSS: {
       for (let y = 0; y < s; y++)
@@ -111,7 +102,7 @@ const generatePattern = (
           // Lights the middle of the arms first, then lengthens and widens them.
           data[y * s + x] = Math.min(mx, my) + 0.1 * Math.max(mx, my);
         }
-      return { data: spreadEvenly(data), w: s, h: s };
+      return spreadEvenly(data);
     }
     case PATTERN.DIAMOND: {
       for (let y = 0; y < s; y++)
@@ -120,18 +111,27 @@ const generatePattern = (
           const my = Math.abs((y % 8) - 3.5);
           data[y * s + x] = mx + my;
         }
-      return { data: spreadEvenly(data), w: s, h: s };
+      return spreadEvenly(data);
     }
     default:
       data.fill(0.5);
-      return { data, w: s, h: s };
+      return data;
   }
 };
 
-// Both GPU renderers compare against the same 8-bit normalized thresholds.
+// Keep the package's byte-tile export for callers with an R8 texture.
+// The built-in renderers use floats so even the last midpoint is distinct.
 export function thresholdPatternBytes(pattern: string, size: number) {
-  const { data } = generatePattern(pattern, size);
-  return Uint8Array.from(data, (v) => Math.round(v * 255));
+  const tile = thresholdPattern(pattern);
+  const bytes = new Uint8Array(size * size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      bytes[y * size + x] = Math.round(
+        255 * tile[(y % PATTERN_SIZE) * PATTERN_SIZE + (x % PATTERN_SIZE)],
+      );
+    }
+  }
+  return bytes;
 }
 
 export const optionTypes = {
@@ -168,7 +168,7 @@ type ThresholdMapOptions = FilterOptionValues & {
   _linearize?: boolean;
 };
 
-// Shader samples a 64×64 R8 threshold texture and compares against per-pixel
+// Shader samples a floating-point threshold texture and compares against per-pixel
 // luminance. Pattern data is built on CPU and uploaded; the uniform holds the
 // texture, so the shader itself is pattern-agnostic.
 const TM_FS = `#version 300 es
@@ -177,7 +177,7 @@ in vec2 v_uv;
 out vec4 fragColor;
 
 uniform sampler2D u_source;
-uniform sampler2D u_pattern;
+uniform highp sampler2D u_pattern;
 uniform vec2  u_res;
 uniform float u_patternSize;
 uniform float u_scale;
@@ -240,20 +240,20 @@ const ensurePatternTex = (
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   }
-  const bytes = thresholdPatternBytes(pattern, PATTERN_SIZE);
+  const thresholds = thresholdPattern(pattern);
   gl.bindTexture(gl.TEXTURE_2D, cache.patternTex);
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
   gl.texImage2D(
     gl.TEXTURE_2D,
     0,
-    gl.R8,
+    gl.R32F,
     PATTERN_SIZE,
     PATTERN_SIZE,
     0,
     gl.RED,
-    gl.UNSIGNED_BYTE,
-    bytes,
+    gl.FLOAT,
+    thresholds,
   );
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
@@ -328,7 +328,7 @@ const thresholdMap = (input: any, options: ThresholdMapOptions = defaults) => {
 
   const buf = inputCtx.getImageData(0, 0, W, H).data;
   const outBuf = new Uint8ClampedArray(buf.length);
-  const { data: patternData, w: pw } = generatePattern(pattern, PATTERN_SIZE);
+  const patternData = thresholdPattern(pattern);
 
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
@@ -337,9 +337,9 @@ const thresholdMap = (input: any, options: ThresholdMapOptions = defaults) => {
         options._linearize ? srgbToLinear(value / 255) : value / 255;
       const lum = 0.2126 * light(buf[i]) + 0.7152 * light(buf[i + 1]) + 0.0722 * light(buf[i + 2]);
 
-      const pxm = Math.floor(x / scale) % pw;
-      const pym = Math.floor(y / scale) % pw;
-      const threshold = patternData[pym * pw + pxm];
+      const pxm = Math.floor(x / scale) % PATTERN_SIZE;
+      const pym = Math.floor(y / scale) % PATTERN_SIZE;
+      const threshold = patternData[pym * PATTERN_SIZE + pxm];
 
       const on = lum > threshold;
       const value = on ? 255 : 0;

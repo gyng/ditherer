@@ -75,15 +75,16 @@ const motionPixelate = (input: any, options: MotionPixelateOptions = defaults) =
       for (let y = startY; y < endY; y++) {
         const end = (y * W + endX) * 4;
         for (let i = (y * W + startX) * 4; i < end; i += 4) {
-          r += buf[i];
-          g += buf[i + 1];
-          b += buf[i + 2];
-          a += buf[i + 3];
+          const alpha = buf[i + 3];
+          r += buf[i] * alpha;
+          g += buf[i + 1] * alpha;
+          b += buf[i + 2] * alpha;
+          a += alpha;
         }
       }
-      r = Math.round(r / count);
-      g = Math.round(g / count);
-      b = Math.round(b / count);
+      r = a ? Math.round(r / a) : 0;
+      g = a ? Math.round(g / a) : 0;
+      b = a ? Math.round(b / a) : 0;
       a = Math.round(a / count);
       for (let y = startY; y < endY; y++) {
         const end = (y * W + endX) * 4;

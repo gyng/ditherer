@@ -169,7 +169,7 @@ function crc(req: WorkerFilterRequest, o: FilterOptionValues, have: boolean): Pa
  for(var y= -reach;y<=reach;y++){
    for(var x= -radius;x<=radius;x++){
      let base=(p/cell+vec2i(x,y))*cell;
-     if(any(base<vec2i(-cell))||any(base>=size)){continue;}
+     if(any(base<vec2i(0))||any(base>=size)){continue;}
      let seed=select(vec2f(f32(base.y),0.0),vec2f(base),tile);
      if(choose(seed)>=arg(3)){continue;}
      let delta=jittered(seed+vec2f(0.0,1.0));

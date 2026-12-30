@@ -1105,7 +1105,10 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     const stepKeys = chain.map((e) =>
       JSON.stringify([e.id, e.enabled, resolutionOf(e), e.area, e.branch]),
     );
-    const chainKey = [sourceFrameToken, sourceCanvasId].join("|");
+    // Changing renderer preferences also invalidates the cached timings of
+    // a paused frame. Read once so the cache and request use the same choice.
+    const webgpu = webGPUAcceleration.read();
+    const chainKey = [sourceFrameToken, sourceCanvasId, webgpu].join("|");
     // Paint and text change the picture under every filter.
     const paint = onPicture(layers);
     const samePaint = sameLayers(paint, drawnPaintRef.current);
@@ -1402,7 +1405,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
           hasVideoInput: !!curState.video,
           stepOutputs,
           shareFinalOutput: true,
-          webgpu: webGPUAcceleration.read(),
+          webgpu,
           linearize: curState.linearize,
           wasmAcceleration: curState.wasmAcceleration,
           webglAcceleration: curState.webglAcceleration,

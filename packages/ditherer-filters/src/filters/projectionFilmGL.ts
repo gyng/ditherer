@@ -1,3 +1,4 @@
+import { PALETTE_NEAREST_GLSL } from "../palettes/backend";
 import {
   drawPass,
   ensureTexture,
@@ -45,6 +46,7 @@ uniform int   u_scratchCount;
 uniform vec4  u_scratchA[${MAX_SCRATCH}]; // (x, opacity, polarity, width)
 uniform vec4  u_scratchB[${MAX_SCRATCH}]; // (yStart, yEnd, wobble, phase)
 uniform float u_levels;
+${PALETTE_NEAREST_GLSL}
 
 float hash(vec2 p, float seed) {
   // Use the same integer seed as analogFilmQualityContracts.densityHash.
@@ -146,10 +148,7 @@ void main() {
   }
 
   vec3 rgb = clamp(c, 0.0, 255.0) / 255.0;
-  if (u_levels > 1.5) {
-    float q = u_levels - 1.0;
-    rgb = floor(rgb * q + 0.5) / q;
-  }
+  rgb = nearestRGB(rgb, u_levels);
   fragColor = vec4(rgb, source.a);
 }
 `;
@@ -194,6 +193,8 @@ uniform sampler2D u_brightH;
 uniform vec2  u_res;
 uniform int   u_radius;
 uniform float u_bloom;
+uniform float u_levels;
+${PALETTE_NEAREST_GLSL}
 
 void main() {
   vec2 px = v_uv * u_res;
@@ -211,7 +212,7 @@ void main() {
   vec4 composite = texture(u_composite, v_uv);
   vec3 c255 = composite.rgb * 255.0;
   c255 = min(vec3(255.0), c255 + bloom * u_bloom);
-  fragColor = vec4(c255 / 255.0, composite.a);
+  fragColor = vec4(nearestRGB(c255 / 255.0, u_levels), composite.a);
 }
 `;
 
@@ -252,6 +253,7 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
       "u_res",
       "u_radius",
       "u_bloom",
+      "u_levels",
     ] as const),
   };
   return _cache;
@@ -324,10 +326,10 @@ export const renderProjectionFilmGL = (
   resizeGLCanvas(canvas, width, height);
   const sourceTex = ensureTexture(gl, "projection:source", width, height);
   uploadSourceTexture(gl, sourceTex, source);
-  const compTex = ensureTexture(gl, "projection:composite", width, height);
-  const brightH = ensureTexture(gl, "projection:brightH", width, height);
+  const compTex =
+    params.bloom > 0 ? ensureTexture(gl, "projection:composite", width, height) : null;
 
-  // Pass 1: per-pixel composite → compTex
+  // With no bloom this draw already produces the final picture.
   drawPass(
     gl,
     compTex,
@@ -356,12 +358,13 @@ export const renderProjectionFilmGL = (
       if (locScratchA) gl.uniform4fv(locScratchA, flatScratchA);
       const locScratchB = cache.composite.uniforms["u_scratchB[0]"];
       if (locScratchB) gl.uniform4fv(locScratchB, flatScratchB);
-      gl.uniform1f(cache.composite.uniforms.u_levels, params.levels);
+      gl.uniform1f(cache.composite.uniforms.u_levels, compTex ? 256 : params.levels);
     },
     vao,
   );
 
-  if (params.bloom > 0) {
+  if (compTex) {
+    const brightH = ensureTexture(gl, "projection:brightH", width, height);
     drawPass(
       gl,
       brightH,
@@ -394,29 +397,7 @@ export const renderProjectionFilmGL = (
         gl.uniform2f(cache.bloomV.uniforms.u_res, width, height);
         gl.uniform1i(cache.bloomV.uniforms.u_radius, bloomR);
         gl.uniform1f(cache.bloomV.uniforms.u_bloom, params.bloom);
-      },
-      vao,
-    );
-  } else {
-    // No bloom: just readout the composite directly by re-drawing it.
-    drawPass(
-      gl,
-      null,
-      width,
-      height,
-      cache.bloomV,
-      () => {
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, compTex.tex);
-        gl.uniform1i(cache.bloomV.uniforms.u_composite, 0);
-        // Use compTex as brightH too; radius=0 makes the inner loop a no-op
-        // (single sample, bloom=0 makes the composite a zero contribution).
-        gl.activeTexture(gl.TEXTURE1);
-        gl.bindTexture(gl.TEXTURE_2D, compTex.tex);
-        gl.uniform1i(cache.bloomV.uniforms.u_brightH, 1);
-        gl.uniform2f(cache.bloomV.uniforms.u_res, width, height);
-        gl.uniform1i(cache.bloomV.uniforms.u_radius, 0);
-        gl.uniform1f(cache.bloomV.uniforms.u_bloom, 0);
+        gl.uniform1f(cache.bloomV.uniforms.u_levels, params.levels);
       },
       vao,
     );

@@ -51,7 +51,8 @@ void main() {
       float k = u_kernel[ky * ${MAX_KW} + kx];
       if (k == 0.0) continue;
       float sx = clamp(x + float(kx) - halfK, 0.0, u_res.x - 1.0);
-      float sy = clamp(y + float(ky) - halfK, 0.0, u_res.y - 1.0);
+      // The first kernel row is above the center in the picture. GL y increases up.
+      float sy = clamp(y + halfK - float(ky), 0.0, u_res.y - 1.0);
       vec3 c = texture(u_source, (vec2(sx, sy) + 0.5) / u_res).rgb;
       if (u_linearize == 1) c = srgbToLinear(c);
       acc += c * k;

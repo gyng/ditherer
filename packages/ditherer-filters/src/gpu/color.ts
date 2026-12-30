@@ -1,4 +1,5 @@
 import { pack } from "../utils/colorPass";
+import { LEVEL_BYTE_WGSL } from "../palettes/nearest";
 import type { ColorOperation } from "../filters/types";
 import type { Pass } from "./device";
 
@@ -18,6 +19,7 @@ export function colorPass(ops: ColorOperation[], precise: boolean): Pass {
   }
   return {
     native,
+    extra: LEVEL_BYTE_WGSL,
     args: args.concat(tables),
     body: `
  for(var k=0u;k<u32(arg(0));k++){
@@ -25,7 +27,11 @@ export function colorPass(ops: ColorOperation[], precise: boolean): Pass {
   switch t{
     case 0u:{
       var n=working(c)*a.z+a.x/255.0-0.5;
-      n=n+a.y*(n-1.0)*n*(n-0.5)+0.5;
+      if(a.y<0.0){n=0.5+n/(1.0-0.5*a.y);}
+      else{
+        n=clamp(n,vec3f(-0.5),vec3f(0.5));
+        n=n+a.y*(n-1.0)*n*(n-0.5)+0.5;
+      }
       c=shown(pow(max(n,vec3f(0)),vec3f(1.0/max(abs(b),0.0001))));
     }
     case 1u:{c=mix(c,1.0-c,f);}
@@ -45,7 +51,7 @@ export function colorPass(ops: ColorOperation[], precise: boolean): Pass {
       let mixed=v+(sep-v)*a.x;
       c=select(floor(mixed+0.5),mixed,arg(1)>0.0)/255.0;
     }
-    case 4u:{c=floor(floor(c*255.0/a.x+0.5)*a.x+0.5)/255.0;}
+    case 4u:{c=levelByte(floor(c*a.x+0.5),a.x);}
     case 5u:{
       let v=clamp((working(c)-a.x)/max(0.000001,a.y-a.x),vec3f(0),vec3f(1));
       c=shown(clamp(a.z+pow(v,vec3f(f.x))*(b-a.z),vec3f(0),vec3f(1)));

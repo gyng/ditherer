@@ -33,7 +33,7 @@ function video(filterName: string): WorkerFilterRequest {
   };
 }
 
-async function playback(req: WorkerFilterRequest) {
+async function playback(req: WorkerFilterRequest, reason?: string) {
   const { render } = await import("../../packages/ditherer-filters/src/gpu/route");
   const trials: (() => Promise<void>)[] = [];
   for (let i = 0; i < 3; i++) {
@@ -52,6 +52,7 @@ async function playback(req: WorkerFilterRequest) {
       (check) => trials.push(check),
     );
     expect(frame.imageData).toBe(req.imageData);
+    if (reason) expect(frame.stepTimes[0].webgpuReason).toBe(reason);
   }
   return trials;
 }
@@ -67,11 +68,20 @@ it.each(["missing", "denied"])(
     const [check] = await playback(video("Vignette"));
     await check();
     expect(requestAdapter).toHaveBeenCalledOnce();
-    expect(await playback(video("Bloom"))).toHaveLength(0);
+    expect(await playback(video("Bloom"), "adapter")).toHaveLength(0);
     const { canPresent } = await import("../../packages/ditherer-filters/src/gpu/route");
     expect(canPresent(video("Invert"))).toBe(false);
   },
 );
+
+it("distinguishes a device request failure after a suitable adapter was found", async () => {
+  const requestDevice = vi.fn().mockRejectedValue(new Error("device unavailable"));
+  vi.stubGlobal("navigator", { gpu: { requestAdapter: async () => ({ requestDevice }) } });
+  const [check] = await playback(video("Vignette"));
+  await check();
+  expect(await playback(video("Bloom"), "device")).toHaveLength(0);
+  expect(requestDevice).toHaveBeenCalledOnce();
+});
 
 it("keeps expensive motion searches off software adapters without losing later trials", async () => {
   const createShaderModule = vi.fn(() => {
@@ -100,6 +110,7 @@ it("keeps expensive motion searches off software adapters without losing later t
   await check();
   expect(requestAdapter).toHaveBeenCalledOnce();
   expect(createShaderModule).not.toHaveBeenCalled();
+  expect(await playback(req, "software")).toHaveLength(0);
   expect(await playback(video("Vignette"))).toHaveLength(1);
 });
 
@@ -120,7 +131,7 @@ it("returns the trial slot on a stuck startup and retires a device arriving afte
   pending.resolve({ destroy, lost: new Promise(() => {}) } as unknown as GPUDevice);
   await vi.advanceTimersByTimeAsync(1);
   expect(destroy).toHaveBeenCalledOnce();
-  expect(await playback(video("Bloom"))).toHaveLength(0);
+  expect(await playback(video("Bloom"), "timeout")).toHaveLength(0);
 });
 
 it("a stalled old trial cannot retire a replacement device or advance temporal history", async () => {

@@ -323,7 +323,7 @@ void main() {
 
   float edgeDarken = 1.0 - min(0.22, radial * radial * u_envelope * 0.2);
   vec3 lit = clamp(rgb * u_flashAmount * edgeDarken, 0.0, 255.0);
-  if (u_paletteLevels >= 2 && u_paletteLevels < 256) {
+  if (u_paletteLevels < 256) {
     lit = applyNearestLevelsRGB(lit, u_paletteLevels);
   }
   fragColor = vec4(lit / 255.0, 1.0);

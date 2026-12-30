@@ -10,67 +10,78 @@ import {
   uploadSourceTexture,
   type Program,
 } from "../gl/index";
+import { ensureWholeTexture } from "../gl/motionSearch";
 import { SRGB_GLSL } from "./opticalConvolutionContracts";
 
-// Pass 1 has one pixel for each cell: its mean colour, quantised to `u_levels`
-// levels (nearest-palette formula). Rows count from the top, as on the CPU.
-const CELL_FS = `#version 300 es
+type CellPass = "small" | "rows" | "large";
+
+// Accumulate every sample once. Large cells use a separate invocation
+// per row so a single dot never requires a 512 × 512 fragment loop.
+const cellShader = (pass: CellPass) => `#version 300 es
 precision highp float;
 precision highp int;
-out vec4 fragColor;
+out ${pass === "rows" ? "ivec4" : "vec4"} fragColor;
 
-uniform sampler2D u_source;
-uniform vec2  u_res;
-uniform float u_size;
-uniform float u_levels;    // 1 = no quantisation, >1 = nearest-palette levels
-uniform float u_linearize; // 0 = gamma space, 1 = average cell tone in linear light
+uniform highp ${pass === "large" ? "isampler2D" : "sampler2D"} u_source;
+uniform ivec2 u_res;
+uniform int u_size;
+uniform int u_levels;
+uniform bool u_linearize;
 
 ${SRGB_GLSL}
 
 void main() {
-    vec2 cellOrigin = floor(gl_FragCoord.xy) * u_size;
-
-    // Average the whole IN-BOUNDS cell so the dot tone matches the CPU block
-    // mean. For cells <= MAX_CELL px every pixel centre is sampled (exact CPU
-    // match); for larger cells the samples stratify uniformly across the cell.
-    // The extent is clamped to the region actually inside the image, so edge
-    // cells average exactly what the CPU does.
-    const int MAX_CELL = 32;
-    vec2 extent = min(vec2(u_size), u_res - cellOrigin);
-    int nx = int(min(extent.x, float(MAX_CELL)));
-    int ny = int(min(extent.y, float(MAX_CELL)));
-    vec2 stride = extent / vec2(max(nx, 1), max(ny, 1));
-    vec3 src = vec3(0.0);
-    float alpha = 0.0;
-    for (int j = 0; j < MAX_CELL; j++) {
-        if (j >= ny) break;
-        for (int i = 0; i < MAX_CELL; i++) {
-            if (i >= nx) break;
-            // A sample exactly between two rows selects the upper row.
-            // Avoid a normalized-coordinate round trip at this boundary.
-            vec2 at = cellOrigin + (vec2(i, j) + 0.5) * stride;
-            vec4 texel = texelFetch(u_source, ivec2(at.x, u_res.y - ceil(at.y)), 0);
-            // Colour is averaged in linear light when u_linearize is on (matches
-            // the CPU srgbBufToLinearFloat path). Alpha is not gamma-encoded.
-            src   += (u_linearize > 0.5) ? oc_srgbToLinear(texel.rgb) : floor(texel.rgb * 255.0 + 0.5);
-            alpha += texel.a;
+    ivec2 cell = ivec2(gl_FragCoord.xy);
+    ivec2 side = ivec2(u_size, ${pass === "rows" ? "1" : "u_size"});
+    ivec2 origin = cell * side;
+    ivec2 extent = min(side, u_res - origin);
+    vec3 light = vec3(0.0);
+    ivec3 codes = ivec3(0);
+    int alpha = 0;
+    ${
+      pass === "large"
+        ? `
+    for (int j = 0; j < 512; j++) {
+        if (j >= extent.y) break;
+        ivec4 row = texelFetch(u_source, ivec2(cell.x, origin.y + j), 0);
+        if (u_linearize) light += intBitsToFloat(row.rgb);
+        else codes += row.rgb;
+        alpha += row.a;
+    }`
+        : `
+    for (int j = 0; j < ${pass === "rows" ? 1 : 32}; j++) {
+        if (j >= extent.y) break;
+        for (int i = 0; i < ${pass === "rows" ? 512 : 32}; i++) {
+            if (i >= extent.x) break;
+            ivec2 at = ivec2(origin.x + i, u_res.y - 1 - origin.y - j);
+            vec4 tap = texelFetch(u_source, at, 0);
+            if (u_linearize) light += oc_srgbToLinear(tap.rgb);
+            else codes += ivec3(round(tap.rgb * 255.0));
+            alpha += int(round(tap.a * 255.0));
         }
+    }`
     }
-    int count = max(nx * ny, 1);
-    alpha /= float(count);
-    float q = u_levels - 1.0;
-    if (u_linearize > 0.5) {
-        src = oc_linearToSrgb(src / float(count));
-        if (q > 0.5) src = floor(src * q + 0.5) / q;
-    } else if (q > 0.5 && q <= 255.0) {
-        // Quantize byte sums once so a half level always rounds upward.
-        int divisor = 255 * count;
-        src = vec3((ivec3(src) * int(q) + divisor / 2) / divisor) / q;
+    ${
+      pass === "rows"
+        ? `
+    fragColor = ivec4(u_linearize ? floatBitsToInt(light) : codes, alpha);`
+        : `
+    int count = extent.x * extent.y;
+    int q = u_levels - 1;
+    ivec3 level;
+    if (u_linearize) {
+        vec3 tone = oc_linearToSrgb(light / float(count));
+        level = ivec3(floor(tone * float(q) + 0.5));
     } else {
-        src /= float(255 * count);
-        if (q > 0.5) src = floor(src * q + 0.5) / q;
+        // Split the integer mean into quotient and remainder. For a 512²
+        // cell codes*q can exceed 32 bits. Twice the scaled mean keeps the
+        // half-step test exact even at the largest size.
+        ivec3 twice = 2 * q * (codes / count) + (2 * q * (codes % count)) / count;
+        level = (twice + 255) / 510;
     }
-    fragColor = vec4(src, alpha);
+    vec3 rgb = vec3((level * 255 + q / 2) / q) / 255.0;
+    fragColor = vec4(rgb, float(alpha) / float(count * 255));`
+    }
 }
 `;
 
@@ -135,37 +146,33 @@ void main() {
 }
 `;
 
-type Cache = { cells: Program; dots: Program };
-let _cache: Cache | null = null;
-
-const initCache = (gl: WebGL2RenderingContext): Cache => {
-  if (_cache) return _cache;
-  _cache = {
-    cells: linkProgram(gl, CELL_FS, [
-      "u_source",
-      "u_res",
-      "u_size",
-      "u_levels",
-      "u_linearize",
-    ] as const),
-    dots: linkProgram(gl, HALFTONE_FS, [
-      "u_cells",
-      "u_res",
-      "u_size",
-      "u_sizeMultiplier",
-      "u_offset",
-      "u_squareDots",
-      "u_reach",
-      "u_background",
-    ] as const),
-  };
-  return _cache;
-};
+const programs: Partial<Record<CellPass | "dots", Program>> = {};
+const programFor = (gl: WebGL2RenderingContext, pass: CellPass | "dots") =>
+  (programs[pass] ??=
+    pass === "dots"
+      ? linkProgram(gl, HALFTONE_FS, [
+          "u_cells",
+          "u_res",
+          "u_size",
+          "u_sizeMultiplier",
+          "u_offset",
+          "u_squareDots",
+          "u_reach",
+          "u_background",
+        ])
+      : linkProgram(gl, cellShader(pass), [
+          "u_source",
+          "u_res",
+          "u_size",
+          "u_levels",
+          "u_linearize",
+        ]));
 
 /** Parse common CSS colour strings to normalised [r,g,b]. Returns null for unknown formats. */
 export const parseCssColorRgb = (color: string): [number, number, number] | null => {
   const s = color.trim().toLowerCase();
-  if (s === "black" || s === "transparent") return [0, 0, 0];
+  // The shader draws opaque backgrounds. Let Canvas2D handle CSS alpha.
+  if (s === "black") return [0, 0, 0];
   if (s === "white") return [1, 1, 1];
   const h6 = s.match(/^#([0-9a-f]{6})$/);
   if (h6) {
@@ -200,7 +207,7 @@ export const renderHalftoneGL = (
   const ctx = getGLCtx();
   if (!ctx) return null;
   const { gl, canvas } = ctx;
-  const cache = initCache(gl);
+  const dots = programFor(gl, "dots");
   const vao = getQuadVAO(gl);
 
   resizeGLCanvas(canvas, width, height);
@@ -214,25 +221,33 @@ export const renderHalftoneGL = (
     Math.max(1, Math.ceil(width / size)),
     Math.max(1, Math.ceil(height / size)),
   );
-  const { cells, dots } = cache;
-  drawPass(
-    gl,
-    cellTex,
-    cellTex.w,
-    cellTex.h,
-    cells,
-    () => {
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
-      gl.uniform1i(cells.uniforms.u_source, 0);
-      gl.uniform2f(cells.uniforms.u_res, width, height);
-      gl.uniform1f(cells.uniforms.u_size, size);
-      gl.uniform1f(cells.uniforms.u_levels, levels);
-      gl.uniform1f(cells.uniforms.u_linearize, linearize ? 1 : 0);
-    },
-    vao,
-  );
-
+  const accumulate = (pass: CellPass, src: typeof sourceTex, target: typeof sourceTex) => {
+    const cells = programFor(gl, pass);
+    drawPass(
+      gl,
+      target,
+      target.w,
+      target.h,
+      cells,
+      () => {
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, src.tex);
+        gl.uniform1i(cells.uniforms.u_source, 0);
+        gl.uniform2i(cells.uniforms.u_res, width, height);
+        gl.uniform1i(cells.uniforms.u_size, size);
+        gl.uniform1i(cells.uniforms.u_levels, levels > 1 ? levels : 256);
+        gl.uniform1i(cells.uniforms.u_linearize, linearize ? 1 : 0);
+      },
+      vao,
+    );
+  };
+  if (size > 32) {
+    const rows = ensureWholeTexture(gl, "halftone:rows", cellTex.w, height, "ivec4");
+    accumulate("rows", sourceTex, rows);
+    accumulate("large", rows, cellTex);
+  } else {
+    accumulate("small", sourceTex, cellTex);
+  }
   drawPass(
     gl,
     null,

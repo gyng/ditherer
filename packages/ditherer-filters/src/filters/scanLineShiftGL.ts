@@ -1,3 +1,4 @@
+import { PALETTE_NEAREST_GLSL } from "../palettes/backend";
 import {
   drawPass,
   ensureTexture,
@@ -24,6 +25,7 @@ uniform int   u_blockHeight;
 uniform highp isampler2D u_offsets;
 uniform int   u_wrap;
 uniform float u_levels;
+${PALETTE_NEAREST_GLSL}
 
 void main() {
   vec2 px = v_uv * u_res;
@@ -47,10 +49,7 @@ void main() {
 
   if (outOfBounds) {
     vec3 rgb = vec3(0.0);
-    if (u_levels > 1.5) {
-      float q = u_levels - 1.0;
-      rgb = floor(rgb * q + 0.5) / q;
-    }
+    rgb = nearestRGB(rgb, u_levels);
     fragColor = vec4(rgb, 1.0);
     return;
   }
@@ -65,10 +64,7 @@ void main() {
   }
 
   vec3 rgb = vec3(r, main.g, main.b);
-  if (u_levels > 1.5) {
-    float q = u_levels - 1.0;
-    rgb = floor(rgb * q + 0.5) / q;
-  }
+  rgb = nearestRGB(rgb, u_levels);
   fragColor = vec4(rgb, main.a);
 }
 `;

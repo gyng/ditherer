@@ -53,12 +53,12 @@ export const optionTypes = {
     range: [1, 255],
     step: 1,
     default: 7,
-    desc: "Bitmask of target planes (1=LSB, 128=MSB)",
+    desc: "Bit mask for the lowest (1) through highest (128) planes. Turn off Per channel to target these exact bits.",
   },
   perChannel: {
     type: BOOL,
     default: true,
-    desc: "Corrupt R/G/B with independent masks instead of one shared mask",
+    desc: "Rotate the mask each burst and shift it differently for red, green and blue. Off uses the exact same selected bits on all channels.",
   },
   burstChance: {
     type: RANGE,
@@ -168,7 +168,7 @@ export function bitplaneBurst(options: BitplaneDropoutOptions, trial = false) {
     if (rng() < recoverRate) burst.framesLeft = Math.max(0, burst.framesLeft - 1);
   }
 
-  const baseMask = burstActive ? burst.mask : 0;
+  const baseMask = burstActive ? (perChannel ? burst.mask : targetBits) : 0;
 
   let mask = 0;
   if (baseMask !== 0) {

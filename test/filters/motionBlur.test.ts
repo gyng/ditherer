@@ -40,11 +40,28 @@ const makeCanvas = (width: number, height: number, pixels: Pixel[]) => {
 };
 
 describe("Motion Blur linear-light averaging (JS path)", () => {
+  it.each([
+    [2, 1, 0],
+    [1, 2, 90],
+  ])("clamps only the exhausted axis of a %i×%i strip", (w, h, angle) => {
+    const fixture = makeCanvas(w, h, [
+      [0, 0, 0, 255],
+      [240, 240, 240, 128],
+    ]);
+    motionBlur.func(fixture.canvas, {
+      ...motionBlurDefaults,
+      angle,
+      length: 1,
+      palette: identityPalette,
+    });
+    // At ±0.5 pixels the pairs of bilinear sRGB taps are (0,120)
+    // and (120,240). Average each pair in linear light.
+    expect([...fixture.output()]).toEqual([86, 86, 86, 255, 192, 192, 192, 128]);
+  });
+
   it("averages a bright and a dark tap in linear light, brighter than the naive gamma average", () => {
-    // width=2,height=1 forces the clamp-to-edge branch for every tap (H-1=0
-    // makes sy0 >= H-1 always true), so the two length=1 taps (t=-0.5,+0.5)
-    // land exactly on the dark and bright source texels with no bilinear
-    // blending muddying the arithmetic.
+    // Length two gives three integer taps on the first pixel: the
+    // replicated dark border, the dark pixel itself, and its bright neighbor.
     const dark = 10;
     const bright = 245;
     const fixture = makeCanvas(2, 1, [
@@ -55,15 +72,15 @@ describe("Motion Blur linear-light averaging (JS path)", () => {
     motionBlur.func(fixture.canvas, {
       ...motionBlurDefaults,
       angle: 0,
-      length: 1,
+      length: 2,
       palette: identityPalette,
       _webglAcceleration: false,
     } as never);
 
     const out = fixture.output();
-    const naiveGammaAvg = Math.round((dark + bright) / 2);
+    const naiveGammaAvg = Math.round((2 * dark + bright) / 3);
     const linearRef = Math.round(
-      linearToSrgb((srgbToLinear(dark / 255) + srgbToLinear(bright / 255)) / 2) * 255,
+      linearToSrgb((2 * srgbToLinear(dark / 255) + srgbToLinear(bright / 255)) / 3) * 255,
     );
 
     expect(out[0]).toBeGreaterThan(naiveGammaAvg);

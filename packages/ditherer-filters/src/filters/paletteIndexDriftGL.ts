@@ -70,9 +70,11 @@ void main() {
 
   if (u_lockLuma == 1) {
     float srcLum = luma(s255);
-    float dstLum = max(1.0, luma(outRgb));
-    float s = srcLum / dstLum;
-    outRgb = clamp(outRgb * s, 0.0, 255.0);
+    float dstLum = luma(outRgb);
+    float peak = max(max(outRgb.r, outRgb.g), outRgb.b);
+    if (peak == min(min(outRgb.r, outRgb.g), outRgb.b)) outRgb = vec3(srcLum);
+    else if (srcLum * peak <= 255.0 * dstLum) outRgb *= srcLum / dstLum;
+    else outRgb = 255.0 - (peak - outRgb) * ((255.0 - srcLum) / (peak - dstLum));
   }
 
   fragColor = vec4(outRgb / 255.0, src.a);

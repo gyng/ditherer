@@ -153,6 +153,13 @@ export async function parallelChecks(hd = false) {
           (sample === tones ? "tones" : sample === photo ? "photo" : "gray " + sample);
         if (!gpu || !repeated || !gpu.previews?.a)
           throw Error(tag + " declined or missing preview");
+        // On detailed samples also exercise the actual input-based trial.
+        // Deliberately withhold the old output as a source of expected dots.
+        if (
+          typeof sample !== "number" &&
+          !compatibleOutput(chain, width, height, gpu.imageData, req.imageData, true, req)
+        )
+          errors.push(tag + " failed independent diffusion check");
         if (!compatibleOutput(chain, width, height, gpu.imageData, ref.imageData))
           errors.push(tag + " tone or ink");
         // A cut to a flat third can change the texture after a successful
@@ -235,7 +242,11 @@ export async function parallelChecks(hd = false) {
     ]) {
       const gpu = await computeChain(frame);
       const ref = await run(frame);
-      if (!gpu || !compatibleOutput(chain, w, h, gpu.imageData, ref.imageData))
+      if (
+        !gpu ||
+        !compatibleOutput(chain, w, h, gpu.imageData, frame.imageData, true, frame) ||
+        !compatibleOutput(chain, w, h, gpu.imageData, ref.imageData)
+      )
         throw Error(
           "Custom diffusion rejected or changed the " +
             (frame.imageData === texture ? "photo" : "ramp"),

@@ -73,7 +73,8 @@ import { arrangeBranches, trackAt, withBranch, type BranchChange } from "./branc
 
 type FilterOptionMap = FilterOptionValues;
 type PaletteColor = number[];
-export type StepTime = WorkerStepTime;
+// The editor can reuse a picture without a separate timing for its step.
+export type StepTime = WorkerStepTime & { cached?: true };
 type ScalingAlgorithm = (typeof SCALING_ALGORITHM)[keyof typeof SCALING_ALGORITHM];
 type PaletteOptionState = SerializedPaletteState & { options?: FilterOptionMap };
 type DrawableImage = CanvasImageSource & { width: number; height: number };

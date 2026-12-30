@@ -4,8 +4,132 @@ import type { FilterLike } from "../types";
 
 type Result = { ok: true } | { ok: false; reason: string };
 
+// X and Y are encoded separately to detect row leaks and bad wrapping.
+const coordinates = (side: number) => {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = side;
+  const ctx = canvas.getContext("2d")!;
+  const image = ctx.createImageData(side, side);
+  for (let y = 0; y < side; y++)
+    for (let x = 0; x < side; x++) {
+      image.data.set([x + 1, y + 1, 135, 255], 4 * (x + y * side));
+    }
+  ctx.putImageData(image, 0, 0);
+  return (name: string, options: Record<string, unknown>) => {
+    const filter = filterIndex[name] as FilterLike;
+    return canvasPixels(
+      filter.func(canvas, {
+        ...filter.defaults,
+        ...runtimeOptions(),
+        _webglAcceleration: true,
+        ...options,
+      }) as HTMLCanvasElement,
+    );
+  };
+};
+
+export const runJitterWrap = (): Result => {
+  const side = 17;
+  const out = coordinates(side)("Jitter", {
+    jitterX: 100,
+    jitterY: 100,
+    jitterXSpread: 5,
+    jitterYSpread: 5,
+    _frameIndex: 17,
+  });
+  if (!out) return { ok: false, reason: "Jitter readback failed" };
+  for (let i = 0; i < out.length; i += 4) {
+    if (
+      out[i] < 1 ||
+      out[i] > side ||
+      out[i + 1] < 1 ||
+      out[i + 1] > side ||
+      out[i + 2] !== 135 ||
+      out[i + 3] !== 255
+    ) {
+      return { ok: false, reason: `Jitter read outside the image at ${i / 4}` };
+    }
+  }
+  return { ok: true };
+};
+
+export const runInterlaceFields = (): Result => {
+  const side = 17;
+  const out = coordinates(side)("Interlace Tear", { tearOffset: 0, fieldShift: 2 });
+  if (!out) return { ok: false, reason: "Interlace readback failed" };
+  for (let y = 0; y < side; y++)
+    for (let x = 0; x < side; x++) {
+      const i = 4 * (x + y * side);
+      if (out[i] !== 1 + ((x + side - 2 * (y % 2)) % side) || out[i + 1] !== y + 1) {
+        return { ok: false, reason: `Unexpected field displacement at ${x},${y} with no tear` };
+      }
+    }
+  return { ok: true };
+};
+
+export const runCrcBoundary = (): Result => {
+  // The picture holds exactly one packet. A one-pixel jitter can move
+  // its edges but can never change whether the center is concealed.
+  const run = coordinates(8);
+  for (const pattern of ["STRIPE", "TILE"])
+    for (let frame = 0; frame < 6; frame++) {
+      const opts = {
+        pattern,
+        conceal: "BLACK",
+        stripeHeight: 8,
+        tileSize: 8,
+        rejectChance: 0.5,
+        _frameIndex: frame,
+      };
+      const unshifted = run("CRC Stripe Reject", { ...opts, jitter: 0 });
+      const shifted = run("CRC Stripe Reject", { ...opts, jitter: 1 });
+      const middle = 4 * (4 + 4 * 8);
+      if (!shifted || !unshifted || shifted[middle] !== unshifted[middle]) {
+        return {
+          ok: false,
+          reason: `${pattern} jitter introduced a packet outside the picture on frame ${frame}`,
+        };
+      }
+    }
+  return { ok: true };
+};
+
 const luma = (px: Uint8ClampedArray, i: number): number =>
   0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2];
+
+export const runIndexDriftLuma = (): Result => {
+  const filter = filterIndex["Palette Index Drift"] as FilterLike;
+  const source = document.createElement("canvas");
+  source.width = 2;
+  source.height = 1;
+  const ctx = source.getContext("2d")!;
+  for (const ink of ["black", "red"]) {
+    ctx.fillStyle = ink;
+    ctx.fillRect(0, 0, 1, 1);
+    ctx.fillStyle = "rgb(220,220,220)";
+    ctx.fillRect(1, 0, 1, 1);
+    const out = canvasPixels(
+      filter.func(source, {
+        ...filter.defaults,
+        ...runtimeOptions(),
+        _frameIndex: 0,
+        _webglAcceleration: true,
+        paletteSize: 2,
+        driftMode: "ROTATE",
+        driftRate: 1,
+        ditherBeforeIndex: false,
+        lockLuma: true,
+      }) as HTMLCanvasElement,
+    );
+    if (!out || Math.abs(luma(out, 4) - 220) > 1 || (ink === "red" && out[4] <= out[5])) {
+      return {
+        ok: false,
+        reason: `Palette Index Drift lost the locked brightness or tint with ${ink}`,
+      };
+    }
+  }
+  return { ok: true };
+};
 
 /**
  * Analog Static must (a) ghost via a delayed multipath echo — a bright feature

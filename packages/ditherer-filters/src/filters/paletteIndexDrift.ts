@@ -22,7 +22,7 @@ const DRIFT = {
 };
 
 /** How the colors are swapped by now, for each place in the chain. */
-type DriftFrame = { frame: number; before: number[]; current: number[] };
+type DriftFrame = { entry: string | undefined; frame: number; before: number[]; current: number[] };
 const driftMaps = new Map<number, DriftFrame>();
 
 const mulberry32 = (seed: number) => {
@@ -203,7 +203,11 @@ export const optionTypes = {
     default: true,
     desc: "Inject subtle noise before index lookup to mimic unstable quantizers",
   },
-  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
+  palette: {
+    type: PALETTE,
+    default: nearest,
+    desc: "Colors for the index table. Lock luma adjusts them after the swap to preserve the original brightness.",
+  },
   animSpeed: {
     type: RANGE,
     rate: true,
@@ -244,6 +248,7 @@ type PaletteIndexDriftOptions = FilterOptionValues & {
   palette?: PaletteLike;
   _frameIndex?: number;
   _chainIndex?: number;
+  _chainEntryId?: string;
   _isAnimating?: boolean;
 };
 
@@ -260,9 +265,11 @@ export function prepareIndexDrift(src: Uint8ClampedArray, options: PaletteIndexD
 
   const indexPalette = buildPalette(src, Math.max(2, Math.round(paletteSize)), palette);
   const place = options._chainIndex ?? 0;
+  const entry = options._chainEntryId;
   const previous = driftMaps.get(place);
   const before =
     !previous ||
+    previous.entry !== entry ||
     previous.current.length !== indexPalette.length ||
     frameIndex === 0 ||
     frameIndex < previous.frame
@@ -285,7 +292,7 @@ export function prepareIndexDrift(src: Uint8ClampedArray, options: PaletteIndexD
     driftMode,
     rng: random.draw,
     ditherSeed: random.seed(),
-    commit: () => driftMaps.set(place, { before, current: driftMap, frame: frameIndex }),
+    commit: () => driftMaps.set(place, { entry, before, current: driftMap, frame: frameIndex }),
   };
 }
 
@@ -365,11 +372,23 @@ const paletteIndexDrift = (input: any, options: PaletteIndexDriftOptions = defau
       let bb = drifted[2];
 
       if (lockLuma) {
-        const dstLum = Math.max(1, luminance(rr, gg, bb));
-        const s = srcLum / dstLum;
-        rr = Math.max(0, Math.min(255, rr * s));
-        gg = Math.max(0, Math.min(255, gg * s));
-        bb = Math.max(0, Math.min(255, bb * s));
+        const dstLum = luminance(rr, gg, bb);
+        const peak = Math.max(rr, gg, bb);
+        // Scale toward the brightest version of this hue. Once the peak
+        // reaches 255, scale the remaining distance to white instead.
+        if (peak === Math.min(rr, gg, bb)) {
+          rr = gg = bb = srcLum;
+        } else if (srcLum * peak <= 255 * dstLum) {
+          const s = srcLum / dstLum;
+          rr *= s;
+          gg *= s;
+          bb *= s;
+        } else {
+          const s = (255 - srcLum) / (peak - dstLum);
+          rr = 255 - (peak - rr) * s;
+          gg = 255 - (peak - gg) * s;
+          bb = 255 - (peak - bb) * s;
+        }
       }
 
       fillBufferPixel(outBuf, i, rr, gg, bb, src[i + 3]);

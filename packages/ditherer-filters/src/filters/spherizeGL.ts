@@ -1,3 +1,4 @@
+import { PALETTE_NEAREST_GLSL } from "../palettes/backend";
 import {
   drawPass,
   ensureTexture,
@@ -26,7 +27,8 @@ uniform float u_strength;
 uniform float u_centerX;
 uniform float u_centerY;
 uniform float u_radius;
-uniform float u_levels;  // >1 = nearest-palette quantise
+uniform float u_levels;
+${PALETTE_NEAREST_GLSL}
 
 void main() {
   float W = u_res.x;
@@ -65,10 +67,7 @@ void main() {
   vec4 sampled = texture(u_source, sampleUV);
 
   vec3 rgb = sampled.rgb;
-  if (u_levels > 1.5) {
-    float q = u_levels - 1.0;
-    rgb = floor(rgb * q + 0.5) / q;
-  }
+  rgb = nearestRGB(rgb, u_levels);
   fragColor = vec4(rgb, sampled.a);
 }
 `;

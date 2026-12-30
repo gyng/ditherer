@@ -6,6 +6,7 @@ export {
   workerRPC,
 } from "./workers/workerRPC";
 export type {
+  WebGPUReason,
   WorkerChainEntry,
   WorkerFilterRequest,
   WorkerFilterResult,

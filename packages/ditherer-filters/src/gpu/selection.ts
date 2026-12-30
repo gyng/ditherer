@@ -1,5 +1,6 @@
-import { deviceGeneration, gpuDeadline } from "./device";
-import type { WorkerFilterResult as Result } from "../workers/types";
+import { deviceGeneration, gpuDeadline, gpuUnavailable } from "./device";
+import { explain, type GPUAttempt } from "../workers/timing";
+import type { WebGPUReason, WorkerFilterResult as Result } from "../workers/types";
 
 export type DeferTrial = ((trial: () => Promise<void>) => void) & {
   busy?: () => boolean;
@@ -9,7 +10,8 @@ type Cost = {
   trial: { elapsed: number; overlap: number }[];
   drawing: number;
   confirm?: number[];
-  use?: boolean;
+  /** A rejected comparison keeps the reason under the same workload key. */
+  use?: true | WebGPUReason;
   baseline: number;
   slow: number;
   samples?: number[][];
@@ -64,7 +66,15 @@ export function budgetGroup(key: string, result: Result) {
   result.stepTimes[index].budgetMs = first.ms;
 }
 
-export const selection = (key: string) => costs.get(key)?.use;
+export const selection = (key: string) => {
+  const use = costs.get(key)?.use;
+  return use === undefined ? undefined : use === true;
+};
+
+export const rejection = (key: string) => {
+  const use = costs.get(key)?.use;
+  return use === true ? undefined : use;
+};
 
 // Leave time to replay the same frame before the worker inactivity limit.
 // Live has a one-second watchdog. Slow edits and cold packed draws can take longer.
@@ -87,15 +97,15 @@ export async function selectRenderer({
 }: {
   key: string;
   run: (trial?: boolean) => Promise<Result>;
-  draw: (trial: boolean) => Promise<Result | null>;
+  draw: (trial: boolean, attempt: GPUAttempt) => Promise<Result | null>;
   confirmed: (result: Result) => Result;
-  sample: (calibrated?: boolean) => boolean;
+  sample: (calibrated?: boolean) => true | "transparent" | "detail";
   valid: (candidate: Result, ref: Result) => boolean;
   transition: () => Promise<boolean>;
   sharedMs?: () => number;
   defer?: DeferTrial | undefined;
 }) {
-  if (!key) return run();
+  if (!key) return explain(await run(), "settings");
   const generation = deviceGeneration;
   let cost = costs.get(key);
   if (!cost) {
@@ -103,20 +113,24 @@ export async function selectRenderer({
     cost = { reference: [], trial: [], drawing: 0, slow: 0, baseline: 0 };
     costs.set(key, cost);
   }
-  if (cost.use === false) return run();
+  if (typeof cost.use === "string") return explain(await run(), cost.use);
+  const attempt: GPUAttempt = {};
+  const failed = () => gpuUnavailable ?? attempt.reason ?? "failed";
   if (cost.use === true || cost.confirm) {
     const start = performance.now();
-    const result = await timedFrame(key, () => draw(false));
-    if (generation !== deviceGeneration) return result ?? run();
+    const result = await timedFrame(key, () => draw(false, attempt));
+    if (generation !== deviceGeneration)
+      return result ?? explain(await run(), gpuUnavailable ?? "device");
     if (!result) {
       // A scene cut can repeatedly trip a precision guard after calibration.
       // Stop paying for a second renderer. Transparent frames don't count,
       // and a replacement device has a different key.
-      if (sample(true)) {
+      const input = sample(true);
+      if (input === true) {
         cost.misses = (cost.misses ?? 0) + 1;
-        if (cost.misses >= 3) cost.use = false;
+        if (cost.misses >= 3) cost.use = failed();
       }
-      return run();
+      return explain(await run(), input === true ? failed() : input);
     }
     cost.misses = 0;
     const elapsed = performance.now() - start;
@@ -131,9 +145,9 @@ export async function selectRenderer({
       cost.slow = Math.max(0, cost.slow + (elapsed > 1.05 * baseline + 0.1 ? 1 : -1));
       if (cost.slow >= 5) {
         reviewReference(cost, { original: baseline });
-        return result;
+        return explain(result, "checking");
       }
-      return confirmed(result);
+      return explain(confirmed(result), "faster");
     }
     // Confirm close, noisy or overlapping trials on ordinary frames.
     // Pixel checks already passed. Each frame is rendered only once.
@@ -150,21 +164,22 @@ export async function selectRenderer({
         // A recovered winner still beats the old baseline. Don't let a
         // temporary reference stall hide a future slowdown.
         if (faster && cost.review) cost.baseline = Math.min(baseline, cost.review.original);
-        cost.use = faster;
+        cost.use = faster || "speed";
         delete cost.review;
       }
     }
-    return result;
+    return explain(result, "checking");
   }
   // Alpha is a property of a frame, not a workload. A transparent title
   // card must not permanently disqualify the following opaque video.
-  if (!sample()) return run();
+  const input = sample();
+  if (input !== true) return explain(await run(), input);
   const start = performance.now();
   // A busy worker cannot enqueue another comparison. Avoid copying the
   // original EMA or capturing a full vector raster for an unused trial.
   const busy = defer?.busy?.();
   const ref = await run(!busy && cost.review === undefined && cost.reference.length >= 2);
-  if (generation !== deviceGeneration) return ref;
+  if (generation !== deviceGeneration) return explain(ref, gpuUnavailable ?? "device");
   const duration = performance.now() - start;
   cost.drawing += duration;
   if (cost.reference.length < 6) {
@@ -179,27 +194,27 @@ export async function selectRenderer({
       // that triggered this review can be stale by now.
       if (cost.review.candidate === undefined) cost.confirm = [];
       else {
-        cost.use = cost.review.candidate < 0.95 * cost.baseline;
+        cost.use = cost.review.candidate < 0.95 * cost.baseline || "speed";
         delete cost.review;
       }
     }
-    return ref;
+    return explain(ref, "checking");
   }
   // Collect baseline samples on distinct frames. Rare stills never pay for compilation.
-  if (cost.reference.length < 3) return ref;
+  if (cost.reference.length < 3) return explain(ref, "sampling");
   if (defer) for (const step of ref.stepTimes) step.calibrating = true;
-  if (busy) return ref;
+  if (busy) return explain(ref, "checking");
   const check = async () => {
     if (generation !== deviceGeneration) return;
     const drawing = cost.drawing;
     const before = performance.now();
-    const candidate = await draw(true).catch(() => null);
+    const candidate = await draw(true, attempt).catch(() => null);
     // A trial can reuse a seeded raster from the reference draw. Count
     // its creation too, since an accepted frame will do that work itself.
     const elapsed = performance.now() - before + (sharedMs?.() ?? 0);
     if (generation !== deviceGeneration) return;
     if (!candidate || !valid(candidate, ref)) {
-      cost.use = false;
+      cost.use = candidate ? "quality" : failed();
       return;
     }
     // Busy workers can skip samples. Count completed trials separately
@@ -218,7 +233,7 @@ export async function selectRenderer({
     const safe = possible < limit && (await transition().catch(() => false));
     if (generation !== deviceGeneration) return;
     if (!safe) {
-      cost.use = false;
+      cost.use = possible < limit ? "quality" : "speed";
     } else if (
       warm.every((t) => t.elapsed < limit) &&
       median(warm.map((t) => t.elapsed)) < 0.8 * baseline
@@ -233,5 +248,5 @@ export async function selectRenderer({
       await gpuDeadline(check, 5000);
     });
   } else await gpuDeadline(check, 3000);
-  return ref;
+  return explain(ref, rejection(key) ?? "checking");
 }

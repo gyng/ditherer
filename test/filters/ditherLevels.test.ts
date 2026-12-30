@@ -22,6 +22,40 @@ const seen = (pick: (threshold: number) => number, linear: boolean): number => {
 describe.each([true, false])("dithering keeps the tone (linear light: %s)", (linear) => {
   const grays = [16, 64, 128, 200, 235];
 
+  it("uses the actual palette bytes at half steps", () => {
+    for (const levels of [3, 7, 15, 51, 255]) {
+      // The middle palette entry is 127.5 rounded upward, never 127.
+      const channel = pickDitherLevel(127 / 255, 0.25, levels, linear) * 255;
+      expect(channel).toBe(128);
+    }
+  });
+
+  it("never adds noise to a channel already in the output palette", () => {
+    for (let levels = 2; levels <= 256; levels++) {
+      for (let rank = 0; rank < levels; rank++) {
+        const ink = Math.round((rank * 255) / (levels - 1)) / 255;
+        for (const t of [1 / 4096, 4095 / 4096]) {
+          if (pickDitherLevel(ink, t, levels, linear) !== ink)
+            throw Error(`Changed ${ink * 255} at ${levels} levels and threshold ${t}`);
+        }
+      }
+    }
+  });
+
+  it("mixes the actual rounded inks on each side of the source", () => {
+    // Seven levels give 43, 85, 128 and 170 around these samples.
+    const light = (v: number) => (linear ? srgbToLinear(v / 255) : v);
+    for (const [lo, sample, hi] of [
+      [43, 64, 85],
+      [85, 100, 128],
+      [128, 136, 170],
+    ]) {
+      const share = (light(sample) - light(lo)) / (light(hi) - light(lo));
+      expect(pickDitherLevel(sample / 255, share - 1e-5, 7, linear)).toBe(hi / 255);
+      expect(pickDitherLevel(sample / 255, share + 1e-5, 7, linear)).toBe(lo / 255);
+    }
+  });
+
   it.each([2, 3, 4, 8])("with %i levels", (levels) => {
     for (const gray of grays)
       expect(

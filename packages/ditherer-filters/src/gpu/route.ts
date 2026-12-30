@@ -4,11 +4,20 @@ import { captureMotion } from "./motionVectors";
 import { captureDots } from "./flipDots";
 import { captureVector, vectorPlayback, type VectorRaster } from "./vector";
 import { tuningStart, timedOptions } from "./uniformTiming";
-import { budgetGroup, selection, selectRenderer, timedFrame, type DeferTrial } from "./selection";
+import {
+  budgetGroup,
+  rejection,
+  selection,
+  selectRenderer,
+  timedFrame,
+  type DeferTrial,
+} from "./selection";
+import { explain } from "../workers/timing";
 export type { DeferTrial } from "./selection";
 import { opaqueRGBA } from "../utils/opaque";
 import { paletteTrial, type PaletteTrial } from "../utils/pictureColors";
 import type {
+  WebGPUReason,
   WorkerFilterRequest as Request,
   WorkerFilterResult as Result,
   WorkerChainEntry as Entry,
@@ -24,6 +33,7 @@ import { diffusionKernels } from "./diffusion";
 import { wasmIsLoaded } from "../utils/index";
 import { withStableMotion } from "./stableDither";
 import { parallelFeedback } from "./parallelDiffusion";
+import { legalDots } from "./visual";
 import { drawReduced, reducedWork } from "./reduced";
 import { byteTransform, checkTransitions, packed, type Run } from "./transitions";
 import {
@@ -167,11 +177,11 @@ async function measured(
     first.filterName === "Motion Vectors" &&
     req.prevInputs[first.id]?.byteLength !== req.imageData.byteLength
   )
-    return run(req, offset);
+    return explain(await run(req, offset), "sampling");
   const vector = vectorPlayback(req);
   let drawRequest = req;
   let remember: (() => void) | undefined;
-  let verifyField: (() => boolean) | undefined;
+  let verifyIntermediate: (() => boolean) | undefined;
   let raster: VectorRaster | undefined,
     shared = 0;
   return selectRenderer({
@@ -231,29 +241,44 @@ async function measured(
       return run(source, offset, false, trial);
     },
     sharedMs: () => shared,
-    draw: async (trial) => {
-      if (work) return drawReduced(req, work, trial);
+    draw: async (trial, attempt) => {
+      if (trial)
+        attempt.validate = (check) => {
+          verifyIntermediate = check;
+        };
+      if (work) return drawReduced(req, work, trial, attempt);
       // Even a small motion search can occupy SwiftShader for seconds.
       // Decline this trial before compilation so it cannot time out and
       // retire the device for otherwise inexpensive filters.
       if (trial && req.chain.some((e) => e.filterName === "Stable Dither")) {
         const generation = deviceGeneration;
-        if (!(await gpuDevice()) || fallbackAdapter || generation !== deviceGeneration) return null;
+        if (!(await gpuDevice()) || fallbackAdapter || generation !== deviceGeneration) {
+          attempt.reason = fallbackAdapter ? "software" : "device";
+          return null;
+        }
       }
-      return computeChain(drawRequest, trial, raster, (check) => {
-        verifyField = check;
-      });
+      return computeChain(drawRequest, trial, raster, attempt);
     },
     confirmed: (result) => (work ? result : offerBitmap(req, result)),
     sample: (calibrated) => {
       // A solid title can trip a diffusion texture guard. Neither an opening
       // slate nor a later cut to one should disable the rest of the video.
       const needDetail = (!calibrated && req.chain.length > 1) || req.chain.some(parallelFeedback);
-      return (!needDetail || hasDetail(req.imageData)) && opaqueRGBA(req.imageData);
+      if (needDetail && !hasDetail(req.imageData)) return "detail";
+      return opaqueRGBA(req.imageData) || "transparent";
     },
     transition: () => checkTransitions(work ? { ...req, ...work } : req, run, tolerance),
     defer,
     valid: (candidate, ref) => {
+      if (work && parallelFeedback(first)) {
+        return (
+          candidate.width === req.width &&
+          candidate.height === req.height &&
+          !!verifyIntermediate?.() &&
+          legalDots(first, new Uint32Array(candidate.imageData), new Uint32Array(req.imageData)) &&
+          compatiblePreviews(ref, candidate, req.chain)
+        );
+      }
       // A mixed segment feeding another renderer needs byte-exact results.
       const matches = !(
         candidate.width !== ref.width ||
@@ -266,10 +291,11 @@ async function measured(
               candidate.imageData,
               ref.imageData,
               !!defer,
+              req,
             )
           : compatible(candidate.imageData, ref.imageData, 0)) ||
         !compatibleAverages(candidate.emaMaps, ref.emaMaps) ||
-        (verifyField && !verifyField()) ||
+        (verifyIntermediate && !verifyIntermediate()) ||
         Object.entries(ref.prevInputs).some(
           ([id, input]) =>
             !candidate.prevInputs[id] ||
@@ -289,6 +315,7 @@ async function measured(
                   candidate.prevOutputs[id].imageData,
                   f.imageData,
                   !!defer,
+                  req,
                 )
               : compatible(candidate.prevOutputs[id].imageData, f.imageData, 0)),
         )
@@ -305,6 +332,7 @@ export async function present(req: Request) {
   const key = req.chain.every((e) => packed(e, req.linearize)) ? packedKey(req) : costKey(req, 1);
   const result = await timedFrame(key, () => computeChain(req));
   if (result && req.chain.length > 1) budgetGroup(key, result);
+  if (result && selection(key) === true) explain(result, "faster");
   return result && offerBitmap(req, result);
 }
 function packedKey(req: Request) {
@@ -454,7 +482,7 @@ export async function render(
   defer?: DeferTrial,
 ): Promise<Result> {
   const { chain, width, height, stepOutputs = true, imageData } = req;
-  if (gpuUnavailable) return run(req, 0);
+  if (gpuUnavailable) return explain(await run(req, 0), gpuUnavailable);
   if (
     req.webglAcceleration &&
     req.isAnimating &&
@@ -462,13 +490,15 @@ export async function render(
   )
     run = withStableMotion(run);
   if (!chain.length || width * height * 4 !== imageData.byteLength || activeDegauss(req))
-    return run(req, 0);
+    return explain(await run(req, 0), "settings");
   if (!chain.some(available)) {
-    if (chain.length !== 1 || (chain[0].resolution ?? 1) === 1) return run(req, 0);
+    if (chain.length !== 1 || (chain[0].resolution ?? 1) === 1)
+      return explain(await run(req, 0), "settings");
     const key = costKey(req, 1);
-    if (!key || selection(key) === false) return run(req, 0);
+    const reason = rejection(key);
+    if (!key || reason) return explain(await run(req, 0), reason ?? "settings");
     const work = reducedWork(req);
-    if (!work) return run(req, 0);
+    if (!work) return explain(await run(req, 0), "settings");
     progress?.(0);
     return measured(req, 0, run, 1, defer, key, work);
   }
@@ -477,7 +507,7 @@ export async function render(
     chain.every((e) => eligible(e) && packed(e, req.linearize)) &&
     imageData.byteLength * (stepOutputs ? chain.length : 1) <= 64 * 1024 * 1024
   ) {
-    if (!opaqueRGBA(imageData)) return run(req, 0);
+    if (!opaqueRGBA(imageData)) return explain(await run(req, 0), "transparent");
     if (defer && req.webglAcceleration && !stepOutputs)
       return selectRenderer({
         key: packedKey(req),
@@ -492,11 +522,12 @@ export async function render(
         defer,
       });
     const result = await timedFrame("", () => drawPacked(req));
-    if (!result) return run(req, 0);
+    if (!result) return explain(await run(req, 0), gpuUnavailable ?? "failed");
     budgetGroup("", result);
     return offerBitmap(req, result);
   }
-  if (width * height < 16384 || !req.webglAcceleration) return run(req, 0);
+  if (width * height < 16384) return explain(await run(req, 0), "small");
+  if (!req.webglAcceleration) return explain(await run(req, 0), "webgl-off");
   // Split only at existing canvas boundaries. A one-step island rarely
   // repays upload and readback. Stateful stages are never replayed as a baseline.
   const key = costKey(req, 1);
@@ -505,15 +536,34 @@ export async function render(
     progress?.(0);
     return measured(req, 0, run, 1, defer, key);
   }
+  let skipped: WebGPUReason[] | undefined;
   const spans = plan.filter(({ from, end, inputSize }) => {
     // After a losing calibration, avoid a needless CPU readback boundary.
     const key = costKey(
       { ...req, ...inputSize, chain: chain.slice(from, end) },
       end === chain.length ? 1 : 0,
     );
-    return !!key && selection(key) !== false;
+    const reason = rejection(key);
+    if (reason) (skipped ??= new Array(chain.length)).fill(reason, from, end);
+    return !!key && !reason;
   });
-  if (!spans.length || !opaqueRGBA(imageData)) return run(req, 0);
+  // Several rejected groups can be folded into a single canvas run. Keep
+  // their individual explanations without introducing readback boundaries.
+  function explainPart(result: Result, offset: number) {
+    result.stepTimes.forEach((step, index) => {
+      // A missing filter or a failed draw has no timing. The remaining
+      // entries still need the explanation for their own place in the chain.
+      let pos = offset + index;
+      if (step.id !== undefined && step.id !== chain[pos]?.id)
+        pos = chain.findIndex((e) => e.id === step.id);
+      const entry = chain[pos];
+      const playback = entry && (!req.hasVideoInput || !req.isAnimating) && parallelFeedback(entry);
+      step.webgpuReason = skipped?.[pos] ?? (playback ? "playback" : "settings");
+    });
+    return result;
+  }
+  if (!spans.length) return explainPart(await run(req, 0), 0);
+  if (!opaqueRGBA(imageData)) return explain(await run(req, 0), "transparent");
   let cursor = 0;
   const result: Result = {
     width,
@@ -535,7 +585,7 @@ export async function render(
     };
     const next = gpu
       ? await measured(segment, cursor, run, end === chain.length ? 1 : 0, defer)
-      : await run(segment, cursor);
+      : explainPart(await run(segment, cursor), cursor);
     result.width = next.width;
     result.height = next.height;
     result.imageData = next.imageData;

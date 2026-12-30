@@ -69,8 +69,17 @@ async function reducedChecks(hd) {
       const work = reducedWork(request);
       if (!work) throw Error("Unsupported reduced " + name);
       const reference = await run(request);
+      let verify;
       const candidate =
-        i === 0 ? await drawReduced(request, work, true) : await run({ ...request, webgpu: true });
+        i === 0
+          ? await drawReduced(request, work, true, {
+              validate: (check) => {
+                verify = check;
+              },
+            })
+          : await run({ ...request, webgpu: true });
+      if (i === 0 && name === "Floyd-Steinberg" && !verify?.())
+        throw Error("Floyd failed its check at working resolution " + resolution);
       if (
         !candidate ||
         candidate.width !== width ||

@@ -2,6 +2,7 @@ import { ACTION, RANGE, ENUM, PALETTE } from "../constants/controlTypes";
 import { nearest } from "../palettes/index";
 import { applyPaletteToBuffer } from "../palettes/backend";
 import { cloneCanvas, getBufferIndex } from "../utils/index";
+import { sourcePixels } from "../utils/sourcePixels";
 import { createEntryState } from "../utils/entryState";
 import { simulationStart } from "../utils/simulation";
 import { defineFilter } from "./types";
@@ -138,6 +139,7 @@ const injectSourceState = (
   const columns = Math.ceil(width / cellSize);
   const rows = Math.ceil(height / cellSize);
   const middle = cellSize >> 1;
+  const cutoff = threshold * 10000;
   for (let y = 0; y < rows; y += 1) {
     for (let x = 0; x < columns; x += 1) {
       const i = getBufferIndex(
@@ -145,8 +147,9 @@ const injectSourceState = (
         Math.min(height - 1, y * cellSize + middle),
         width,
       );
-      const lum = 0.2126 * buf[i] + 0.7152 * buf[i + 1] + 0.0722 * buf[i + 2];
-      if (lum > threshold) {
+      // Keep ties exact. Floating sums can put gray 144 just above 144.
+      const lum = 2126 * buf[i] + 7152 * buf[i + 1] + 722 * buf[i + 2];
+      if (lum > cutoff) {
         grid[y * columns + x] = 1;
       }
     }
@@ -203,13 +206,12 @@ const cellularAutomata = (input: any, options = defaults) => {
   const settings = cellSettings(options);
   const { cellSize, rule, threshold } = settings;
   const output = cloneCanvas(input, false);
-  const inputCtx = input.getContext("2d");
   const outputCtx = output.getContext("2d");
-  if (!inputCtx || !outputCtx) return input;
+  const buf = sourcePixels(input, output);
+  if (!buf || !outputCtx) return input;
 
   const W = input.width,
     H = input.height;
-  const buf = inputCtx.getImageData(0, 0, W, H).data;
   const columns = Math.ceil(W / cellSize),
     rows = Math.ceil(H / cellSize);
   const turn = cellTurn(options, settings, W, H, () => buf);

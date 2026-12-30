@@ -191,7 +191,8 @@ int baseColor(int x, int y) {
 float rawAt(vec2 p) {
   // Mirrored at the borders: a clamped position would be a site of another color.
   vec2 last = u_res - vec2(1.0);
-  vec2 q = clamp(last - abs(last - abs(floor(p))), vec2(0.0), last);
+  // A two-pixel span can reflect a two-step tap past the other edge too.
+  vec2 q = min(abs(last - abs(last - abs(floor(p)))), last);
   return texelFetch(u_raw, ivec2(q.x, last.y - q.y), 0).r;
 }
 

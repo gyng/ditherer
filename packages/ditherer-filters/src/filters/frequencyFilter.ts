@@ -163,7 +163,7 @@ void main() {
     vec3 b = texture(u_lowB, v_uv).rgb;
     rgb = clamp(128.0 + (a - b) * 255.0 * u_gain, 0.0, 255.0);
   }
-  if (u_paletteLevels >= 2 && u_paletteLevels < 256) {
+  if (u_paletteLevels < 256) {
     rgb = applyNearestLevelsRGB(rgb, u_paletteLevels);
   }
   fragColor = vec4(rgb / 255.0, src.a);

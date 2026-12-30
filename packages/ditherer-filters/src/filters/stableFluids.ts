@@ -2,6 +2,7 @@ import { ACTION, RANGE, ENUM, PALETTE } from "../constants/controlTypes";
 import { nearest } from "../palettes/index";
 import { defineFilter } from "./types";
 import { cloneCanvas, logFilterBackend, logFilterWasmStatus } from "../utils/index";
+import { sourcePixels } from "../utils/sourcePixels";
 import {
   normalizeEnumOption,
   normalizePaletteOption,
@@ -418,7 +419,7 @@ const stableFluids = (input: any, options: Partial<typeof defaults> = defaults) 
         return cloneCanvas(input, true);
       }
 
-      const readPixels = () => input.getContext("2d")?.getImageData(0, 0, W, H).data ?? null;
+      const readPixels = () => sourcePixels(input) ?? null;
       const frame = fluidFrame(
         options,
         W,

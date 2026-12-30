@@ -181,7 +181,7 @@ const displace = (input: any, options = defaults) => {
 
       const [r, g, b, a] = sampleBilinear(buf, W, H, srcX, srcY, picked);
       const col = srgbPaletteGetColor(palette, rgba(r, g, b, a), palette.options);
-      fillBufferPixel(outBuf, i, col[0], col[1], col[2], col[3]);
+      fillBufferPixel(outBuf, i, col[0], col[1], col[2], a);
     }
   }
 

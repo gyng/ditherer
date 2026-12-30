@@ -5,6 +5,7 @@ import {
   LAB_NEAREST,
   OKLAB_NEAREST,
 } from "../constants/color";
+import { nearestByte } from "../palettes/nearest";
 
 // --- sRGB ↔ linear conversion (float precision) ---
 
@@ -287,11 +288,7 @@ export const luminance = (c: RgbaLike, linear = true) => {
   return (0.299 * r + 0.587 * g + 0.114 * b) * ca;
 };
 
-export const quantizeValue = (value: number, levels: number) => {
-  const step = 255 / (levels - 1);
-  const bucket = Math.round(value / step);
-  return Math.round(bucket * step);
-};
+export const quantizeValue = (value: number, levels: number) => nearestByte(value, levels - 1);
 
 export const clamp = (min: number, max: number, value: number) =>
   Math.max(min, Math.min(max, value));
@@ -717,7 +714,6 @@ export const resolvePaletteColorAlgorithm = (palette: unknown): string | null =>
 // that want to report which path was actually taken.
 export type FilterWasmStatus = { didWasm: boolean; reason: string; label: string };
 const filterWasmStatusLogged = new Set<string>();
-const filterNamesLogged = new Set<string>();
 const filterLastStatus = new Map<string, FilterWasmStatus>();
 // Accumulates every distinct backend label ("WebGL2", "WASM", "JS") we've
 // ever observed a filter take. Populated opportunistically as filters run,
@@ -755,7 +751,6 @@ export const subscribeFilterBackends = (listener: () => void) => {
 };
 
 export const logFilterWasmStatus = (filterName: string, didWasm: boolean, reason: string) => {
-  filterNamesLogged.add(filterName);
   const label = `${didWasm ? "WASM" : "JS"} (${reason})`;
   filterLastStatus.set(filterName, { didWasm, reason, label });
   recordBackend(filterName, didWasm ? "WASM" : "JS");
@@ -769,7 +764,6 @@ export const logFilterWasmStatus = (filterName: string, didWasm: boolean, reason
 // (e.g., "WebGL2"). Useful when a filter has more than two code paths. Flags
 // didWasm=true in the status map so audit tools count GL as "not pure JS".
 export const logFilterBackend = (filterName: string, backend: string, reason: string) => {
-  filterNamesLogged.add(filterName);
   const label = `${backend} (${reason})`;
   filterLastStatus.set(filterName, { didWasm: true, reason: `${backend} ${reason}`, label });
   recordBackend(filterName, backend);
@@ -779,30 +773,25 @@ export const logFilterBackend = (filterName: string, backend: string, reason: st
   console.info(`[filter:${filterName}] ${label}`);
 };
 
-// Called from the filter dispatcher once per frame per filter. If the filter
-// has never self-reported via logFilterWasmStatus, we record a one-shot
-// "JS (no wasm path)" — useful for auditing which filters are candidates
-// for Rust/WASM porting. Filters that DO self-report (Ordered, Quantize,
-// error diffusion etc.) suppress this fallback.
-//
-// Filter defs that declare `noGL` / `noWASM` reasons pass them here so the
-// status label explains *why* this filter is JS-only, and the inline-timing
-// tooltip can surface the reason instead of inviting another "optimise this"
-// request.
+// Each self-report replaces the status object. Compare just this name before
+// and after dispatch, before awaiting any promise that could let another
+// invocation of the same filter overwrite its label.
+export const getFilterStatus = (name: string) => filterLastStatus.get(name);
+
 export const logFilterDispatched = (
   filterName: string,
   capabilities?: { noGL?: string | undefined; noWASM?: string | undefined },
+  previous?: FilterWasmStatus,
 ) => {
-  if (filterNamesLogged.has(filterName)) return;
-  filterNamesLogged.add(filterName);
+  const current = getFilterStatus(filterName);
+  if (current && current !== previous) return current.label;
   const reasons: string[] = [];
   if (capabilities?.noWASM) reasons.push(`no WASM: ${capabilities.noWASM}`);
   if (capabilities?.noGL) reasons.push(`no GL: ${capabilities.noGL}`);
-  const reason = reasons.length > 0 ? reasons.join("; ") : "no wasm/gpu path";
-  const label = `JS (${reason})`;
-  filterLastStatus.set(filterName, { didWasm: false, reason, label });
-  recordBackend(filterName, "JS");
-  console.info(`[filter:${filterName}] ${label}`);
+  const reason = reasons.length > 0 ? reasons.join("; ") : "software fallback";
+  if (current && !current.didWasm && current.reason === reason) return current.label;
+  logFilterWasmStatus(filterName, false, reason);
+  return `JS (${reason})`;
 };
 
 // Snapshot of the most recently recorded status for each filter. Returns a
@@ -834,11 +823,9 @@ export const WASM_PALETTE_MODE = {
 
 // Map a colorDistanceAlgorithm string to the WASM palette mode, or null if unsupported.
 //
-// Every algorithm the UI offers must map to a mode here. `null` is not a
-// graceful degrade: Riemersma has no JS fallback and returns the image
-// *unfiltered*, and error diffusion drops to the per-pixel JS loop. This is the
-// sibling of ORDERED_PAL_MODE in orderedGL.ts and drifted out of sync with it
-// once already — paletteModeCoverage pins them together.
+// Every algorithm the UI offers should map to a mode here. Otherwise
+// Riemersma and row diffusion need the slower per-pixel JS loop.
+// paletteModeCoverage keeps this table in sync with the shader modes.
 export const colorAlgorithmToWasmMode = (algo: string | undefined): number | null => {
   switch (algo) {
     case RGB_NEAREST:
@@ -1334,22 +1321,20 @@ export const scale = (a: number[], scalar: number, alpha = false) => [
   alpha ? scalar * (a[3] ?? 0) : (a[3] ?? 0),
 ];
 
-// contrast factor 0-1 ideally
 export const contrast = (color: number[], factor: number) => {
-  // normalise to [-1, 1]
-  const nC: [number, number, number, number] = [
-    (color[0] ?? 0) / 255 - 0.5,
-    (color[1] ?? 0) / 255 - 0.5,
-    (color[2] ?? 0) / 255 - 0.5,
-    color[3] ?? 0,
-  ];
-
-  return [
-    (nC[0] + factor * (nC[0] - 1.0) * nC[0] * (nC[0] - 0.5) + 0.5) * 255,
-    (nC[1] + factor * (nC[1] - 1.0) * nC[1] * (nC[1] - 0.5) + 0.5) * 255,
-    (nC[2] + factor * (nC[2] - 1.0) * nC[2] * (nC[2] - 0.5) + 0.5) * 255,
-    color[3] ?? 0,
-  ];
+  // Same center and slope at zero as the positive cubic. Extending that
+  // curve to negative factors would turn shadows brighter than mid-gray.
+  if (factor < 0) {
+    const channel = (v = 0) => 127.5 + (v - 127.5) / (1 - 0.5 * factor);
+    return [channel(color[0]), channel(color[1]), channel(color[2]), color[3] ?? 0];
+  }
+  // Exposure can push a channel beyond white. Extending the positive cubic
+  // there turns highlights back toward black before the final clamp.
+  const channel = (v = 0) => {
+    const n = clamp(0, 255, v) / 255 - 0.5;
+    return (n + factor * (n - 1.0) * n * (n - 0.5) + 0.5) * 255;
+  };
+  return [channel(color[0]), channel(color[1]), channel(color[2]), color[3] ?? 0];
 };
 
 // factor 0-255, exposure ideally 0-2 (small number)
@@ -1360,12 +1345,11 @@ export const brightness = (color: number[], factor: number, exposure = 1) => [
   color[3] ?? 0,
 ];
 
-export const gamma = (color: number[], g: number) => [
-  255 * ((color[0] ?? 0) / 255) ** (1 / g),
-  255 * ((color[1] ?? 0) / 255) ** (1 / g),
-  255 * ((color[2] ?? 0) / 255) ** (1 / g),
-  color[3] ?? 0,
-];
+export const gamma = (color: number[], g: number) => {
+  const exponent = 1 / Math.max(Math.abs(g), 1e-4);
+  const channel = (v = 0) => 255 * (clamp(0, 255, v) / 255) ** exponent;
+  return [channel(color[0]), channel(color[1]), channel(color[2]), color[3] ?? 0];
+};
 
 export const getBufferIndex = (x: number, y: number, width: number) => (x + width * y) * 4;
 

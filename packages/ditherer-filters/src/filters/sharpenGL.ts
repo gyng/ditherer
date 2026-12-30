@@ -1,3 +1,4 @@
+import { PALETTE_NEAREST_GLSL } from "../palettes/backend";
 import {
   drawPass,
   ensureFloatTexture,
@@ -27,6 +28,7 @@ uniform sampler2D u_blurred;
 uniform float u_strength;
 uniform float u_threshold;
 uniform float u_levels;
+${PALETTE_NEAREST_GLSL}
 
 void main() {
   vec4 blurred = texture(u_blurred, v_uv);
@@ -43,10 +45,7 @@ void main() {
     outRgb = clamp(s255 + d * u_strength, 0.0, 255.0);
   }
   vec3 rgb = floor(outRgb + 0.5) / 255.0;
-  if (u_levels > 1.5) {
-    float q = u_levels - 1.0;
-    rgb = floor(rgb * q + 0.5) / q;
-  }
+  rgb = nearestRGB(rgb, u_levels);
   fragColor = vec4(rgb, src.a);
 }
 `;

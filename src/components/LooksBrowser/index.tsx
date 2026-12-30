@@ -3,6 +3,7 @@ import type { KeyboardEvent } from "react";
 import type { FilterOptionValues } from "@gyng/ditherer-filters";
 import { Button, Dialog, IconButton, Select, TextField } from "@src/ui";
 import type { ChainPreset } from "components/ChainList/presets";
+import { VIDEO_GLITCH } from "components/ChainList/pickerDefaults";
 import { favoriteFilters, favoriteLooks } from "components/favorites";
 import {
   useFilterCatalog,
@@ -83,7 +84,9 @@ const LooksBrowser = (props: LooksBrowserProps) => {
   const { filterByName, archived } = useFilterCatalog();
   const [recents] = useState(readRecentNames);
   /** Options tried on each filter before adding it. */
-  const [tried, setTried] = useState<Record<string, FilterOptionValues>>({});
+  const [tried, setTried] = useState<Record<string, FilterOptionValues>>(() =>
+    previewVideo ? { Glitch: VIDEO_GLITCH } : {},
+  );
   const [sampleImage, setSampleImage] = useState<HTMLImageElement | null>(null);
   const isPhone = useMediaQuery("(max-width: 960px)");
   const rootRef = useRef<HTMLDivElement>(null);

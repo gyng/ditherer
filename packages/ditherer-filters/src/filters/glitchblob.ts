@@ -7,6 +7,7 @@ import {
 } from "../utils/glitchDamage";
 import { BOOL, ENUM, RANGE } from "../constants/controlTypes";
 import { cloneCanvas } from "../utils/index";
+import { sourcePixels } from "../utils/sourcePixels";
 import { unzlibSync, zlibSync } from "fflate";
 import { defineFilter, type FilterOptionValues } from "./types";
 
@@ -68,7 +69,7 @@ export const optionTypes = {
     range: [0, 300],
     step: 1,
     default: 30,
-    desc: "How many times the file is hit",
+    desc: "Hits per pattern. Cumulative divides the 300-hit limit across the patterns kept.",
   },
   area: {
     type: ENUM,
@@ -135,9 +136,30 @@ export const optionTypes = {
     type: BOOL,
     label: "Hold still",
     default: false,
-    desc: "Keeps the same damage on every frame, instead of new damage each time",
+    desc: "Reuse the same pattern while the picture moves. BMP keeps the same slices. Compressed formats can still flicker as the file changes.",
   },
-  ...damageOptions,
+  newDamage: {
+    ...damageOptions.newDamage,
+    options: [
+      ...damageOptions.newDamage.options,
+      {
+        name: "Cumulative",
+        value: "cumulative",
+        desc: "Add damage at a set rate and keep recent hits on the moving picture. BMP keeps the same slices between hits.",
+      },
+    ],
+  },
+  rate: damageOptions.rate,
+  patterns: {
+    type: RANGE,
+    label: "Patterns kept",
+    range: [2, 12],
+    step: 1,
+    default: 4,
+    desc: "How many patterns to layer before the oldest drops out. Four patterns at four per second keep one second of damage.",
+    visibleWhen: (options: FilterOptionValues) =>
+      !options.hold && options.newDamage === "cumulative",
+  },
   seed: {
     type: RANGE,
     range: [0, 9999],
@@ -166,6 +188,7 @@ const defaults = {
   errSwap: optionTypes.errSwap.default,
   hold: optionTypes.hold.default,
   ...damageDefaults,
+  patterns: optionTypes.patterns.default,
   seed: optionTypes.seed.default,
   errRepeat: optionTypes.errRepeat.default,
   errTranspose: optionTypes.errTranspose.default,
@@ -238,12 +261,6 @@ const canvasToBlob = (
   quality: number,
 ): Promise<Blob> => {
   const mime = formatMap[format];
-  if (format === IMAGE_BMP) {
-    const context = (image as HTMLCanvasElement).getContext("2d");
-    if (!context) return Promise.reject(new Error("Canvas export failed"));
-    const { data } = context.getImageData(0, 0, image.width, image.height);
-    return Promise.resolve(new Blob([encodeBmp(data, image.width, image.height)], { type: mime }));
-  }
   const offscreen = image as OffscreenCanvas;
   if (typeof offscreen.convertToBlob === "function") {
     return offscreen.convertToBlob({ type: mime, quality });
@@ -420,12 +437,37 @@ const hitArea = (area: string, random: Random): [number, number] => {
   return [0, 1];
 };
 
-const randomFor = (o: FilterOptionValues) =>
-  o.hold ? mulberry32(Number(o.seed ?? defaults.seed)) : damageRandom(o);
+export function patternsKept(options: FilterOptionValues) {
+  if (options.hold || options.newDamage !== "cumulative") return 1;
+  const [min, max] = optionTypes.patterns.range;
+  return Math.max(min, Math.min(max, Math.round(Number(options.patterns)) || defaults.patterns));
+}
+
+// Replay the edits from oldest to newest on the current source. Keeping
+// previous output pixels would freeze the subject and make seeks, dropped
+// frames and preview/worker handoffs change the result.
+function damagePatterns(options: FilterOptionValues) {
+  const errors = Number(options.errors ?? defaults.errors);
+  if (options.hold) return { errors, randoms: [mulberry32(Number(options.seed ?? defaults.seed))] };
+  if (options.newDamage !== "cumulative") return { errors, randoms: [damageRandom(options)] };
+  const keep = patternsKept(options);
+  const tick = Math.max(0, damageTick(options) || 0);
+  const length = Math.min(keep, tick + 1);
+  return {
+    // Bound both raw runs and edits that resize a compressed file. Use
+    // the full window for the cap so earlier patterns don't shrink on load.
+    errors: Math.min(errors, Math.floor(optionTypes.errors.range[1] / keep)),
+    randoms: Array.from({ length }, (_, i) => damageRandom(options, tick - length + 1 + i)),
+  };
+}
 
 // Raw BMP corruption never changes the file length, so the same seeded
 // sequence can be replayed over bytes or sampled directly from source pixels.
-export function* bmpRuns(size: number, options: FilterOptionValues, random = randomFor(options)) {
+export function* bmpRuns(
+  size: number,
+  options: FilterOptionValues,
+  patterns = damagePatterns(options),
+) {
   const longest = size * 0.002 * Number(options.hitSize ?? defaults.hitSize);
   const kinds: RunDamage[] = [];
   if (options.errTranspose) kinds.push("move");
@@ -434,14 +476,17 @@ export function* bmpRuns(size: number, options: FilterOptionValues, random = ran
   if (options.errDrop) kinds.push("drop");
   if (options.errShift) kinds.push("shift");
   if (options.errSwap) kinds.push("swap");
-  const [top, bottom] = hitArea(String(options.area ?? defaults.area), random);
-  // BMP stores the bottom row first. Offsets exclude its header.
-  const from = Math.floor(size * (1 - bottom)),
-    to = Math.ceil(size * (1 - top));
-  if (!kinds.length || to - from < 2) return;
-  for (let i = 0; i < Number(options.errors); i++) {
-    const kind = kinds[Math.floor(random() * kinds.length)];
-    yield chooseDamage(from, to, kind, random, longest);
+  if (!kinds.length) return;
+  for (const random of patterns.randoms) {
+    const [top, bottom] = hitArea(String(options.area ?? defaults.area), random);
+    // BMP stores the bottom row first. Offsets exclude its header.
+    const from = Math.floor(size * (1 - bottom)),
+      to = Math.ceil(size * (1 - top));
+    if (to - from < 2) continue;
+    for (let i = 0; i < patterns.errors; i++) {
+      const kind = kinds[Math.floor(random() * kinds.length)];
+      yield chooseDamage(from, to, kind, random, longest);
+    }
   }
 }
 
@@ -698,10 +743,10 @@ const glitchblob = async (
   input: HTMLCanvasElement | OffscreenCanvas,
   options: GlitchblobOptions = defaults,
 ): Promise<HTMLCanvasElement | OffscreenCanvas> => {
-  const { errRepeat, errSubstitute, errTranspose, errDrop, errors } = options;
+  const { errRepeat, errSubstitute, errTranspose, errDrop } = options;
   const area = options.area ?? defaults.area;
   const hitSize = options.hitSize ?? defaults.hitSize;
-  const random = randomFor(options);
+  const patterns = damagePatterns(options);
   // Chains saved with a format that never worked get a real one.
   const format = options.format in formatMap ? options.format : IMAGE_BMP;
   const quality = options.jpegQuality ?? defaults.jpegQuality;
@@ -709,12 +754,32 @@ const glitchblob = async (
   const outputCtx = output.getContext("2d");
   if (!outputCtx) return output;
 
-  const corruptor = (corruptedArg: Uint8Array, fmt: string): Uint8Array => {
-    if (fmt === IMAGE_BMP) {
-      const body = corruptedArg.subarray(BMP_HEADER_SIZE);
-      for (const run of bmpRuns(body.length, options, random)) applyDamage(body, run);
-      return corruptedArg;
+  // A 24-bit BMP is already raw data. Restore the edited BGR rows directly
+  // instead of creating two blobs and decoding a new bitmap for every frame.
+  // sourcePixels also handles a bitmap or WebGL canvas from an earlier step.
+  if (format === IMAGE_BMP) {
+    const { width, height } = input;
+    const pixels = sourcePixels(input, output);
+    if (!pixels) return input;
+    const body = encodeBmp(pixels, width, height).subarray(BMP_HEADER_SIZE);
+    for (const run of bmpRuns(body.length, options, patterns)) applyDamage(body, run);
+    const stride = body.length / height;
+    let to = 0;
+    for (let y = height - 1; y >= 0; y--) {
+      let from = y * stride;
+      for (let x = 0; x < width; x++) {
+        pixels[to++] = body[from + 2];
+        pixels[to++] = body[from + 1];
+        pixels[to++] = body[from];
+        pixels[to++] = 255;
+        from += 3;
+      }
     }
+    outputCtx.putImageData(new ImageData(pixels, width, height), 0, 0);
+    return output;
+  }
+
+  const corruptor = (corruptedArg: Uint8Array, fmt: string): Uint8Array => {
     let corrupted = corruptedArg;
     let context: PngContext | undefined;
     const webp = fmt === IMAGE_WEBP ? findWebpPicture(corrupted) : null;
@@ -729,27 +794,30 @@ const glitchblob = async (
       header = 0;
     }
 
-    const corruptors: Array<(from: number, data: Uint8Array) => Uint8Array> = [];
-    if (errTranspose) corruptors.push((from, data) => transformTranspose(from, data, random));
-    if (errSubstitute) corruptors.push((from, data) => transformSubstitute(from, data, random));
-    if (errRepeat) corruptors.push((from, data) => transformRepeat(from, data, random));
-    if (errDrop) corruptors.push((from, data) => transformDrop(from, data, random, hitSize));
+    const corruptors: Array<(from: number, data: Uint8Array, random: Random) => Uint8Array> = [];
+    if (errTranspose) corruptors.push(transformTranspose);
+    if (errSubstitute) corruptors.push(transformSubstitute);
+    if (errRepeat) corruptors.push(transformRepeat);
+    if (errDrop)
+      corruptors.push((from, data, random) => transformDrop(from, data, random, hitSize));
 
-    const [start, end] = hitArea(area, random);
-    for (let i = 0; corruptors.length > 0 && i < errors; i += 1) {
-      const body = corrupted.length - header;
-      const from = header + Math.floor(body * start);
-      const to = header + Math.ceil(body * end);
-      if (to - from < 2) break;
-      // The functions hit anywhere after `from`, so they get the data up to `to`.
-      const hit = corruptors[Math.floor(random() * corruptors.length)];
-      const target = corrupted.subarray(0, to);
-      const damaged = hit(from, target);
-      if (damaged === target) continue;
-      const joined = new Uint8Array(damaged.length + corrupted.length - to);
-      joined.set(damaged);
-      joined.set(corrupted.subarray(to), damaged.length);
-      corrupted = joined;
+    for (const random of patterns.randoms) {
+      const [start, end] = hitArea(area, random);
+      for (let i = 0; corruptors.length > 0 && i < patterns.errors; i += 1) {
+        const body = corrupted.length - header;
+        const from = header + Math.floor(body * start);
+        const to = header + Math.ceil(body * end);
+        if (to - from < 2) break;
+        // The functions hit anywhere after `from`, so they get the data up to `to`.
+        const hit = corruptors[Math.floor(random() * corruptors.length)];
+        const target = corrupted.subarray(0, to);
+        const damaged = hit(from, target, random);
+        if (damaged === target) continue;
+        const joined = new Uint8Array(damaged.length + corrupted.length - to);
+        joined.set(damaged);
+        joined.set(corrupted.subarray(to), damaged.length);
+        corrupted = joined;
+      }
     }
 
     if (webp) corrupted = padWebp(corrupted, webp, corruptedArg.length);
@@ -776,7 +844,11 @@ const glitchblob = async (
       const bitmap = await blobToImage(
         new Blob([Uint8Array.from(corrupted)], { type: formatMap[format] }),
       );
-      outputCtx.drawImage(bitmap, 0, 0);
+      try {
+        outputCtx.drawImage(bitmap, 0, 0);
+      } finally {
+        bitmap.close?.();
+      }
       return output;
     } catch (error) {
       if (attempt === MAX_RETRIES) {
@@ -801,6 +873,6 @@ export default defineFilter({
   defaults,
   temporal: true,
   cacheTick: damageTick,
-  noGL: "JPEG bitstream corruption; needs Blob encode/decode roundtrip, not pixel math",
-  noWASM: "Hot path is Canvas2D + Blob encode/decode, no shared kernel for WASM to accelerate",
+  noGL: "WebGPU can handle BMP edits while other formats need browser codecs",
+  noWASM: "The browser handles compressed images and BMP uses direct byte edits",
 });

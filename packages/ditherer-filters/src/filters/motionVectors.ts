@@ -1,6 +1,7 @@
 import { ACTION, BOOL, ENUM, RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { cloneCanvas, getBufferIndex, logFilterBackend } from "../utils/index";
+import { sourcePixels } from "../utils/sourcePixels";
 import { chainSlot } from "../utils/simulation";
 import {
   MOTION_SOURCE,
@@ -649,11 +650,10 @@ export const paintMotionVectors = (
 
 const motionVectors = (input: any, options: MotionVectorsOptions = defaults) => {
   const output = cloneCanvas(input, false);
-  const inputCtx = input.getContext("2d");
   const outputCtx = output.getContext("2d");
-  if (!inputCtx || !outputCtx) return input;
+  const buf = sourcePixels(input, output);
+  if (!buf || !outputCtx) return input;
   const { width, height } = input;
-  const buf = inputCtx.getImageData(0, 0, width, height).data;
   const { pixels, commit, backend } = paintMotionVectors(buf, width, height, options);
   outputCtx.putImageData(new ImageData(pixels, width, height), 0, 0);
   commit();

@@ -160,7 +160,7 @@ export function bindVideo(req: WorkerFilterRequest, stages: Stage[], trial: bool
     }
     const frame =
       stage.hold !== undefined
-        ? heldSource(width, height, stage.hold, frameIndex, slot, trial)
+        ? heldSource(width, height, stage.hold, frameIndex, slot, trial, req.chain[index].id)
         : frozenScene(width, height, !!stage.frozen, frameIndex, slot);
     if (frame.pixels && (stage.hold || stage.uploads?.length)) {
       if (!opaqueRGBA(frame.pixels.buffer)) return null;

@@ -11,7 +11,7 @@ export const optionTypes = {
     range: [0, 50],
     step: 1,
     default: 15,
-    desc: "Max random scatter distance in pixels",
+    desc: "Scale the random scatter distance. Stronger edges throw pixels farther.",
   },
   threshold: {
     type: RANGE,
@@ -48,7 +48,11 @@ export const optionTypes = {
       }
     },
   },
-  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
+  palette: {
+    type: PALETTE,
+    default: nearest,
+    desc: "Recolor scattered pixels where they land. The background keeps its original colors.",
+  },
 };
 
 export const defaults = {

@@ -10,6 +10,7 @@ import {
   logFilterBackend,
 } from "../utils/index";
 import { applyPalettePassToCanvas } from "../palettes/backend";
+import { normalizeRangeOption } from "../utils/filterOptions";
 import { motionBlurGLAvailable, renderMotionBlurGL } from "./motionBlurGL";
 import { srgbToLinear, linearToSrgb } from "./opticalConvolutionContracts";
 
@@ -26,7 +27,7 @@ export const optionTypes = {
     range: [1, 50],
     step: 1,
     default: 10,
-    desc: "Number of pixels sampled along the blur direction",
+    desc: "Distance in pixels between the first and last samples along the blur direction",
   },
   palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
@@ -38,7 +39,8 @@ export const defaults = {
 };
 
 const motionBlurFilter = (input: any, options = defaults) => {
-  const { angle, length, palette } = options;
+  const { angle, palette } = options;
+  const length = normalizeRangeOption(options.length, defaults.length, 1, 50, true);
   const W = input.width;
   const H = input.height;
 
@@ -76,6 +78,7 @@ const motionBlurFilter = (input: any, options = defaults) => {
   const dx = Math.cos(rad);
   const dy = Math.sin(rad);
   const halfLen = length / 2;
+  const sample = [0, 0, 0];
 
   // Physical line integral of light along the motion path: each bilinear
   // sample is a raw sRGB tap (matching the GL hardware-filtered texel), which
@@ -90,45 +93,31 @@ const motionBlurFilter = (input: any, options = defaults) => {
       let count = 0;
 
       for (let t = -halfLen; t <= halfLen; t++) {
-        const sx = x + t * dx;
-        const sy = y + t * dy;
-
-        let r: number, g: number, b: number;
-
-        // Bilinear sample
-        const sx0 = Math.floor(sx);
-        const sy0 = Math.floor(sy);
-        if (sx0 < 0 || sx0 >= W - 1 || sy0 < 0 || sy0 >= H - 1) {
-          // Clamp to edge
-          const cx = Math.max(0, Math.min(W - 1, Math.round(sx)));
-          const cy = Math.max(0, Math.min(H - 1, Math.round(sy)));
-          const ci = getBufferIndex(cx, cy, W);
-          r = buf[ci];
-          g = buf[ci + 1];
-          b = buf[ci + 2];
-        } else {
-          const fx = sx - sx0;
-          const fy = sy - sy0;
-          const i00 = getBufferIndex(sx0, sy0, W);
-          const i10 = getBufferIndex(sx0 + 1, sy0, W);
-          const i01 = getBufferIndex(sx0, sy0 + 1, W);
-          const i11 = getBufferIndex(sx0 + 1, sy0 + 1, W);
-          const vals = [0, 0, 0];
-          for (let ch = 0; ch < 3; ch++) {
-            vals[ch] =
-              buf[i00 + ch] * (1 - fx) * (1 - fy) +
-              buf[i10 + ch] * fx * (1 - fy) +
-              buf[i01 + ch] * (1 - fx) * fy +
-              buf[i11 + ch] * fx * fy;
-          }
-          r = vals[0];
-          g = vals[1];
-          b = vals[2];
+        // CLAMP_TO_EDGE still interpolates along the other axis, even
+        // on the last row/column and on a single-pixel-wide strip.
+        const sx = Math.max(0, Math.min(W - 1, x + t * dx));
+        const sy = Math.max(0, Math.min(H - 1, y + t * dy));
+        const x0 = Math.floor(sx),
+          y0 = Math.floor(sy);
+        const x1 = Math.min(W - 1, x0 + 1),
+          y1 = Math.min(H - 1, y0 + 1);
+        const fx = sx - x0,
+          fy = sy - y0;
+        const i00 = getBufferIndex(x0, y0, W);
+        const i10 = getBufferIndex(x1, y0, W);
+        const i01 = getBufferIndex(x0, y1, W);
+        const i11 = getBufferIndex(x1, y1, W);
+        for (let ch = 0; ch < 3; ch++) {
+          sample[ch] =
+            buf[i00 + ch] * (1 - fx) * (1 - fy) +
+            buf[i10 + ch] * fx * (1 - fy) +
+            buf[i01 + ch] * (1 - fx) * fy +
+            buf[i11 + ch] * fx * fy;
         }
 
-        slr += srgbToLinear(r / 255);
-        slg += srgbToLinear(g / 255);
-        slb += srgbToLinear(b / 255);
+        slr += srgbToLinear(sample[0] / 255);
+        slg += srgbToLinear(sample[1] / 255);
+        slb += srgbToLinear(sample[2] / 255);
         count++;
       }
 

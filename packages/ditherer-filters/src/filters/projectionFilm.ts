@@ -1,15 +1,8 @@
 import { ACTION, RANGE, PALETTE } from "../constants/controlTypes";
 import { nearest } from "../palettes/index";
 import { defineFilter } from "./types";
-import {
-  cloneCanvas,
-  fillBufferPixel,
-  getBufferIndex,
-  rgba,
-  paletteGetColor,
-  logFilterBackend,
-} from "../utils/index";
-import { applyPalettePassToCanvas } from "../palettes/backend";
+import { cloneCanvas, fillBufferPixel, getBufferIndex, logFilterBackend } from "../utils/index";
+import { applyPalettePassToCanvas, applyPaletteToBuffer } from "../palettes/backend";
 import {
   projectionFilmGLAvailable,
   renderProjectionFilmGL,
@@ -120,6 +113,7 @@ const mulberry32 = (seed: number) => {
 type ProjectionFilmOptions = Partial<typeof defaults> & {
   _frameIndex?: number;
   _webglAcceleration?: boolean;
+  _wasmAcceleration?: boolean;
 };
 
 export function projectionFrame(
@@ -339,9 +333,7 @@ const projectionFilm = (input: any, options: ProjectionFilmOptions = defaults) =
       g = Math.max(0, Math.min(255, g));
       b = Math.max(0, Math.min(255, b));
 
-      const alpha = buf[srcI + 3];
-      const color = paletteGetColor(palette, rgba(r, g, b, alpha), palette.options, false);
-      fillBufferPixel(outBuf, i, color[0], color[1], color[2], alpha);
+      fillBufferPixel(outBuf, i, r, g, b, buf[srcI + 3]);
     }
   }
 
@@ -466,6 +458,7 @@ const projectionFilm = (input: any, options: ProjectionFilmOptions = defaults) =
     }
   }
 
+  applyPaletteToBuffer(outBuf, outBuf, W, H, palette, options._wasmAcceleration !== false);
   outputCtx.putImageData(new ImageData(outBuf, W, H), 0, 0);
 
   return output;

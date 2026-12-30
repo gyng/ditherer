@@ -269,7 +269,9 @@ const convolve = (input: any, options: ConvolveOptions = defaults) => {
   // Separable fast path: two 1D passes instead of one 2D pass.
   // Reduces per-pixel work from K² to 2K multiply-adds.
   const separable = "separable" in kernel ? kernel.separable : undefined;
-  if (separable) {
+  // Each border loop clamps only its own side. On a narrow strip, a tap
+  // can cross the opposite border too, so use the fully clamped path below.
+  if (separable && W >= 2 * half && H >= 2 * half) {
     const row = separable.row.map((v: number) => v * options.strength);
     const col = separable.col;
     const K = row.length;
@@ -428,7 +430,7 @@ const convolve = (input: any, options: ConvolveOptions = defaults) => {
     return output;
   }
 
-  // 2D convolution path (non-separable kernels)
+  // General 2D convolution path
   if (options._linearize) {
     const floatBuf = srgbBufToLinearFloat(buf);
     const outFloat = new Float32Array(floatBuf.length);

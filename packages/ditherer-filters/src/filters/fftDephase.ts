@@ -23,35 +23,45 @@ import {
   inverseFFT2D,
 } from "../gl/fft2d";
 
-// Zero the phase of every bin while keeping the magnitude. Since the FFT
-// becomes real-valued and symmetric, the inverse FFT produces the image's
-// autocorrelation centred at the origin — a symmetric "glow-like" halo
-// where features in the source collapse into radial structure.
+// Centre the inverse transform of the magnitudes. An autocorrelation
+// would instead require the squared magnitudes.
 
 const DEPHASE_FS = `#version 300 es
 precision highp float;
+precision highp int;
 precision highp sampler2D;
 in vec2 v_uv;
 out vec4 fragColor;
 
 uniform sampler2D u_input;
 uniform vec2  u_padRes;
-uniform vec2  u_centre;    // where the zero shift of the autocorrelation goes
+uniform vec2  u_centre;    // origin of the dephased image
 uniform float u_amount;    // 0 = passthrough, 1 = fully dephased
 
 void main() {
-  vec2 px = v_uv * u_padRes;
-  float x = floor(px.x);
-  float y = floor(px.y);
-  vec4 c = texelFetch(u_input, ivec2(x, y), 0);
-  float mag = length(c.rg);
-  float phase = atan(c.g, c.r);
-  vec2 k = vec2(x, y) - u_padRes * step(u_padRes * 0.5, vec2(x, y));
-  float target = -6.28318530718 * dot(k / u_padRes, u_centre);
-  float off = phase - target;
-  off -= 6.28318530718 * round(off / 6.28318530718);
-  float newPhase = target + off * (1.0 - u_amount);
-  fragColor = vec4(mag * cos(newPhase), mag * sin(newPhase), 0.0, 1.0);
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  vec2 c = texelFetch(u_input, p, 0).rg;
+  if (u_amount > 0.0 && any(notEqual(c, vec2(0.0)))) {
+    const float tau = 6.283185307179586;
+    ivec2 size = ivec2(u_padRes);
+    // Wrap each shift before computing the angle, even for large frames.
+    vec2 shift = vec2((p * ivec2(u_centre)) % size) / u_padRes;
+    float angle = -tau * fract(shift.x + shift.y);
+    if (u_amount < 1.0) {
+      float off = atan(c.y, c.x) - angle;
+      off -= tau * floor(off / tau + 0.5);
+      // At a half turn either rotation is valid, but conjugate bins
+      // must turn in opposite directions or the real wave disappears.
+      if (abs(abs(off) - tau * 0.5) < 1e-5) {
+        ivec2 pair = (size - p) % size;
+        bool first = p.y < pair.y || (p.y == pair.y && p.x < pair.x);
+        off = first ? tau * 0.5 : -tau * 0.5;
+      }
+      angle += off * (1.0 - u_amount);
+    }
+    c = length(c) * vec2(cos(angle), sin(angle));
+  }
+  fragColor = vec4(c, 0.0, 1.0);
 }
 `;
 
@@ -61,7 +71,7 @@ export const optionTypes = {
     range: [0, 1],
     step: 0.01,
     default: 1,
-    desc: "How strongly to zero the phase (0 = passthrough, 1 = full dephase → autocorrelation)",
+    desc: "How strongly to align the phases (0 keeps the picture, 1 gives a centered halo)",
   },
   palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };
@@ -157,6 +167,6 @@ export default defineFilter({
   options: defaults,
   defaults,
   description:
-    "Zero the 2D FFT's phase, keep magnitude — the inverse transform becomes the image's autocorrelation (symmetric halo of its features)",
+    "Align the phases of the image frequencies to form a centered, symmetric halo while keeping their magnitudes",
   noWASM: "Needs GPU 2D FFT.",
 });

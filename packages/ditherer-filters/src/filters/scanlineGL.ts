@@ -1,3 +1,4 @@
+import { PALETTE_NEAREST_GLSL } from "../palettes/backend";
 import {
   drawPass,
   ensureTexture,
@@ -33,6 +34,7 @@ uniform float u_height;
 uniform float u_lineHeight;
 uniform float u_brightness;
 uniform float u_levels;
+${PALETTE_NEAREST_GLSL}
 
 float rasterBeam(float position, float sigma) {
   float distanceToLine = abs(fract(position) - 0.5);
@@ -71,10 +73,7 @@ void main() {
   }
 
   rgb = clamp(rgb, 0.0, 255.0) / 255.0;
-  if (u_levels > 1.5) {
-    float q = u_levels - 1.0;
-    rgb = floor(rgb * q + 0.5) / q;
-  }
+  rgb = nearestRGB(rgb, u_levels);
   fragColor = vec4(rgb, src.a);
 }
 `;

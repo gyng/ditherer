@@ -1,3 +1,4 @@
+import { sourcePixels } from "../utils/sourcePixels";
 import { RANGE, ACTION } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { cloneCanvas, logFilterBackend, logFilterWasmStatus } from "../utils/index";
@@ -264,11 +265,10 @@ const temporalColorCycle = (input: any, options: TemporalColorCycleOptions = def
 
   logFilterWasmStatus("Color Cycle", false, "fallback JS");
   const output = cloneCanvas(input, false);
-  const inputCtx = input.getContext("2d");
   const outputCtx = output.getContext("2d");
-  if (!inputCtx || !outputCtx) return input;
+  const buf = sourcePixels(input, output);
+  if (!buf || !outputCtx) return input;
 
-  const buf = inputCtx.getImageData(0, 0, W, H).data;
   const outBuf = new Uint8ClampedArray(buf.length);
 
   for (let i = 0; i < buf.length; i += 4) {

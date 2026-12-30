@@ -6,6 +6,23 @@ const draw = (frame: number, slot = 0, name = "ABA Bounce", trial = false) =>
   abaFrame(name, 1, 1, slot, frame, abaPhase(frame, 0), false, trial);
 const pixel = (g: number) => new Uint8Array([0, g, 0, 255]).buffer;
 describe("ABA cadence", () => {
+  it.each(["ABA Bounce", "ABA Rebound", "ABA Ghost", "Flicker"])(
+    "isolates %s beats when the slot changes owner",
+    (name) => {
+      const frame = (n: number, entry: string, trial = false) =>
+        abaFrame(name, 1, 1, 53, n, n % 3, false, trial, entry);
+      frame(3, "old").commit(pixel(40));
+      frame(4, "old").commit(pixel(80));
+      const other = frame(5, "replacement", true);
+      expect(other.a).toBeUndefined();
+      expect(other.b).toBeUndefined();
+      other.commit(pixel(128));
+      expect(frame(5, "old").a).toEqual(pixel(40));
+      frame(5, "replacement").commit(pixel(128));
+      expect(frame(5, "old").a).toBeUndefined();
+    },
+  );
+
   it("retains both sources for each entry independently", () => {
     draw(0).commit(pixel(21));
     draw(0, 1).commit(pixel(27));

@@ -4,7 +4,7 @@ import { resolutionChoices } from "components/ChainColumn/resolutionChoices";
 import type { ChainEditor } from "components/ChainList/useChainEditor";
 import { useFilter } from "context/useFilter";
 import { Disclosure, Button, Field, Popover, Select, Switch } from "@src/ui";
-import { formatFrameRate, formatStepTime } from "utils/frameTiming";
+import { formatFrameRate, formatStepTime, stepTimingTip } from "utils/frameTiming";
 import type { Command } from "./commands";
 import { ScaleControl } from "./ScaleControl";
 import type { ShellApp } from "./types";
@@ -29,7 +29,7 @@ const Profile = ({ fps }: { fps: number }) => {
         .map((step, i) => (
           <div key={step.id ?? i} className={s.reading}>
             <span>{step.name}</span>
-            <span>{formatStepTime(step, 1)}</span>
+            <span data-tip={stepTimingTip(step, false, steps)}>{formatStepTime(step, 1)}</span>
           </div>
         ))}
     </Disclosure>

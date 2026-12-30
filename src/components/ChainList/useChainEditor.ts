@@ -1,4 +1,5 @@
 import { useMixerSettings } from "utils/mixerSettings";
+import { freshFilter } from "./pickerDefaults";
 import { filterClipboard, type CopiedFilters } from "./filterClipboard";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useFilter } from "context/useFilter";
@@ -29,12 +30,6 @@ import {
 import { getSignalSnapshot, subscribeAudioViz } from "utils/audioVizBridge";
 import { isFlatImage } from "utils/flatImage";
 
-// Prefer precision on new picks. Keep the registry default used by saved
-// chains unchanged, so the URL writer records the opt-in explicitly.
-const freshPick = (filter: FilterChoice["filter"]) =>
-  filter.colorOperation && filter.optionTypes?.highPrecision
-    ? { ...filter, options: { ...filter.options, highPrecision: true } }
-    : filter;
 const BLANK_CHECK_MS = 300;
 const MAX_BLANK_RETRIES = 3;
 import { loadUserChains, USER_CHAIN_PREFIX, type SavedChain } from "./saved";
@@ -159,6 +154,8 @@ export const useChainEditor = (showing = false): ChainEditor => {
 
   const copied = filterClipboard.use();
   const clear = () => actions.selectFilter("None", filterIndex.None);
+
+  const freshPick = (filter: FilterChoice["filter"]) => freshFilter(filter, !!state.video);
 
   const add = ({ displayName, filter }: FilterChoice) => {
     filter = freshPick(filter);
@@ -510,7 +507,7 @@ export const useChainEditor = (showing = false): ChainEditor => {
         ...(onMain && { branch: null }),
       }),
     addBranch: (id, { displayName, filter }) =>
-      actions.chainAdd(displayName, filter, { beside: id }),
+      actions.chainAdd(displayName, freshPick(filter), { beside: id }),
     setBranch: (id, change) => actions.chainSetBranch(id, change),
     duplicate: (id) => actions.chainDuplicate(id),
     copied,

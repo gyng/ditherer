@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import { decodeShareState, encodeShareState } from "../../src/utils/shareState";
 import {
   canvasPixels,
   choose,
@@ -38,19 +39,24 @@ test("choices reveal the settings that depend on them", async ({ page }) => {
   await expect(settings.getByRole("switch", { name: "Serpentine" })).toBeVisible();
 });
 
-test("Glitch repeats a video frame after seeking and offers a separate damage rate", async ({
+test("Glitch starts gently on video and preserves its damage after seeking and sharing", async ({
   page,
+  browser,
 }) => {
   await openApp(page, "video:akiyo.mp4");
   await playback(page).getByRole("button", { name: "Pause", exact: true }).click();
   await openReplace(page, "Floyd-Steinberg");
   await pickFilter(page, "Glitch");
   const settings = stepSettings(page, "Glitch");
-  await choose(settings, "Format", "BMP");
+  await expect(settings.getByRole("combobox", { name: "Format" })).toContainText("BMP");
+  await expect(settings.getByRole("switch", { name: "Shift rows" })).toBeChecked();
+  await expect(settings.getByRole("switch", { name: "Scramble data" })).not.toBeChecked();
   const mode = settings.getByRole("combobox", { name: "New damage" });
   const rate = settings.getByRole("slider", { name: "Rate", exact: true });
-  await expect(mode).toContainText("Every video frame");
-  await expect(rate).toHaveCount(0);
+  await expect(mode).toContainText("At a set rate");
+  await expect(rate).toHaveAttribute("aria-valuenow", "4");
+  const patterns = settings.getByRole("slider", { name: "Patterns kept" });
+  await expect(patterns).toHaveCount(0);
 
   const position = playback(page).getByRole("slider", { name: "Position" });
   await position.press("Home");
@@ -61,11 +67,60 @@ test("Glitch repeats a video frame after seeking and offers a separate damage ra
   await position.press("Home");
   await expect.poll(() => canvasPixels(result(page))).toBe(first);
 
+  const other = await browser.newPage({ serviceWorkers: "block" });
+  try {
+    await other.goto(page.url());
+    const shared = stepSettings(other, "Glitch");
+    await expect(shared.getByRole("combobox", { name: "Format" })).toContainText("BMP");
+    await expect(shared.getByRole("slider", { name: "Rate", exact: true })).toHaveAttribute(
+      "aria-valuenow",
+      "4",
+    );
+  } finally {
+    await other.close();
+  }
+
+  await choose(settings, "New damage", "Cumulative");
+  await expect(patterns).toHaveAttribute("aria-valuenow", "4");
+  await setSlider(patterns, 6);
+  await expect
+    .poll(() => decodeShareState(new URL(page.url()).hash.slice(2)))
+    .toContain('"patterns":6');
+  const visitor = await browser.newPage({ serviceWorkers: "block" });
+  try {
+    await visitor.goto(page.url());
+    const shared = stepSettings(visitor, "Glitch");
+    await expect(shared.getByRole("combobox", { name: "New damage" })).toContainText("Cumulative");
+    await expect(shared.getByRole("slider", { name: "Patterns kept" })).toHaveAttribute(
+      "aria-valuenow",
+      "6",
+    );
+    await expect(shared.getByRole("slider", { name: "Rate", exact: true })).toHaveAttribute(
+      "aria-valuenow",
+      "4",
+    );
+  } finally {
+    await visitor.close();
+  }
+
+  await choose(settings, "New damage", "Every video frame");
+  await expect(rate).toHaveCount(0);
+  await expect(patterns).toHaveCount(0);
   await choose(settings, "New damage", "At a set rate");
-  await expect(rate).toHaveAttribute("aria-valuenow", "12");
+  await expect(rate).toHaveAttribute("aria-valuenow", "4");
   await settings.getByRole("switch", { name: "Hold still" }).click();
   await expect(mode).toHaveCount(0);
   await expect(rate).toHaveCount(0);
+});
+
+test("an older Glitch link without options keeps JPEG even on video", async ({ page }) => {
+  const hash = encodeShareState(JSON.stringify({ v: 2, chain: [{ n: "Glitch", i: "old" }] }));
+  await page.goto("/?testMedia=video:akiyo.mp4#!" + hash);
+  const settings = stepSettings(page, "Glitch");
+  await expect(settings.getByRole("combobox", { name: "Format" })).toContainText("JPEG");
+  await expect(settings.getByRole("combobox", { name: "New damage" })).toContainText(
+    "Every video frame",
+  );
 });
 
 test("a number can be typed, slid, limited to its range, explained and reset", async ({ page }) => {

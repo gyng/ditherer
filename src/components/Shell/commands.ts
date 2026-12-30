@@ -22,7 +22,7 @@ import {
 import { adaptiveChoice } from "components/App/useAdaptiveQuality";
 import type { ChainEditor } from "components/ChainList/useChainEditor";
 import { THEMES } from "@src/ui/skin";
-import { formatFrameRate } from "utils/frameTiming";
+import { formatFrameRate, webGPUHint } from "utils/frameTiming";
 import { canCaptureScreen, canUseCamera, isLiveVideo } from "utils/liveVideo";
 import { markEnd, markStart } from "utils/marks";
 import { shortcutLabel, useShortcuts } from "utils/shortcuts";
@@ -1058,9 +1058,7 @@ export const useCommands = (shell: Shell): Command[] => {
       "WebGPU acceleration",
       gpu,
       webGPUAcceleration.set,
-      typeof navigator !== "undefined" && navigator.gpu
-        ? "Use WebGPU when faster. Diffusion dots can shift during playback and in live captures. Turn off for the original scan."
-        : "WebGPU is unavailable here. This preference applies when supported.",
+      webGPUHint(gpu, state.stepTimes),
     ),
     toggle(
       "Settings",

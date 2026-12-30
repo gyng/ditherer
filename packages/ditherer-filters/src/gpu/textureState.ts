@@ -196,7 +196,11 @@ export function bindState(req: WorkerFilterRequest, stage: Stage, trial: boolean
     key,
     req.width,
     req.height,
-    { _frameIndex: req.frameIndex, _chainIndex: place ?? index },
+    {
+      _frameIndex: req.frameIndex,
+      _chainIndex: place ?? index,
+      _chainEntryId: req.chain[index].id,
+    },
     config,
     trial,
   );

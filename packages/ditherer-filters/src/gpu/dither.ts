@@ -1,12 +1,13 @@
 import { gradientArgs, gradientMath } from "../filters/ditherGradientMath";
 import { BAYER_4X4 } from "../filters/ditherGradient";
 import {
+  DITHER_LEVELS_WGSL,
   ditherColorsOf,
   hash32,
   SPREAD_COST,
   triangleSeed,
 } from "../filters/ditherLevelsContracts";
-import { thresholdPatternBytes } from "../filters/thresholdMap";
+import { PATTERN_SIZE, thresholdPattern } from "../filters/thresholdMap";
 import type { FilterOptionValues } from "../filters/types";
 import type { Pass } from "./device";
 import { postPalette } from "./palette";
@@ -66,10 +67,8 @@ function gradient(o: FilterOptionValues, w: number, h: number): Pass[] | null {
   ];
 }
 
-// Every current shape repeats in a 16x16 tile. Share the WebGL generator
-// and upload only the fundamental tile, preserving the R8 texture rounding.
 function threshold(o: FilterOptionValues): Pass[] | null {
-  const args = [Math.max(1, Number(o.scale)), ...thresholdPatternBytes(String(o.pattern), 16)];
+  const args = [Math.max(1, Number(o.scale)), ...thresholdPattern(String(o.pattern))];
   const palette = postPalette(o.palette, args.length);
   if (!palette) return null;
   return [
@@ -77,8 +76,8 @@ function threshold(o: FilterOptionValues): Pass[] | null {
       args: args.concat(palette.args),
       extra: palette.extra,
       body: `
- let tile=vec2u(vec2f(p)/arg(0))%16u;
- let limit=unpack4x8unorm(u32(arg(1u+tile.y*16u+tile.x))).x;
+ let tile=vec2u(vec2f(p)/arg(0))%${PATTERN_SIZE}u;
+ let limit=arg(1u+tile.y*${PATTERN_SIZE}u+tile.x);
  let rgb=working(c);
  let intensity=0.2126*rgb.r+0.7152*rgb.g+0.0722*rgb.b;
  c=vec3f(select(0.0,1.0,intensity>limit));
@@ -97,7 +96,7 @@ fn random01(h0:u32)->f32{
 
 // Select the nearest ink, then the best mixture of it and another ink.
 // Like dl_pickColor, both searches use the current working color space.
-const inkChoice = `
+const inkChoice = (triangle: boolean) => `
  var first=vec3f(0);var a=vec3f(0);
  let targetColor=working(c);
  let inks=u32(arg(3));
@@ -122,25 +121,17 @@ const inkChoice = `
    let cost=dot(d,d)+${SPREAD_COST}*t*(1.0-t)*len2;
    if(cost<best){best=cost;second=ink;share=t;}
  }
- c=select(first,second,share>noise.x);`;
-
-const triangularTone = `
- let position=c*steps;
- let lower=min(floor(position),vec3f(steps-1.0));
- let t=position-lower;
- let cdf=select(2.0*t*t,1.0-2.0*(1.0-t)*(1.0-t),t>=vec3f(0.5));
- c=(lower+cdf)/steps;`;
-
-const levelChoice = `
- let lo=min(floor(c*steps+1e-4),vec3f(steps-1.0));
- let a=lo/steps;
- let b=(lo+1.0)/steps;
- var fraction=c*steps-lo;
- if(params[2]>0.0){
-   let low=light(a);
-   fraction=(light(c)-low)/(light(b)-low);
+ if(${triangle} && share>0.0){
+   let line=second-first;
+   let t=clamp(dot(c-first,line)/dot(line,line),0.0,1.0);
+   share=triangularCdf(vec3f(t)).x;
+   if(params[2]>0.0){
+     let aim=light(mix(first,second,share));
+     let axis=light(second)-a;
+     share=dot(aim-a,axis)/dot(axis,axis);
+   }
  }
- c=select(a,b,fraction>=noise+1e-6);`;
+ c=select(first,second,share>noise.x);`;
 
 function noiseDither(o: FilterOptionValues, frame: number, triangle: boolean): Pass[] | null {
   const seed = triangle
@@ -150,6 +141,7 @@ function noiseDither(o: FilterOptionValues, frame: number, triangle: boolean): P
   const levels = palette?.options?.levels ?? (triangle ? 256 : 2);
   const colors = ditherColorsOf(o.palette);
   if (!Number.isInteger(levels) || levels < 1 || levels > 256) return null;
+  if (!colors && levels === 1) return [{ args: [], body: "c=vec3f(0);" }];
   // Two exact 16-bit halves avoid losing the low bits of a 32-bit seed
   // while uploading float uniforms. Unsigned WGSL arithmetic wraps like GLSL.
   const args = [seed & 65535, seed >>> 16, Math.max(1, levels - 1), colors?.length ?? 0];
@@ -161,7 +153,7 @@ function noiseDither(o: FilterOptionValues, frame: number, triangle: boolean): P
     {
       args,
       native: true,
-      extra: triangle ? "" : randomNoise,
+      extra: (triangle ? "" : randomNoise) + DITHER_LEVELS_WGSL,
       body: `
  let seed=u32(arg(0))|(u32(arg(1))<<16u);
  let h=seed+u32(p.x)*374761393u+u32(p.y)*668265263u;
@@ -177,7 +169,7 @@ function noiseDither(o: FilterOptionValues, frame: number, triangle: boolean): P
        : `
  let noise=vec3f(random01(h),random01(h+2246822519u),random01(h+198677742u));`
  }
- ${colors ? inkChoice : "let steps=arg(2);" + (triangle ? triangularTone : "") + levelChoice}`,
+ ${colors ? inkChoice(triangle) : `c=pickLevel(c,vec3f(arg(2)),noise+1e-6,${triangle});`}`,
     },
   ];
 }

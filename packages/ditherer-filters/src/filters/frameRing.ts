@@ -6,6 +6,7 @@ export type RingEffect =
   | "Slit Scan"
   | "Time-warp Displacement"
   | "Time Median"
+  | "Long Exposure"
   | "POV Bands"
   | "Time Mosaic"
   | "Chronophotography";
@@ -53,6 +54,15 @@ const stateOf = createEntryState<{ current?: Ring }>(
   () => ({}),
   (s) => dispose(s.current),
 );
+
+// Call only after a successful draw in a mode that no longer uses the ring.
+export function clearFrameRing(kind: RingEffect, place: number, entry?: string) {
+  const holder = stateOf({ _chainIndex: place });
+  const ring = holder.current;
+  if (!ring || ring.entry !== entry || !ring.size.startsWith(`${kind}:`)) return;
+  delete holder.current;
+  dispose(ring);
+}
 
 // While comparing renderers the exact source of a successful canvas draw
 // is already in memory. Keep a copy for its next comparison instead of

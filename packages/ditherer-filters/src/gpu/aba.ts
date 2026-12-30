@@ -97,7 +97,7 @@ export function bindAba(req: WorkerFilterRequest, stage: Stage, trial: boolean) 
       "abaGhost:ghost",
       width,
       height,
-      { _frameIndex: frameIndex, _chainIndex: slot },
+      { _frameIndex: frameIndex, _chainIndex: slot, _chainEntryId: req.chain[index].id },
       "",
       trial,
     );
@@ -110,6 +110,7 @@ export function bindAba(req: WorkerFilterRequest, stage: Stage, trial: boolean) 
     args[0],
     !!memory && !memory.previous,
     trial,
+    req.chain[index].id,
   );
   const uploads: ArrayBuffer[] = [];
   const source = (picture: SavedTexture | undefined, offset: number) => {

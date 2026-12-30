@@ -622,10 +622,11 @@ fn row_reverse(y: i32, alt: u32) -> bool {
     }
 }
 
-#[inline] fn js_round_f32(x: f32) -> f32 { (x + 0.5).floor() }
-
-#[inline] fn quant_levels_channel(p: f32, step: f32) -> f32 {
-    js_round_f32(js_round_f32(p / step) * step)
+#[inline] fn quant_levels_channel(p: u8, intervals: u32) -> u8 {
+    // Keep the numerator exact until the final division. Rounding the
+    // spacing first puts some half-step inks one byte too low.
+    let level = (p as u32 * intervals + 127) / 255;
+    ((level * 255 + intervals / 2) / intervals) as u8
 }
 
 // sRGB→linear LUT, matches SRGB_TO_LINEAR_F in src/utils/index.ts.
@@ -797,10 +798,17 @@ pub fn riemersma_dither(
     ref_y: f64,
     ref_z: f64,
 ) {
-    let n_pixels = width as usize * height as usize;
-    if input.len() < n_pixels * 4 || output.len() < n_pixels * 4 { return; }
+    let Some(bytes) = (width as usize).checked_mul(height as usize)
+        .and_then(|n| n.checked_mul(4)) else { return };
+    if bytes == 0 || input.len() < bytes || output.len() < bytes { return; }
+    if palette_mode != PAL_MODE_LEVELS && (palette_mode > PAL_MODE_OKLAB || palette.len() < 4) {
+        output[..bytes].copy_from_slice(&input[..bytes]);
+        return;
+    }
 
-    let memory = memory_length.max(1) as usize;
+    // The public control supports up to 96 entries. Never let malformed
+    // input allocate an arbitrary list or walk it for every pixel.
+    let memory = memory_length.clamp(1, 96) as usize;
     let ratio = falloff_ratio.clamp(0.0001, 1.0);
     let weights: Vec<f32> = (0..memory)
         .map(|age| {
@@ -994,7 +1002,7 @@ impl RowDiffusion<'_> {
         for x in 0..self.width as i32 {
             let (color, bytes) = quantizer.snap(pixel);
             put_pixel(self.output, self.source.input, y * self.width + place(x) as usize, bytes);
-            let error = pixel.sub(color);
+            let error = quantizer.residual(pixel, color);
             let step = if REVERSE { -x } else { x };
             for (target, weight) in &far {
                 let cell = &mut cells[(target + step) as usize];
@@ -1180,7 +1188,7 @@ impl WithQuantizer for CustomOrder<'_> {
                 }
             }
             // What is added to a finished pixel is not read again.
-            let error = wanted.sub(color).without_spare();
+            let error = quantizer.residual(wanted, color).without_spare();
             for (by, weight) in shares {
                 let cell = &mut cells[at.wrapping_add_signed(*by)];
                 *cell = cell.add(error.mul(F4::splat(weight * scale)));
@@ -1344,6 +1352,27 @@ mod tests {
     }
 
     // --- error_diffuse_buffer ------------------------------------------------
+
+    #[test]
+    fn excess_red_from_missing_ink_cannot_bleach_a_cyan_stripe() {
+        // A single forward tap makes the signed carry explicit. Red matches
+        // black. One cyan pays back one full channel by turning white, then
+        // each following cyan is already exact. Alpha belongs to the source.
+        let mut input = solid(4, 1, [255, 0, 0]);
+        input.extend(solid(3, 1, [0, 255, 255]));
+        input[23] = 117;
+        let mut palette = bw_palette();
+        palette.extend([0., 255., 255., 255.]);
+        let mut out = vec![0; input.len()];
+        error_diffuse_buffer(
+            &input, &mut out, 7, 1, &[0., 1.], 2, 1, 0, 0,
+            false, ROW_ALT_BOUSTROPHEDON, true, &[], &[], 0.,
+            PAL_MODE_RGB, 0, &palette, 95.047, 100., 108.883,
+        );
+        assert_eq!(&out[..16], solid(4, 1, [0, 0, 0]));
+        assert_eq!(&out[16..20], &[255; 4]);
+        assert_eq!(&out[20..], &input[20..]);
+    }
 
     #[test]
     fn error_diffusion_emits_only_palette_colors() {
@@ -1641,6 +1670,45 @@ mod tests {
     // --- riemersma_dither ----------------------------------------------------
 
     #[test]
+    fn no_feedback_matches_integer_half_up_levels_on_every_byte() {
+        let input = ramp(256, 1);
+        let mut out = vec![0u8; input.len()];
+        for linear in [false, true] {
+            for steps in 1..=255u32 {
+                riemersma_dither(
+                    &input, &mut out, 256, 1, 4, 0.125, 0.0, linear,
+                    PAL_MODE_LEVELS, steps + 1, &[], 95.047, 100., 108.883,
+                );
+                for byte in 0..=255u32 {
+                    let level = (byte * steps + 127) / 255;
+                    let expected = (level * 255 + steps / 2) / steps;
+                    assert_eq!(out[byte as usize * 4], expected as u8, "byte={byte}, steps={steps}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn riemersma_keeps_recent_errors_in_order_across_two_history_rollovers() {
+        // Four errors with the oldest 1/8 as strong give weights 8:4:2:1.
+        // Compare a direct scalar recurrence against the packed error queue.
+        let input = solid(66, 33, [110; 3]);
+        let mut out = vec![0u8; input.len()];
+        riemersma_dither(
+            &input, &mut out, 66, 33, 4, 0.125, 1.0, false,
+            PAL_MODE_LEVELS, 2, &[], 95.047, 100., 108.883,
+        );
+        let mut history = [0.0f64; 4];
+        HilbertWalk { width: 66, height: 33, visit: |pixel| {
+            let [a, b, c, d] = history;
+            let want = (110.0 + (8.0 * a + 4.0 * b + 2.0 * c + d) / 15.0).clamp(0., 255.);
+            let ink = if want >= 127.5 { 255 } else { 0 };
+            assert_eq!(out[pixel * 4], ink);
+            history = [want - ink as f64, a, b, c];
+        } }.run();
+    }
+
+    #[test]
     fn riemersma_emits_only_palette_colors() {
         // Covered by nothing before this: the JS test asserts a binary palette
         // gives {0,255} but goes through the wrapper; this pins the kernel.
@@ -1837,12 +1905,6 @@ mod tests {
         );
     }
 
-    // NOT covered: the shape of the error-memory falloff. Inverting
-    // `ratio.powf(t)` to `ratio.powf(-t)` — which weights the oldest errors most
-    // instead of least — passes every test here. Pinning it would need a full
-    // Hilbert-curve reference; the properties below only constrain the result to
-    // "in palette, everything visited, deterministic, mixes mid-grey", all of
-    // which an inverted falloff still satisfies.
     #[test]
     fn riemersma_dithers_mid_grey_to_both_extremes() {
         let input = solid(16, 16, [128, 128, 128]);

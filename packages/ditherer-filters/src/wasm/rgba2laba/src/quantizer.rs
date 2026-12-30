@@ -16,6 +16,10 @@ use std::sync::{Mutex, OnceLock};
 pub trait Quantizer {
     /// The nearest color, on the scale of the pixel, and its bytes with red lowest.
     fn snap(&mut self, pixel: F4) -> (F4, u32);
+
+    /// Signed error to share with the pixels still to come.
+    #[inline(always)]
+    fn residual(&self, pixel: F4, color: F4) -> F4 { pixel.sub(color) }
 }
 
 /// A loop that is compiled once for each kind of quantizer.
@@ -34,21 +38,37 @@ pub struct ColorChoice<'a> {
 /// Picks the quantizer for these settings. Does nothing without any color to use.
 pub fn with_quantizer(choice: &ColorChoice, task: impl WithQuantizer) {
     if choice.mode == PAL_MODE_LEVELS {
-        let step = level_step(choice.levels);
-        if !choice.linearize {
-            return task.run(&mut SrgbLevels { step: F4::splat(step) });
+        let intervals = choice.levels.clamp(1, 256) - 1;
+        if intervals <= 1 {
+            // A single level has only black. Two levels split at the
+            // sRGB midpoint, including when the error is kept in light.
+            let (threshold, high) = if choice.linearize {
+                (linear_thresholds()[127], 1.0)
+            } else {
+                (127.5, 255.0)
+            };
+            return task.run(&mut TwoLevels {
+                threshold: F4::splat(threshold),
+                high: F4::splat(if intervals == 0 { 0.0 } else { high }),
+                high_byte: if intervals == 0 { 0 } else { u32::MAX },
+            });
         }
-        let steps = Steps::new(|byte| quant_levels_channel(byte as f32, step) as u8);
+        if !choice.linearize {
+            // Round the spacing upward once, so that multiplying an integer
+            // level never puts an exact half step below the tie. The total
+            // f32 error is <0.0001 at 255, and every other result is at
+            // least 1/510 away from a tie. Saves a division per pixel.
+            let spacing = 255.0 / intervals as f64;
+            let mut rounded = spacing as f32;
+            if (rounded as f64) < spacing { rounded = rounded.next_up(); }
+            return task.run(&mut SrgbLevels {
+                intervals: F4::splat(intervals as f32),
+                spacing: F4::splat(rounded),
+            });
+        }
+        let steps = Steps::new(|byte| quant_levels_channel(byte, intervals));
         let count = steps.count;
-        return if count == 2 {
-            task.run(&mut TwoLevels {
-                threshold: F4::splat(steps.next[0]),
-                low: F4::splat(steps.values[0]),
-                high: F4::splat(steps.values[1]),
-                low_byte: steps.bytes[0] as u32 * 0x01010101,
-                high_byte: steps.bytes[1] as u32 * 0x01010101,
-            })
-        } else if count <= 9 {
+        return if count <= 9 {
             let level = |i: usize| (F4::splat(steps.values[i]), F4::splat(steps.bytes[i] as f32));
             task.run(&mut FewLevels {
                 lowest: level(0),
@@ -64,10 +84,6 @@ pub fn with_quantizer(choice: &ColorChoice, task: impl WithQuantizer) {
     let mut colors = PaletteColors::new(choice);
     task.run(&mut colors);
     colors.matcher.keep();
-}
-
-fn level_step(levels: u32) -> f32 {
-    if levels > 1 { 255.0 / (levels as f32 - 1.0) } else { 255.0 }
 }
 
 /// Splits linear light from 0 to 1 at the places where its sRGB byte, or what is
@@ -138,12 +154,10 @@ impl Steps {
     }
 }
 
-/// One threshold for each channel in linear light, as with the default of 2 levels.
+/// One threshold for each channel, as with the default of 2 levels.
 struct TwoLevels {
     threshold: F4,
-    low: F4,
     high: F4,
-    low_byte: u32,
     high_byte: u32,
 }
 
@@ -152,7 +166,7 @@ impl Quantizer for TwoLevels {
     fn snap(&mut self, pixel: F4) -> (F4, u32) {
         let bright = pixel.ge(self.threshold);
         let mask = bright.to_bytes();
-        (bright.select(self.high, self.low), mask & self.high_byte | !mask & self.low_byte)
+        (bright.select(self.high, F4::splat(0.0)), mask & self.high_byte)
     }
 }
 
@@ -190,17 +204,21 @@ impl Quantizer for LinearLevels {
     }
 }
 
-/// `quant_levels_channel` for all channels at once. Not limited to 0..=255.
+/// Preserve fractional input, but spread error against an actual output
+/// color. For example a 7-level palette ends at 255 even with temporal bleed.
 struct SrgbLevels {
-    step: F4,
+    intervals: F4,
+    spacing: F4,
 }
 
 impl Quantizer for SrgbLevels {
     #[inline(always)]
     fn snap(&mut self, pixel: F4) -> (F4, u32) {
         let half = F4::splat(0.5);
-        let level = pixel.div(self.step).add(half).floor();
-        let value = level.mul(self.step).add(half).floor();
+        let full = F4::splat(255.0);
+        let legal = pixel.max(F4::splat(0.0)).min(full);
+        let level = legal.mul(self.intervals).div(full).add(half).floor();
+        let value = level.mul(self.spacing).add(half).floor();
         (value, value.to_bytes())
     }
 }
@@ -230,6 +248,15 @@ impl PaletteColors {
 }
 
 impl Quantizer for PaletteColors {
+    // A palette may have no ink that can absorb a channel's error. Limit
+    // the residual to the largest possible one-pixel difference so a long
+    // out-of-gamut region cannot erase a channel in the next one.
+    #[inline(always)]
+    fn residual(&self, pixel: F4, color: F4) -> F4 {
+        let range = if self.steps.is_some() { 1.0 } else { 255.0 };
+        pixel.sub(color).max(F4::splat(-range)).min(F4::splat(range))
+    }
+
     #[inline(always)]
     fn snap(&mut self, pixel: F4) -> (F4, u32) {
         let nearest = match &self.steps {

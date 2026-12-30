@@ -46,6 +46,7 @@ import {
 } from "../constants/color";
 
 import { renderColorsGL } from "./paletteGL";
+import { nearestByte } from "./nearest";
 
 // Bivariant hack on getColor so we accept specialized palette definitions
 // (e.g., `nearest` with `{ levels: number }`) without callers needing to
@@ -70,23 +71,10 @@ export const paletteIsIdentity = (palette: PaletteLike | undefined): boolean => 
 };
 
 // Per-channel quantization LUT for the `nearest` palette — levels ∈ [1, 256].
-// Matches `palettes/nearest.ts` bit-exactly: round(round(c/step)*step).
 export const buildNearestLUT = (levels: number): Uint8Array => {
   const lut = new Uint8Array(256);
-  if (levels >= 256) {
-    for (let i = 0; i < 256; i += 1) lut[i] = i;
-    return lut;
-  }
-  const lv = Math.max(1, Math.min(256, Math.round(levels)));
-  if (lv === 1) {
-    // step=Infinity in JS; Math.round(0) * Infinity = NaN → 0. Match.
-    for (let i = 0; i < 256; i += 1) lut[i] = 0;
-    return lut;
-  }
-  const step = 255 / (lv - 1);
-  for (let i = 0; i < 256; i += 1) {
-    lut[i] = Math.round(Math.round(i / step) * step);
-  }
+  const steps = Math.min(256, Math.round(levels)) - 1;
+  for (let i = 0; i < 256; i++) lut[i] = nearestByte(i, steps);
   return lut;
 };
 
@@ -247,12 +235,13 @@ export const matchPixels = (
 // semantics for levels ∈ [1, 255]; 256 is the identity and callers should
 // skip the call entirely when `u_paletteLevels >= 256`.
 export const PALETTE_NEAREST_GLSL = `
+precision highp int;
 float applyNearestLevels(float v, int levels) {
-  if (levels >= 2 && levels < 256) {
-    float step_v = 255.0 / float(levels - 1);
-    return floor(floor(v / step_v + 0.5) * step_v + 0.5);
-  }
-  return v;
+  if (levels <= 1) return 0.0;
+  if (levels >= 256) return v;
+  int steps = levels - 1;
+  int rank = int(floor(clamp(v, 0.0, 255.0) * float(steps) / 255.0 + 0.5));
+  return float((rank * 255 + steps / 2) / steps);
 }
 vec3 applyNearestLevelsRGB(vec3 c, int levels) {
   return vec3(
@@ -260,5 +249,11 @@ vec3 applyNearestLevelsRGB(vec3 c, int levels) {
     applyNearestLevels(c.g, levels),
     applyNearestLevels(c.b, levels)
   );
+}
+vec3 nearestRGB(vec3 rgb, float levels) {
+  // Interpolation can land between bytes even at full precision. Keep
+  // half steps rounding up before the framebuffer can round them to even.
+  if (levels >= 256.0) return floor(rgb * 255.0 + 0.5) / 255.0;
+  return applyNearestLevelsRGB(rgb * 255.0, int(levels)) / 255.0;
 }
 `;

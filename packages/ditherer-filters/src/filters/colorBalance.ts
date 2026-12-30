@@ -1,3 +1,4 @@
+import { sourcePixels } from "../utils/sourcePixels";
 import { RANGE, PALETTE } from "../constants/controlTypes";
 import { nearest } from "../palettes/index";
 import {
@@ -189,11 +190,10 @@ const colorBalance = (input: any, options = defaults) => {
 
   logFilterWasmStatus("Color balance", false, "fallback JS");
   const output = cloneCanvas(input, false);
-  const inputCtx = input.getContext("2d");
   const outputCtx = output.getContext("2d");
-  if (!inputCtx || !outputCtx) return input;
+  const buf = sourcePixels(input, output);
+  if (!buf || !outputCtx) return input;
 
-  const buf = inputCtx.getImageData(0, 0, W, H).data;
   const outBuf = new Uint8ClampedArray(buf.length);
 
   for (let x = 0; x < W; x += 1) {
@@ -213,7 +213,7 @@ const colorBalance = (input: any, options = defaults) => {
       const b = clamp(0, 255, Math.round(buf[i + 2] + db * 2.55));
 
       const col = srgbPaletteGetColor(palette, rgba(r, g, b, buf[i + 3]), palette.options);
-      fillBufferPixel(outBuf, i, col[0], col[1], col[2], col[3]);
+      fillBufferPixel(outBuf, i, col[0], col[1], col[2], buf[i + 3]);
     }
   }
 

@@ -8,7 +8,7 @@ vi.mock("utils", async (importOriginal) => {
   };
 });
 
-import paletteIndexDrift, { optionTypes } from "filters/paletteIndexDrift";
+import paletteIndexDrift, { optionTypes, prepareIndexDrift } from "filters/paletteIndexDrift";
 
 const makeFakeInputCanvas = (w: number, h: number, fill: number[]) => {
   const data = new Uint8ClampedArray(w * h * 4);
@@ -57,6 +57,45 @@ const runAndCapture = (filterFn, input, options): Uint8ClampedArray | null => {
 };
 
 describe("Palette Index Drift palette control", () => {
+  it("does not give a replacement filter the previous entry's swaps", () => {
+    const source = Uint8ClampedArray.of(0, 0, 0, 255, 240, 240, 240, 255);
+    const frame = (_frameIndex: number, _chainEntryId: string, driftRate: number) =>
+      prepareIndexDrift(source, {
+        ...paletteIndexDrift.defaults,
+        _chainIndex: 31,
+        _chainEntryId,
+        _frameIndex,
+        _isAnimating: true,
+        driftRate,
+      });
+    const first = frame(0, "old", 1);
+    expect(first.driftMap).toEqual([1, 0]);
+    first.commit();
+    expect(frame(1, "old", 0).driftMap).toEqual([1, 0]);
+    expect(frame(1, "new", 0).driftMap).toEqual([0, 1]);
+  });
+
+  it.each([
+    [0, 0, 0],
+    [255, 0, 0],
+    [0, 1, 0],
+    [79, 83, 180],
+  ])("locks luminance even when scaling (%i,%i,%i) alone would clip", (r, g, b) => {
+    const input = makeFakeInputCanvas(1, 1, [220, 220, 220, 107]);
+    const out = runAndCapture(paletteIndexDrift.func, input, {
+      ...paletteIndexDrift.defaults,
+      palette: { name: "ink", options: {}, getColor: () => [r, g, b, 255] },
+      driftRate: 0,
+      ditherBeforeIndex: false,
+      lockLuma: true,
+      _frameIndex: 0,
+    });
+    const [red, green, blue, alpha] = out!;
+    expect(Math.abs(0.2126 * red + 0.7152 * green + 0.0722 * blue - 220)).toBeLessThanOrEqual(0.5);
+    expect(alpha).toBe(107);
+    if (r === 255) expect(red).toBeGreaterThan(green);
+  });
+
   it("exposes a palette option", () => {
     expect(optionTypes.palette).toBeDefined();
   });

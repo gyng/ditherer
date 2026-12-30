@@ -34,7 +34,13 @@ const run = <T = Record<string, unknown>>(page: Page, tool: string, args = {}): 
       const context = document.modelContext!;
       const found = (await context.getTools!()).find(({ name }) => name === `ditherer.${tool}`);
       if (!found) throw new Error(`Missing WebMCP tool: ${tool}`);
-      const value = await context.executeTool!(found, JSON.stringify(args));
+      // Chrome 155 accepts objects. Earlier builds reject the input before
+      // calling the tool. Never replay a command after it has run.
+      const value = await context.executeTool!(found, args).catch((error: unknown) => {
+        if (error instanceof Error && error.message.startsWith("Failed to parse input"))
+          return context.executeTool!(found, JSON.stringify(args));
+        throw error;
+      });
       return typeof value === "string" ? JSON.parse(value) : value;
     },
     { tool, args },

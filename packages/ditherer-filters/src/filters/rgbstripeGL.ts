@@ -1,3 +1,4 @@
+import { PALETTE_NEAREST_GLSL } from "../palettes/backend";
 // WebGL2 renderer for the rgbStripe (CRT emulation) filter.
 //
 // Why: the CPU pipeline runs ~480ms at 1280x720 because the per-pixel work
@@ -507,6 +508,7 @@ in vec2 v_uv;
 out vec4 fragColor;
 uniform sampler2D u_input;
 uniform int u_paletteLevels;
+${PALETTE_NEAREST_GLSL}
 
 vec3 linearToSrgb(vec3 linear) {
   vec3 low = linear * 12.92;
@@ -517,10 +519,7 @@ vec3 linearToSrgb(vec3 linear) {
 void main() {
   vec4 source = texture(u_input, v_uv);
   vec3 encoded = clamp(linearToSrgb(source.rgb), 0.0, 1.0);
-  if (u_paletteLevels >= 2 && u_paletteLevels < 256) {
-    float levels = float(u_paletteLevels - 1);
-    encoded = floor(encoded * levels + 0.5) / levels;
-  }
+  if (u_paletteLevels < 256) encoded = nearestRGB(encoded, float(u_paletteLevels));
   fragColor = vec4(encoded, source.a);
 }
 `;

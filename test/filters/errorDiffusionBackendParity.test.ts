@@ -10,11 +10,22 @@ vi.mock("utils", async (importOriginal) => {
 });
 
 import riemersma from "filters/riemersma";
-import { cloneCanvas, initWasmFromBinary } from "../../packages/ditherer-filters/src/utils/index";
+import {
+  cloneCanvas,
+  initWasmFromBinary,
+  linearFloatToSrgb,
+  srgbToLinearF,
+} from "../../packages/ditherer-filters/src/utils/index";
 import { floydSteinberg, stucki } from "filters/errorDiffusing";
-import { ORDER, TEMPORAL_MODE } from "filters/errorDiffusingFilterFactory";
-import user from "palettes/user";
-import { LAB_NEAREST, OKLAB_NEAREST } from "constants/color";
+import {
+  defaults,
+  errorDiffusingFilter,
+  ORDER,
+  TEMPORAL_MODE,
+} from "filters/errorDiffusingFilterFactory";
+import user, { createPalette, THEMES } from "palettes/user";
+import nearest from "palettes/nearest";
+import { LAB_NEAREST, OKLAB_NEAREST, RGB_NEAREST } from "constants/color";
 
 // Error diffusion with a custom-colour palette, JS loop vs Rust kernel.
 //
@@ -94,6 +105,19 @@ const makeCanvas = (W: number, H: number, data: Uint8ClampedArray) => {
   return { canvas, written: () => written };
 };
 
+const gray = (...values: number[]) =>
+  new Uint8ClampedArray(values.flatMap((v, index) => [v, v, v, 255 - index]));
+
+function drawRow(
+  filter: typeof floydSteinberg,
+  input: Uint8ClampedArray,
+  options: Record<string, unknown>,
+) {
+  const { canvas, written } = makeCanvas(input.length / 4, 1, input);
+  filter.func(canvas, { ...filter.defaults, _wasmAcceleration: true, ...options });
+  return written() ?? input;
+}
+
 const run = (
   filter: { func: (c: HTMLCanvasElement, o: never) => unknown },
   W: number,
@@ -170,6 +194,126 @@ describe("error diffusion — JS and WASM agree", () => {
       "../../packages/ditherer-filters/src/wasm/rgba2laba/wasm/rgba2laba_bg.wasm",
     );
     await initWasmFromBinary(readFileSync(wasmPath));
+  });
+
+  it.each([false, true])("uses one black level and preserves alpha (linear %s)", (_linearize) => {
+    const input = gray(255, 193, 21);
+    const palette = { ...nearest, options: { levels: 1 } };
+    const expected = gray(0, 0, 0);
+    for (const scanOrder of [ORDER.HORIZONTAL, ORDER.HILBERT]) {
+      for (const _wasmAcceleration of [false, true]) {
+        const options = { scanOrder, _wasmAcceleration, palette, _linearize };
+        expect(drawRow(floydSteinberg, input, options)).toEqual(expected);
+      }
+    }
+    expect(drawRow(riemersma, input, { palette, _linearize })).toEqual(expected);
+  });
+
+  it.each([false, true])(
+    "shares the error of the actual brightest level (WASM %s)",
+    (_wasmAcceleration) => {
+      const options = {
+        palette: { ...nearest, options: { levels: 7 } },
+        _wasmAcceleration,
+        _linearize: false,
+        temporalMode: TEMPORAL_MODE.BLEED,
+        temporalBleed: 1,
+      };
+      const _prevInput = gray(234, 21, 0);
+      const _prevOutput = drawRow(floydSteinberg, _prevInput, options);
+      expect(_prevOutput).toEqual(gray(255, 0, 0));
+      // After bleed, [21, 276, 21]. Pixel two gets another 21 × 7/16.
+      // The output is 255, so it passes +30.1875 × 7/16 on to pixel three.
+      // Snapping to an imaginary 298 instead would turn that error negative.
+      const result = drawRow(floydSteinberg, gray(42, 255, 21), {
+        ...options,
+        _prevInput,
+        _prevOutput,
+      });
+      expect(result).toEqual(gray(0, 255, 43));
+    },
+  );
+
+  it("keeps the picture when Riemersma has no palette colors to choose from", () => {
+    const input = gray(230, 60, 20);
+    expect(drawRow(riemersma, input, { palette: createPalette([]) })).toEqual(input);
+  });
+
+  it("limits Riemersma history to the longest supported memory", () => {
+    const input = gray(...Array.from({ length: 120 }, () => 104));
+    expect(drawRow(riemersma, input, { memoryLength: 1000 })).toEqual(
+      drawRow(riemersma, input, { memoryLength: 96 }),
+    );
+  });
+
+  it("uses the normal Riemersma settings when numeric options are not finite", () => {
+    const input = gray(150, 130, 128, 64, 60, 160, 90);
+    const invalid = { memoryLength: Infinity, errorStrength: NaN, falloffRatio: NaN };
+    expect(drawRow(riemersma, input, invalid)).toEqual(drawRow(riemersma, input, {}));
+  });
+
+  describe.each([false, true])("bounded palette error (WASM %s)", (wasm) => {
+    it.each([ORDER.HORIZONTAL, ORDER.SPIRAL])(
+      "keeps one signed channel of error in a one-tap %s scan",
+      (scanOrder) => {
+        // With all the error going to the next pixel, cyan has to use white
+        // and pays for that red at the next red pixel. An arbitrarily long
+        // cyan run must not erase the entire stripe of exact red ink.
+        const black = [0, 0, 0, 255];
+        const white = [255, 255, 255, 255];
+        const red = [255, 0, 0, 255];
+        const cyan = [0, 255, 255, 255];
+        const filter = errorDiffusingFilter(
+          "One tap",
+          { offset: [0, 0], kernel: [[null, 1]] },
+          defaults,
+        );
+        const check = (linear: boolean, expected: number[][]) => {
+          const input = [cyan, cyan, cyan, red, red, red, red];
+          const { canvas, written } = makeCanvas(
+            input.length,
+            1,
+            new Uint8ClampedArray(input.flat()),
+          );
+          filter.func(canvas, {
+            scanOrder,
+            palette: {
+              ...user,
+              options: { colors: [black, white, red], colorDistanceAlgorithm: RGB_NEAREST },
+            },
+            _linearize: linear,
+            _wasmAcceleration: wasm,
+          });
+          expect(written()).toEqual(new Uint8ClampedArray(expected.flat()));
+        };
+        check(true, [white, white, white, black, red, red, red]);
+        // The encoded matcher can see negative values. At pixel 2 it
+        // chooses black for (-255,255,255), then white for (-255,510,510).
+        check(false, [white, black, white, white, black, red, red]);
+      },
+    );
+
+    it("recovers the warm band below saturated blue with the starter CGA palette", () => {
+      const w = 80,
+        h = 120;
+      const input = new Uint8ClampedArray(w * h * 4);
+      const warm = [175, 149, 138, 255];
+      for (let p = 0; p < w * h; p++) input.set(p < w * 84 ? [39, 106, 255, 255] : warm, p * 4);
+      const { canvas, written } = makeCanvas(w, h, input);
+      floydSteinberg.func(canvas, {
+        ...floydSteinberg.defaults,
+        palette: createPalette(THEMES.CGA_NTSC),
+        _linearize: true,
+        _wasmAcceleration: wasm,
+      });
+      const pixels = written()!;
+      for (let channel = 0; channel < 3; channel++) {
+        let light = 0;
+        for (let y = 92; y < 108; y++)
+          for (let x = 32; x < 48; x++) light += srgbToLinearF(pixels[4 * (y * w + x) + channel]);
+        expect(Math.abs(linearFloatToSrgb(light / 256) - warm[channel])).toBeLessThan(5);
+      }
+    });
   });
 
   it.each([floydSteinberg, riemersma])(

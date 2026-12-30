@@ -125,6 +125,9 @@ void main() {
       // The pole samples (0, 0) for every rotation. atan(0, 0) is undefined.
       float theta = atan(dy, dx) - u_angleOffset;
       if (theta < 0.0) theta += 6.28318530718;
+      // A rounded atan at the start of a turn can wrap to the last
+      // column. Pin the seam, including the equivalent half-turns.
+      if (theta >= 6.28318530718 - 0.000002 || theta < 0.000002) theta = 0.0;
       sx = theta / 6.28318530718 * (u_res.x - 1.0);
       sy = radius / u_maxRadius * (u_res.y - 1.0);
     }
@@ -245,9 +248,10 @@ const polarTransform = (input: any, options = defaults) => {
         const radius = Math.sqrt(dx * dx + dy * dy);
         if (radius > maxRadius) {
           visible = false;
-        } else {
+        } else if (radius > 0) {
           let theta = Math.atan2(dy, dx) - angleOffset;
           if (theta < 0) theta += Math.PI * 2;
+          if (theta >= Math.PI * 2 - 0.000002 || theta < 0.000002) theta = 0;
           sx = (theta / (Math.PI * 2)) * (W - 1);
           sy = (radius / maxRadius) * (H - 1);
         }

@@ -1,3 +1,4 @@
+import { PALETTE_NEAREST_GLSL } from "../palettes/backend";
 import {
   drawPass,
   ensureTexture,
@@ -12,10 +13,8 @@ import {
 } from "../gl/index";
 
 // Full Mode 7 per-pixel ray transform + procedural sky in a single fragment
-// shader. Mirrors the JS reference in mode7.ts; see that file for comments on
-// the projection, sky style motifs, and quantisation. Palette quantisation
-// (when palette.name === "nearest") is applied in-shader via
-// round(c * (L-1)) / (L-1); custom palettes fall through to the JS path.
+// shader. Apply nearest levels to both the sky and floor. Custom palettes
+// run on the completed image after readback.
 export const MODE7_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
@@ -38,7 +37,8 @@ uniform int   u_skyStyle;     // 0 sunsetCircuit, 1 muteCity, 2 stormRun
 uniform float u_skyGlow;
 uniform float u_skyBands;
 uniform float u_skyTwist;
-uniform float u_levels;       // >1 = nearest-palette quantise, else pass-through
+uniform float u_levels;
+${PALETTE_NEAREST_GLSL}
 uniform float u_yawDeg;       // for sky (same as u_yaw * 180/PI but kept separate to avoid accumulated error)
 uniform float u_rollDeg;
 
@@ -183,7 +183,7 @@ void main() {
     } else {
       outColor = vec3(0.0);
     }
-    fragColor = vec4(outColor, 1.0);
+    fragColor = vec4(nearestRGB(outColor, u_levels), 1.0);
     return;
   }
 
@@ -214,10 +214,7 @@ void main() {
   vec2 sampleUV = vec2((sx + 0.5) / W, 1.0 - (sy + 0.5) / H);
   vec3 sampled = texture(u_source, sampleUV).rgb;
 
-  if (u_levels > 1.5) {
-    float q = u_levels - 1.0;
-    sampled = floor(sampled * q + 0.5) / q;
-  }
+  sampled = nearestRGB(sampled, u_levels);
   fragColor = vec4(sampled, 1.0);
 }
 `;

@@ -138,10 +138,12 @@ precision highp int;
 in vec2 v_uv;
 out vec4 fragColor;
 uniform sampler2D u_source;
+uniform bool u_linearRGB;
 ${COLORS_GLSL}
 void main() {
   vec4 source = texture(u_source, v_uv);
-  fragColor = vec4(u_colors[nearestColor(source.rgb)], source.a);
+  vec3 query = u_linearRGB ? toLight(source.rgb) : source.rgb;
+  fragColor = vec4(u_colors[nearestColor(query)], source.a);
 }`;
 
 let program: Program | null = null;
@@ -154,13 +156,15 @@ export const renderColorsGL = (
   colors: number[][],
   algorithm: string,
   placed?: readonly (readonly number[])[],
+  /** Quantize can supply matching coordinates in linear RGB scaled to 0..255. */
+  linearRGB = false,
 ): HTMLCanvasElement | OffscreenCanvas | null => {
   if (!canMatchColors(colors, algorithm)) return null;
   const context = getGLCtx();
   if (!context) return null;
   const { gl, canvas } = context;
   if (gl.getParameter(gl.MAX_FRAGMENT_UNIFORM_VECTORS) < MAX_COLORS * 2 + 16) return null;
-  program ??= linkProgram(gl, FS, ["u_source", ...COLOR_UNIFORMS]);
+  program ??= linkProgram(gl, FS, ["u_source", "u_linearRGB", ...COLOR_UNIFORMS]);
   const { uniforms } = program;
   const texture = ensureTexture(gl, "palette:source", width, height);
   uploadSourceTexture(gl, texture, source);
@@ -175,6 +179,7 @@ export const renderColorsGL = (
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, texture.tex);
       gl.uniform1i(uniforms.u_source, 0);
+      gl.uniform1i(uniforms.u_linearRGB, linearRGB ? 1 : 0);
       setColorUniforms(gl, uniforms, colors, algorithm, placed);
     },
     getQuadVAO(gl),

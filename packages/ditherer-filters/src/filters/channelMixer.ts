@@ -1,3 +1,4 @@
+import { sourcePixels } from "../utils/sourcePixels";
 import { RANGE, PALETTE } from "../constants/controlTypes";
 import { nearest } from "../palettes/index";
 import {
@@ -180,11 +181,10 @@ const channelMixer = (input: any, options = defaults) => {
 
   logFilterWasmStatus("Channel Mixer", false, "fallback JS");
   const output = cloneCanvas(input, false);
-  const inputCtx = input.getContext("2d");
   const outputCtx = output.getContext("2d");
-  if (!inputCtx || !outputCtx) return input;
+  const buf = sourcePixels(input, output);
+  if (!buf || !outputCtx) return input;
 
-  const buf = inputCtx.getImageData(0, 0, W, H).data;
   const outBuf = new Uint8ClampedArray(buf.length);
 
   for (let y = 0; y < H; y++) {

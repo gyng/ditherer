@@ -7,6 +7,9 @@ describe("utils", () => {
     expect(utils.quantizeValue(127.5, 2)).toEqual(255);
     expect(utils.quantizeValue(127.4, 3)).toEqual(128);
     expect(utils.quantizeValue(127.4, 4)).toEqual(85);
+    expect(utils.quantizeValue(128, 1)).toEqual(0);
+    expect(utils.quantizeValue(128, 51)).toEqual(128);
+    expect(utils.quantizeValue(285, 7)).toEqual(255);
   });
 
   it("scales a 2d array, ignoring null values", () => {
@@ -332,11 +335,51 @@ describe("utils", () => {
       expect(b[3]).toBe(255);
     });
 
+    it("reduces contrast toward mid-gray without reversing shadows", () => {
+      for (const factor of [-0.1, -1, -40]) {
+        const [black, gray, white, alpha] = utils.contrast([0, 127.5, 255, 74], factor);
+        expect(black).toBeGreaterThan(0);
+        expect(black).toBeLessThan(gray);
+        expect(white).toBeGreaterThan(gray);
+        expect(white).toBeLessThan(255);
+        expect(black + white).toBeCloseTo(255);
+        expect(gray).toBe(127.5);
+        expect(alpha).toBe(74);
+      }
+      const mid = [63.75, 127.5, 191.25, 74];
+      for (const factor of [-1e-8, 0, 1e-8]) {
+        const out = utils.contrast(mid, factor);
+        mid.forEach((v, i) => expect(out[i]).toBeCloseTo(v, 5));
+      }
+      // Preserve the familiar asymmetric positive curve of saved looks.
+      expect(utils.contrast(mid, 1)).toEqual([3.984375, 127.5, 203.203125, 74]);
+    });
+
+    it("keeps exposed highlights white instead of turning the ramp back toward black", () => {
+      for (const factor of [8, 40]) {
+        const ramp = Array.from({ length: 256 }, (_, x) => {
+          const lit = utils.brightness([x, x, x, 74], -51, 1.6);
+          return utils.gamma(utils.contrast(lit, factor), 1)[0];
+        });
+        expect(ramp[0]).toBe(0);
+        expect(ramp[255]).toBe(255);
+        expect(ramp.every((v, i) => !i || v >= ramp[i - 1])).toBe(true);
+      }
+      // Lower contrast can still bring both extremes back into range.
+      expect(utils.contrast([-51, 127.5, 357, 74], -2)).toEqual([38.25, 127.5, 242.25, 74]);
+    });
+
     it("gamma applies per-channel", () => {
       const result = utils.gamma([255, 128, 0, 255], 2.2);
       expect(result[0]).toBe(255); // 1^2.2 == 1
       expect(result[3]).toBe(255);
       expect(result[2]).toBe(0);
+    });
+
+    it("keeps finite colors at zero or negative gamma and after exposure overshoots", () => {
+      expect(utils.gamma([0, 128, 255, 64], 0)).toEqual([0, 0, 255, 64]);
+      expect(utils.gamma([0, 127.5, 255, 64], -0.5)).toEqual([0, 63.75, 255, 64]);
+      expect(utils.gamma([-20, 63.75, 320, 64], 2)).toEqual([0, 127.5, 255, 64]);
     });
 
     it("equalize stretches the histogram", () => {

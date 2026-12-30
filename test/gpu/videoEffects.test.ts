@@ -9,6 +9,25 @@ import type {
 } from "../../packages/ditherer-filters/src/workers/types";
 import { heldSource } from "../../packages/ditherer-filters/src/filters/stopMotion";
 
+it("keeps a Stop Motion pose only for its own entry on forward playback", () => {
+  const next = (frame: number, entry = "a", trial = false) =>
+    heldSource(1, 1, 3, frame, 71, trial, entry);
+  const pose = Uint8ClampedArray.of(45, 65, 90, 255);
+  next(5).commit(pose);
+  expect(next(4).pixels).toBeUndefined();
+  expect(next(6, "b", true).pixels).toBeUndefined();
+  next(6, "b", true).commit(pose);
+  expect(next(6).pixels).toEqual(pose);
+  next(6).commit(pose);
+  next(6).commit(pose);
+  expect(next(7).pixels).toEqual(pose);
+  next(7).commit(pose);
+  expect(next(7).pixels).toEqual(pose);
+  expect(next(8).pixels).toBeUndefined();
+  next(8).commit(pose);
+  expect(next(9, "b").pixels).toBeUndefined();
+});
+
 it("uses the same previous average for both renderers and resets on resize", () => {
   const old = Float32Array.of(10, 50, 80, 255);
   const input = Uint8ClampedArray.of(90, 200, 100, 255);

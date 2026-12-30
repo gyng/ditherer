@@ -34,7 +34,7 @@ export const damageOptions = {
     default: 12,
     rate: true,
     desc: "New patterns per second (fps)",
-    visibleWhen: (options: FilterOptionValues) => !options.hold && options.newDamage === "rate",
+    visibleWhen: (options: FilterOptionValues) => !options.hold && timedDamage(options),
   },
 };
 
@@ -53,9 +53,13 @@ export const mulberry32 = (seed: number) => {
   };
 };
 
+export function timedDamage(options: FilterOptionValues) {
+  return options.newDamage === "rate" || options.newDamage === "cumulative";
+}
+
 export function damageTick(options: FilterOptionValues) {
   if (options.hold) return 0;
-  if (options.newDamage === "rate") {
+  if (timedDamage(options)) {
     const rate = Math.min(60, Math.max(1, Number(options.rate) || damageDefaults.rate));
     const time = Number(options._playbackTime ?? options._mediaTime ?? performance.now() / 1000);
     // Export slots are rounded to microseconds, including 83333 us at 12 fps.
@@ -68,7 +72,7 @@ export function damageTick(options: FilterOptionValues) {
   return Number(options._frameIndex ?? 0);
 }
 
-export function damageRandom(options: FilterOptionValues) {
-  const seed = Math.imul(damageTick(options), 7919) + 31337;
+export function damageRandom(options: FilterOptionValues, tick = damageTick(options)) {
+  const seed = Math.imul(tick, 7919) + 31337;
   return mulberry32(seed ^ Math.imul(Number(options._chainIndex ?? 0), 0x9e3779b9));
 }

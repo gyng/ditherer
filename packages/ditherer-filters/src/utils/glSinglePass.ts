@@ -188,6 +188,8 @@ export const renderGLSinglePass = ({
           }
           // A disabled shape sampler still participates in draw validation.
           // Reset absent inputs to the source on unit zero on every draw.
+          // A filter can instead declare its own scalar shape option.
+          if (!texture && name === "u_shape" && uniformNames.includes(name)) continue;
           const sampler = program.uniforms[name];
           if (sampler) gl.uniform1i(sampler, texture ? unit : 0);
         }

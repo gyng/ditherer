@@ -11,6 +11,28 @@ import {
   expectSteps,
 } from "./app";
 
+test("timings give the same renderer explanation in the chain and frame profile", async ({
+  page,
+}) => {
+  await openApp(page);
+  await runCommand(page, "WebGPU acceleration");
+  await page.keyboard.press("Escape");
+  await runCommand(page, "Show filter timings");
+  await page.keyboard.press("Escape");
+  const reading = chain(page).getByText(/ms (WASM|JS)$/);
+  await expect(reading).toHaveCSS("cursor", "help");
+  await reading.hover();
+  const tip = page.getByRole("tooltip");
+  await expect(tip).toContainText(/WebGPU.*off/);
+  const explanation = await tip.innerText();
+  await page.getByRole("button", { name: "Quality", exact: true }).click();
+  await page.getByRole("button", { name: "Frame profile" }).click();
+  const timing = page.getByRole("group", { name: "Frame profile" }).getByText(/ms (WASM|JS)$/);
+  await expect(timing).toHaveCSS("cursor", "help");
+  await timing.hover();
+  await expect(tip).toHaveText(explanation);
+});
+
 test("search, replace a closed dither with its palette and reset independently", async ({
   page,
 }) => {

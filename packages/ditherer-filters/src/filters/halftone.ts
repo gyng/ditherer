@@ -1,16 +1,13 @@
 import { PALETTE, RANGE, STRING, BOOL } from "../constants/controlTypes";
 import { nearest } from "../palettes/index";
+import { cloneCanvas, srgbBufToLinearFloat, logFilterBackend } from "../utils/index";
+import { sourcePixels } from "../utils/sourcePixels";
 import {
-  cloneCanvas,
-  getBufferIndex,
-  rgba,
-  srgbBufToLinearFloat,
-  delinearizeColorF,
-  srgbPaletteGetColor,
-  linearPaletteGetColor,
-  logFilterBackend,
-} from "../utils/index";
-import { applyPalettePassToCanvas } from "../palettes/backend";
+  applyPalettePassToCanvas,
+  applyPaletteToBuffer,
+  paletteIsIdentity,
+} from "../palettes/backend";
+import { linearToSrgb } from "./opticalConvolutionContracts";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { halftoneGLAvailable, parseCssColorRgb, renderHalftoneGL } from "./halftoneGL";
 
@@ -40,9 +37,14 @@ export const optionTypes = {
     type: RANGE,
     range: [0, 255],
     default: 32,
-    desc: "Number of distinct dot sizes for quantization",
+    step: 1,
+    desc: "Number of dot sizes with Nearest. Choose 0 or 1 for continuous sizes.",
   },
-  palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
+  palette: {
+    type: PALETTE,
+    default: nearest,
+    desc: "Nearest uses this filter’s Levels for dot size and ignores the palette’s Levels. Custom palettes match the finished dots and background to their inks, with continuous dot sizes.",
+  },
   squareDots: { type: BOOL, default: false, desc: "Use square dots instead of circles" },
   background: {
     type: STRING,
@@ -64,32 +66,24 @@ export const defaults = {
 type HalftoneOptions = FilterOptionValues &
   typeof defaults & {
     _linearize?: boolean;
+    _webglAcceleration?: boolean;
+    _wasmAcceleration?: boolean;
   };
 
 const halftone = (input: any, options: HalftoneOptions = defaults) => {
-  const getOffset = (radians: number, radius: number, x0: number, y0: number) => {
-    const x = x0 + radius * Math.cos(radians);
-    const y = y0 + radius * Math.sin(radians);
-    return [x, y];
-  };
   const { background, palette } = options;
-  const size = parseInt(String(options.size), 10);
-  // Exposed dot-size quantisation control. Only the `nearest` palette's
-  // getColor honours a `levels` count, so gate the effective level count on it:
-  // for a nearest palette the slider is live in BOTH backends (and they agree);
-  // for a custom palette both backends pass through at 256 so they still agree
-  // (the palette ignores levels — the slider is correctly inert). Mapping the
-  // "no quantisation" case to 256 also avoids nearest's divide-by-zero at
-  // levels=1 and matches the shader's `u_levels > 1.5` passthrough.
-  const isNearest = (palette as any).name === "nearest";
-  const rawLevels = Math.max(1, Number(options.levels) | 0);
-  const effectiveLevels = isNearest && rawLevels > 1 ? rawLevels : 256;
+  const size = Math.max(1, Math.min(512, parseInt(String(options.size), 10) || defaults.size));
+  const isNearest = palette.name === "nearest";
+  // Older looks carry a separate levels value inside the palette. Only
+  // the filter's own Levels chooses dot sizes, and only with Nearest.
+  const levels = Number(options.levels) | 0;
+  const effectiveLevels = isNearest && levels > 1 ? Math.min(256, levels) : 256;
 
   // WebGL fast path. Renders the dots + screen-composite in shader; for
   // nearest palettes the shader also handles quantisation, for custom
   // palettes we apply the standard palette pass on readback.
   // Still falls through when the background colour can't be parsed.
-  if (halftoneGLAvailable() && (options as any)._webglAcceleration !== false) {
+  if (options._webglAcceleration !== false && halftoneGLAvailable()) {
     const bgRgb = parseCssColorRgb(typeof background === "string" ? background : "black");
     if (bgRgb) {
       const W = input.width,
@@ -120,147 +114,82 @@ const halftone = (input: any, options: HalftoneOptions = defaults) => {
     }
   }
 
+  const buf = sourcePixels(input);
+  if (!buf) return input;
   const output = cloneCanvas(input, false);
-
-  const inputCtx = input.getContext("2d");
-  const outputCtx = output.getContext("2d");
-
-  if (!inputCtx || !outputCtx) {
-    return input;
-  }
-
-  outputCtx.globalCompositeOperation = "screen";
+  const ctx = output.getContext("2d");
+  if (!ctx) return input;
+  const { width, height } = output;
   if (typeof background === "string") {
-    outputCtx.fillStyle = background;
-    outputCtx.fillRect(0, 0, output.width, output.height);
+    ctx.fillStyle = background;
+    ctx.fillRect(0, 0, width, height);
   }
 
-  const buf = inputCtx.getImageData(0, 0, input.width, input.height).data;
-
-  if (options._linearize) {
-    const floatBuf = srgbBufToLinearFloat(buf);
-
-    for (let x = 0; x < input.width; x += size) {
-      for (let y = 0; y < input.height; y += size) {
-        const meanColor = [0, 0, 0, 0];
-        const blockW = Math.min(size, input.width - x);
-        const blockH = Math.min(size, input.height - y);
-        const pixels = blockW * blockH;
-
-        for (let w = 0; w < blockW; w += 1) {
-          for (let h = 0; h < blockH; h += 1) {
-            const sourceIdx = getBufferIndex(x + w, y + h, output.width);
-
-            for (let c = 0; c < 4; c += 1) {
-              meanColor[c] += floatBuf[sourceIdx + c] / pixels;
-            }
-          }
-        }
-
-        // Quantize mean color via palette (float 0-1), then convert to sRGB for drawing
-        const quantizedColor = linearPaletteGetColor(palette, meanColor, {
-          ...palette.options,
-          levels: effectiveLevels,
-        });
-        const srgbColor = delinearizeColorF(quantizedColor);
-        const radii = srgbColor.map((c: number) => c * (size / 2 / 255) * options.sizeMultiplier);
-
-        const alphaFrac = srgbColor[3] / 255;
-        const colors = [
-          `rgba(255, 0, 0, ${alphaFrac}`,
-          `rgba(0, 255, 0, ${alphaFrac}`,
-          `rgba(0, 0, 255, ${alphaFrac}`,
-        ];
-
-        const centerX = x + size / 2;
-        const centerY = y + size / 2;
-        const offsetDistance = size * options.offset;
-        const centers = [
-          getOffset((2 * Math.PI) / 3, offsetDistance, centerX, centerY),
-          getOffset((2 * 2 * Math.PI) / 3, offsetDistance, centerX, centerY),
-          getOffset(2 * Math.PI, offsetDistance, centerX, centerY),
-        ];
-
-        for (let c = 0; c < 3; c += 1) {
-          if (options.squareDots) {
-            outputCtx.fillStyle = colors[c];
-            outputCtx.fillRect(
-              centers[c][0] - radii[c],
-              centers[c][1] - radii[c],
-              radii[c] * 2,
-              radii[c] * 2,
-            );
-          } else {
-            outputCtx.beginPath();
-            outputCtx.arc(centers[c][0], centers[c][1], radii[c], 0, Math.PI * 2);
-            outputCtx.fillStyle = colors[c];
-            outputCtx.fill();
-          }
+  const linear = options._linearize === true;
+  const samples = linear ? srgbBufToLinearFloat(buf) : buf;
+  const steps = effectiveLevels - 1;
+  const radius = (sum: number, count: number) => {
+    // Accumulate the full cell before dividing. Even 18 white samples
+    // added as 255/36 fall just short of a half level.
+    const value = linear ? linearToSrgb(sum / count) : sum;
+    const divisor = linear ? 1 : 255 * count;
+    const rank = Math.round((value * steps) / divisor);
+    const tone = effectiveLevels === 256 ? value / divisor : Math.round((rank * 255) / steps) / 255;
+    return tone * size * 0.5 * options.sizeMultiplier;
+  };
+  const offsets = ["#f00", "#0f0", "#00f"].map((color, i) => {
+    const a = ((i + 1) * Math.PI * 2) / 3;
+    return {
+      color,
+      dx: size * (0.5 + options.offset * Math.cos(a)),
+      dy: size * (0.5 + options.offset * Math.sin(a)),
+    };
+  });
+  ctx.globalCompositeOperation = "screen";
+  for (let y = 0; y < height; y += size) {
+    const bottom = Math.min(y + size, height);
+    for (let x = 0; x < width; x += size) {
+      const right = Math.min(x + size, width);
+      const count = (right - x) * (bottom - y);
+      const sum = [0, 0, 0, 0];
+      for (let row = y; row < bottom; row++) {
+        const end = 4 * (row * width + right);
+        for (let p = 4 * (row * width + x); p < end; p += 4) {
+          sum[0] += samples[p];
+          sum[1] += samples[p + 1];
+          sum[2] += samples[p + 2];
+          sum[3] += buf[p + 3];
         }
       }
-    }
-  } else {
-    for (let x = 0; x < input.width; x += size) {
-      for (let y = 0; y < input.height; y += size) {
-        const meanColor = rgba(0, 0, 0, 0);
-        const blockW = Math.min(size, input.width - x);
-        const blockH = Math.min(size, input.height - y);
-        const pixels = blockW * blockH;
-
-        for (let w = 0; w < blockW; w += 1) {
-          for (let h = 0; h < blockH; h += 1) {
-            const sourceIdx = getBufferIndex(x + w, y + h, output.width);
-
-            for (let c = 0; c < 4; c += 1) {
-              meanColor[c] += buf[sourceIdx + c] / pixels;
-            }
-          }
-        }
-
-        const quantizedColor = srgbPaletteGetColor(palette, meanColor, {
-          ...palette.options,
-          levels: effectiveLevels,
-        });
-        const radii = quantizedColor.map(
-          (c: number) => c * (size / 2 / 255) * options.sizeMultiplier,
-        );
-
-        const colors = [
-          `rgba(255, 0, 0, ${meanColor[3] / 255}`,
-          `rgba(0, 255, 0, ${meanColor[3] / 255}`,
-          `rgba(0, 0, 255, ${meanColor[3] / 255}`,
-        ];
-
-        const centerX = x + size / 2;
-        const centerY = y + size / 2;
-        const offsetDistance = size * options.offset;
-        const centers = [
-          getOffset((2 * Math.PI) / 3, offsetDistance, centerX, centerY),
-          getOffset((2 * 2 * Math.PI) / 3, offsetDistance, centerX, centerY),
-          getOffset(2 * Math.PI, offsetDistance, centerX, centerY),
-        ];
-
-        for (let c = 0; c < 3; c += 1) {
-          if (options.squareDots) {
-            outputCtx.fillStyle = colors[c];
-            outputCtx.fillRect(
-              centers[c][0] - radii[c],
-              centers[c][1] - radii[c],
-              radii[c] * 2,
-              radii[c] * 2,
-            );
-          } else {
-            outputCtx.beginPath();
-            outputCtx.arc(centers[c][0], centers[c][1], radii[c], 0, Math.PI * 2);
-            outputCtx.fillStyle = colors[c];
-            outputCtx.fill();
-          }
+      ctx.globalAlpha = sum[3] / (count * 255);
+      for (let c = 0; c < 3; c++) {
+        const { dx, dy, color } = offsets[c];
+        const r = radius(sum[c], count);
+        ctx.fillStyle = color;
+        if (options.squareDots) {
+          ctx.fillRect(x + dx - r, y + dy - r, 2 * r, 2 * r);
+        } else {
+          ctx.beginPath();
+          ctx.arc(x + dx, y + dy, r, 0, Math.PI * 2);
+          ctx.fill();
         }
       }
     }
   }
-
-  outputCtx.globalCompositeOperation = "source-over";
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = "source-over";
+  if (!isNearest && !paletteIsIdentity(palette)) {
+    const image = ctx.getImageData(0, 0, width, height);
+    applyPaletteToBuffer(
+      image.data,
+      image.data,
+      width,
+      height,
+      palette,
+      options._wasmAcceleration !== false,
+    );
+    ctx.putImageData(image, 0, 0);
+  }
   return output;
 };
 

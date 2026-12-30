@@ -40,6 +40,13 @@ describe("CurveControl", () => {
     expect(pointsField().value).toBe("[[0,0],[255,255]]");
   });
 
+  it("can lift black by just one byte without snapping it to white", () => {
+    render("[[0,1],[255,255]]");
+    expect(path()).toBe("M 0 254 L 255 0");
+    act(() => container.querySelector("button")!.click());
+    expect(onChange).toHaveBeenLastCalledWith("[[0,254],[255,0]]");
+  });
+
   it("adds, drags within its neighbours, and removes points, but keeps the ends", () => {
     render("[[0,0],[255,255]]");
     const svg = container.querySelector("svg")!;

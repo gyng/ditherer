@@ -1,3 +1,4 @@
+import { sourcePixels } from "../utils/sourcePixels";
 import { resetWithGL } from "../gl/lifetime";
 import { BOOL, PALETTE } from "../constants/controlTypes";
 import { nearest } from "../palettes/index";
@@ -121,9 +122,8 @@ const histogramEqualization = (input: any, options: typeof defaults = defaults) 
   const W = input.width;
   const H = input.height;
 
-  const inputCtx = input.getContext("2d");
-  if (!inputCtx) return input;
-  const buf = inputCtx.getImageData(0, 0, W, H).data;
+  const buf = sourcePixels(input);
+  if (!buf) return input;
 
   let mapR: Uint8Array, mapG: Uint8Array, mapB: Uint8Array;
   if (perChannel) {

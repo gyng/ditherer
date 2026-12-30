@@ -11,7 +11,7 @@ type ModelContextLike = {
   getTools?: () => Promise<Array<{ name: string; [key: string]: unknown }>>;
   executeTool?: (
     tool: unknown,
-    args: string,
+    args: Record<string, unknown> | string,
     options?: { signal?: AbortSignal },
   ) => Promise<unknown>;
 };

@@ -1,3 +1,4 @@
+import { sourcePixels } from "../utils/sourcePixels";
 import { COLOR, ENUM, PALETTE, RANGE } from "../constants/controlTypes";
 import { nearest } from "../palettes/index";
 import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
@@ -535,10 +536,9 @@ const animeInkLines = (input: any, options: Record<string, any> = defaults) => {
 
   logFilterWasmStatus("Anime Ink Lines", false, "legacy CPU line fallback");
   const output = cloneCanvas(input, false);
-  const inputContext = input.getContext("2d"),
-    outputContext = output.getContext("2d");
-  if (!inputContext || !outputContext) return input;
-  const source = inputContext.getImageData(0, 0, W, H).data;
+  const outputContext = output.getContext("2d");
+  const source = sourcePixels(input, output);
+  if (!source || !outputContext) return input;
   const luminance = computeLuminance(source, W, H);
   const magnitude =
     String(resolved.source) === EDGE_SOURCE.LAPLACIAN
@@ -565,7 +565,14 @@ const animeInkLines = (input: any, options: Record<string, any> = defaults) => {
         ),
         resolved.palette.options,
       );
-      fillBufferPixel(pixels, index, color[0], color[1], color[2], 255);
+      fillBufferPixel(
+        pixels,
+        index,
+        color[0],
+        color[1],
+        color[2],
+        overlay ? source[index + 3] : 255,
+      );
     }
   }
   outputContext.putImageData(new ImageData(pixels, W, H), 0, 0);

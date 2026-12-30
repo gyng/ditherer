@@ -1,4 +1,5 @@
 import { getOrderedThresholdMapPreview } from "../filters/ordered";
+import { DITHER_LEVELS_WGSL } from "../filters/ditherLevelsContracts";
 import { stableSettings } from "../filters/stableDither";
 import { readStableSnapshot, stableTimeline } from "../filters/stableDitherState";
 import type { FilterOptionValues } from "../filters/types";
@@ -187,10 +188,13 @@ const byColor = `
 
 const byLevel = `
  let count=arg(3)-1.0;
- let value=working(calm.rgb)*count;
- let low=floor(min(value,vec3f(count-1e-4)));
- let level=low+select(vec3f(0),vec3f(1),value-low>vec3f(cut));
- c=shown(level/count);`;
+ if(count<=0.0){
+   c=vec3f(0);
+ }else if(count>=255.0){
+   c=calm.rgb;
+ }else{
+   c=pickLevel(calm.rgb,vec3f(count),vec3f(cut),false);
+ }`;
 
 // Fuse color stabilization and dithering, retaining the intermediate
 // RGBA16F rounding so that even a threshold tie gets the same input.
@@ -223,9 +227,11 @@ const finish = `
      }
    }
  }
- let calm=asHalf(vec4f(now,1));
+ let held=asHalf(vec4f(now,1));
  let inverted=u32((size.y-p.y-1)*size.x+p.x);
- writeHalf(next+2u*m+2u*inverted,calm);
+ writeHalf(next+2u*m+2u*inverted,held);
+ let original=vec4f(c,1);
+ let calm=select(held,original,abs(held-original)<vec4f(1.0/2048.0));
  let cells=vec2i(i32(arg(6)),i32(arg(7)));
  let point=vec2i(floor((pos+carried.rg)/arg(1)));
  let cell=(point%cells+cells)%cells;
@@ -275,7 +281,7 @@ export function stablePass(
           ...thresholdMap.flat(),
           ...(match?.args ?? []),
         ],
-        extra: planes + (match?.extra ?? ""),
+        extra: planes + (match?.extra ?? DITHER_LEVELS_WGSL),
         body: finish + (match ? byColor : byLevel),
       },
     ],

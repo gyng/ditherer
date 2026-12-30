@@ -1,9 +1,15 @@
 import { PALETTE } from "../constants/controlTypes";
 import { nearest } from "../palettes/index";
-import { cloneCanvas, resolvePaletteColorAlgorithm, logFilterBackend } from "../utils/index";
+import {
+  cloneCanvas,
+  resolvePaletteColorAlgorithm,
+  logFilterBackend,
+  srgbToLinearF,
+} from "../utils/index";
 import { RGB_NEAREST, RGB_APPROX } from "../constants/color";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
+import { renderColorsGL } from "../palettes/paletteGL";
 import {
   drawPass,
   ensureTexture,
@@ -86,10 +92,79 @@ const initGLCache = (gl: WebGL2RenderingContext): GLCache => {
   return _glCache;
 };
 
-const sRGBToLinearScalar = (v: number): number => {
-  const x = v / 255;
-  return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
-};
+// Above the uniform limit the ordinary byte-buffer matcher would search
+// in encoded RGB. Keep linear distances at full precision and copy the
+// selected swatch unchanged, including very dark colors that round together.
+function matchLinearRGB(input: HTMLCanvasElement, colors: number[][], algorithm: string) {
+  const { width, height } = input;
+  const light = (v: number) => srgbToLinearF(v) * 255;
+  const places = colors.map(([r, g, b]) => [light(r), light(g), light(b)]);
+  const matched = renderColorsGL(input, width, height, colors, algorithm, places, true);
+  if (matched) {
+    logFilterBackend("Quantize", "WebGL2", `${colors.length} linear RGB colors`);
+    return matched;
+  }
+  const output = cloneCanvas(input, true);
+  const context = output.getContext("2d");
+  if (!context) return input;
+  const image = context.getImageData(0, 0, width, height);
+  const pixels = image.data;
+  const approx = algorithm === RGB_APPROX;
+  const greenWeight = approx ? 4 : 1;
+  // Scan outward in green. In both RGB metrics the green term alone
+  // bounds all remaining distances in that direction. Carry the original
+  // index because equally close inks must still resolve in palette order.
+  const sorted = places.map((rgb, i) => [...rgb, i]).sort((a, b) => a[1] - b[1]);
+  const inks = Float64Array.from(sorted.flat());
+  const first = new Uint32Array(256);
+  for (let g = 0, k = 0; g < 256; g++) {
+    while (k < inks.length && inks[k + 1] < light(g)) k += 4;
+    first[g] = k;
+  }
+  // Cache repeated source colors without retaining a whole frame of keys.
+  const keys = new Int32Array(65536).fill(-1);
+  const matches = new Uint32Array(keys.length);
+  for (let i = 0; i < pixels.length; i += 4) {
+    const key = (pixels[i] << 16) | (pixels[i + 1] << 8) | pixels[i + 2];
+    const slot = Math.imul(key, 0x9e3779b1) >>> 16;
+    if (keys[slot] !== key) {
+      const r = light(pixels[i]);
+      const g = light(pixels[i + 1]);
+      const b = light(pixels[i + 2]);
+      const start = first[pixels[i + 1]];
+      let best = 0,
+        least = Infinity;
+      for (let direction = -1; direction <= 1; direction += 2) {
+        const from = direction < 0 ? start - 4 : start;
+        for (let k = from; k >= 0 && k < inks.length; k += 4 * direction) {
+          const dg = g - inks[k + 1];
+          const green = greenWeight * dg * dg;
+          if (green > least) break;
+          const dr = r - inks[k],
+            db = b - inks[k + 2];
+          const red = (r + inks[k]) / 2;
+          const score = approx
+            ? (2 + red / 256) * dr * dr + green + (2 + (255 - red) / 256) * db * db
+            : dr * dr + green + db * db;
+          const index = inks[k + 3];
+          if (score < least || (score === least && index < best)) {
+            best = index;
+            least = score;
+          }
+        }
+      }
+      keys[slot] = key;
+      matches[slot] = best;
+    }
+    const ink = colors[matches[slot]];
+    pixels[i] = ink[0];
+    pixels[i + 1] = ink[1];
+    pixels[i + 2] = ink[2];
+  }
+  context.putImageData(image, 0, 0);
+  logFilterBackend("Quantize", "JS", `${colors.length} linear RGB colors`);
+  return output;
+}
 
 export const optionTypes = {
   palette: { type: PALETTE, default: nearest, desc: "The colors to reduce the picture to" },
@@ -121,13 +196,12 @@ const quantize = (input: any, options: QuantizeOptions = defaults) => {
   const paletteOpts = palette.options as { colors?: number[][]; levels?: number } | undefined;
   const colors = paletteOpts?.colors;
 
-  // GL in-shader path: user palette with RGB / RGB_APPROX distance, ≤64 colours.
-  const glInShader =
-    Array.isArray(colors) &&
-    colors.length > 0 &&
-    colors.length <= MAX_GL_PALETTE &&
-    (algo === RGB_NEAREST || algo === RGB_APPROX);
-  if (glInShader && colors) {
+  const rgb = algo === RGB_NEAREST || algo === RGB_APPROX;
+  if (rgb && Array.isArray(colors) && colors.length > MAX_GL_PALETTE && options._linearize)
+    return matchLinearRGB(input, colors, algo);
+
+  // Keep the small shader available on devices with fewer uniform vectors.
+  if (rgb && Array.isArray(colors) && colors.length > 0 && colors.length <= MAX_GL_PALETTE) {
     const ctx = getGLCtx();
     if (!ctx) return input;
     const { gl, canvas } = ctx;
@@ -144,9 +218,9 @@ const quantize = (input: any, options: QuantizeOptions = defaults) => {
       palArr[i * 3] = (c[0] ?? 0) / 255;
       palArr[i * 3 + 1] = (c[1] ?? 0) / 255;
       palArr[i * 3 + 2] = (c[2] ?? 0) / 255;
-      palLin[i * 3] = sRGBToLinearScalar(c[0] ?? 0);
-      palLin[i * 3 + 1] = sRGBToLinearScalar(c[1] ?? 0);
-      palLin[i * 3 + 2] = sRGBToLinearScalar(c[2] ?? 0);
+      palLin[i * 3] = srgbToLinearF(c[0] ?? 0);
+      palLin[i * 3 + 1] = srgbToLinearF(c[1] ?? 0);
+      palLin[i * 3 + 2] = srgbToLinearF(c[2] ?? 0);
     }
 
     drawPass(

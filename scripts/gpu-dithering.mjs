@@ -4,6 +4,7 @@ export async function pickerChecks({ catalog = false, hd = false } = {}) {
   const { planChain } = await import("/packages/ditherer-filters/src/gpu/chain.ts");
   const { compatibleOutput } = await import("/packages/ditherer-filters/src/gpu/precision.ts");
   const { filterList } = await import("/packages/ditherer-filters/src/filters/index.ts");
+  const { freshFilter } = await import("/src/components/ChainList/pickerDefaults.ts");
   const { serializeOptions } = await import("/src/utils/serializeOptions.ts");
   const { runWorkerFilterRequest: run } =
     await import("/packages/ditherer-filters/src/workers/filterWorker.ts");
@@ -47,7 +48,7 @@ export async function pickerChecks({ catalog = false, hd = false } = {}) {
       id: "a",
       filterName: filter.name,
       displayName,
-      options: serializeOptions(filter.options ?? filter.defaults),
+      options: serializeOptions(freshFilter(filter, true).options ?? filter.defaults),
     };
     const histories = Array.from({ length: 2 }, () => ({
       prevInputs: {},
@@ -58,6 +59,7 @@ export async function pickerChecks({ catalog = false, hd = false } = {}) {
       width,
       height,
       frameIndex: 0,
+      ...(catalog && { mediaTime: 0, playbackTime: 0 }),
       imageData: pictures[0],
       webgpu: true,
       chain: [entry],
@@ -72,10 +74,10 @@ export async function pickerChecks({ catalog = false, hd = false } = {}) {
     };
     if (catalog && !planChain({ ...spec, ...histories[1] })) continue;
     checked++;
-    // Keep independent feedback and worker-local history. Glitch Blocks
+    // Keep independent feedback and worker-local history. Glitch and Glitch Blocks
     // uses its slot as a random seed and has no slot-local history. Motion
     // Vectors follows entry IDs, so use a separate ID for each renderer.
-    const places = [22, filter.name === "Glitch Blocks" ? 22 : 23];
+    const places = [22, filter.name === "Glitch" || filter.name === "Glitch Blocks" ? 22 : 23];
     const control = [],
       automatic = [],
       checks = [];
@@ -127,6 +129,8 @@ export async function pickerChecks({ catalog = false, hd = false } = {}) {
           reference.height,
           candidate.imageData,
           reference.imageData,
+          false,
+          { imageData: pictures[i], linearize: spec.linearize, frameIndex: i },
         )
       ) {
         const failure = `${displayName} changed pixels on frame ${i} (${candidate.stepTimes[0].backend})`;

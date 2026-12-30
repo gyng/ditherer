@@ -83,6 +83,29 @@ export interface WorkerPrevOutputFrame {
   height: number;
 }
 
+/** The WebGPU decision for a step or group, independent of the actual backend label. */
+export type WebGPUReason =
+  | "disabled"
+  | "unavailable"
+  | "adapter"
+  | "software"
+  | "device"
+  | "timeout"
+  | "loading"
+  | "playback"
+  | "settings"
+  | "webgl-off"
+  | "small"
+  | "transparent"
+  | "detail"
+  | "sampling"
+  | "checking"
+  | "quality"
+  | "drift"
+  | "speed"
+  | "failed"
+  | "faster";
+
 export interface WorkerStepTime {
   id?: string;
   // User-visible label for the chain entry (may differ from the canonical
@@ -96,6 +119,8 @@ export interface WorkerStepTime {
    * can share a final wait which cannot be attributed to just one step. */
   ms: number;
   backend?: string;
+  /** Reason for selecting or declining WebGPU for this render. */
+  webgpuReason?: WebGPUReason;
   /** The measured duration covers this many consecutive steps, including this one. */
   groupSize?: number;
   /** Included in ms. Time spent resizing and copying the picture around a reduced draw. */

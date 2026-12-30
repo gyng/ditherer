@@ -270,7 +270,7 @@ void main() {
   vec2 samplePx = u_centerPx + vec2(d.x * u_cosA - d.y * u_sinA, d.x * u_sinA + d.y * u_cosA) + u_offsetPx;
   vec4 c = texture(u_source, (samplePx + 0.5) / u_resolution);
   vec3 q = c.rgb * 255.0;
-  if (u_paletteLevels >= 2 && u_paletteLevels < 256) {
+  if (u_paletteLevels < 256) {
     q = applyNearestLevelsRGB(q, u_paletteLevels);
   }
   fragColor = vec4(q / 255.0, c.a);

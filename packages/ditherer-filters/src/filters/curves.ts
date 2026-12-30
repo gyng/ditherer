@@ -31,45 +31,36 @@ const DEFAULT_POINTS = JSON.stringify([
   [255, 255],
 ]);
 
-const parsePoints = (value: string): [number, number][] => {
+/** The editor stores bytes. Older saved curves use fractions throughout. */
+export function parseCurvePoints(value: string): [number, number][] {
+  const fallback: [number, number][] = [
+    [0, 0],
+    [255, 255],
+  ];
+  let pairs: number[][];
   try {
-    const parsed = JSON.parse(value);
-    if (!Array.isArray(parsed))
-      return [
-        [0, 0],
-        [255, 255],
-      ];
-
-    const normalized = parsed
+    const entries: unknown = JSON.parse(value);
+    if (!Array.isArray(entries)) return fallback;
+    pairs = entries
       .filter((entry) => Array.isArray(entry) && entry.length >= 2)
-      .map((entry) => {
-        const rawX = Number(entry[0]);
-        const rawY = Number(entry[1]);
-        const x = rawX <= 1 && rawY <= 1 ? rawX * 255 : rawX;
-        const y = rawX <= 1 && rawY <= 1 ? rawY * 255 : rawY;
-        return [
-          Math.max(0, Math.min(255, Math.round(x))),
-          Math.max(0, Math.min(255, Math.round(y))),
-        ] as [number, number];
-      })
-      .sort((a, b) => a[0] - b[0]);
-
-    if (normalized.length < 2)
-      return [
-        [0, 0],
-        [255, 255],
-      ];
-    if (normalized[0][0] !== 0) normalized.unshift([0, normalized[0][1]]);
-    if (normalized[normalized.length - 1][0] !== 255)
-      normalized.push([255, normalized[normalized.length - 1][1]]);
-    return normalized;
+      .map(([x, y]) => [Number(x), Number(y)])
+      .filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y));
   } catch {
-    return [
-      [0, 0],
-      [255, 255],
-    ];
+    return fallback;
   }
-};
+  if (pairs.length < 2) return fallback;
+
+  // [0,1] lifts black by one byte in a byte curve, but to white in a
+  // normalized one. Choose the units once for the entire curve.
+  const scale = pairs.every(([x, y]) => x <= 1 && y <= 1) ? 255 : 1;
+  const byte = (n: number) => Math.max(0, Math.min(255, Math.round(n * scale)));
+  const points = pairs
+    .map(([x, y]): [number, number] => [byte(x), byte(y)])
+    .sort((a, b) => a[0] - b[0]);
+  if (points[0][0] !== 0) points.unshift([0, points[0][1]]);
+  if (points[points.length - 1][0] !== 255) points.push([255, points[points.length - 1][1]]);
+  return points;
+}
 
 const buildCurveLut = (points: [number, number][]) => {
   const lut = new Uint8Array(256);
@@ -220,7 +211,7 @@ const uploadLut = (gl: WebGL2RenderingContext, tex: WebGLTexture, lut: Uint8Arra
 function curveTable(options: Record<string, unknown>) {
   const lut = new Uint8Array(1024);
   if (options.channel !== "REFERENCE") {
-    const line = buildCurveLut(parsePoints(String(options.points ?? DEFAULT_POINTS)));
+    const line = buildCurveLut(parseCurvePoints(String(options.points ?? DEFAULT_POINTS)));
     for (let x = 0; x < 256; x++) lut[4 * x] = line[x];
     return lut;
   }

@@ -1,6 +1,7 @@
 import { BOOL, ENUM, PALETTE, RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { user } from "../palettes/index";
+import { nearestByte } from "../palettes/nearest";
 import { THEMES } from "../palettes/user";
 import { logFilterBackend, reducePaletteToCap } from "../utils/index";
 import { renderNCandidateGL, NC_ALGO, NC_SPACE, MAX_PAL, MAX_N } from "./nCandidateDitherGL";
@@ -65,7 +66,9 @@ export const thresholdMaps = {
 type ThresholdMapKey = keyof typeof thresholdMaps;
 
 const resolveThresholdMapKey = (key: string): ThresholdMapKey =>
-  key in thresholdMaps ? (key as ThresholdMapKey) : NC_BAYER_4X4;
+  Object.prototype.hasOwnProperty.call(thresholdMaps, key)
+    ? (key as ThresholdMapKey)
+    : NC_BAYER_4X4;
 
 type NCandidatePalette = {
   options?: {
@@ -190,7 +193,11 @@ export const optionTypes = {
     default: NC_BAYER_4X4,
     desc: "Threshold matrix used to pick which candidate a pixel lands on",
   },
-  palette: { type: PALETTE, default: user, desc: "The colors to dither with" },
+  palette: {
+    type: PALETTE,
+    default: user,
+    desc: "Use up to 64 colors. Larger palettes use a spread of their colors. Nearest uses up to four levels per channel.",
+  },
 };
 
 const defaults: NCandidateOptions = {
@@ -226,16 +233,17 @@ export const paletteColorsFor = (palette: NCandidatePalette | undefined): number
   const colors = palette?.options?.colors;
   if (colors && colors.length > 0) return reducePaletteToCap(colors, MAX_PAL);
 
-  const requested = palette?.options?.levels ?? 2;
-  let levels = Math.max(2, Math.floor(requested));
-  while (levels > 2 && levels ** 3 > MAX_PAL) levels--;
-
-  const step = 255 / (levels - 1);
+  const requested = Math.floor(palette?.options?.levels ?? 2);
+  if (requested <= 1) return [[0, 0, 0, 255]];
+  const levels = Math.min(Math.floor(Math.cbrt(MAX_PAL)), requested);
+  // Pick a subset of the requested ramp. For example, 85 and 170 are
+  // levels of a four-step ramp but aren't present in a five-step ramp.
+  const byte = (i: number) => nearestByte((i * 255) / (levels - 1), requested - 1);
   const cube: number[][] = [];
   for (let r = 0; r < levels; r++) {
     for (let g = 0; g < levels; g++) {
       for (let b = 0; b < levels; b++) {
-        cube.push([Math.round(r * step), Math.round(g * step), Math.round(b * step), 255]);
+        cube.push([byte(r), byte(g), byte(b), 255]);
       }
     }
   }

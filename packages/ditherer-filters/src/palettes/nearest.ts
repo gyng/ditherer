@@ -18,16 +18,32 @@ const defaults = {
 // Safe because all callers consume the return value immediately.
 const _out: PaletteColor = [0, 0, 0, 0];
 
+// Keep the numerator integral through the last division so a half-step
+// (e.g. the middle of a 51-level palette) always rounds to the upper byte.
+// Incoming diffusion error can put a channel outside the available inks.
+export function nearestByte(value: number, steps: number) {
+  if (value <= 0 || steps <= 0) return 0;
+  if (value >= 255) return 255;
+  return Math.round((Math.round((value * steps) / 255) * 255) / steps);
+}
+
+// See nearestByte. Integer division avoids a rounded reciprocal moving a
+// midpoint down on Metal. Callers supply an integer rank and at least one step.
+export const LEVEL_BYTE_WGSL = `
+fn levelByte(rank:vec3f,steps:f32)->vec3f{
+ let n=u32(steps);
+ return vec3f((vec3u(rank)*255u+n/2u)/n)/255.0;
+}`;
+
 // Gets nearest color
 const getColor = (color: number[], options = defaults): number[] => {
   if (options.levels >= 256) {
     return color;
   }
-
-  const step = 255 / (options.levels - 1);
-  _out[0] = Math.round(Math.round(color[0] / step) * step);
-  _out[1] = Math.round(Math.round(color[1] / step) * step);
-  _out[2] = Math.round(Math.round(color[2] / step) * step);
+  const steps = options.levels - 1;
+  _out[0] = nearestByte(color[0], steps);
+  _out[1] = nearestByte(color[1], steps);
+  _out[2] = nearestByte(color[2], steps);
   _out[3] = color[3];
   return _out;
 };

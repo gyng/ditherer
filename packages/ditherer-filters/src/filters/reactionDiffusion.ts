@@ -2,6 +2,7 @@ import { ACTION, RANGE, ENUM, COLOR, PALETTE } from "../constants/controlTypes";
 import { nearest } from "../palettes/index";
 import { defineFilter } from "./types";
 import { cloneCanvas, logFilterBackend, logFilterWasmStatus } from "../utils/index";
+import { sourcePixels } from "../utils/sourcePixels";
 import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
 import {
   drawPass,
@@ -261,7 +262,7 @@ const reactionDiffusion = (input: any, options = defaults) => {
         return cloneCanvas(input, true);
       }
 
-      const readPixels = () => input.getContext("2d")?.getImageData(0, 0, W, H).data ?? null;
+      const readPixels = () => sourcePixels(input) ?? null;
       const frame = reactionFrame(
         options,
         W,

@@ -1,15 +1,8 @@
 import { ACTION, ENUM, PALETTE, RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { nearest } from "../palettes/index";
-import {
-  cloneCanvas,
-  fillBufferPixel,
-  getBufferIndex,
-  paletteGetColor,
-  rgba,
-  logFilterBackend,
-} from "../utils/index";
-import { applyPalettePassToCanvas } from "../palettes/backend";
+import { cloneCanvas, fillBufferPixel, getBufferIndex, logFilterBackend } from "../utils/index";
+import { applyPalettePassToCanvas, applyPaletteToBuffer } from "../palettes/backend";
 import { crcStripeRejectGLAvailable, renderCrcStripeRejectGL } from "./crcStripeRejectGL";
 
 const PATTERN = {
@@ -195,8 +188,7 @@ const crcStripeReject = (input: any, options: CrcStripeRejectOptions = defaults)
   const rng = mulberry32(frameIndex * 2851 + 17);
 
   const writePixel = (dstIndex: number, r: number, g: number, b: number, a: number) => {
-    const c = paletteGetColor(palette, rgba(r, g, b, a), palette.options, false);
-    fillBufferPixel(outBuf, dstIndex, c[0], c[1], c[2], a);
+    fillBufferPixel(outBuf, dstIndex, r, g, b, a);
   };
 
   const concealRegion = (x0: number, y0: number, x1: number, y1: number, isStripe: boolean) => {
@@ -273,6 +265,7 @@ const crcStripeReject = (input: any, options: CrcStripeRejectOptions = defaults)
     }
   }
 
+  applyPaletteToBuffer(outBuf, outBuf, w, h, palette, options._wasmAcceleration !== false);
   outputCtx.putImageData(new ImageData(outBuf, w, h), 0, 0);
   return output;
 };

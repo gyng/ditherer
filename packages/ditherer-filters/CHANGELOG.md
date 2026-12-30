@@ -7,6 +7,17 @@ package follows semantic versioning.
 
 ### Rendering
 
+- Glitch accepts `newDamage: "cumulative"`. Set `rate` and `patterns` (2–12, default 4) to replay a rolling window of hits on the current input at the supplied playback time. All formats share a 300-hit limit. BMP can use WebGPU for up to 64 runs. Hold still keeps one seeded pattern.
+- Added optional `WorkerStepTime.webgpuReason` to explain eligibility, availability, timing and image checks. Cleared stale backend labels when a filter falls back to JavaScript and fixed VHS using WebGL when disabled.
+- Direct parallel diffusion now checks the requested kernel or Hilbert scan on samples of the input before comparing speed. It checks output colors and alpha throughout the frame. The renderer can choose a different dot pattern from the sequential implementation.
+- Bounded signed errors for limited palettes, removed artificial input at parallel scan boundaries, corrected Riemersma's finite memory and kept temporal voting within the active palette. Rebuilt the bundled WASM. Saved settings remain readable, but colors and dot placement can change.
+- Riemersma now runs its Hilbert scan in JavaScript when WASM is unavailable, disabled or unable to handle the palette. WebGPU trials can run with WASM off.
+- Fixed quantization at rounded byte levels and one-level palettes, Ordered thresholds, Stable Dither and blue noise coverage, Triangle dither tone, and linear-light RGB matching in Quantize above 64 colors.
+- Halftone now averages full cells on WebGL and WebGPU and applies custom inks to the finished dots on the CPU.
+- N-Candidate draws its reduced RGB cube from the requested Nearest levels so all output colors belong to the chosen ramp.
+- Fixed contrast beyond the working range, byte-valued curves near black, alpha preservation and access to bitmap inputs. Corrected Pixelate cell means, convolution edges, motion blur centering, polar seams, and palette application to unwarped regions, sky and bloom.
+- Fixed bit masks, jitter overflow, Pixelsort boundaries, Palette Index Drift brightness, shutter resets and history reuse across Stop Motion and ABA steps. Corrected FFT phase handling at zero magnitude and half turns.
+- Glitch edits uncompressed BMP rows directly, including when the input comes from a bitmap canvas. It releases decoded bitmaps after drawing compressed formats. Library defaults remain JPEG. The editor requests rate-limited BMP settings explicitly for new video picks.
 - WebGPU matches Canvas rounding for successive filter and branch mixes on x86 and ARM Chromium. This keeps two **Delay** branches within the existing playback tolerance.
 - Extended opt-in WebGPU rendering to all default dithers during playback, including full Stable Dither and parallel diffusion. The latter can place dots differently with `isAnimating` and `hasVideoInput` both true. Fixed-direction binary diffusion still uses its original wavefront. See [coverage and limits](../../docs/plan/167-webgpu-coverage.md).
 - WebGPU can process Mavica FD7 as a single filter with its original sensor sizing, white balance and JPEG budget. Native VGA output stays on WebGL. Scaled worker output uses consistent canvas sampling on the first and subsequent frames.
