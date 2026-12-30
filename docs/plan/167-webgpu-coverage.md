@@ -75,9 +75,15 @@ Live can bypass a filter before the worker finishes comparing the renderers. Whe
 
 Playback omits intermediate images by default. A pinned preview uses that entry's requested size and stays separate from full-size history. Live keeps input, output and running averages by step when a slow filter is bypassed. A new look gets separate history. A filter with feedback uses its own result before strength or branch mixing. The editor and Live can time bitmap transfers after a compatible hardware draw. They remeasure when eligibility changes or new settings settle, so a costly earlier look cannot hide a slow transfer. A returned bitmap replaces the final byte buffer. See the [worker API](../../packages/ditherer-filters/README.md#worker-rendering-and-previews) and [original playback design](166-webgpu.md).
 
+## Median Cut during playback
+
+For eligible opaque frames the GPU builds and applies the palette in one submission. It counts repeated colors on the sample grid and preserves their first occurrence for ties. It then splits buckets by weighted population and range. RGB and Lab both support Mid, Average and First. The [implementation notes](176-webgpu-median-cut.md) cover limits and validation.
+
+The worker still builds palettes for small sample grids and for grids that exceed the scratch limit. WebGPU can still match pixels to those palettes. The same speed and quality checks apply to both routes.
+
 ## Measurements on Apple M4
 
-### 31 December 2026
+### 31 December 2026, before GPU palette construction for Median Cut
 
 In Chromium 161.0.8219.4 with ANGLE Metal, the moving photo test accepted 388 fresh video defaults at each size. All 6,596 frame comparisons per size passed. The table averages each filter’s median over seven frames after ten warm-up frames. The count includes a filter if it used WebGPU on at least four of those seven frames.
 

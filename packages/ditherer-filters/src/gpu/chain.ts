@@ -228,7 +228,7 @@ export function planChain(req: WorkerFilterRequest, ceilLighter = false) {
       if (!stage) return null;
       stages.push(stage);
       continue;
-    } else if (sourcePalettes.has(name)) passes = adaptivePalette(name, o);
+    } else if (sourcePalettes.has(name)) passes = adaptivePalette(name, o, width, height);
     else if (
       name !== "Line Art" &&
       name !== "Halftone" &&
@@ -327,8 +327,9 @@ export function planChain(req: WorkerFilterRequest, ceilLighter = false) {
       continue;
     } else passes = spatial(name, o, width, height, frameIndex);
     if (!passes || passes.some((p) => !p.args.every(Number.isFinite))) return null;
-    if (passes.some((p) => p.inputArgs)) {
-      if (req.inputBitmap) return null;
+    const readsInput = passes.some((p) => p.inputArgs);
+    if (readsInput || name === "Median Cut") {
+      if (readsInput && req.inputBitmap) return null;
       // A seeded palette is very sensitive to small changes in its input.
       // Only split after simple transforms that pass exact prefix checks.
       if (index > 0) {
@@ -338,7 +339,7 @@ export function planChain(req: WorkerFilterRequest, ceilLighter = false) {
           !chain.slice(0, index).every((e) => samplePrefix.has(e.filterName) && !matchesPalette(e))
         )
           return null;
-        sampleStage = stages.length;
+        if (readsInput) sampleStage = stages.length;
       }
     }
     if (palette) passes.push({ ...palette, over: "input" });

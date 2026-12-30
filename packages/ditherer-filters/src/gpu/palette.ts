@@ -17,6 +17,17 @@ import {
 } from "../utils/index";
 
 const white = referenceTable.CIE_1931.D65;
+
+export const displayLab = `
+fn displayColor(v:vec3f)->vec3f{
+ let y=(v.x+16.0)/116.0;
+ let t=vec3f(y+v.y/500.0,y,y-v.z/200.0);
+ let cubic=t*t*t;
+ let xyz=select((t-16.0/116.0)/7.787,cubic,cubic>vec3f(0.008856))*vec3f(${white.x},${white.y},${white.z})/100.0;
+ return rounded(screen(vec3f(dot(xyz,vec3f(3.2406,-1.5372,-0.4986)),dot(xyz,vec3f(-0.9689,1.8758,0.0415)),dot(xyz,vec3f(0.0557,-0.204,1.057)))));
+}
+`;
+
 const spaces = [RGB_NEAREST, RGB_APPROX, HSV_NEAREST, LAB_NEAREST, OKLAB_NEAREST];
 
 // Mirror palettes/paletteGL.ts. Keep displayed RGB and matching coordinates

@@ -1,4 +1,5 @@
 import { clusterArgs } from "./kmeans";
+import { medianGrid, medianCutPasses } from "./medianCut";
 import { paletteIsIdentity } from "../palettes/backend";
 import { match } from "./palette";
 import { sampleMedianCutPalette } from "../filters/medianCut";
@@ -32,7 +33,12 @@ const medianCut: InputArgs = (image, w, h, [levels, step, mode, lab]) =>
     ),
   );
 
-export function adaptivePalette(name: string, o: FilterOptionValues): Pass[] | null {
+export function adaptivePalette(
+  name: string,
+  o: FilterOptionValues,
+  width: number,
+  height: number,
+): Pass[] | null {
   if (name === "K-means") {
     if (
       (o.colorSpace !== "LAB" && o.colorSpace !== "RGB") ||
@@ -71,6 +77,8 @@ export function adaptivePalette(name: string, o: FilterOptionValues): Pass[] | n
     (median && o.colorMode !== "RGB" && o.colorMode !== "LAB")
   )
     return null;
+  const grid = median && medianGrid(width, height, o);
+  if (grid) return medianCutPasses(grid, levels, mode);
   const shared = trialOf(o)?.colors;
   return [
     {

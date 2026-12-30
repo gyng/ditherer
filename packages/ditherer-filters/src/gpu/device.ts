@@ -365,12 +365,17 @@ export async function execute(
     )
   )
     return null;
+  const compiled = new Map<Pass, Promise<GPUComputePipeline>>();
   const pipelines = await Promise.all(
-    passes.map((pass) =>
-      pass.render
-        ? pass.render.prepare(device, width, height, pass.args)
-        : context.pipeline(shader(pass)),
-    ),
+    passes.map((pass) => {
+      if (pass.render) return pass.render.prepare(device, width, height, pass.args);
+      let pipeline = compiled.get(pass);
+      if (!pipeline) {
+        pipeline = context.pipeline(shader(pass));
+        compiled.set(pass, pipeline);
+      }
+      return pipeline;
+    }),
   );
   const downsample = thumbnailSize ? await context.pipeline(thumbnail) : null;
   const surfacePipelines = bitmap
@@ -410,6 +415,10 @@ export async function execute(
       surface.read(encoder, surfacePipelines[0], bitmap, a, flag);
     } else device.queue.writeBuffer(a, 0, imageData);
     const staged = new Map<Stage, GPUBuffer>();
+    // An iterative stage may issue the same compute pass repeatedly on
+    // evolving scratch data. Reuse its bindings while the inputs, output
+    // and scratch stay fixed. Texture passes always encode their own work.
+    const bindings = compiled.size < passes.length ? new Map<Pass, GPUBindGroup>() : undefined;
     function dispatch(
       pipeline: GPUComputePipeline | EncodeRender,
       source: GPUBuffer,
@@ -418,25 +427,28 @@ export async function execute(
       settings: number[],
       guard = false,
       scratchBuffer = aux,
+      pass?: Pass,
     ) {
-      const values = new Float32Array([width, height, +linear, count, ...settings]);
-      const args = take(values.byteLength);
-      device.queue.writeBuffer(args, 0, values);
-      if (typeof pipeline === "function") {
-        releaseTextures.push(pipeline(encoder, source, target, args, scratchBuffer));
-        return;
-      }
-      const job = encoder.beginComputePass();
-      job.setPipeline(pipeline);
-      job.setBindGroup(
-        0,
-        device.createBindGroup({
+      let group = pass && bindings?.get(pass);
+      if (typeof pipeline === "function" || !group) {
+        const values = new Float32Array([width, height, +linear, count, ...settings]);
+        const args = take(values.byteLength);
+        device.queue.writeBuffer(args, 0, values);
+        if (typeof pipeline === "function") {
+          releaseTextures.push(pipeline(encoder, source, target, args, scratchBuffer));
+          return;
+        }
+        group = device.createBindGroup({
           layout: pipeline.getBindGroupLayout(0),
           entries: [source, target, args, scratchBuffer, ...(guard && flag ? [flag] : [])].map(
             (buffer, binding) => ({ binding, resource: { buffer } }),
           ),
-        }),
-      );
+        });
+        if (pass) bindings?.set(pass, group);
+      }
+      const job = encoder.beginComputePass();
+      job.setPipeline(pipeline);
+      job.setBindGroup(0, group);
       job.dispatchWorkgroups(Math.ceil(count / 256));
       job.end();
     }
@@ -478,6 +490,7 @@ export async function execute(
             device.queue.writeBuffer(feedback, cursor, stage.snapshot.previous);
         }
       }
+      bindings?.clear();
       for (const pass of stage.passes) {
         if (pass.over && composite) {
           dispatch(
@@ -490,6 +503,7 @@ export async function execute(
             pass.over === "input" ? a : below!,
           );
           [b, composite] = [composite, b];
+          bindings?.clear();
         } else
           dispatch(
             pipelines[n++],
@@ -499,6 +513,7 @@ export async function execute(
             pass.args,
             !!pass.guard,
             feedback,
+            pass,
           );
       }
       if (stage.snapshot) {

@@ -108,6 +108,7 @@ Ditherer asks you to review JavaScript in **Program** before it runs. Only appro
 
 #### Dithering and palette fixes
 
+- **Median Cut** can now build its palette on WebGPU during video playback. Choose **RGB** or **Lab** with **Mid**, **First** or **Average** as usual. Ditherer checks speed and image quality before switching. Existing links and projects keep their settings.
 - **Floyd-Steinberg** and related scans no longer carry an unlimited color error through regions a palette cannot reproduce. Parallel scans start at the image edge without adding artificial noise. **Riemersma** respects its memory length. Changing the palette while using temporal voting no longer leaves old colors behind.
 - **Riemersma** still dithers the picture while WASM is loading or when you turn WASM off.
 - **Ordered**, **Stable Dither**, **Random** and **Triangle dither** keep exact palette levels intact, including rounded grays. Fixed repeating threshold patterns, uneven blue noise, and differences in tone between two levels and the matching black and white palette. Blue noise patterns and individual dots in existing looks can move.

@@ -1,6 +1,7 @@
 # Development
 
 For using Ditherer, see the [README](../README.md).
+For the latest renderer changes and release checks, see the [handoff](handoff.md).
 
 ## Commands
 

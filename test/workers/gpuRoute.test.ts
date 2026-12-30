@@ -1091,6 +1091,32 @@ it("skips trial snapshots on ordinary frames while the background slot is occupi
   expect(defer).toHaveBeenCalledOnce();
 });
 
+it("times a GPU-built Median Cut palette independently and offers bitmap playback after a win", async () => {
+  const { choosePalette } = await import("../../packages/ditherer-filters/src/utils/pictureColors");
+  const req = videoRequest("Median Cut", 640);
+  let now = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  const run = vi.fn(async (r: WorkerFilterRequest) => {
+    choosePalette(r.chain[0].options!, () => {
+      now += 9;
+      return [[255, 255, 255, 255]];
+    });
+    now++;
+    return frame(r);
+  });
+  vi.mocked(computeChain).mockImplementation(async (r) => {
+    now += 4;
+    return frame(r);
+  });
+  for (let i = 0; i < 10; i++) await render(req, run);
+  run.mockClear();
+  expect((await render(req, run)).bitmapEligible).toBe(true);
+  expect(canPresent(req)).toBe(true);
+  expect(run).not.toHaveBeenCalled();
+  req.chain[0].options = { sampleRate: 16 };
+  expect(canPresent(req)).toBe(false);
+});
+
 it.each(["Median Cut", "Octree Quantize"])(
   "shares only the sampled frame's %s swatches with a deferred matcher",
   async (name) => {
@@ -1099,7 +1125,7 @@ it.each(["Median Cut", "Octree Quantize"])(
     vi.spyOn(gl, "renderAdaptivePaletteGL").mockImplementation((input) => input);
     const filter = filterIndex[name];
     const req = videoRequest(name, 171);
-    req.chain[0].options = { ...filter.defaults };
+    req.chain[0].options = { ...filter.defaults, sampleRate: 16 };
     const run = async (r: WorkerFilterRequest) => {
       const pixels = new Uint8ClampedArray(r.imageData);
       const source = {

@@ -9,6 +9,7 @@ import { distortContracts } from "./gpu-distort-contracts.mjs";
 import { diffusionKernelChecks } from "./gpu-diffusion-kernels.mjs";
 import { halftoneContractChecks } from "./gpu-halftone-contracts.mjs";
 import { pickerChecks } from "./gpu-dithering.mjs";
+import { medianCutChecks } from "./gpu-median-cut.mjs";
 import { videoEffectChecks } from "./gpu-video-effects.mjs";
 import { delayChecks } from "./gpu-delay.mjs";
 import { stableDitherChecks } from "./gpu-stable-dither.mjs";
@@ -73,12 +74,13 @@ try {
     await page.evaluate(advancedContractChecks, !adapter.fallback);
   else if (process.env.WEBGPU_SIMULATE_CONTRACTS) await page.evaluate(simulateContracts);
   else if (process.env.WEBGPU_DISTORT_CONTRACTS) await page.evaluate(distortContracts);
-  else if (process.env.WEBGPU_PALETTES)
+  else if (process.env.WEBGPU_PALETTES) {
+    await page.evaluate(medianCutChecks);
     await page.evaluate(
       (await import("./gpu-palette-cases.mjs")).sampledPaletteChecks,
       !!process.env.WEBGPU_HD,
     );
-  else if (process.env.WEBGPU_SCOPE)
+  } else if (process.env.WEBGPU_SCOPE)
     await page.evaluate(
       (await import("./gpu-oscilloscope.mjs")).scopeChecks,
       !!process.env.WEBGPU_HD,
@@ -124,6 +126,7 @@ try {
   else {
     await page.evaluate(videoChecks, adapter);
     await page.evaluate(paletteChecks);
+    await page.evaluate(medianCutChecks);
     await page.evaluate(colorContractChecks);
     await page.evaluate(halftoneContractChecks);
     await page.evaluate(advancedContractChecks, !adapter.fallback);

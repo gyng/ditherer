@@ -1,11 +1,8 @@
 import type { Pass, Stage } from "./device";
 import type { WorkerFilterRequest } from "../workers/types";
 import { trialOf } from "../utils/pictureColors";
-import { match } from "./palette";
+import { match, displayLab } from "./palette";
 import { seedKMeans, refineKMeans, sampleKMeans } from "../filters/kmeans";
-import { referenceTable } from "../utils/index";
-
-const white = referenceTable.CIE_1931.D65;
 
 // The centers come first, followed by the sample colors and one partial
 // sum per workgroup and center. Store all coordinates in full precision.
@@ -20,19 +17,6 @@ fn write4(j:u32,value:vec4f){
  tmp[b]=v.x;tmp[b+1u]=v.y;tmp[b+2u]=v.z;tmp[b+3u]=v.w;
 }
 `;
-const convert =
-  match +
-  `
-fn displayColor(v:vec3f)->vec3f{
-
- let y=(v.x+16.0)/116.0;
- let t=vec3f(y+v.y/500.0,y,y-v.z/200.0);
- let cubic=t*t*t;
- let xyz=select((t-16.0/116.0)/7.787,cubic,cubic>vec3f(0.008856))*vec3f(${white.x},${white.y},${white.z})/100.0;
- return rounded(screen(vec3f(dot(xyz,vec3f(3.2406,-1.5372,-0.4986)),dot(xyz,vec3f(-0.9689,1.8758,0.0415)),dot(xyz,vec3f(0.0557,-0.204,1.057)))));
-}
-`;
-
 const assign = `
 fn nearest(pointColor:vec3f)->u32{
  var best=0u;
@@ -152,7 +136,7 @@ function kMeansPasses(seed: Seeded): Pick<Stage, "uploads" | "passes" | "feedbac
   }
   passes.push({
     args,
-    extra: storage + convert + assign,
+    extra: storage + match + displayLab + assign,
     body: "c=displayColor(read4(nearest(paletteLab(c))).xyz);",
   });
   return { uploads: [data.buffer], feedbackScratch: k * groups * 16, passes };

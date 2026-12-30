@@ -425,12 +425,20 @@ export async function sampledPaletteChecks(hd = false) {
     ],
     [make("Octree Quantize")],
     [make("Median Cut")],
+    [make("Median Cut", { colorMode: "LAB" })],
+    [make("Invert"), make("Median Cut", { levels: 13, sampleRate: 1, adaptMode: "AVERAGE" })],
   ]) {
     let gpu = 0,
       close = 0;
     const baseline = [],
       actual = [];
-    const tag = chain.map((s) => s.displayName).join(" + ");
+    const tag = chain
+      .map((s) =>
+        s.filterName === "Median Cut"
+          ? s.displayName + " " + s.options.colorMode + " " + s.options.adaptMode
+          : s.displayName,
+      )
+      .join(" + ");
     for (let frameIndex = 0; frameIndex < 16; frameIndex++) {
       const frame = {
         ...request,
@@ -451,7 +459,12 @@ export async function sampledPaletteChecks(hd = false) {
       const matches = (result) =>
         result && compatibleOutput(chain, width, height, result.imageData, ref.imageData);
       if (!matches(output)) failed.push([tag, frameIndex, output.stepTimes[0].backend]);
-      if (frameIndex < images.length && matches(await computeChain(frame, true))) close++;
+      if (frameIndex < images.length) {
+        const direct = await computeChain(frame, true);
+        if (matches(direct)) close++;
+        else if (direct && chain.at(-1).filterName === "Median Cut")
+          failed.push([tag, frameIndex, "GPU palette"]);
+      }
     }
     console.log(
       "bench: sampled",

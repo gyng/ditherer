@@ -16,6 +16,7 @@ import { explain } from "../workers/timing";
 export type { DeferTrial } from "./selection";
 import { opaqueRGBA } from "../utils/opaque";
 import { paletteTrial, type PaletteTrial } from "../utils/pictureColors";
+import { medianGrid } from "./medianCut";
 import type {
   WebGPUReason,
   WorkerFilterRequest as Request,
@@ -123,7 +124,8 @@ function costKey(req: Request, tolerance: number) {
     return "";
   }
 }
-function needsBytes(e: Entry) {
+function needsBytes(e: Entry, req: Request) {
+  if (e.filterName === "Median Cut") return !medianGrid(req.width, req.height, e.options ?? {});
   if (e.filterName === "Pixel Art Upscale" || isVectorscope(e.filterName)) return true;
   return (
     e.filterName === "Mavica FD7" ||
@@ -145,7 +147,7 @@ function offerBitmap(req: Request, result: Result) {
     req.isAnimating &&
     req.stepOutputs === false &&
     !fallbackAdapter &&
-    !req.chain.some(needsBytes)
+    !req.chain.some((e) => needsBytes(e, req))
   )
     result.bitmapEligible = true;
   return result;
@@ -194,7 +196,7 @@ async function measured(
         trial &&
         offset === 0 &&
         !req.convertGrayscale &&
-        (first.filterName === "Median Cut" ||
+        ((first.filterName === "Median Cut" && needsBytes(first, req)) ||
           first.filterName === "Octree Quantize" ||
           (first.filterName === "K-means" &&
             req.chain.length === 1 &&
@@ -348,7 +350,7 @@ export function canPresent(req: Request, deferred = false) {
     !req.isAnimating ||
     !req.chain.length ||
     activeDegauss(req) ||
-    !req.chain.every((e) => available(e) && !needsBytes(e))
+    !req.chain.every((e) => available(e) && !needsBytes(e, req))
   )
     return false;
   if (req.chain.every((e) => packed(e, req.linearize)))

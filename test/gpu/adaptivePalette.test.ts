@@ -85,6 +85,62 @@ it("preserves median-cut order when a split is tied and falls back from transpar
   );
 });
 
+it("keeps the default Median Cut palette on the GPU across a color step and a bitmap transfer", () => {
+  const step = (filterName: string, options = {}) => ({
+    id: filterName,
+    displayName: filterName,
+    filterName,
+    options,
+  });
+  const frame: WorkerFilterRequest = {
+    width: 1280,
+    height: 720,
+    imageData: new ArrayBuffer(0),
+    chain: [step("Invert"), step("Median Cut"), step("Flip")],
+    hasVideoInput: true,
+    isAnimating: true,
+    webglAcceleration: true,
+    wasmAcceleration: false,
+    webgpu: true,
+    stepOutputs: false,
+    linearize: false,
+    convertGrayscale: false,
+    frameIndex: 1,
+    degaussFrame: -2147483648,
+    prevInputs: {},
+    prevOutputs: {},
+    emaMaps: {},
+  };
+  for (const inputBitmap of [undefined, {} as ImageBitmap]) {
+    const plan = planChain(inputBitmap ? { ...frame, inputBitmap } : frame);
+    expect(plan?.sampleStage).toBe(0);
+    expect(plan?.stages.some((s) => s.passes.some((p) => p.inputArgs))).toBe(false);
+  }
+  const uhd = {
+    ...frame,
+    width: 3840,
+    height: 2160,
+    chain: [step("Median Cut", { sampleRate: 1 })],
+  };
+  for (const colorMode of ["RGB", "LAB"]) {
+    const plan = planChain({
+      ...uhd,
+      chain: [step("Median Cut", { sampleRate: 1, colorMode })],
+      inputBitmap: {} as ImageBitmap,
+    });
+    expect(plan).not.toBeNull();
+    for (const pass of plan!.stages[0].passes) {
+      expect(pass.scratch ?? 0).toBeLessThanOrEqual(128 * 1024 * 1024);
+      expect(pass.count ?? uhd.width * uhd.height).toBeLessThanOrEqual(65535 * 256);
+    }
+  }
+  // Excessive sampling must retain a working fallback without accepting a
+  // transfer that leaves the worker with no bytes for the palette.
+  const huge = { ...uhd, width: 4096 };
+  expect(planChain(huge)?.stages[0].passes.some((p) => p.inputArgs)).toBe(true);
+  expect(planChain({ ...huge, inputBitmap: {} as ImageBitmap })).toBeNull();
+});
+
 it.each(["Median Cut", "Octree Quantize", "K-means"])(
   "builds %s only from the current stage input",
   (name) => {
