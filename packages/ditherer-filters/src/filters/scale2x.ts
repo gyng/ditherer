@@ -163,9 +163,10 @@ vec4 samplePx(float x, float y) {
 }
 
 bool eq(vec4 a, vec4 b) {
-  vec3 d = abs(a.rgb - b.rgb);
+  // With alpha, or a black outline would count as the empty space around it.
+  vec4 d = abs(a - b);
   // Half a byte more, as stored colors are rounded.
-  return max(d.r, max(d.g, d.b)) <= u_tolerance + 0.5 / 255.0;
+  return max(max(d.r, d.a), max(d.g, d.b)) <= u_tolerance + 0.5 / 255.0;
 }
 
 void main() {
@@ -332,6 +333,7 @@ const scale2x = (input: any, options = defaults) => {
       Math.abs(buf[i] - buf[j]),
       Math.abs(buf[i + 1] - buf[j + 1]),
       Math.abs(buf[i + 2] - buf[j + 2]),
+      Math.abs(buf[i + 3] - buf[j + 3]),
     ) <=
     tolerance * 255 + 0.5;
 

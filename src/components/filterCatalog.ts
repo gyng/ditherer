@@ -1,3 +1,4 @@
+import { filterById, keptFilter } from "utils/filterIds";
 import { showArchivedFilters } from "@src/ui/editorSettings";
 import { createRandomFilterEntry } from "components/ChainList/randomize";
 import { archivedFilters, filterList, glAvailable } from "@gyng/ditherer-filters";
@@ -11,21 +12,34 @@ export type SearchableFilter = FilterEntry & { keywords: string };
 const RECENTS_KEY = "ditherer-filter-recents";
 const MAX_RECENTS = 6;
 
+/** These groups imitate real things, and a search for that finds them all. */
+const SIMULATED = "simulate simulation emulate emulation device hardware medium";
+
 const CATEGORY_INTENTS: Record<string, string> = {
-  Advanced: "procedural generative technical three dimensional 3d",
+  "3D & Light": "advanced three dimensional depth scene render ray lighting shadow glass",
+  "Motion & Time": "advanced temporal video history frames echo trails",
+  Advanced:
+    "technical fourier frequency spectrum procedural generative noise code program script shader",
   "Blur & Edges": "soft focus sharpen detail outline smooth",
   Color: "palette grade tone hue saturation recolor",
   Distort: "warp bend stretch geometry transform",
   Dithering: "pixel art retro palette quantize limited color",
   Glitch: "broken corrupt noise digital error damage",
-  Simulate: "emulate emulation device hardware medium",
-  Stylize: "art artistic illustration drawing look",
+  "Screens & TV": `${SIMULATED} display monitor computer sign television video tape broadcast codec`,
+  "Cameras & Imaging": `${SIMULATED} photo photography film lens sensor cinema instrument science scientific medical scan measure`,
+  "Print & Paper": `${SIMULATED} printing press ink`,
+  "Nature & Materials": "simulate weather water physical texture craft",
+  Stylize: "art artistic illustration look pattern",
+  "Paint & Drawing": "stylize art artistic illustration painting sketch brush pen pencil ink",
 };
+
+/** Words that find a whole category. */
+export const categoryWords = (category: string) => CATEGORY_INTENTS[category] ?? "";
 
 const getIntentKeywords = (entry: FilterEntry) => {
   const text = `${entry.displayName} ${entry.description || ""}`.toLocaleLowerCase();
   return [
-    CATEGORY_INTENTS[entry.category] || "",
+    categoryWords(entry.category),
     /vhs|ntsc|pal\b|secam|television|\btv\b|crt|pxl-2000|slow-scan|video signal/.test(text)
       ? "analog video television tape broadcast signal retro"
       : "",
@@ -112,23 +126,21 @@ export const randomFilter = (hasGL: boolean) => {
   return createRandomFilterEntry(pool[Math.floor(Math.random() * pool.length)]);
 };
 
-export const readRecentNames = () => {
+export const readRecentIds = () => {
   try {
     const stored = JSON.parse(localStorage.getItem(RECENTS_KEY) || "[]") as unknown;
     if (!Array.isArray(stored)) return [];
-    return [...new Set(stored.filter((name): name is string => typeof name === "string"))]
-      .filter((name) => filterByName.has(name))
+    const names = stored.filter((name): name is string => typeof name === "string");
+    return [...new Set(names.map((name) => keptFilter(name)?.id ?? name))]
+      .filter((id) => filterById.has(id))
       .slice(0, MAX_RECENTS);
   } catch {
     return [];
   }
 };
 
-export const rememberRecentName = (displayName: string, current: string[]) => {
-  const next = [displayName, ...current.filter((name) => name !== displayName)].slice(
-    0,
-    MAX_RECENTS,
-  );
+export const rememberRecentId = (id: string, current: string[]) => {
+  const next = [id, ...current.filter((other) => other !== id)].slice(0, MAX_RECENTS);
   try {
     localStorage.setItem(RECENTS_KEY, JSON.stringify(next));
   } catch {

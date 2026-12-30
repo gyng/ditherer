@@ -87,7 +87,8 @@ vec3 area(vec2 p, float size) {
     sum+=sampleColor.rgb*sampleColor.a;
     coverage+=sampleColor.a;
   }
-  return sum/max(coverage,1e-6);
+  // A thin line in a cutout can lie between all of the samples.
+  return coverage>0.0?sum/coverage:src(p);
 }
 float hash(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * 0.1031);

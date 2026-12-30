@@ -17,6 +17,7 @@ import { fitCanvas, type Size } from "./fit";
 import type { Shown } from "./Readout";
 import type { ShellApp } from "./types";
 import { clampZoom, type ZoomControl } from "./useZoom";
+import { useCameraDrag } from "./useCameraDrag";
 import { useZoomGestures } from "./useZoomGestures";
 import glitch from "@src/ui/glitch.module.css";
 import s from "./Stage.module.css";
@@ -203,6 +204,11 @@ export const Stage = ({
       else if (fingers === 3) app.history.redo();
     },
   );
+  const turning = useCameraDrag(
+    stage,
+    canvas.frame,
+    !tools.open && !compare.original && size.width > 0,
+  );
   // Not a prop, as what the filter column puts over the picture would not reach that.
   useEffect(() => {
     if (!stage) return;
@@ -234,7 +240,7 @@ export const Stage = ({
       data-pannable={size.width > 0 && !canvas.fullscreen}
       data-space={spaceHeld}
       data-playable={Boolean(state.video) && !canvas.fullscreen}
-      data-panning={panning}
+      data-panning={panning || turning}
       // The browser would drag what is selected, and the picture would stay behind.
       onDragStart={(event) => event.preventDefault()}
       data-long-press

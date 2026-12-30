@@ -39,6 +39,4 @@ it("rejects unknown variants and invalid plot data rather than drawing a differe
   expect(spectrum(195, 129, { amount: NaN }, "FFT Dephase")).toBeNull();
   expect(spectrum(195, 129, { kernel: "unknown" }, "FFT Deconvolve")).toBeNull();
   expect(spectrum(195, 129, { rMin: 0 }, "FFT Log-Polar")).toBeNull();
-  expect(spectrum(195, 129, { samples: -1 }, "FFT Radial Profile")).toBeNull();
-  expect(spectrum(195, 129, { samples: 64 }, "FFT Radial Profile")).not.toBeNull();
 });

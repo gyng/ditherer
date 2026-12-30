@@ -374,31 +374,31 @@ it("bounds isolated coefficient ties to JPEG output and rejects a shifted field 
   near[3] = 254;
   expect(check("JPEG Artifact", near, expected)).toBe(false);
 });
-it.each([
-  ["CMYK Halftone", 16],
-  ["Newspaper", 66],
-] as const)("limits sparse %s edge ties to a single ink step", (name, limit) => {
-  const a = frame(() => 128),
-    b = a.slice(),
-    print = step(name);
-  b[0] += limit;
-  expect(check(name, a, b)).toBe(true);
-  expect(compatibleOutput([print, step("Quantize")], width, height, a.buffer, b.buffer)).toBe(
-    false,
-  );
-  b[0]++;
-  expect(check(name, a, b)).toBe(false);
-  b[0]--;
-  b[3]--;
-  expect(check(name, a, b)).toBe(false);
-  expect(
-    check(
-      name,
-      a,
-      frame(() => 128 + limit),
-    ),
-  ).toBe(false);
-});
+it.each([["CMYK Halftone", 16]] as const)(
+  "limits sparse %s edge ties to a single ink step",
+  (name, limit) => {
+    const a = frame(() => 128),
+      b = a.slice(),
+      print = step(name);
+    b[0] += limit;
+    expect(check(name, a, b)).toBe(true);
+    expect(compatibleOutput([print, step("Quantize")], width, height, a.buffer, b.buffer)).toBe(
+      false,
+    );
+    b[0]++;
+    expect(check(name, a, b)).toBe(false);
+    b[0]--;
+    b[3]--;
+    expect(check(name, a, b)).toBe(false);
+    expect(
+      check(
+        name,
+        a,
+        frame(() => 128 + limit),
+      ),
+    ).toBe(false);
+  },
+);
 
 it("allows an isolated amplified rounding tie after, but never in, a temporal result", () => {
   const expected = frame(() => 100);

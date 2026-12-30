@@ -28,6 +28,11 @@ uniform vec3 u_tint;
 ${SRGB_GLSL}
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(41.7, 289.1))) * 43758.5453); }
+/** Changes from one pattern into the next, rather than flickering with every frame. */
+float fog(vec2 cell) {
+  float t = floor(u_time), f = fract(u_time);
+  return mix(hash(cell + t * 7.31), hash(cell + (t + 1.0) * 7.31), f * f * (3.0 - 2.0 * f));
+}
 float emitter(vec2 uv) {
   vec3 c = oc_srgbToLinear(texture(u_source, clamp(uv, 0.0, 1.0)).rgb);
   float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -43,14 +48,14 @@ void main() {
   float scattered = 0.0;
   for (int i = 0; i < 64; i++) {
     uv += delta;
-    float grain = mix(1.0, 0.55 + 0.9 * hash(floor(uv * u_res * 0.2) + u_time), u_noise);
+    float grain = mix(1.0, 0.55 + 0.9 * fog(floor(uv * u_res * 0.2)), u_noise);
     scattered += emitter(uv) * illumination * grain;
     illumination *= u_decay;
   }
   vec4 source = texture(u_source, v_uv);
   vec3 srcLin = oc_srgbToLinear(source.rgb);
   vec3 tintLin = oc_srgbToLinear(u_tint / 255.0);
-  float radial = 1.0 / (1.0 + distance(v_uv, u_lightPos) * 2.0);
+  float radial = 1.0 / (1.0 + length((v_uv - u_lightPos) * vec2(u_res.x / u_res.y, 1.0)) * 2.0);
   vec3 shafts = tintLin * scattered * u_exposure * radial;
   fragColor = vec4(oc_linearToSrgb(srcLin + shafts), source.a);
 }`;

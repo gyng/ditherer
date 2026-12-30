@@ -7,7 +7,7 @@ import vhs, {
   defaults as vhsDefaults,
   stochasticEventCount,
 } from "filters/vhs";
-import vhsNtsc, { defaults as vhsNtscDefaults } from "filters/vhsNtsc";
+import vhsNtsc, { defaults as vhsNtscDefaults, ntscSettings } from "filters/vhsNtsc";
 
 describe("VHS emulation frame state", () => {
   it("turns fractional expected event counts into deterministic occasional events", () => {
@@ -63,6 +63,22 @@ describe("VHS / NTSC filter", () => {
     expect(vhsNtscDefaults.edgeWave).toBe(0.5);
     expect(vhsNtscDefaults.ringing).toBe(4);
     expect(vhsNtscDefaults.ringingFrequency).toBe(0.45);
+  });
+
+  it("keeps the format and the changed controls of a look saved before there were other formats", () => {
+    const saved = { ...vhsNtscDefaults, tapeSpeed: "EP", lumaNoise: 0.3 };
+    const older = { ...saved } as Partial<typeof saved>;
+    for (const name of ["copies", "signalSize", "dropout"] as const) delete older[name];
+    const loaded = ntscSettings(older as typeof saved);
+    expect(loaded.tapeSpeed).toBe(ntscSettings(saved).tapeSpeed);
+    expect(loaded.lumaNoise).toBe(0.3);
+    expect(loaded.copies).toBe(1);
+  });
+
+  it("lets a format set only the controls that nobody changed", () => {
+    const disc = { ...vhsNtscDefaults, tapeSpeed: "LASERDISC" };
+    expect(ntscSettings(disc).headSwitching).toBe(0);
+    expect(ntscSettings({ ...disc, headSwitching: 20 }).headSwitching).toBe(20);
   });
 
   it("exposes the main transmission and tape controls", () => {

@@ -44,14 +44,22 @@ void main() {
     ? (sawPhase / (period * 0.5)) * u_amplitude
     : ((period - sawPhase) / (period * 0.5)) * u_amplitude;
 
-  float zigzagCentre = floor(perpDist / u_lineSpacing + 0.5) * u_lineSpacing;
-  float dist = abs(perpDist - zigzagCentre + sawValue - u_amplitude * 0.5);
+  // Bend first and then look for the nearest line, or lines break off where the
+  // zigzag leaves the strip of its own line.
+  float bent = perpDist + sawValue - u_amplitude * 0.5;
+  float offset = bent - floor(bent / u_lineSpacing + 0.5) * u_lineSpacing;
 
-  float thickness = darkness * u_lineSpacing * 0.8;
-  // dist is measured straight across the base line; a slanted stroke is closer.
+  float reach = darkness * u_lineSpacing * 0.4;
+  // The offset is measured straight across the base line, where a pixel on a
+  // slanted stroke spans more. Ink is the part of that span the lines cover.
   float slope = u_amplitude / u_lineSpacing;
-  float ink = clamp((thickness * 0.5 - dist) / sqrt(1.0 + slope * slope) + 0.5, 0.0, 1.0)
-    * min(1.0, thickness);
+  float span = sqrt(1.0 + slope * slope);
+  float ink = 0.0;
+  for (int line = -3; line <= 3; line++) {
+    float d = offset + float(line) * u_lineSpacing;
+    ink += max(0.0, min(reach, d + span * 0.5) - max(-reach, d - span * 0.5));
+  }
+  ink = min(1.0, ink / span);
   fragColor = vec4(vec3(1.0 - ink), texture(u_source, v_uv).a);
 }
 `;

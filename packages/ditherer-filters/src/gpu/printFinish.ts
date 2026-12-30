@@ -120,7 +120,9 @@ const daguerreotype: DisplayEffect = (o, w, h) => {
       native: true,
       extra: `
    fn rowColor(q:vec2i)->vec3f{return unpack4x8unorm(${radius ? "tmp" : "src"}[indexAt(q)]).rgb;}
-   fn exposed(q:vec2i)->f32{return lum(light(rowColor(q)));}
+   // The plate sees blue best and red hardly at all.
+   fn plate(v:vec3f)->f32{return dot(light(v),vec3f(0.06,0.24,0.7));}
+   fn exposed(q:vec2i)->f32{return plate(rowColor(q));}
    fn speckles(q:vec2f)->f32{
      var a=fract(q.xyx*0.1031);
      a+=dot(a,a.yzx+33.33);
@@ -130,18 +132,18 @@ const daguerreotype: DisplayEffect = (o, w, h) => {
    let r=i32(arg(0));
    var sum=vec3f(0);
    for(var j=-r;j<=r;j++){sum+=rowColor(p+vec2i(0,j));}
-   let l=lum(light(sum/f32(2*r+1)));
+   let l=plate(sum/f32(2*r+1));
    let x=vec2i(1,0);let y=vec2i(0,1);
    let detail=l-0.25*(exposed(p+x)+exposed(p-x)+exposed(p+y)+exposed(p-y));
    let scatter=clamp((pow(clamp(l,0.0,1.0),0.9)-0.5)*(1.0+arg(4)*0.5)+0.5+detail*1.1,0.0,1.0);
    let point=vec2f(pos.x,res.y-pos.y);
-   let plate=point/res*2.0-1.0;
-   let field=clamp(0.5+0.5*dot(plate,vec2f(arg(5),arg(6))),0.0,1.0);
+   let at=point/res*2.0-1.0;
+   let field=clamp(0.5+0.5*dot(at,vec2f(arg(5),arg(6))),0.0,1.0);
    let reflection=(0.12+0.88*field)*arg(3);
    let gloss=mix(vec3f(0.13,0.145,0.17),vec3f(0.68,0.72,0.79),reflection);
    let silver=mix(vec3f(0.7,0.72,0.76),vec3f(0.92,0.84,0.68),arg(1));
    c=mix(mix(vec3f(0.018,0.021,0.026),gloss,0.32+reflection*0.48),silver,scatter);
-   let edge=smoothstep(0.58,1.35,length(plate*vec2f(0.84,1.0)));
+   let edge=smoothstep(0.58,1.35,length(at*vec2f(0.84,1.0)));
    c*=1.0-edge*arg(2)*0.52;
    let spots=smoothstep(0.988,1.0,speckles(floor(point*0.5)));
    let scratch=smoothstep(0.493,0.5,abs(fract((point.x*0.19+point.y)/83.0)-0.5));

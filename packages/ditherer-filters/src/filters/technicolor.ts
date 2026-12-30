@@ -27,6 +27,8 @@ vec3 shade(vec2 p) {
   // Dyes are not pure: each takes a little of the light that is meant for the others.
   vec3 stop = density.r * vec3(1.0, 0.16, 0.05) + density.g * vec3(0.08, 1.0, 0.18)
             + density.b * vec3(0.02, 0.07, 1.0);
+  // Prints are balanced so that equal amounts of the three make a gray.
+  stop *= 1.18 / vec3(1.1, 1.23, 1.23);
   stop = mix(vec3(dot(stop, vec3(0.33))), stop, 0.9 + 0.55 * u_dye);
   stop += u_key * 0.35 * smoothstep(0.35, 0.0, key);
   vec3 c = pow(vec3(10.0), -max(stop, 0.0));

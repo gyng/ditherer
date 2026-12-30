@@ -14,6 +14,8 @@ import {
 
 // Aged newsprint look: locally averaged tone controls circular dot area on a
 // rotatable screen, with fixed per-cell displacement and an optional fold.
+// A solid of newspaper black has a density of about 1.05, far from black.
+export const NEWS_INK = [84, 82, 79];
 const FS = `#version 300 es
 precision highp float;
 precision highp int;
@@ -56,6 +58,12 @@ float sampleCellLuma(vec2 gridCentre, vec3 angle) {
   return float(total) / 22950000.0;
 }
 
+// Ink on a newspaper spreads: a 50% tint prints as 76%, a 10% one as 23%
+// (CGATS TR 002, coldset on newsprint).
+float dotGain(float c) {
+  return c + c * (1.0 - c) * (1.056 + 0.34 * (1.0 - 2.0 * c));
+}
+
 void main() {
   vec2 ppx = v_uv * u_res;
   float jsX = floor(ppx.x);
@@ -70,7 +78,9 @@ void main() {
   );
   vec3 outRgb = paper;
 
-  // Check 9 candidate cells: the containing cell and its 8 neighbours.
+  // Dots of the containing cell and its 8 neighbours. Beyond 78% ink they
+  // overlap and leave white holes, so black prints solid.
+  float cover = 0.0;
   float own_cx = floor(gridPoint.x / u_dotSize) * u_dotSize;
   float own_cy = floor(gridPoint.y / u_dotSize) * u_dotSize;
   for (int iy = -1; iy <= 1; iy++) {
@@ -78,28 +88,25 @@ void main() {
       float cx = own_cx + float(ix) * u_dotSize;
       float cy = own_cy + float(iy) * u_dotSize;
       vec2 gridCentre = vec2(cx, cy) + u_dotSize * 0.5;
-      float lum = sampleCellLuma(gridCentre, angle);
-      float darkness = 1.0 - lum;
-      float r2Ink = (u_dotSize * u_dotSize * 0.25) * max(0.0, darkness);
-      if (r2Ink < 0.09) continue;
 
       int seed1 = int(cx) * 31 + int(cy) * 997 + 42;
       int seed2 = int(cx) * 101 + int(cy) * 211 + 1337;
-      float r1 = mulberryFirst(seed1);
-      float r2 = mulberryFirst(seed2);
-      float smearX = u_inkSmear > 0.0 ? (r1 - 0.5) * u_inkSmear * 3.0 : 0.0;
-      float smearY = u_inkSmear > 0.0 ? (r2 - 0.5) * u_inkSmear * 3.0 : 0.0;
-      float dx = (gridPoint.x - gridCentre.x) - smearX;
-      float dy = (gridPoint.y - gridCentre.y) - smearY;
-      float distanceSquared = dx * dx + dy * dy;
-      if (distanceSquared > r2Ink) continue;
-      float dist = sqrt(distanceSquared);
-      float dotR = sqrt(r2Ink);
-
-      float ink = min(1.0, (dotR - dist) / 1.5 + 0.3);
-      outRgb = outRgb * (1.0 - ink) + vec3(20.0) * ink;
+      vec2 smear = (vec2(mulberryFirst(seed1), mulberryFirst(seed2)) - 0.5) * u_inkSmear * 3.0;
+      float dist = length(gridPoint - gridCentre - smear);
+      // Skip nine source samples for a dot that cannot reach here.
+      if (dist > 0.7072 * u_dotSize + 0.5) continue;
+      float ink = dotGain(1.0 - sampleCellLuma(gridCentre, angle));
+      if (ink <= 0.0) continue;
+      if (ink >= 1.0) { cover = 1.0; continue; }
+      float hole = 1.0 - ink;
+      float radius = ink < 0.7853982
+        ? sqrt(ink / 3.1415927)
+        : 0.7071068 - 0.5 * sqrt(hole) * (1.0 - 0.49 * hole);
+      float edge = clamp(radius * u_dotSize - dist + 0.5, 0.0, 1.0);
+      cover = max(cover, edge * min(1.0, ink * u_dotSize * u_dotSize));
     }
   }
+  outRgb = mix(paper, vec3(${NEWS_INK.join(".0, ")}.0), cover);
 
   // Fold creases at the centre cross.
   if (u_foldCrease > 0.0) {

@@ -33,7 +33,7 @@ vec3 shade(vec2 p) {
     float one = line_(abs(q.x - x), width) * (1.0 - smoothstep(foot - 0.01, foot, q.y));
     for (int j = 0; j < 4; j++) {
       // Forks leave the trunk and die out.
-      float s = seed + 3.0 + float(j) * 5.0, y0 = foot * (0.12 + 0.7 * hash(vec2(s, 3.0))), reach = 0.12 + 0.22 * hash(vec2(s, 4.0));
+      float s = seed + 3.0 + float(j) * 5.0, y0 = foot * (0.12 + 0.7 * hash(vec2(s, 3.0))), reach = min(0.12 + 0.22 * hash(vec2(s, 4.0)), foot - y0);
       float along = q.y - y0;
       if (along < 0.0 || along > reach) continue;
       float side = hash(vec2(s, 5.0)) < 0.5 ? -1.0 : 1.0;
@@ -61,7 +61,8 @@ vec3 shade(vec2 p) {
     vec2 r = vec2(q.x - q.y * u_wind * 0.45, q.y);
     float column = floor(r.x / wide);
     float fall = r.y / tall - u_time * (3.0 + 0.7 * k) + hash(vec2(column, k)) * 9.0;
-    float on = step(hash(vec2(column, floor(fall) + k * 17.0)), u_rain * 0.5);
+    // A hash can be 0, and no rain must mean no drops.
+    float on = 1.0 - step(u_rain * 0.5, hash(vec2(column, floor(fall) + k * 17.0)));
     float true_ = (0.45 + 0.28 * k) * u_res.y / 480.0, width = max(0.5, true_);
     float drop = min(1.0, true_ / width) * exp(-pow((fract(r.x / wide) - 0.5) * wide * u_res.y / width, 2.0)) * smoothstep(0.0, 0.5, fract(fall)) * (1.0 - smoothstep(0.55, 0.6, fract(fall)));
     c += drop * on * (0.10 + 0.05 * k) * (vec3(0.6, 0.68, 0.78) + flash);

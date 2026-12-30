@@ -1,3 +1,4 @@
+import { filterIdOf } from "utils/filterIds";
 import {
   useEffect,
   useImperativeHandle,
@@ -372,8 +373,8 @@ export const ChainColumn = memo(function ChainColumn({
           </MenuItem>
         </MenuSub>
         <MenuItem onSelect={() => onFindLooks(name)}>Find looks using this</MenuItem>
-        <MenuItem onSelect={() => favoriteFilters.toggle(name)}>
-          {favorites.has(name) ? "Remove from favorites" : "Add to favorites"}
+        <MenuItem onSelect={() => favoriteFilters.toggle(filterIdOf(name))}>
+          {favorites.has(filterIdOf(name)) ? "Remove from favorites" : "Add to favorites"}
         </MenuItem>
         <MenuSeparator />
         <MenuItem

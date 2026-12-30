@@ -69,6 +69,8 @@ void main() {
   float ad = abs(diff);
   float soft = max(u_softness, 1e-3);
   float mask = 1.0 - smoothstep(u_wedge - soft * 0.5, u_wedge + soft * 0.5, ad);
+  // The wedge 180° across ends here too. At 90° the two rolloffs add up to 1.
+  mask += 1.0 - smoothstep(u_wedge - soft * 0.5, u_wedge + soft * 0.5, 3.1415927 - ad);
   if (u_invert == 1) mask = 1.0 - mask;
   mask *= u_gain;
 

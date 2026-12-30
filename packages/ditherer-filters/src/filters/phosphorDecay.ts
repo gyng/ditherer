@@ -162,10 +162,13 @@ export function phosphorRetention(options: PhosphorDecayOptions) {
   const refreshRate = Number(options.refreshRate ?? defaults.refreshRate);
   let retain: [number, number, number];
   if (profile === PHOSPHOR_PROFILE.P22_COLOR) {
+    // The zinc sulfides also have a faint slow tail: 0.95% (green) and 0.9% (blue) is left
+    // after 8 ms, 0.6% and 0.5% after 16 ms. The red has none by then (US patent 5825124).
+    const wait = 1000 / (Number.isFinite(refreshRate) && refreshRate > 0 ? refreshRate : 60) / 8;
     retain = [
       decayRetentionFromT10(1, refreshRate),
-      decayRetentionFromT10(0.06, refreshRate),
-      decayRetentionFromT10(0.022, refreshRate),
+      Math.max(decayRetentionFromT10(0.06, refreshRate), 0.0095 * wait ** -0.663),
+      Math.max(decayRetentionFromT10(0.022, refreshRate), 0.009 * wait ** -0.848),
     ];
   } else if (profile === PHOSPHOR_PROFILE.LONG_PERSISTENCE) {
     retain = [

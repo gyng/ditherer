@@ -11,7 +11,8 @@ const difference = `
   let paint=u32(size.x*size.y);
 `;
 const brush = `
-  c=mix(mix(c,unpack4x8unorm(tmp[paint+i]).rgb,arg(0)*0.01),c,motion*0.48);
+  let old=unpack4x8unorm(tmp[paint+i]).rgb;
+  let next=mix(mix(c,old,arg(0)*0.01),c,motion*0.48);
 `;
 const flow = `
   // Solve the symmetric 2x2 brightness constraint in a 3x3 neighborhood.
@@ -31,12 +32,19 @@ const flow = `
   let inv=mat2x2f(yy,-xy,-xy,xx)*(1.0/(xx*yy-xy*xy));
   let v=clamp(inv*rhs,vec2f(-5),vec2f(5));
   let at=indexAt(vec2i(pos-v*arg(2)*motion));
-  c=mix(c,unpack4x8unorm(tmp[paint+at]).rgb,arg(0)*0.01*(1.0-0.3*motion));
+  let old=unpack4x8unorm(tmp[paint+at]).rgb;
+  let next=mix(c,old,arg(0)*0.01*(1.0-0.3*motion));
+`;
+// Rounding to bytes would leave the last levels of a trail forever. Move those by one.
+const fade = `
+  let stuck=(abs(next-old)<=vec3f(0.5/255.0))&(abs(c-old)>=vec3f(0.75/255.0));
+  c=select(next,old+sign(c-old)/255.0,stuck&vec3<bool>(arg(0)<100.0));
 `;
 export function opticalTrails(o: FilterOptionValues, archived: boolean, ready: boolean): Pass {
   if (!ready) return { args: [], native: true, body: "" };
   const args = [numberOr(o.retention, archived ? 98 : 88), numberOr(o.sensitivity, 55)];
-  if (archived || o.mode === "brush") return { args, native: true, body: difference + brush };
+  if (archived || o.mode === "brush")
+    return { args, native: true, body: difference + brush + fade };
   args.push(numberOr(o.travel, 1.4));
-  return { args, native: true, body: difference + flow };
+  return { args, native: true, body: difference + flow + fade };
 }

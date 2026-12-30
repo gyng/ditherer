@@ -67,7 +67,7 @@ describe("anime rim-light direction", () => {
 
 const animeFamily = [
   ["Anime Color Grade", "Color"],
-  ["Anime Ink Lines", "Color"],
+  ["Anime Ink Lines", "Paint & Drawing"],
   ["Anime Sky", "Color"],
   ["Anime Tone Bands", "Color"],
   ["Anime Rim Light", "Stylize"],

@@ -3,26 +3,45 @@ import { shaderFilter } from "../utils/shaderFilter";
 import { defineFilter } from "./types";
 
 const shader = `
+/** How far a crack runs. */
+float reachOf(float k, float n) { return u_reach * (0.55 + 0.9 * hash(vec2(mod(k, n), u_seed + 1.0) + 57.31)); }
+/** Where a crack is around the hit. Kinks keep it within its own share of the circle. */
+float crackAt(float k, float n, float r) {
+  float spoke = mod(k, n);
+  float kink = (noise(vec2(r * 9.0, spoke * 3.0 + u_seed)) - 0.5) * 0.35 * smoothstep(0.0, 0.2, r);
+  return k + clamp(0.15 + 0.7 * hash(vec2(spoke, u_seed + 1.0)) - kink, 0.02, 0.98);
+}
+/** Whether a ring joins the two cracks around a piece. It is the same all along the ring. */
+bool joined(float piece, float hoop, float turned, float reach) {
+  float r = exp((hoop - turned) / 2.1) / 60.0;
+  return r < reach * 0.9 && hash(vec2(piece, hoop + u_seed)) < 0.85 - r * 1.3 / max(u_reach, 0.05);
+}
 vec3 shade(vec2 p) {
   vec2 hit = u_res * vec2(u_x, u_y), d = p - hit;
   float size = length(u_res) * 0.5, r = length(d) / size;
   float a = atan(d.y, d.x) / (2.0 * PI) + 0.5;
-  // Cracks run outwards with kinks, and split on their way.
-  float n = floor(u_cracks), kink = (noise(vec2(r * 9.0, floor(a * n) * 3.0 + u_seed)) - 0.5) * 0.35 * smoothstep(0.0, 0.2, r);
-  float ray = a * n + kink, spoke = mod(floor(ray), n);
-  vec2 chance = hash2(vec2(spoke, u_seed + 1.0));
-  float place = fract(ray) - 0.15 - 0.7 * chance.x;
+  // Cracks run outwards with kinks.
+  float n = floor(u_cracks), k = floor(a * n);
+  float place = a * n - crackAt(k, n, r);
   float side = place > 0.0 ? 1.0 : 0.0;
   float px = max(length(d) * 2.0 * PI / n, 0.5);
-  float reach = u_reach * (0.55 + 0.9 * chance.y);
-  float crack = inside((abs(place) * px) - 0.7) * step(r, reach);
+  float crack = inside((abs(place) * px) - 0.7) * step(r, reachOf(k, n));
+  // A piece lies between two cracks and is only loose as far as both of them run.
+  float first = k + side - 1.0, piece = mod(k + side, n);
+  float reach = min(reachOf(first, n), reachOf(first + 1.0, n));
   // Rings join the cracks near the middle.
-  float ring = log(max(r, 0.004) * 60.0) * 2.1 + (hash(vec2(spoke + side, u_seed + 7.0)) - 0.5) * 0.9 + place * 0.5;
+  float turned = (hash(vec2(piece, u_seed + 7.0)) - 0.5) * 0.9;
+  float ring = log(max(r, 0.004) * 60.0) * 2.1 + turned + (a * n - crackAt(first, n, r)) * 0.5;
   float hoop = floor(ring), inRing = fract(ring);
   float ringPx = r * size / 2.1;
-  float has = step(hash(vec2(spoke + side * 0.5, hoop + u_seed)), 0.85 - r * 1.3 / max(u_reach, 0.05));
-  crack = max(crack, inside(min(inRing, 1.0 - inRing) * ringPx - 0.55) * has * step(r, reach * 0.9));
-  vec2 splinter = vec2(spoke + side * 0.5, hoop) + u_seed;
+  if (joined(piece, floor(ring + 0.5), turned, reach))
+    crack = max(crack, inside(min(inRing, 1.0 - inRing) * ringPx - 0.55));
+  // Without a ring between them, two parts are one splinter.
+  for (int i = 0; i < 20; i++) {
+    if (hoop < -5.0 || joined(piece, hoop, turned, reach)) break;
+    hoop -= 1.0;
+  }
+  vec2 splinter = vec2(piece, hoop) + u_seed;
   float loose = smoothstep(reach, reach * 0.3, r);
   vec2 q = p + (hash2(splinter) - 0.5) * u_shift * 2.0 * loose;
   seen = raw(q).a;

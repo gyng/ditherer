@@ -6,8 +6,8 @@ import { cloneCanvas, getBufferIndex, logFilterBackend, logFilterWasmStatus } fr
 import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
 import {
   einkReflectanceLevel,
-  kaleidoChannelLevel,
-  kaleidoColorCell,
+  linearToSrgb,
+  srgbToLinear,
 } from "./consumerImagingQualityContracts";
 import {
   drawPass,
@@ -32,10 +32,10 @@ export const optionTypes = {
     type: ENUM,
     options: [
       { name: "Carta (16-gray)", value: EINK_GRAYSCALE },
-      { name: "Kaleido CFA (4096-color proxy)", value: EINK_COLOR },
+      { name: "Kaleido (color filter)", value: EINK_COLOR },
     ],
     default: EINK_GRAYSCALE,
-    desc: "Reflective monochrome ink or a printed color-filter-array proxy with 16 levels per color channel",
+    desc: "Gray ink alone, or under a printed filter that gives each dot of ink one color",
   },
   refreshMode: {
     type: ENUM,
@@ -44,7 +44,7 @@ export const optionTypes = {
       { name: "Partial / direct", value: REFRESH_PARTIAL },
     ],
     default: REFRESH_PARTIAL,
-    desc: "Full updates flash through clearing drives; partial updates retain a changed-pixel residual",
+    desc: "Full updates flash to clear the page. Partial ones leave a trace of what was there",
   },
   fullRefreshEvery: {
     type: RANGE,
@@ -71,34 +71,34 @@ export const optionTypes = {
     type: RANGE,
     range: [0, 80],
     step: 1,
-    default: 15,
-    desc: "Darkest achievable charged-pigment value",
+    default: 62,
+    desc: "How dark the black ink gets. The usual value gives a contrast of 16 to 1",
   },
   colorSaturation: {
     type: RANGE,
     range: [0, 1],
     step: 0.01,
     default: 0.55,
-    desc: "Kaleido color-filter saturation; monochrome mode ignores it",
+    desc: "How strong the printed color filter is. A strong one makes the page darker",
   },
   ghosting: {
     type: RANGE,
     range: [0, 1],
     step: 0.01,
     default: 0.25,
-    desc: "Transition-dependent changed-pixel residual in partial refresh mode",
+    desc: "How much of the last picture stays behind in partial refresh mode, until it fades",
   },
   pixelGrid: {
     type: BOOL,
     default: false,
-    desc: "Reveal the three-monochrome-pixel Kaleido color-cell boundaries",
+    desc: "Show each dot of ink under its own color, instead of blending them as the eye does",
   },
   texture: {
     type: RANGE,
     range: [0, 0.3],
     step: 0.01,
     default: 0.06,
-    desc: "Frame-invariant paper reflectance grain",
+    desc: "Fixed grain of the paper",
   },
   pageRefresh: {
     type: ACTION,
@@ -162,6 +162,7 @@ type EinkOptions = FilterOptionValues & {
   refreshRate?: number;
   palette?: EinkPalette;
   _prevOutput?: Uint8ClampedArray | null;
+  _prevInput?: Uint8ClampedArray | null;
   _frameIndex?: number;
   _isAnimating?: boolean;
   _hasVideoInput?: boolean;
@@ -181,41 +182,87 @@ const paperNoise = (x: number, y: number): number => {
   return (hash & 0x00ffffff) / 16777215;
 };
 
-const opticalTarget = (
+/** The red, green or blue content of a dot of ink, as one of 16 grays. */
+const inkLevel = (
   source: Uint8ClampedArray,
   index: number,
-  isColor: boolean,
+  channel: number,
   contrast: number,
   black: number,
   white: number,
-  saturation: number,
-  grain: number,
-): [number, number, number] => {
-  const red = source[index] / 255;
-  const green = source[index + 1] / 255;
-  const blue = source[index + 2] / 255;
-  const luma = red * 0.2126 + green * 0.7152 + blue * 0.0722;
-  const contrasted = clamp01(0.5 + (luma - 0.5) * contrast + grain);
-  if (!isColor) {
-    const level = einkReflectanceLevel(contrasted, black, white) * 255;
-    return [level, level, level];
-  }
-
-  const span = Math.max(1 / 255, white - black);
-  const base = black + contrasted * span;
-  const quantize = (channel: number): number => {
-    const optical = clamp01((base + (channel - luma) * saturation * span - black) / span);
-    return (black + kaleidoChannelLevel(optical) * span) * 255;
-  };
-  return [quantize(red), quantize(green), quantize(blue)];
+): number => {
+  const value =
+    channel < 0
+      ? source[index] * 0.2126 + source[index + 1] * 0.7152 + source[index + 2] * 0.0722
+      : source[index + channel];
+  return einkReflectanceLevel(0.5 + (value / 255 - 0.5) * contrast, black, white);
 };
 
-const partialResidual = (target: number, previous: number, ghosting: number): number => {
-  const change = Math.abs(target - previous) / 255;
-  const transition = clamp01((change - 0.01) / 0.24);
-  const direction = target > previous ? 1.15 : 0.85;
-  const keep = clamp01(ghosting * transition * direction);
-  return target * (1 - keep) + previous * keep;
+// Dots of ink lie under diagonal stripes of red, green and blue. The filter only
+// takes light away, and light through the wrong color makes the picture pale.
+// In this cross each color has a third of the weight, so gray stays gray.
+const CROSS = [
+  [0, 0, 1 / 3],
+  [-1, 0, 1 / 6],
+  [1, 0, 1 / 6],
+  [0, -1, 1 / 6],
+  [0, 1, 1 / 6],
+] as const;
+
+const paperColor = (
+  source: Uint8ClampedArray,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  settings: {
+    isColor: boolean;
+    pixelGrid: boolean;
+    contrast: number;
+    inkBlack: number;
+    paperWhite: number;
+    colorSaturation: number;
+    texture: number;
+  },
+): [number, number, number] => {
+  const { isColor, pixelGrid, contrast, inkBlack, paperWhite, colorSaturation, texture } = settings;
+  const grain = (paperNoise(x, y) - 0.5) * texture;
+  const levelAt = (px: number, py: number, channel: number) => {
+    const at = getBufferIndex(clamp(px, 0, width - 1), clamp(py, 0, height - 1), width);
+    return inkLevel(source, at, channel, contrast, inkBlack, paperWhite);
+  };
+  if (!isColor) {
+    const level = clamp01(levelAt(x, y, -1) + grain);
+    return [level, level, level];
+  }
+  const light: [number, number, number] = [0, 0, 0];
+  for (const [dx, dy, weight] of pixelGrid ? ([[0, 0, 1]] as const) : CROSS) {
+    const pick = (x + dx + y + dy + 3) % 3;
+    const ink = srgbToLinear(levelAt(x + dx, y + dy, pick)) * weight;
+    for (let c = 0; c < 3; c += 1) light[c] += c === pick ? ink : ink * (1 - colorSaturation);
+  }
+  return light.map((v) => clamp01(linearToSrgb(v) + grain)) as [number, number, number];
+};
+
+const traceKept = (target: number, previous: number, ghosting: number): number => {
+  const transition = clamp01((Math.abs(target - previous) - 0.01) / 0.24);
+  return clamp01(ghosting * transition * (target > previous ? 1.15 : 0.85));
+};
+
+/**
+ * What a partial update leaves on the page. Only dots that change are driven, so
+ * an older trace stays where it is. It fades here, as nothing clears the page.
+ */
+const partialResidual = (
+  target: number,
+  before: number,
+  shown: number,
+  ghosting: number,
+): number => {
+  const cap = 0.3 * ghosting;
+  const old = clamp(shown - before, -cap, cap);
+  const kept = Math.sign(old) * Math.max(0, Math.abs(old) * 0.95 - 1 / 255);
+  return clamp01(target + (before - target) * traceKept(target, before, ghosting) + kept);
 };
 
 const EINK_FS = `#version 300 es
@@ -227,8 +274,10 @@ out vec4 fragColor;
 
 uniform sampler2D u_source;
 uniform sampler2D u_prev;
+uniform sampler2D u_before;
 uniform vec2 u_res;
 uniform int u_hasPrev;
+uniform int u_hasBefore;
 uniform int u_isColor;
 uniform float u_contrast;
 uniform float u_inkBlack;
@@ -253,24 +302,49 @@ float quantize16(float value) {
   return floor(clamp(value, 0.0, 1.0) * 15.0 + 0.5) / 15.0;
 }
 
-vec3 opticalTarget(vec3 source, float grain) {
-  float luma = dot(source, vec3(0.2126, 0.7152, 0.0722));
-  float contrasted = clamp(0.5 + (luma - 0.5) * u_contrast + grain, 0.0, 1.0);
-  float span = max(1.0 / 255.0, u_paperWhite - u_inkBlack);
-  if (u_isColor == 0) {
-    return vec3(u_inkBlack + quantize16(contrasted) * span);
-  }
-  float base = u_inkBlack + contrasted * span;
-  vec3 optical = clamp((base + (source - vec3(luma)) * u_colorSaturation * span - u_inkBlack) / span, 0.0, 1.0);
-  return vec3(u_inkBlack) + vec3(quantize16(optical.r), quantize16(optical.g), quantize16(optical.b)) * span;
+float inkLevel(vec3 color, int channel) {
+  float value = channel == 0 ? color.r : channel == 1 ? color.g : channel == 2 ? color.b
+    : dot(color, vec3(0.2126, 0.7152, 0.0722));
+  return u_inkBlack + quantize16(0.5 + (value - 0.5) * u_contrast) * (u_paperWhite - u_inkBlack);
 }
 
-float residual(float target, float previous) {
-  float change = abs(target - previous);
-  float transition = clamp((change - 0.01) / 0.24, 0.0, 1.0);
-  float direction = target > previous ? 1.15 : 0.85;
-  float keep = clamp(u_ghosting * transition * direction, 0.0, 1.0);
-  return mix(target, previous, keep);
+float toLight(float v) { return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4); }
+float toByte(float v) { return v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1.0 / 2.4) - 0.055; }
+
+vec3 pageAt(sampler2D page, vec2 at) {
+  vec2 p = clamp(at, vec2(0.0), u_res - 1.0);
+  return texture(page, vec2((p.x + 0.5) / u_res.x, 1.0 - (p.y + 0.5) / u_res.y)).rgb;
+}
+
+// Dots of ink lie under diagonal stripes of red, green and blue. The filter only
+// takes light away, and light through the wrong color makes the picture pale.
+vec3 dotLight(sampler2D page, vec2 at) {
+  int pick = int(mod(at.x + at.y + 3.0, 3.0));
+  vec3 tint = vec3(1.0 - u_colorSaturation);
+  tint[pick] = 1.0;
+  return toLight(inkLevel(pageAt(page, at), pick)) * tint;
+}
+
+vec3 paperColor(sampler2D page, vec2 at, float grain) {
+  if (u_isColor == 0) return vec3(clamp(inkLevel(pageAt(page, at), -1) + grain, 0.0, 1.0));
+  vec3 light = dotLight(page, at);
+  // In this cross each color has a third of the weight, so gray stays gray.
+  if (u_pixelGrid == 0) {
+    light = light / 3.0 + (dotLight(page, at + vec2(1.0, 0.0)) + dotLight(page, at - vec2(1.0, 0.0))
+      + dotLight(page, at + vec2(0.0, 1.0)) + dotLight(page, at - vec2(0.0, 1.0))) / 6.0;
+  }
+  return clamp(vec3(toByte(light.r), toByte(light.g), toByte(light.b)) + grain, 0.0, 1.0);
+}
+
+// Only dots that change are driven, so an older trace stays where it is. It fades
+// here, as nothing clears the page.
+vec3 residual(vec3 target, vec3 before, vec3 shown) {
+  vec3 transition = clamp((abs(target - before) - 0.01) / 0.24, 0.0, 1.0);
+  vec3 direction = mix(vec3(0.85), vec3(1.15), step(before + 0.00001, target));
+  vec3 keep = clamp(u_ghosting * transition * direction, 0.0, 1.0);
+  vec3 old = clamp(shown - before, -0.3 * u_ghosting, 0.3 * u_ghosting);
+  vec3 kept = sign(old) * max(vec3(0.0), abs(old) * 0.95 - 1.0 / 255.0);
+  return clamp(target + (before - target) * keep + kept, 0.0, 1.0);
 }
 
 void main() {
@@ -285,21 +359,14 @@ void main() {
     return;
   }
 
-  float sampleX = u_isColor == 1 ? min(floor(x / 3.0) * 3.0 + 1.0, u_res.x - 1.0) : x;
-  float sampleY = u_isColor == 1 ? min(floor(y / 3.0) * 3.0 + 1.0, u_res.y - 1.0) : y;
-  vec2 sampleUv = vec2((sampleX + 0.5) / u_res.x, 1.0 - (sampleY + 0.5) / u_res.y);
-  vec3 sampled = texture(u_source, sampleUv).rgb;
   float grain = (paperNoise(x, y) - 0.5) * u_texture;
-  vec3 target = opticalTarget(sampled, grain);
-
-  if (u_isColor == 1 && u_pixelGrid == 1 && (mod(x, 3.0) < 0.5 || mod(y, 3.0) < 0.5)) {
-    target *= 0.92;
-  }
+  vec3 target = paperColor(u_source, vec2(x, y), grain);
 
   if (u_refreshIsPartial == 1 && u_hasPrev == 1 && u_ghosting > 0.0) {
     vec3 previous = texture(u_prev, pixelUv).rgb;
     if (u_isColor == 0) previous = vec3(dot(previous, vec3(0.2126, 0.7152, 0.0722)));
-    target = vec3(residual(target.r, previous.r), residual(target.g, previous.g), residual(target.b, previous.b));
+    vec3 before = u_hasBefore == 1 ? paperColor(u_before, vec2(x, y), grain) : previous;
+    target = residual(target, before, previous);
   }
   fragColor = vec4(clamp(target, 0.0, 1.0), sourcePixel.a);
 }
@@ -307,11 +374,16 @@ void main() {
 
 type Cache = {
   eink: Program;
-  prevTex: WebGLTexture | null;
-  prevBuf: Uint8ClampedArray | null;
+  shown: PageTexture;
+  before: PageTexture;
+};
+type PageTexture = {
+  texture: WebGLTexture | null;
+  buffer: Uint8ClampedArray | null;
   w: number;
   h: number;
 };
+const emptyPage = (): PageTexture => ({ texture: null, buffer: null, w: 0, h: 0 });
 let cacheValue: Cache | null = null;
 
 const initCache = (gl: WebGL2RenderingContext): Cache => {
@@ -320,8 +392,10 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
     eink: linkProgram(gl, EINK_FS, [
       "u_source",
       "u_prev",
+      "u_before",
       "u_res",
       "u_hasPrev",
+      "u_hasBefore",
       "u_isColor",
       "u_contrast",
       "u_inkBlack",
@@ -335,17 +409,21 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
       "u_ghosting",
       "u_refreshIsPartial",
     ] as const),
-    prevTex: null,
-    prevBuf: null,
-    w: 0,
-    h: 0,
+    shown: emptyPage(),
+    before: emptyPage(),
   };
   return cacheValue;
 };
 
-const ensurePrevTex = (gl: WebGL2RenderingContext, cache: Cache, width: number, height: number) => {
-  if (cache.prevTex && cache.w === width && cache.h === height) return cache.prevTex;
-  if (cache.prevTex) gl.deleteTexture(cache.prevTex);
+const ensurePage = (
+  gl: WebGL2RenderingContext,
+  page: PageTexture,
+  width: number,
+  height: number,
+) => {
+  if (page.texture && page.w === width && page.h === height) return page.texture;
+  if (page.texture) gl.deleteTexture(page.texture);
+  page.texture = null;
   const texture = gl.createTexture();
   if (!texture) return null;
   gl.bindTexture(gl.TEXTURE_2D, texture);
@@ -354,11 +432,23 @@ const ensurePrevTex = (gl: WebGL2RenderingContext, cache: Cache, width: number, 
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-  cache.prevTex = texture;
-  cache.prevBuf = null;
-  cache.w = width;
-  cache.h = height;
+  Object.assign(page, { texture, buffer: null, w: width, h: height });
   return texture;
+};
+
+const uploadPage = (
+  gl: WebGL2RenderingContext,
+  page: PageTexture,
+  pixels: Uint8ClampedArray,
+  width: number,
+  height: number,
+) => {
+  if (!page.buffer || page.buffer.length !== pixels.length)
+    page.buffer = new Uint8ClampedArray(pixels.length);
+  page.buffer.set(pixels);
+  gl.bindTexture(gl.TEXTURE_2D, page.texture);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, page.buffer);
 };
 
 export function einkSettings(options: EinkOptions) {
@@ -380,6 +470,7 @@ export function einkSettings(options: EinkOptions) {
   const pixelGrid = options.pixelGrid === true;
   const palette = options.palette ?? defaults.palette;
   const prevOutput = options._prevOutput ?? null;
+  const prevInput = options._prevInput ?? null;
   const frameIndex = Math.max(0, Math.floor(finite(options._frameIndex, 0)));
   const isAnimLoop = Boolean(options._isAnimating);
   const hasVideoInput = Boolean(options._hasVideoInput);
@@ -406,6 +497,7 @@ export function einkSettings(options: EinkOptions) {
     pixelGrid,
     palette,
     prevOutput,
+    prevInput,
     isColor,
     isFullRefresh,
     isAnimLoop,
@@ -425,6 +517,7 @@ const eink = (input: HTMLCanvasElement, options: EinkOptions = defaults) => {
     pixelGrid,
     palette,
     prevOutput,
+    prevInput,
     isColor,
     isFullRefresh,
     isAnimLoop,
@@ -440,26 +533,13 @@ const eink = (input: HTMLCanvasElement, options: EinkOptions = defaults) => {
       resizeGLCanvas(canvas, width, height);
       const sourceTex = ensureTexture(gl, "eink:source", width, height);
       uploadSourceTexture(gl, sourceTex, input);
-      const prevTex = ensurePrevTex(gl, cache, width, height);
-      const hasPrev = Boolean(prevOutput && prevOutput.length === width * height * 4 && prevTex);
-      if (hasPrev && prevTex && prevOutput) {
-        if (!cache.prevBuf || cache.prevBuf.length !== prevOutput.length)
-          cache.prevBuf = new Uint8ClampedArray(prevOutput.length);
-        cache.prevBuf.set(prevOutput);
-        gl.bindTexture(gl.TEXTURE_2D, prevTex);
-        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-        gl.texSubImage2D(
-          gl.TEXTURE_2D,
-          0,
-          0,
-          0,
-          width,
-          height,
-          gl.RGBA,
-          gl.UNSIGNED_BYTE,
-          cache.prevBuf,
-        );
-      }
+      const size = width * height * 4;
+      const shown = ensurePage(gl, cache.shown, width, height);
+      const before = ensurePage(gl, cache.before, width, height);
+      const hasPrev = Boolean(prevOutput && prevOutput.length === size && shown);
+      const hasBefore = Boolean(hasPrev && prevInput && prevInput.length === size && before);
+      if (hasPrev && prevOutput) uploadPage(gl, cache.shown, prevOutput, width, height);
+      if (hasBefore && prevInput) uploadPage(gl, cache.before, prevInput, width, height);
 
       drawPass(
         gl,
@@ -472,10 +552,14 @@ const eink = (input: HTMLCanvasElement, options: EinkOptions = defaults) => {
           gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
           gl.uniform1i(cache.eink.uniforms.u_source, 0);
           gl.activeTexture(gl.TEXTURE1);
-          gl.bindTexture(gl.TEXTURE_2D, prevTex);
+          gl.bindTexture(gl.TEXTURE_2D, shown);
           gl.uniform1i(cache.eink.uniforms.u_prev, 1);
+          gl.activeTexture(gl.TEXTURE2);
+          gl.bindTexture(gl.TEXTURE_2D, before);
+          gl.uniform1i(cache.eink.uniforms.u_before, 2);
           gl.uniform2f(cache.eink.uniforms.u_res, width, height);
           gl.uniform1i(cache.eink.uniforms.u_hasPrev, hasPrev ? 1 : 0);
+          gl.uniform1i(cache.eink.uniforms.u_hasBefore, hasBefore ? 1 : 0);
           gl.uniform1i(cache.eink.uniforms.u_isColor, isColor ? 1 : 0);
           gl.uniform1f(cache.eink.uniforms.u_contrast, contrast);
           gl.uniform1f(cache.eink.uniforms.u_inkBlack, inkBlack);
@@ -520,7 +604,21 @@ const eink = (input: HTMLCanvasElement, options: EinkOptions = defaults) => {
   if (!inputContext || !outputContext) return input;
   const source = inputContext.getImageData(0, 0, width, height).data;
   const result = new Uint8ClampedArray(source.length);
-  const hasPrev = Boolean(prevOutput && prevOutput.length === result.length);
+  const hasPrev = Boolean(
+    refreshMode === REFRESH_PARTIAL &&
+    ghosting > 0 &&
+    prevOutput &&
+    prevOutput.length === result.length,
+  );
+  const settings = {
+    isColor,
+    pixelGrid,
+    contrast,
+    inkBlack,
+    paperWhite,
+    colorSaturation,
+    texture,
+  };
 
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
@@ -534,39 +632,18 @@ const eink = (input: HTMLCanvasElement, options: EinkOptions = defaults) => {
         continue;
       }
 
-      const sampleX = isColor ? Math.min(kaleidoColorCell(x), width - 1) : x;
-      const sampleY = isColor ? Math.min(kaleidoColorCell(y), height - 1) : y;
-      const sampleIndex = getBufferIndex(sampleX, sampleY, width);
-      const grain = (paperNoise(x, y) - 0.5) * texture;
-      const target = opticalTarget(
-        source,
-        sampleIndex,
-        isColor,
-        contrast,
-        inkBlack,
-        paperWhite,
-        colorSaturation,
-        grain,
-      );
-      if (isColor && pixelGrid && (x % 3 === 0 || y % 3 === 0)) {
-        target[0] *= 0.92;
-        target[1] *= 0.92;
-        target[2] *= 0.92;
-      }
-      const previousGray = hasPrev
-        ? prevOutput![index] * 0.2126 +
-          prevOutput![index + 1] * 0.7152 +
-          prevOutput![index + 2] * 0.0722
-        : 0;
+      const target = paperColor(source, x, y, width, height, settings);
+      const shown = [0, 1, 2].map((c) => (hasPrev ? prevOutput![index + c] / 255 : 0));
+      if (!isColor) shown.fill(shown[0] * 0.2126 + shown[1] * 0.7152 + shown[2] * 0.0722);
+      const before =
+        hasPrev && prevInput?.length === result.length
+          ? paperColor(prevInput, x, y, width, height, settings)
+          : shown;
       for (let channel = 0; channel < 3; channel += 1) {
-        result[index + channel] =
-          refreshMode === REFRESH_PARTIAL && hasPrev && ghosting > 0
-            ? partialResidual(
-                target[channel],
-                isColor ? prevOutput![index + channel] : previousGray,
-                ghosting,
-              )
-            : target[channel];
+        const value = hasPrev
+          ? partialResidual(target[channel], before[channel], shown[channel], ghosting)
+          : target[channel];
+        result[index + channel] = value * 255;
       }
     }
   }
@@ -577,14 +654,16 @@ const eink = (input: HTMLCanvasElement, options: EinkOptions = defaults) => {
 };
 
 export default defineFilter({
-  history: { prevOutput: true },
+  history: { prevOutput: true, prevInput: true },
+  usesHistory: (options) =>
+    options.refreshMode !== REFRESH_FULL && Number(options.ghosting ?? defaults.ghosting) > 0,
   name: "E-ink",
   func: eink,
   options: defaults,
   optionTypes,
   defaults,
   description:
-    "Reflective Carta/Kaleido proxy with 16 optical states, coarse color cells, waveform clears, and partial-update residuals.",
+    "Paper-like reader screen with 16 grays of ink, a printed color filter, page flashes and traces of the last page",
   temporal: true,
 });
 

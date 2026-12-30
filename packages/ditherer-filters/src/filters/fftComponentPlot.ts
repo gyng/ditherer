@@ -15,7 +15,7 @@ import {
   uploadSourceTexture,
   type Program,
 } from "../gl/index";
-import { fft2dAvailable, forwardFFT2D } from "../gl/fft2d";
+import { FFT_BINS_GLSL, fft2dAvailable, forwardFFT2D } from "../gl/fft2d";
 
 // Visualise the real or imaginary component of the 2D FFT. Both are signed
 // (can be negative), so we use a diverging blue-grey-red colormap where
@@ -54,29 +54,28 @@ float signedLog(float v) {
   return sign(v) * log(1.0 + abs(v) / (u_padRes.x * u_padRes.y) * range) / log(1.0 + range);
 }
 
+${FFT_BINS_GLSL}
 void main() {
   vec2 px = v_uv * u_outRes;
   float ox = floor(px.x);
   float oy = u_outRes.y - 1.0 - floor(px.y);
 
-  float u = ox / u_outRes.x;
-  float v = oy / u_outRes.y;
-  float fx = floor(u * u_padRes.x);
-  float fy = floor(v * u_padRes.y);
-  if (u_shift == 1) {
-    fx = mod(fx + u_padRes.x * 0.5, u_padRes.x);
-    fy = mod(fy + u_padRes.y * 0.5, u_padRes.y);
-  }
+  ivec2 pixel = ivec2(ox, oy);
+  ivec2 size = ivec2(u_outRes);
+  ivec2 pad = ivec2(u_padRes);
+  ivec2 shift = u_shift == 1 ? pad / 2 : ivec2(0);
 
-  vec4 c = texelFetch(u_fft, ivec2(fx, fy), 0);
+  // Each component has its own strongest bin, so that none hides another.
+  float re = strongestBin(u_fft, pixel, size, pad, shift, vec2(1.0, 0.0)).x;
+  float im = strongestBin(u_fft, pixel, size, pad, shift, vec2(0.0, 1.0)).y;
   vec3 rgb;
   if (u_mode == 2) {
     // Both: re in R and im in G, centre-grey for small values.
-    rgb = vec3(128.0 + signedLog(c.r) * 127.0, 128.0 + signedLog(c.g) * 127.0, 128.0);
+    rgb = vec3(128.0 + signedLog(re) * 127.0, 128.0 + signedLog(im) * 127.0, 128.0);
   } else if (u_mode == 0) {
-    rgb = diverging(signedLog(c.r));
+    rgb = diverging(signedLog(re));
   } else {
-    rgb = diverging(signedLog(c.g));
+    rgb = diverging(signedLog(im));
   }
   rgb = clamp(rgb, 0.0, 255.0) / 255.0;
   if (u_levels > 1.5) {

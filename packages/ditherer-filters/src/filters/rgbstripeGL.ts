@@ -203,9 +203,20 @@ vec4 readClamped(sampler2D s, vec2 px) {
   return texture(s, vec2(cp.x + 0.5, u_res.y - 0.5 - cp.y) / u_res);
 }
 
-float rasterBeam(float position, float sigma) {
-  float distanceToLine = abs(fract(position) - 0.5);
-  return exp(-0.5 * pow(distanceToLine / max(0.01, sigma), 2.0));
+// The share of a Gaussian spot that lands on a pixel. Its whole light stays the same
+// however wide it is, as the beam carries the same current.
+float normalArea(float z) {
+  return 1.0 / (1.0 + exp(-1.5976 * z - 0.070565992 * z * z * z));
+}
+float beamShare(float away, float height, float sigma) {
+  float width = max(0.01, sigma);
+  return (normalArea((away + 0.5 * height) / width) - normalArea((away - 0.5 * height) / width)) / height;
+}
+
+vec3 toLight(vec3 signal) {
+  float contrastGain = exp2(u_contrast / 20.0);
+  vec3 voltage = clamp((signal - vec3(0.5)) * contrastGain + vec3(0.5 + u_brightness / 255.0), 0.0, 1.0);
+  return pow(voltage, vec3(max(0.01, u_gamma))) * max(0.0, u_exposure);
 }
 
 void main() {
@@ -221,6 +232,8 @@ void main() {
   // Curvature.
   float srcX = x;
   float srcY = y;
+  // Where the beam lands, before rounding. The raster bends with the picture.
+  float rasterY = y;
   float cx = u_res.x * 0.5;
   float cy = u_res.y * 0.5;
   float rNorm = sqrt(cx * cx + cy * cy);
@@ -232,7 +245,8 @@ void main() {
     float rSrc = invertRadius(rDst, k);
     float s = rDst > 0.0 ? rSrc / rDst : 1.0;
     srcX = floor(cx + nx * s * rNorm + 0.5);
-    srcY = floor(cy + ny * s * rNorm + 0.5);
+    rasterY = cy + ny * s * rNorm;
+    srcY = floor(rasterY + 0.5);
   }
   if (u_overscan > 0.0) {
     float zoom = 1.0 / max(0.5, 1.0 - u_overscan);
@@ -246,7 +260,9 @@ void main() {
     float warpFreqY = 2.8 + u_degaussAge * 0.12;
     float warpAmp = u_degaussT * u_degaussT * 40.0;
     srcX += floor(sin(y / u_res.y * 3.1415926535 * warpFreqY + u_degaussAge * 1.9) * warpAmp + 0.5);
-    srcY += floor(sin(x / u_res.x * 3.1415926535 * warpFreqX + u_degaussAge * 2.7) * warpAmp * 0.5 + 0.5);
+    float warpY = floor(sin(x / u_res.x * 3.1415926535 * warpFreqX + u_degaussAge * 2.7) * warpAmp * 0.5 + 0.5);
+    srcY += warpY;
+    rasterY += warpY;
   }
 
   // Out of bounds → black.
@@ -257,8 +273,7 @@ void main() {
 
   // Misconvergence + degauss wobble: 3 channel taps with per-channel offsets.
   float effMisc = u_misconvergence + u_degaussMiscBoost;
-  vec3 src;
-  float srcA;
+  vec2 rOff = vec2(0.0), gOff = vec2(0.0), bOff = vec2(0.0);
   if (effMisc > 0.0) {
     float halfW = u_res.x * 0.5;
     float halfH = u_res.y * 0.5;
@@ -266,23 +281,12 @@ void main() {
     float ddy = (y - halfH) / halfH;
     float dist = sqrt(ddx * ddx + ddy * ddy);
     float offset = floor(effMisc * dist + 0.5);
-    float rOffX = floor(ddx * offset + u_degaussWobbleX + 0.5);
-    float rOffY = floor(ddy * offset * 0.3 + u_degaussWobbleY + 0.5);
-    float bOffX = floor(-ddx * offset - u_degaussWobbleX * 0.7 + 0.5);
-    float bOffY = floor(-ddy * offset * 0.3 - u_degaussWobbleY * 0.7 + 0.5);
-    float gOffX = floor(u_degaussWobbleX * 0.3 + 0.5);
-    float gOffY = floor(u_degaussWobbleY * 0.5 + 0.5);
-    vec4 r = readClamped(u_input, vec2(srcX + rOffX, srcY + rOffY));
-    vec4 g = readClamped(u_input, vec2(srcX + gOffX, srcY + gOffY));
-    vec4 b = readClamped(u_input, vec2(srcX + bOffX, srcY + bOffY));
-    src = vec3(r.r, g.g, b.b);
-    srcA = readClamped(u_input, vec2(srcX, srcY)).a;
-  } else {
-    vec4 sample0 = readClamped(u_input, vec2(srcX, srcY));
-    src = sample0.rgb;
-    srcA = sample0.a;
+    rOff = vec2(floor(ddx * offset + u_degaussWobbleX + 0.5), floor(ddy * offset * 0.3 + u_degaussWobbleY + 0.5));
+    bOff = vec2(floor(-ddx * offset - u_degaussWobbleX * 0.7 + 0.5), floor(-ddy * offset * 0.3 - u_degaussWobbleY * 0.7 + 0.5));
+    gOff = vec2(floor(u_degaussWobbleX * 0.3 + 0.5), floor(u_degaussWobbleY * 0.5 + 0.5));
   }
-
+  float srcA = readClamped(u_input, vec2(srcX, srcY)).a;
+  mat3 hue = mat3(1.0);
   // Degauss hue rotation.
   if (u_isDegaussing == 1) {
     float ddx = (x - cx) / cx;
@@ -292,41 +296,51 @@ void main() {
       * cos(ddy * 2.0 + u_degaussAge * 0.9);
     float c = cos(hueAngle);
     float sn = sin(hueAngle);
-    float r1 = src.r * (0.213 + 0.787 * c - 0.213 * sn)
-             + src.g * (0.715 - 0.715 * c - 0.715 * sn)
-             + src.b * (0.072 - 0.072 * c + 0.928 * sn);
-    float g1 = src.r * (0.213 - 0.213 * c + 0.143 * sn)
-             + src.g * (0.715 + 0.285 * c + 0.140 * sn)
-             + src.b * (0.072 - 0.072 * c - 0.283 * sn);
-    float b1 = src.r * (0.213 - 0.213 * c - 0.787 * sn)
-             + src.g * (0.715 - 0.715 * c + 0.715 * sn)
-             + src.b * (0.072 + 0.928 * c + 0.072 * sn);
-    src = clamp(vec3(r1, g1, b1), 0.0, 1.0);
+    hue = mat3(
+      0.213 + 0.787 * c - 0.213 * sn, 0.213 - 0.213 * c + 0.143 * sn, 0.213 - 0.213 * c - 0.787 * sn,
+      0.715 - 0.715 * c - 0.715 * sn, 0.715 + 0.285 * c + 0.140 * sn, 0.715 - 0.715 * c + 0.715 * sn,
+      0.072 - 0.072 * c + 0.928 * sn, 0.072 - 0.072 * c - 0.283 * sn, 0.072 + 0.928 * c + 0.072 * sn);
   }
 
-  // Convert drive voltage to emitted light before physical screen effects.
-  float contrastGain = exp2(u_contrast / 20.0);
-  vec3 voltage = clamp((src - vec3(0.5)) * contrastGain + vec3(0.5 + u_brightness / 255.0), 0.0, 1.0);
-  vec3 v = pow(voltage, vec3(max(0.01, u_gamma))) * max(0.0, u_exposure);
+  vec3 v = vec3(0.0);
+  float radial = clamp(length(vec2((x - cx) / max(cx, 1.0), (y - cy) / max(cy, 1.0))), 0.0, 1.5);
+  if (u_includeScanline == 1) {
+    // Each scanline carries one row of the signal, which the beam writes as a soft spot. More
+    // current and the corners of the screen widen the spot, until it reaches its neighbors.
+    float pitch = u_visibleScanlines / u_res.y;
+    float position = (rasterY + 0.5) * pitch;
+    float zoom = 1.0 / max(0.5, 1.0 - u_overscan);
+    for (int k = -2; k <= 2; k++) {
+      float line = floor(position) + float(k);
+      if (line < 0.0 || line >= u_visibleScanlines) continue;
+      vec3 signal = vec3(0.0);
+      for (int j = -1; j <= 1; j++) {
+        float at = (line + 0.5 + float(j) / 3.0) / pitch - 0.5;
+        float row = floor(cy + (at - cy) * zoom + 0.4983);
+        signal += vec3(
+          readClamped(u_input, vec2(srcX, row) + rOff).r,
+          readClamped(u_input, vec2(srcX, row) + gOff).g,
+          readClamped(u_input, vec2(srcX, row) + bOff).b);
+      }
+      vec3 light = toLight(clamp(hue * (signal / 3.0), 0.0, 1.0));
+      float current = sqrt(clamp(dot(light, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0));
+      float sigma = mix(u_beamMinWidth, max(u_beamMinWidth, u_beamMaxWidth), current)
+        + u_cornerFocus * radial * radial;
+      float away = position - line - 0.5;
+      float even = max(0.0, 1.0 - abs(away));
+      v += light * mix(even, beamShare(away, pitch, sigma), clamp(u_scanlineStrength, 0.0, 1.0));
+    }
+  } else {
+    vec2 at = vec2(srcX, srcY);
+    vec3 signal = vec3(readClamped(u_input, at + rOff).r, readClamped(u_input, at + gOff).g, readClamped(u_input, at + bOff).b);
+    v = toLight(clamp(hue * signal, 0.0, 1.0));
+  }
 
   // Mask multiply (mask cell selected by floor(px / phosphorScale) mod size),
   // compensated by per-channel mean transmission so neutral fields stay neutral.
   vec2 maskCoord = mod(floor(vec2(x, y) / u_phosphorScale), u_maskSize);
   vec3 m = texture(u_mask, (maskCoord + 0.5) / u_maskSize).rgb;
   v *= m * u_maskCompensation;
-
-  // A raster line is a Gaussian electron spot, not a binary dark row. Higher
-  // beam current and off-axis focus widen the spot and fill more of the gap.
-  float emittedLuma = dot(v, vec3(0.2126, 0.7152, 0.0722));
-  float radial = clamp(length(vec2((x - cx) / max(cx, 1.0), (y - cy) / max(cy, 1.0))), 0.0, 1.5);
-  float beamSigma = mix(u_beamMinWidth, max(u_beamMinWidth, u_beamMaxWidth), sqrt(clamp(emittedLuma, 0.0, 1.0)))
-    + u_cornerFocus * radial * radial;
-  float linesPerPixel = u_visibleScanlines / u_res.y;
-  float rasterPosition = (y + 0.5) * linesPerPixel;
-  float beamProfile = (rasterBeam(rasterPosition - linesPerPixel / 3.0, beamSigma)
-    + rasterBeam(rasterPosition, beamSigma)
-    + rasterBeam(rasterPosition + linesPerPixel / 3.0, beamSigma)) / 3.0;
-  if (u_includeScanline == 1) v *= mix(1.0, beamProfile, clamp(u_scanlineStrength, 0.0, 1.0));
 
   // Trinitron-style aperture grilles require one or two horizontal tungsten
   // stabilizing wires, depending on tube size.
@@ -458,6 +472,7 @@ uniform sampler2D u_prev;
 uniform vec2 u_res;
 uniform float u_visibleScanlines;
 uniform int u_field;
+uniform float u_curvature;
 
 vec3 srgbToLinear(vec3 encoded) {
   vec3 low = encoded / 12.92;
@@ -467,6 +482,13 @@ vec3 srgbToLinear(vec3 encoded) {
 
 void main() {
   float y = u_res.y - 1.0 - floor(v_uv.y * u_res.y);
+  vec2 middle = u_res * 0.5;
+  vec2 n = (vec2(floor(v_uv.x * u_res.x), y) - middle) / length(middle);
+  float target = length(n), radius = target, k = u_curvature * 2.0;
+  for (int i = 0; i < 8; i++) {
+    radius -= (radius * (1.0 + k * radius * radius) - target) / (1.0 + 3.0 * k * radius * radius);
+  }
+  if (target > 0.0) y = middle.y + n.y * (radius / target) * length(middle);
   float rasterLine = floor((y + 0.5) * u_visibleScanlines / u_res.y);
   vec4 current = texture(u_current, v_uv);
   if (int(mod(rasterLine, 2.0)) == u_field) {
@@ -623,6 +645,7 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
     "u_res",
     "u_visibleScanlines",
     "u_field",
+    "u_curvature",
   ]);
   const persist = linkProgram(gl, FS_PERSIST, ["u_main", "u_prev", "u_keep"]);
   const output = linkProgram(gl, FS_OUTPUT, ["u_input", "u_paletteLevels"]);
@@ -935,6 +958,7 @@ export const renderRgbStripeGL = (
         gl.uniform2f(cache.interlace.uniforms.u_res, W, H);
         gl.uniform1f(cache.interlace.uniforms.u_visibleScanlines, o.visibleScanlines);
         gl.uniform1i(cache.interlace.uniforms.u_field, o.interlaceField);
+        gl.uniform1f(cache.interlace.uniforms.u_curvature, o.curvature);
       },
       cache.vao,
     );

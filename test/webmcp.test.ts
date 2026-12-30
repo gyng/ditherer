@@ -99,8 +99,20 @@ const makeHarness = async () => {
     time: null as number | null,
   };
   const filterList = [
-    { displayName: "Alpha", category: "Color", description: "First filter", filter: noopFilter },
-    { displayName: "Beta", category: "Geometry", description: "Second filter", filter: noopFilter },
+    {
+      id: "alpha",
+      displayName: "Alpha",
+      category: "Color",
+      description: "First filter",
+      filter: noopFilter,
+    },
+    {
+      id: "beta",
+      displayName: "Beta",
+      category: "Geometry",
+      description: "Second filter",
+      filter: noopFilter,
+    },
   ];
   const canvas = document.createElement("canvas");
   canvas.width = 4;
@@ -208,7 +220,7 @@ describe("WebMCP tool contracts", () => {
       harness.execute("listFilters", { category: " color ", query: "first" }),
     ).resolves.toEqual({
       count: 1,
-      filters: [{ name: "Alpha", category: "Color", description: "First filter" }],
+      filters: [{ id: "alpha", name: "Alpha", category: "Color", description: "First filter" }],
       categories: ["Color", "Geometry"],
     });
     await expect(harness.execute("listFilters", { query: "missing" })).resolves.toMatchObject({
@@ -286,6 +298,7 @@ describe("WebMCP tool contracts", () => {
         strength: 40,
       }),
     ).resolves.toEqual({
+      id: "Alpha",
       name: "Alpha",
       changed: ["amount", "mode", "color", "palette"],
       rendered: true,
@@ -622,7 +635,13 @@ describe("WebMCP tool contracts", () => {
         getActions: () => actions as never,
         getFilterList: () =>
           [
-            { displayName: "Alpha", category: "Color", description: "First", filter: noopFilter },
+            {
+              id: "alpha",
+              displayName: "Alpha",
+              category: "Color",
+              description: "First",
+              filter: noopFilter,
+            },
           ] as never,
         getOutputCanvas: () => canvas,
         getSource: () => null,

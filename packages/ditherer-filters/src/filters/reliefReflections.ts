@@ -29,13 +29,15 @@ void main() {
   float hD = h(v_uv - vec2(0.0, px.y));
   float hU = h(v_uv + vec2(0.0, px.y));
   vec3 n = normalize(vec3((hL - hR) * u_depth, (hD - hU) * u_depth, 1.0));
-  vec3 view = normalize(vec3((v_uv - 0.5) * 0.35, 1.0));
+  // The eye is in front of the middle, so rays reach the sides from there.
+  vec3 view = normalize(vec3((0.5 - v_uv) * u_res / max(u_res.x, u_res.y) * 0.35, 1.0));
   vec3 reflected = reflect(-view, n);
   vec2 rayUv = v_uv;
   float rayHeight = h(v_uv) + 0.015;
   float layers = clamp(u_steps, 8.0, 64.0);
   vec2 delta = reflected.xy * u_distance / max(u_res, vec2(1.0)) / layers;
-  float dz = reflected.z * u_distance / max(u_res.x, u_res.y) / layers;
+  // The normal comes from slopes over two pixels, so white is twice the depth high.
+  float dz = reflected.z * u_distance / (2.0 * u_depth) / layers;
   vec2 hitUv = vec2(-1.0);
   for (int i = 0; i < 64; i++) {
     if (float(i) >= layers) break;
@@ -47,7 +49,19 @@ void main() {
 
   vec4 source = texture(u_source, v_uv);
   vec3 sky = mix(u_skyBottom, u_skyTop, clamp(reflected.y * 0.5 + 0.5, 0.0, 1.0)) / 255.0;
-  vec3 reflectedColor = hitUv.x >= 0.0 ? texture(u_source, hitUv).rgb : sky;
+  vec3 reflectedColor = sky;
+  if (hitUv.x >= 0.0) {
+    reflectedColor = texture(u_source, hitUv).rgb;
+    // Rough surfaces scatter a ray into a cone, so what is farther away blurs more.
+    vec2 cone = (hitUv - v_uv) * u_res;
+    float blur = length(cone) * u_roughness * 0.4;
+    for (int i = 1; i <= 8; i++) {
+      float turn = float(i) * 2.39996;
+      vec2 tap = vec2(cos(turn), sin(turn)) * sqrt(float(i) / 8.0) * blur;
+      reflectedColor += texture(u_source, clamp(hitUv + tap / u_res, 0.0, 1.0)).rgb;
+    }
+    reflectedColor /= 9.0;
+  }
   reflectedColor = mix(reflectedColor, vec3(dot(reflectedColor, vec3(0.333))), u_roughness * 0.35);
   float fresnel = mix(0.4, 1.0, pow(1.0 - max(dot(n, view), 0.0), 3.0));
   vec3 rgb = mix(source.rgb, reflectedColor, u_reflectivity * fresnel);

@@ -12,13 +12,13 @@ The [planning report](../../scripts/report-webgpu-presets.mjs) uses an opaque 64
 
 | What the planner can run                                                   |      Count |
 | -------------------------------------------------------------------------- | ---------: |
-| Distinct filter implementations with WebGPU code                           |        385 |
-| Picker entries with at least one eligible configuration, including aliases | 389 of 391 |
-| New video picks at their default settings                                  | 388 of 391 |
+| Distinct filter implementations with WebGPU code                           |        399 |
+| Picker entries with at least one eligible configuration, including aliases | 402 of 404 |
+| New video picks at their default settings                                  | 401 of 404 |
 | Dithering defaults                                                         |   25 of 25 |
-| Complete looks                                                             | 185 of 194 |
+| Complete looks                                                             | 255 of 266 |
 | Additional looks with a group the worker can accelerate                    |          6 |
-| Individual preset steps that qualify in isolation                          | 475 of 480 |
+| Individual preset steps that qualify in isolation                          | 596 of 603 |
 
 A WebGPU path can include CPU work. For example, K-means starts from the same seeded samples as the reference filter. Delaunay reuses the same triangles. The vectorscopes compute their traces on the GPU and keep the shared Canvas drawing for text and scales. The worker times the whole operation, including CPU preparation, uploads, readback and requested previews.
 

@@ -52,7 +52,7 @@ export const optionTypes = {
     range: [0, 10],
     step: 1,
     default: 3,
-    desc: "Color channel horizontal offset from luma (pixels)",
+    desc: "How far the color lags behind to the right, in pixels",
   },
   headSwitching: {
     type: RANGE,
@@ -108,7 +108,7 @@ export const optionTypes = {
     range: [0, 16],
     step: 1,
     default: 4,
-    desc: "Horizontal chroma low-pass radius — VHS smeared colour relative to luma (0 = off; raise for stronger tape look)",
+    desc: "How far color smears along a line. 4 is right for VHS, and 0 turns it off",
   },
   animSpeed: {
     type: RANGE,
@@ -281,7 +281,9 @@ export function vhsRows(W: number, H: number, options: VhsOptions) {
   const hsRng = mulberry32(frameIndex * 1013 + 7);
   for (let y = hsStart; y < H; y++) {
     const intensity = (y - hsStart) / headSwitchingHeight;
-    rowShift[y] += Math.round((hsRng() - 0.3) * headSwitching * intensity * intensity);
+    // The next head starts a little early or late, and the set pulls the lines straight again. So
+    // all lines lean the same way, and only the noise on the switch differs between them.
+    rowShift[y] += Math.round(headSwitching * intensity * intensity * (0.6 + hsRng() * 0.2));
   }
 
   // Dropout: random horizontal streaks of signal loss
@@ -298,9 +300,13 @@ export function vhsRows(W: number, H: number, options: VhsOptions) {
     }
   }
 
-  // Per-frame chroma delay wobble
-  const chromaOffX = Math.round(Math.sin(frameIndex * 0.73) * chromaDelay);
-  const chromaOffY = Math.round(Math.cos(frameIndex * 0.51) * chromaDelay * 0.3);
+  // The color lags behind the detail and sinks below it, always the same way. Only timing errors
+  // make it tremble.
+  const chromaOffX = -Math.round((1 + Math.sin(frameIndex * 0.73) * 0.15) * chromaDelay);
+  const chromaOffY = -Math.round(chromaDelay * 0.3);
+  // A width of 4 is the 320 kHz of VHS, whatever the size of the picture.
+  const chromaRadius =
+    chromaBandwidth > 0 ? Math.max(1, Math.min(32, Math.round((chromaBandwidth * W) / 211))) : 0;
 
   // Per-row tape noise (brightness variation)
   const rowNoise = new Float32Array(H);
@@ -345,7 +351,7 @@ export function vhsRows(W: number, H: number, options: VhsOptions) {
       vJitter,
       chromaOffX,
       chromaOffY,
-      chromaBandwidth,
+      chromaBandwidth: chromaRadius,
       saturation,
       brightness,
       ghosting,

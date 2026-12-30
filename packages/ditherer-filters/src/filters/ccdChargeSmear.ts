@@ -1,6 +1,7 @@
 import { ENUM, RANGE } from "../constants/controlTypes";
 import { defineFilter } from "./types";
 import { logFilterBackend } from "../utils/index";
+import { drawColumnSums, SMEAR_GLSL } from "../utils/columnSmear";
 import { SRGB_GLSL } from "./opticalConvolutionContracts";
 import {
   drawPass,
@@ -15,36 +16,59 @@ import {
   type Program,
 } from "../gl/index";
 
+const KIND = { SMEAR: "SMEAR", BLOOMING: "BLOOMING" };
+type SmearOptions = Partial<typeof defaults>;
 const DIRECTION = { UP: "UP", DOWN: "DOWN", BOTH: "BOTH" };
 
+const isBlooming = (options: { kind?: unknown }) => options.kind === KIND.BLOOMING;
+
 export const optionTypes = {
+  kind: {
+    type: ENUM,
+    options: [
+      {
+        name: "Smear",
+        value: KIND.SMEAR,
+        desc: "Light leaks into the shift register: an even streak from top to bottom",
+      },
+      {
+        name: "Blooming",
+        value: KIND.BLOOMING,
+        desc: "Charge spills into the pixels next to the light and fades",
+      },
+    ],
+    default: KIND.SMEAR,
+    desc: "What the bright light does to its column",
+  },
   threshold: {
     type: RANGE,
     range: [0.5, 0.99],
     step: 0.01,
     default: 0.78,
-    desc: "Normalized full-well level above which pixels spill excess charge",
+    desc: "Brightness above which a pixel is overloaded",
   },
   strength: {
     type: RANGE,
     range: [0, 3],
     step: 0.05,
     default: 0.8,
-    desc: "Gain applied to accumulated excess charge in the vertical trail",
+    desc: "Brightness of the streak",
   },
   length: {
     type: RANGE,
     range: [1, 32],
     step: 1,
     default: 18,
-    desc: "Maximum smear length in pixels",
+    desc: "How far the charge spills, in pixels",
+    visibleWhen: isBlooming,
   },
   decay: {
     type: RANGE,
     range: [0.5, 0.98],
     step: 0.01,
     default: 0.86,
-    desc: "How slowly spilled charge fades along the column",
+    desc: "How slowly the spilled charge fades along the column",
+    visibleWhen: isBlooming,
   },
   direction: {
     type: ENUM,
@@ -53,19 +77,22 @@ export const optionTypes = {
       { name: "Down", value: DIRECTION.DOWN },
       { name: "Both", value: DIRECTION.BOTH },
     ],
-    default: DIRECTION.DOWN,
-    desc: "Column direction in which the simulated overflow charge propagates",
+    default: DIRECTION.BOTH,
+    desc: "Which way the charge spills",
+    visibleWhen: isBlooming,
   },
   antiBlooming: {
     type: RANGE,
     range: [0, 1],
     step: 0.01,
     default: 0.2,
-    desc: "Fraction of excess charge removed by a simulated anti-blooming drain",
+    desc: "Share of the spilled charge that a drain in the sensor removes",
+    visibleWhen: isBlooming,
   },
 };
 
 export const defaults = {
+  kind: optionTypes.kind.default,
   threshold: optionTypes.threshold.default,
   strength: optionTypes.strength.default,
   length: optionTypes.length.default,
@@ -73,6 +100,22 @@ export const defaults = {
   direction: optionTypes.direction.default,
   antiBlooming: optionTypes.antiBlooming.default,
 };
+
+const SMEAR_FS = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 fragColor;
+uniform sampler2D u_source;
+uniform sampler2D u_columns;
+uniform float u_strength;
+${SRGB_GLSL}${SMEAR_GLSL}
+void main() {
+  vec4 source = texture(u_source, v_uv);
+  vec3 leak = texelFetch(u_columns, ivec2(int(gl_FragCoord.x), 0), 0).rgb;
+  vec3 light = oc_srgbToLinear(source.rgb) + smearLight(leak) * u_strength;
+  fragColor = vec4(oc_linearToSrgb(light), source.a);
+}
+`;
 
 const FS = `#version 300 es
 precision highp float;
@@ -87,8 +130,11 @@ uniform float u_antiBlooming;
 uniform int u_length;
 uniform int u_direction;
 ${SRGB_GLSL}
-
-float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+// Only what is bright as a whole counts as a light. A strong red may be just red paint.
+vec3 overload(vec3 c, float limit) {
+  float excess = max(0.0, dot(c, vec3(0.2126, 0.7152, 0.0722)) - limit) / max(0.001, 1.0 - limit);
+  return c / max(0.001, max(c.r, max(c.g, c.b))) * excess;
+}
 
 void main() {
   vec4 source = texture(u_source, v_uv);
@@ -111,18 +157,14 @@ void main() {
       float sampleY = v_uv.y + fi / u_res.y;
       if (sampleY <= 1.0) {
         vec3 c = oc_srgbToLinear(texture(u_source, vec2(v_uv.x, sampleY)).rgb);
-        float excess = max(0.0, luma(c) - thresholdLin) / max(0.001, 1.0 - thresholdLin);
-        vec3 spectralRatio = c / max(0.001, max(c.r, max(c.g, c.b)));
-        spilledCharge += spectralRatio * excess * weight;
+        spilledCharge += overload(c, thresholdLin) * weight;
       }
     }
     if (u_direction == 1 || u_direction == 2) {
       float sampleY = v_uv.y - fi / u_res.y;
       if (sampleY >= 0.0) {
         vec3 c = oc_srgbToLinear(texture(u_source, vec2(v_uv.x, sampleY)).rgb);
-        float excess = max(0.0, luma(c) - thresholdLin) / max(0.001, 1.0 - thresholdLin);
-        vec3 spectralRatio = c / max(0.001, max(c.r, max(c.g, c.b)));
-        spilledCharge += spectralRatio * excess * weight;
+        spilledCharge += overload(c, thresholdLin) * weight;
       }
     }
   }
@@ -132,6 +174,7 @@ void main() {
 }
 `;
 
+let _smear: Program | null = null;
 let _prog: Program | null = null;
 const getProg = (gl: WebGL2RenderingContext): Program => {
   if (_prog) return _prog;
@@ -158,13 +201,12 @@ const boundedOption = (
   return Math.max(minimum, Math.min(maximum, Number.isFinite(numeric) ? numeric : fallback));
 };
 
-const ccdChargeSmear = (input: any, options = defaults) => {
+const ccdChargeSmear = (input: any, options: SmearOptions = defaults) => {
   const W = input.width,
     H = input.height;
   const ctx = getGLCtx();
   if (!ctx) return glUnavailableStub(W, H);
   const { gl, canvas } = ctx;
-  const prog = getProg(gl);
   const vao = getQuadVAO(gl);
   resizeGLCanvas(canvas, W, H);
   const sourceTex = ensureTexture(gl, "ccdChargeSmear:source", W, H);
@@ -175,9 +217,28 @@ const ccdChargeSmear = (input: any, options = defaults) => {
   const antiBlooming = boundedOption(options.antiBlooming, defaults.antiBlooming, 0, 1);
   const length = Math.round(boundedOption(options.length, defaults.length, 1, 32));
   const direction =
-    options.direction === DIRECTION.UP || options.direction === DIRECTION.BOTH
+    options.direction === DIRECTION.UP || options.direction === DIRECTION.DOWN
       ? options.direction
-      : DIRECTION.DOWN;
+      : DIRECTION.BOTH;
+  if ((options.kind ?? defaults.kind) !== KIND.BLOOMING && strength > 0) {
+    const sums = drawColumnSums(gl, vao, sourceTex, W, H, threshold);
+    const smear = (_smear ??= linkProgram(gl, SMEAR_FS, ["u_source", "u_columns", "u_strength"]));
+    const add = () => {
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
+      gl.uniform1i(smear.uniforms.u_source, 0);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, sums.tex);
+      gl.uniform1i(smear.uniforms.u_columns, 1);
+      gl.uniform1f(smear.uniforms.u_strength, strength);
+    };
+    drawPass(gl, null, W, H, smear, add, vao);
+    const output = readoutToCanvas(canvas, W, H);
+    if (!output) return glUnavailableStub(W, H);
+    logFilterBackend("CCD Charge Smear", "WebGL2", "smear");
+    return output;
+  }
+  const prog = getProg(gl);
   // GL texture Y grows upward while canvas/display Y grows downward. A DOWN
   // trail therefore gathers overload from the higher texture coordinate.
   const directionId = direction === DIRECTION.DOWN ? 0 : direction === DIRECTION.BOTH ? 2 : 1;
@@ -214,6 +275,6 @@ export default defineFilter({
   options: defaults,
   defaults,
   description:
-    "Visible-light proxy for CCD full-well overflow, with additive column blooming and an anti-blooming drain",
+    "Bright lights draw a streak from top to bottom of the picture, or spill along their column, as on a CCD",
   requiresGL: true,
 });

@@ -76,7 +76,8 @@ export const screenHalftoneDecision = (
   angleDegrees: number,
   dotGain: number,
 ): boolean => {
-  const ink = unit(coverage + finite(dotGain));
+  const tone = unit(coverage);
+  const ink = unit(tone + 4 * finite(dotGain) * tone * (1 - tone));
   if (ink <= 0) return false;
   if (ink >= 1) return true;
   const cell = Math.max(1, finite(cellSize, 1));
@@ -85,6 +86,10 @@ export const screenHalftoneDecision = (
   const qy = (-finite(x) * Math.sin(angle) + finite(y) * Math.cos(angle)) / cell;
   const dx = qx - Math.floor(qx) - 0.5;
   const dy = qy - Math.floor(qy) - 0.5;
-  const rank = Math.min(1, 4 * (dx * dx + dy * dy));
+  // The share of the cell within this distance, so that round dots join past 78%.
+  const r = Math.hypot(dx, dy);
+  const beyond =
+    r <= 0.5 ? 0 : r * r * Math.acos(Math.min(1, 0.5 / r)) - 0.5 * Math.sqrt(r * r - 0.25);
+  const rank = Math.min(1, Math.PI * r * r - 4 * beyond);
   return rank < ink;
 };

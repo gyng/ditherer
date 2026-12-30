@@ -3,6 +3,8 @@ import { THEMES } from "../palettes/user";
 import { rgba2oklaba, cloneCanvas } from "../utils/index";
 import { defineFilter, type FilterOptionDefinitions, type FilterOptionValues } from "./types";
 import { shaderFilter } from "../utils/shaderFilter";
+import { DITHER_LEVELS_GLSL } from "./ditherLevelsContracts";
+import { SRGB_GLSL } from "./opticalConvolutionContracts";
 
 const range = (low: number, high: number, value: number, desc: string) => ({
   type: RANGE,
@@ -201,36 +203,59 @@ function representatives(counts: Map<number, number>, limit: number, initial: nu
   return result;
 }
 const exactLimit = 4096;
-const coarseMask = 0xf8f8f8;
-function count(counts: Map<number, number>, c: number) {
-  if (c < 0) return;
-  if (counts.size > exactLimit && !counts.has(c)) c &= coarseMask;
-  counts.set(c, (counts.get(c) ?? 0) + 1);
-}
 const cell = (c: number) => ((c >> 9) & 0x7c00) | ((c >> 6) & 0x3e0) | ((c >> 3) & 31);
+/**
+ * Counts up to 4096 colors exactly. Later shades share cells of 5 bits per channel, each
+ * represented by the mean of its pixels. Black, white and locked colors always stay exact, so
+ * that the ends of the range survive and the palette knows which places are taken.
+ */
+function histogram(length: number, read: (i: number) => number, locked: Iterable<number> = []) {
+  const counts = new Map<number, number>();
+  let i = 0;
+  for (; i < length && counts.size <= exactLimit; i++) {
+    const c = read(i);
+    if (c >= 0) counts.set(c, (counts.get(c) ?? 0) + 1);
+  }
+  if (i >= length) return counts;
+  const kept = new Set([0, 0xffffff, ...locked]),
+    exact = new Uint8Array(32768),
+    // Pixels in each cell, and how far each channel lies above its start in all.
+    bins = new Uint32Array(32768 * 4),
+    order: number[] = [];
+  for (const colors of [counts.keys(), kept])
+    for (const c of colors) exact[cell(c)] |= 1 << (c & 7);
+  for (; i < length; i++) {
+    const c = read(i);
+    if (c < 0) continue;
+    const at = cell(c);
+    if (exact[at] & (1 << (c & 7)) && (counts.has(c) || kept.has(c))) {
+      counts.set(c, (counts.get(c) ?? 0) + 1);
+      continue;
+    }
+    const bin = at * 4;
+    if (!bins[bin]++) order.push(c & 0xf8f8f8);
+    bins[bin + 1] += (c >> 16) & 7;
+    bins[bin + 2] += (c >> 8) & 7;
+    bins[bin + 3] += c & 7;
+  }
+  for (const start of order) {
+    const bin = cell(start) * 4,
+      n = bins[bin];
+    const mean =
+      start + rgb([bins[bin + 1], bins[bin + 2], bins[bin + 3]].map((sum) => Math.round(sum / n)));
+    counts.set(mean, (counts.get(mean) ?? 0) + n);
+  }
+  return counts;
+}
 // Whole-frame compute passes can reuse the exact histogram and palette
 // without allocating the CPU renderer's intermediate image.
 export function framePalette(pixels: Uint8Array, limit: number, locked: number[]) {
-  const counts = new Map<number, number>();
-  let j = 0;
-  for (; j < pixels.length && counts.size <= exactLimit; j += 4)
-    if (pixels[j + 3]) count(counts, (pixels[j] << 16) | (pixels[j + 1] << 8) | pixels[j + 2]);
-  if (j < pixels.length) {
-    // Once the histogram is bounded, only the original keys can stay exact.
-    // Count new shades in 5-bit RGB cells and merge them in encounter order.
-    const exact = new Uint8Array(32768),
-      bins = new Uint32Array(32768),
-      order: number[] = [];
-    for (const c of counts.keys()) exact[cell(c)] |= 1 << (c & 7);
-    for (; j < pixels.length; j += 4) {
-      if (!pixels[j + 3]) continue;
-      const c = (pixels[j] << 16) | (pixels[j + 1] << 8) | pixels[j + 2];
-      const i = cell(c);
-      if (exact[i] & (1 << (c & 7)) && counts.has(c)) counts.set(c, counts.get(c)! + 1);
-      else if (!bins[i]++) order.push(c & coarseMask);
-    }
-    for (const c of order) counts.set(c, (counts.get(c) ?? 0) + bins[cell(c)]);
-  }
+  const counts = histogram(
+    pixels.length >> 2,
+    (i) =>
+      pixels[i * 4 + 3] ? (pixels[i * 4] << 16) | (pixels[i * 4 + 1] << 8) | pixels[i * 4 + 2] : -1,
+    locked,
+  );
   return representatives(
     counts,
     limit,
@@ -247,16 +272,17 @@ export function reduceColors(
 ) {
   const measure = metric(perceptual);
   const h = a.length / w,
-    counts = new Map<number, number>(),
     cache = new Map<number, number>();
   for (let y = 0; y < h; y += tile)
     for (let x = 0; x < w; x += tile) {
       const right = Math.min(w, x + tile),
         bottom = Math.min(h, y + tile);
-      counts.clear();
       cache.clear();
-      for (let r = y; r < bottom; r++)
-        for (let k = r * w + x; k < r * w + right; k++) count(counts, a[k]);
+      const across = right - x;
+      const counts = histogram(
+        across * (bottom - y),
+        (i) => a[(y + Math.floor(i / across)) * w + x + (i % across)],
+      );
       if (counts.size <= limit && !cohesion) continue;
       const palette = representatives(counts, limit);
       for (let r = y; r < bottom; r++)
@@ -380,8 +406,7 @@ export function optimize(a: Int32Array, w: number, o: FilterOptionValues) {
     );
   const { background, fixed, locked, costs, target, penalty } = optimizerInks(o);
   const measure = metric(o.perceptual);
-  const counts = new Map<number, number>(),
-    cache = new Map<number, number>();
+  const cache = new Map<number, number>();
   const protectedPixels = fixed.size ? new Uint8Array(a.length) : null;
   let visible = 0;
   for (let i = 0; i < a.length; i++) {
@@ -394,8 +419,8 @@ export function optimize(a: Int32Array, w: number, o: FilterOptionValues) {
         cache.set(c, closest(c, target, costs, penalty, measure));
       a[i] = cache.get(c) ?? closest(c, target, costs, penalty, measure);
     }
-    count(counts, a[i]);
   }
+  const counts = histogram(a.length, (i) => a[i], locked);
   const initial = [...locked].filter(
     (c) => counts.has(c) || (c === background && Number(o.budget) < 100),
   );
@@ -544,15 +569,18 @@ export const paletteOptimizer = craft(
   },
   optimize,
 );
-export const edgeDither = defineFilter(
-  shaderFilter({
-    name: "Edge-aware Dither",
-    description: "Ordered color steps with quieter outlines",
-    optionTypes: {
-      levels: range(2, 16, 3, "Steps per channel"),
-      protection: range(0, 100, 80, "Suppress dots at high contrast edges"),
-    },
-    shader: `
+const { optionTypes: edgeUniforms, ...edgeShader } = shaderFilter({
+  name: "Edge-aware Dither",
+  description: "Ordered color steps with quieter outlines",
+  optionTypes: {
+    levels: range(2, 16, 3, "Steps per channel"),
+    protection: range(0, 100, 80, "Suppress dots at high contrast edges"),
+    // Set from the linear light setting of the app. Not an option of the filter.
+    light: { type: BOOL, default: false },
+  },
+  shader: `
+ ${SRGB_GLSL}
+ ${DITHER_LEVELS_GLSL}
  vec3 shade(vec2 p){
  vec3 c=src(p);float edge=0.0;
  for(int i=0;i<4;i++){
@@ -563,7 +591,20 @@ export const edgeDither = defineFilter(
  const int order[16]=int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5);
  float t=(float(order[q.y*4+q.x])+0.5)/16.0-0.5;
  float n=max(1.0,floor(u_levels)-1.0);
- return floor(c*n+0.5+t*(1.0-smoothstep(0.03,0.45,edge)*u_protection*0.01))/n;
+ t*=1.0-smoothstep(0.03,0.45,edge)*u_protection*0.01;
+ if(u_light>0.5) return dl_pickLevel(c,vec3(0.5-t),vec3(n+1.0),true,false);
+ return floor(c*n+0.5+t)/n;
  }`,
-  }),
-);
+});
+const edgeOptions = { ...edgeUniforms },
+  edgeDefaults = { ...edgeShader.defaults };
+delete edgeOptions.light;
+delete edgeDefaults.light;
+export const edgeDither = defineFilter({
+  ...edgeShader,
+  optionTypes: edgeOptions,
+  options: edgeDefaults,
+  defaults: edgeDefaults,
+  func: (input, given: FilterOptionValues = {}) =>
+    edgeShader.func(input, { ...given, light: !!given._linearize }),
+});

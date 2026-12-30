@@ -35,7 +35,8 @@ vec3 shade(vec2 p) {
 
 const filter = shaderFilter({
   name: "Hologram",
-  description: "A flickering blue projection of light, with scan lines and dropouts",
+  description:
+    "A hologram from science fiction: a flickering blue projection with scan lines and dropouts",
   shader,
   animated: true,
   optionTypes: {

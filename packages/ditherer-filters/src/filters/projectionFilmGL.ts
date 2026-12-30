@@ -1,4 +1,5 @@
 import { PALETTE_NEAREST_GLSL } from "../palettes/backend";
+import { SRGB_GLSL } from "./opticalConvolutionContracts";
 import {
   drawPass,
   ensureTexture,
@@ -18,6 +19,12 @@ import {
 //      fragment shader with dust/scratch positions uploaded as uniform arrays.
 //   2. Extract bright pixels and separably blur them for the projector bloom.
 //   3. Additive composite of bloom onto the per-pixel result.
+/** Linear light above which the picture blooms, 160 of 255. */
+export const BLOOM_FROM = 0.351533;
+// A square kernel would leave square halos around lights.
+const BLOOM_WEIGHT = `
+float bloomWeight(int k) { return exp(-2.0 * float(k * k) / float(max(1, u_radius * u_radius))); }
+`;
 export const MAX_DUST = 64;
 export const MAX_SCRATCH = 16;
 
@@ -75,6 +82,11 @@ float densityNoise(vec2 p, float seed) {
   return (sum - 2.0) * 0.5;
 }
 
+float grainFactor(float value, float n) {
+  float density = -2.2 * log(max(value, 1.0 / 255.0)) / 2.302585;
+  return exp(n * 0.63 * sqrt(max(density, 0.0) + 0.04));
+}
+
 void main() {
   vec2 px = v_uv * u_res;
   float x = floor(px.x);
@@ -94,24 +106,9 @@ void main() {
     c.b = c.b * (1.0 - u_warmth * 0.08);
   }
 
-  c *= u_flickerMul;
-
   if (u_grain > 0.0) {
     float luma = dot(c / 255.0, vec3(0.2126, 0.7152, 0.0722));
-    float envelope = 0.2 + 0.8 * sqrt(max(0.0, 4.0 * luma * (1.0 - luma)));
-    float n = densityNoise(vec2(x, y_js), u_grainSeed) * u_grain * 0.25 * envelope * 255.0;
-    c += vec3(n);
-  }
-
-  if (u_vignette > 0.0) {
-    float cx = u_res.x * 0.5;
-    float cy = u_res.y * 0.5;
-    float maxDist = sqrt(cx * cx + cy * cy);
-    float dxv = x - cx;
-    float dyv = y_js - cy;
-    float dist = sqrt(dxv * dxv + dyv * dyv) / maxDist;
-    float vigFactor = 1.0 - dist * dist * u_vignette;
-    c *= vigFactor;
+    c *= grainFactor(luma, densityNoise(vec2(x, y_js), u_grainSeed) * u_grain);
   }
 
   c = clamp(c, 0.0, 255.0);
@@ -147,14 +144,26 @@ void main() {
     }
   }
 
+  // Lamp and lens come last: they shine through the film with all that is on it.
+  c *= u_flickerMul;
+  if (u_vignette > 0.0) {
+    float cx = u_res.x * 0.5;
+    float cy = u_res.y * 0.5;
+    float maxDist = sqrt(cx * cx + cy * cy);
+    float dxv = x - cx;
+    float dyv = y_js - cy;
+    float dist = sqrt(dxv * dxv + dyv * dyv) / maxDist;
+    c *= 1.0 - dist * dist * u_vignette;
+  }
+
   vec3 rgb = clamp(c, 0.0, 255.0) / 255.0;
   rgb = nearestRGB(rgb, u_levels);
   fragColor = vec4(rgb, source.a);
 }
 `;
 
-// Pass 2: horizontal blur of the bright-pixels-minus-threshold (stored as
-// positive RGB in temp1). Matches the JS `bright[j] = max(0, v - 160)`.
+// Pass 2: horizontal blur of the light above the threshold, stored as its root
+// in temp1 so that 8 bits are enough. Light adds up in linear light only.
 const BLOOM_H_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
@@ -163,7 +172,7 @@ out vec4 fragColor;
 uniform sampler2D u_input;
 uniform vec2  u_res;
 uniform int   u_radius;
-
+${SRGB_GLSL}${BLOOM_WEIGHT}
 void main() {
   vec2 px = v_uv * u_res;
   float y = floor(px.y);
@@ -172,11 +181,12 @@ void main() {
   for (int k = -15; k <= 15; k++) {
     if (k < -u_radius || k > u_radius) continue;
     float nx = clamp(floor(px.x) + float(k), 0.0, u_res.x - 1.0);
-    vec3 c = texture(u_input, (vec2(nx, y) + 0.5) / u_res).rgb * 255.0;
-    acc += max(vec3(0.0), c - 160.0);
-    cnt += 1.0;
+    vec3 c = oc_srgbToLinear(texture(u_input, (vec2(nx, y) + 0.5) / u_res).rgb);
+    float weight = bloomWeight(k);
+    acc += max(vec3(0.0), c - ${BLOOM_FROM}) * weight;
+    cnt += weight;
   }
-  fragColor = vec4(acc / cnt / 255.0, 1.0);
+  fragColor = vec4(sqrt(acc / cnt), 1.0);
 }
 `;
 
@@ -194,6 +204,7 @@ uniform vec2  u_res;
 uniform int   u_radius;
 uniform float u_bloom;
 uniform float u_levels;
+${SRGB_GLSL}${BLOOM_WEIGHT}
 ${PALETTE_NEAREST_GLSL}
 
 void main() {
@@ -204,15 +215,16 @@ void main() {
   for (int k = -15; k <= 15; k++) {
     if (k < -u_radius || k > u_radius) continue;
     float ny = clamp(floor(px.y) + float(k), 0.0, u_res.y - 1.0);
-    acc += texture(u_brightH, (vec2(x, ny) + 0.5) / u_res).rgb * 255.0;
-    cnt += 1.0;
+    vec3 root = texture(u_brightH, (vec2(x, ny) + 0.5) / u_res).rgb;
+    float weight = bloomWeight(k);
+    acc += root * root * weight;
+    cnt += weight;
   }
   vec3 bloom = acc / cnt;
 
   vec4 composite = texture(u_composite, v_uv);
-  vec3 c255 = composite.rgb * 255.0;
-  c255 = min(vec3(255.0), c255 + bloom * u_bloom);
-  fragColor = vec4(nearestRGB(c255 / 255.0, u_levels), composite.a);
+  vec3 sum = min(vec3(1.0), oc_srgbToLinear(composite.rgb) + bloom * u_bloom);
+  fragColor = vec4(nearestRGB(oc_linearToSrgb(sum), u_levels), composite.a);
 }
 `;
 

@@ -124,3 +124,34 @@ test.describe("on a phone", () => {
     );
   });
 });
+
+test("dragging with the right button turns the camera, and a right click keeps its menu", async ({
+  page,
+}) => {
+  await openApp(page, "image:pepper.png");
+  await addButton(page).click();
+  await pickFilter(page, "Voxel Landscape");
+  const yaw = page.getByRole("slider", { name: "Yaw" });
+  const pitch = page.getByRole("slider", { name: "Pitch" });
+  await expect(yaw).toHaveAttribute("aria-valuenow", "28");
+  const box = (await result(page).boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+
+  await page.mouse.move(x, y);
+  await page.mouse.down({ button: "right" });
+  await page.mouse.move(x - box.width / 4, y + box.height / 7, { steps: 5 });
+  await page.mouse.up({ button: "right" });
+  await expect
+    .poll(async () => Number(await yaw.getAttribute("aria-valuenow")))
+    .toBeCloseTo(73, -1);
+  await expect
+    .poll(async () => Number(await pitch.getAttribute("aria-valuenow")))
+    .toBeGreaterThan(40);
+  await expect(page.getByRole("menu")).toHaveCount(0);
+
+  const turned = await yaw.getAttribute("aria-valuenow");
+  await page.waitForFunction(() => new Promise((done) => setTimeout(() => done(true), 150)));
+  await page.mouse.click(x, y, { button: "right" });
+  await expect(page.getByRole("menu")).toBeVisible();
+  await expect(yaw).toHaveAttribute("aria-valuenow", turned!);
+});

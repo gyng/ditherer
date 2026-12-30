@@ -370,10 +370,9 @@ function advanceDots(
     let stateMix = state.stateBits![idx];
     let transitionDim = 1;
     if (p > 0) {
-      const eased = p * p * (3 - 2 * p);
-      stateMix =
-        state.flipFromBits![idx] + (state.flipToBits![idx] - state.flipFromBits![idx]) * eased;
-      transitionDim = 1 - 0.35 * (1 - Math.abs(2 * p - 1));
+      // A disc shows one face or the other, never a mix. Edge on, it is hard to see.
+      stateMix = p < 0.5 ? state.flipFromBits![idx] : state.flipToBits![idx];
+      transitionDim = 1 - 0.6 * (1 - Math.abs(2 * p - 1));
     }
     const baseR = offColor[0] + (onColor[0] - offColor[0]) * stateMix;
     const baseG = offColor[1] + (onColor[1] - offColor[1]) * stateMix;
@@ -466,7 +465,6 @@ export default defineFilter({
   optionTypes,
   options: defaults,
   defaults,
-  description:
-    "Electromechanical split-flap style dot board with hysteresis, flip-rate limits, and subtle mechanical imperfections",
+  description: "A bus sign of dots that flip over to their bright side, only so many at a time",
   temporal: true,
 });

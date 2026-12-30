@@ -22,6 +22,6 @@ export default [
   ["FFT Cepstrum", { centred: false, suppressDC: false }],
   ["FFT Log-Polar", { fullTurn: true, rMin: 1.25, rMax: 33 }],
   ["FFT Polar Heatmap", { logRadius: true }],
-  ["FFT Radial Profile", { samples: 13, showGrid: false }],
-  ["FFT Radial Profile", { samples: 64, logScale: false }],
+  ["FFT Radial Profile", { showGrid: false }],
+  ["FFT Radial Profile", { logScale: false }],
 ];

@@ -25,29 +25,36 @@ float lum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 `;
 
 // Brightness blurred along one axis, in 16 bits (RG), so that the outlines of
-// the sheets do not follow the steps of 8 bits.
+// the sheets do not follow the steps of 8 bits. Blue says how much of it was
+// transparent, which must not count as dark. WebGPU, which takes opaque pictures
+// only, leaves that out of its texture and reads 0.
 export const BLUR_FS = `${HEAD}
 uniform vec2 u_axis;
 uniform float u_sigma;
 uniform float u_first;
-float at(vec2 p) {
+// Brightness times opacity, and opacity.
+vec2 at(vec2 p) {
   vec4 c = texture(u_source, (clamp(p, vec2(0.0), u_res - 1.0) + 0.5) / u_res);
-  return u_first > 0.5 ? lum(c.rgb) : (c.r * 255.0 * 256.0 + c.g * 255.0) / 65535.0;
+  float solid = u_first > 0.5 ? c.a : 1.0 - c.b;
+  float light = u_first > 0.5 ? lum(c.rgb) : (c.r * 255.0 * 256.0 + c.g * 255.0) / 65535.0;
+  return vec2(light * solid, solid);
 }
 void main() {
   vec2 p = floor(v_uv * u_res);
-  float sum = at(p), weight = 1.0;
+  vec2 sum = at(p);
+  float weight = 1.0;
   float reach = ceil(u_sigma * 2.5);
   for (int i = 1; i <= 64; i++) {
     float d = float(i);
     if (d > reach) break;
     float w = exp(-0.5 * d * d / (u_sigma * u_sigma));
-    sum = dot(vec2(sum, at(p + u_axis * d) + at(p - u_axis * d)), vec2(1.0, w));
+    vec2 pair = at(p + u_axis * d) + at(p - u_axis * d);
+    sum = vec2(dot(vec2(sum.x, pair.x), vec2(1.0, w)), dot(vec2(sum.y, pair.y), vec2(1.0, w)));
     weight += 2.0 * w;
   }
-  float v = floor(dot(vec2(clamp(sum / weight, 0.0, 1.0), 1.0), vec2(65535.0, 0.5)));
+  float v = floor(dot(vec2(clamp(sum.x / max(sum.y, 1e-6), 0.0, 1.0), 1.0), vec2(65535.0, 0.5)));
   float high = floor(v / 256.0);
-  fragColor = vec4(high / 255.0, (v - high * 256.0) / 255.0, 0.0, 1.0);
+  fragColor = vec4(high / 255.0, (v - high * 256.0) / 255.0, 1.0 - sum.y / weight, 1.0);
 }
 `;
 
@@ -61,10 +68,12 @@ uniform vec3 u_low;
 uniform vec3 u_high;
 vec4 raw(vec2 p) { vec2 uv = clamp(p / u_res, 0.0, 1.0); return texture(u_source, vec2(uv.x, 1.0 - uv.y)); }
 vec3 area(vec2 p, float size) {
-  vec3 sum = vec3(0.0);
-  for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++)
-    sum += raw(p + (vec2(x, y) - 1.5) * size * 0.25).rgb;
-  return sum / 16.0;
+  vec4 sum = vec4(0.0);
+  for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) {
+    vec4 c = raw(p + (vec2(x, y) - 1.5) * size * 0.25);
+    sum += vec4(c.rgb * c.a, c.a);
+  }
+  return sum.rgb / max(sum.a, 1e-6);
 }
 float hash(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * 0.1031);

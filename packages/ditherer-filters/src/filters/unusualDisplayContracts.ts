@@ -44,6 +44,8 @@ export type DlpSubfieldOffsets = {
   red: { x: number; y: number };
   green: { x: number; y: number };
   blue: { x: number; y: number };
+  /** From one color sequence to the next. */
+  step: { x: number; y: number };
 };
 
 export const dlpSubfieldOffsets = (
@@ -58,5 +60,6 @@ export const dlpSubfieldOffsets = (
     red: { x: -spanX / 3, y: -spanY / 3 },
     green: { x: 0, y: 0 },
     blue: { x: spanX / 3, y: spanY / 3 },
+    step: { x: spanX, y: spanY },
   };
 };

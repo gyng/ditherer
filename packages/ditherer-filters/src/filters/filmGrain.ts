@@ -11,7 +11,7 @@ import {
   logFilterWasmStatus,
 } from "../utils/index";
 import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
-import { filmDensityNoise, filmGrainAmplitude } from "./analogFilmQualityContracts";
+import { filmDensityNoise, filmGrainFactor } from "./analogFilmQualityContracts";
 import {
   drawPass,
   ensureTexture,
@@ -31,7 +31,7 @@ export const optionTypes = {
     range: [0, 1],
     step: 0.01,
     default: 0.4,
-    desc: "RMS-like density fluctuation strength — strongest in middle tones",
+    desc: "How much the density varies. The light middle tones show it most, and black stays black",
   },
   size: {
     type: RANGE,
@@ -43,7 +43,7 @@ export const optionTypes = {
   monochrome: {
     type: BOOL,
     default: true,
-    desc: "Use one silver-like density field; off adds partially correlated color-layer dye clouds",
+    desc: "One grain for all colors, as of silver. Off gives each color layer its own",
   },
   animSpeed: {
     type: RANGE,
@@ -115,6 +115,11 @@ float densityNoise(vec2 p, float seed) {
   return (sum - 2.0) * 0.5;
 }
 
+float grainFactor(float value, float n) {
+  float density = -2.2 * log(max(value, 1.0 / 255.0)) / 2.302585;
+  return exp(n * 0.63 * sqrt(max(density, 0.0) + 0.04));
+}
+
 void main() {
   vec2 px = v_uv * u_res;
   float x = floor(px.x);
@@ -124,23 +129,22 @@ void main() {
 
   vec2 grainCoord = vec2(x, y) / max(u_size, 1.0);
   float luma = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
-  float envelope = 0.2 + 0.8 * sqrt(max(0.0, 4.0 * luma * (1.0 - luma)));
-  float amplitude = u_amount * 0.25 * envelope;
 
-  vec3 noise;
+  vec3 gain;
   if (u_monochrome == 1) {
-    float n = densityNoise(grainCoord, u_seed) * amplitude;
-    noise = vec3(n);
+    gain = vec3(grainFactor(luma, u_amount * densityNoise(grainCoord, u_seed)));
   } else {
     float shared = densityNoise(grainCoord, u_seed);
-    noise = vec3(
+    vec3 noise = vec3(
       mix(shared, densityNoise(grainCoord, u_seed + 101.0), 0.35),
       mix(shared, densityNoise(grainCoord, u_seed + 211.0), 0.35),
       mix(shared, densityNoise(grainCoord, u_seed + 307.0), 0.35)
-    ) * amplitude;
+    ) * u_amount;
+    // Each dye layer has its own density.
+    gain = vec3(grainFactor(c.r, noise.r), grainFactor(c.g, noise.g), grainFactor(c.b, noise.b));
   }
 
-  vec3 rgb = clamp(c.rgb + noise, 0.0, 1.0);
+  vec3 rgb = clamp(c.rgb * gain, 0.0, 1.0);
   if (u_levels > 1.5) {
     float q = u_levels - 1.0;
     rgb = floor(rgb * q + 0.5) / q;
@@ -248,24 +252,26 @@ const filmGrain = (input: any, options: FilmGrainOptions = defaults) => {
       const grainY = y / Math.max(size, 1);
       const seed = frameIndex * 7919;
       const luma = (0.2126 * buf[i] + 0.7152 * buf[i + 1] + 0.0722 * buf[i + 2]) / 255;
-      const amplitude = filmGrainAmplitude(luma, amount) * 255;
       const shared = filmDensityNoise(grainX, grainY, seed);
 
       let nr: number, ng: number, nb: number;
       if (monochrome) {
-        const n = shared * amplitude;
-        nr = n;
-        ng = n;
-        nb = n;
+        nr = ng = nb = filmGrainFactor(luma, amount, shared);
       } else {
-        nr = (shared * 0.65 + filmDensityNoise(grainX, grainY, seed + 101) * 0.35) * amplitude;
-        ng = (shared * 0.65 + filmDensityNoise(grainX, grainY, seed + 211) * 0.35) * amplitude;
-        nb = (shared * 0.65 + filmDensityNoise(grainX, grainY, seed + 307) * 0.35) * amplitude;
+        const layer = (channel: number, add: number) =>
+          filmGrainFactor(
+            buf[i + channel] / 255,
+            amount,
+            shared * 0.65 + filmDensityNoise(grainX, grainY, seed + add) * 0.35,
+          );
+        nr = layer(0, 101);
+        ng = layer(1, 211);
+        nb = layer(2, 307);
       }
 
-      const r = Math.max(0, Math.min(255, Math.round(buf[i] + nr)));
-      const g = Math.max(0, Math.min(255, Math.round(buf[i + 1] + ng)));
-      const b = Math.max(0, Math.min(255, Math.round(buf[i + 2] + nb)));
+      const r = Math.max(0, Math.min(255, Math.round(buf[i] * nr)));
+      const g = Math.max(0, Math.min(255, Math.round(buf[i + 1] * ng)));
+      const b = Math.max(0, Math.min(255, Math.round(buf[i + 2] * nb)));
 
       const color = paletteGetColor(palette, rgba(r, g, b, buf[i + 3]), palette.options, false);
       fillBufferPixel(outBuf, i, color[0], color[1], color[2], buf[i + 3]);

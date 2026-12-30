@@ -1,5 +1,11 @@
 import { defaults, ntscSettings } from "../filters/vhsNtsc";
-import { makeNoiseStreams, makeRowNoisePlane, ntscKernels } from "../filters/vhsNtscConformance";
+import {
+  NTSC_LINE,
+  makeDropouts,
+  makeNoiseStreams,
+  makeRowNoisePlane,
+  ntscKernels,
+} from "../filters/vhsNtscConformance";
 import type { FilterOptionValues } from "../filters/types";
 import type { Pass } from "./device";
 import { yiq } from "./tape";
@@ -8,9 +14,11 @@ import { yiq } from "./tape";
 // own field, while every horizontal filter handles both fields in one pass.
 // Two RGBA16F signal planes alternate, followed by one noise plane and
 // a single RGBA16F noise texel per scan line.
-const shared = `
-fn area()->u32{return u32(dims().x*dims().y);}
-fn sampleSignal(p:vec2i)->vec3f{return getFloat(u32(arg(0))*area()+indexAt(p)).rgb;}
+const shared = (grid: string) => `
+fn grid()->vec2i{return ${grid};}
+fn area()->u32{return u32(grid().x*grid().y);}
+fn cellAt(q:vec2i)->u32{let p=clamp(q,vec2i(0),grid()-1);return u32(p.y*grid().x+p.x);}
+fn sampleSignal(p:vec2i)->vec3f{return getFloat(u32(arg(0))*area()+cellAt(p)).rgb;}
 fn rowAt(y:i32)->vec4f{return getFloat(3u*area()+u32(y));}
 fn noiseAt(i:u32)->vec4f{return getFloat(2u*area()+i);}
 fn halfRgb(v:vec3f)->vec3f{return asHalf(vec4f(v,1.0)).rgb;}
@@ -18,13 +26,13 @@ fn writeSignal(i:u32,v:vec3f){storeFloat((1u-u32(arg(0)))*area()+i,asHalf(vec4f(
 fn nextLine(y:i32,by:i32)->i32{
  let stride=i32(arg(1));
  let first=y%stride;
- let last=first+((dims().y-1-first)/stride)*stride;
+ let last=first+((grid().y-1-first)/stride)*stride;
  return clamp(y+by*stride,first,last);
 }
 fn tap(x:f32)->i32{
- let w=f32(dims().x);
+ let w=f32(grid().x);
  let u=(clamp(x,0.0,w-1.0)+0.5)/w;
- return nearestTexel(vec2f(u,0.0),dims()).x;
+ return nearestTexel(vec2f(u,0.0),grid()).x;
 }
 fn linePhase(y:i32)->f32{
  let stride=i32(arg(1));
@@ -62,7 +70,29 @@ const encode = `
  let value=vec4f(first.xy,first.zw+simplex(x*2.0,seed).zw);
  storeFloat(2u*area()+i,asHalf(value*0.25));
  if(p.x==0){storeFloat(3u*area()+u32(p.y),four(base+12u));}
- writeSignal(i,toYiq(c));`;
+ writeSignal(i,toYiq(SOURCE));`;
+
+// The same sampling between the picture and the lines of the signal as in WebGL.
+const resample = (sample: string, from: string, to: string) => `
+fn resample(p:vec2i)->vec3f{
+ let extent=vec2f(${from});
+ let ratio=extent/vec2f(${to});
+ let reach=max(ratio,vec2f(1.0));
+ let center=(vec2f(p)+0.5)*ratio-0.5;
+ let first=vec2i(ceil(center-reach));
+ let last=vec2i(floor(center+reach));
+ var sum=vec3f(0.0);
+ var total=0.0;
+ for(var y=first.y;y<=last.y;y++){
+   let wy=max(0.0,1.0-abs(f32(y)-center.y)/reach.y);
+   for(var x=first.x;x<=last.x;x++){
+     let w=wy*max(0.0,1.0-abs(f32(x)-center.x)/reach.x);
+     sum+=${sample}(vec2i(x,y)).rgb*w;
+     total+=w;
+   }
+ }
+ return sum/total;
+}`;
 
 // Cache the 64-pixel causal margin and the 256 sites owned by the group.
 // Align I and Q before convolution. Match the reference's four 17-tap
@@ -106,12 +136,25 @@ const convolve = `
  writeSignal(j,v);`;
 
 const lumaFilter = `
+ var line=p.y;
+ var flash=false;
+ if(arg(5)>0.0){
+    let gaps=vec4f(triple(25u+4u*u32(p.y)),arg(28u+4u*u32(p.y)));
+    let x=f32(p.x);
+    var start= -1.0;
+    if(x>=gaps.x&&x<gaps.y){start=gaps.x;}else if(x>=gaps.z&&x<gaps.w){start=gaps.z;}
+    if(start>=0.0){
+      flash=arg(24)==0.0||x<start+3.0;
+      line=nextLine(p.y,-1);
+    }
+ }
  var y=0.0;
  for(var k=0;k<17;k++){
     let x=p.x+i32(arg(3))-k;
-    if(x>=0||arg(4)==0.0){y+=sampleSignal(vec2i(x,p.y)).x*arg(7u+u32(k));}
+    if(x>=0||arg(4)==0.0){y+=sampleSignal(vec2i(x,line)).x*arg(7u+u32(k));}
  }
- var iq=sampleSignal(p).yz;
+ var iq=sampleSignal(vec2i(p.x,line)).yz;
+ if(flash){y=0.95;iq=vec2f(0.0);}
  if(arg(5)>0.0&&rowAt(p.y).y>=0.5){iq=vec2f(0.0);}
  if(arg(6)>0.0){
     let prev=sampleSignal(vec2i(p.x,nextLine(p.y,-1))).yz;
@@ -158,7 +201,7 @@ const tape = `
  let signal=sampleSignal(vec2i(tap(f32(p.x)+dx),p.y));
  let n=noiseAt(i);
  let y=signal.r+n.g*arg(4);
- let iq=signal.gb+n.ba*arg(5);
+ let iq=signal.gb*arg(8)+n.ba*arg(5);
  let phase=(arg(6)+row.r*arg(7))*3.141592653589793*2.0;
  let cs=cos(phase);
  let sn=sin(phase);
@@ -167,7 +210,8 @@ const weave = `
  var y=p.y;
  if(arg(3)==2.0){y=(y/2)*2;}
  if(arg(3)==3.0){y=min((y/2)*2+1,(size.y/2)*2-1);}
- c=halfRgb(clamp(toRgb(sampleSignal(vec2i(p.x,y))),vec3f(0),vec3f(1)));`;
+ let shade=halfRgb(clamp(toRgb(sampleSignal(vec2i(p.x,y))),vec3f(0),vec3f(1)));
+ WRITE`;
 
 function streams(w: number, h: number, stride: number, seed: number, frame: number, loss: number) {
   const packed = new Float32Array(h * 16);
@@ -190,8 +234,16 @@ function streams(w: number, h: number, stride: number, seed: number, frame: numb
   return packed;
 }
 
-export function ntsc(o: FilterOptionValues, w: number, h: number, frame: number): Pass[] | null {
+export function ntsc(
+  o: FilterOptionValues,
+  pictureWidth: number,
+  pictureHeight: number,
+  frame: number,
+): Pass[] | null {
   const p = ntscSettings({ ...defaults, ...o, _frameIndex: frame });
+  const { width: w, height: h } = p.raster
+    ? NTSC_LINE
+    : { width: pictureWidth, height: pictureHeight };
   const stride = p.fieldMode === 1 ? 1 : 2;
   const cols = Math.ceil(w / 256);
   if (
@@ -206,12 +258,27 @@ export function ntsc(o: FilterOptionValues, w: number, h: number, frame: number)
   // The demodulator instead evaluates its offset taps as one expression.
   const carrier = Float32Array.from({ length: w }, (_, i) => i * Math.fround(Math.PI / 2));
   const k = ntscKernels(p);
+  const separate = p.demodulation === 3;
+  const grid = p.raster ? `vec2i(${w},${h})` : "dims()";
+  // Lay the lines of the signal over the pixels that the shader was started for.
+  const place = p.raster
+    ? ` let size=grid();let res=vec2f(size);let p=vec2i(i32(i)%size.x,i32(i)/size.x);`
+    : "";
   const common = { prepare: true, half: true };
-  function pass(input: number, args: number[], body: string, extra = ""): Pass {
-    return { ...common, args: [input, stride, frame, ...args], extra: shared + extra, body };
+  // Each pass reads the plane that the last one wrote.
+  let plane = 1;
+  function pass(args: number[], body: string, extra = ""): Pass {
+    const input = plane;
+    plane = 1 - plane;
+    return {
+      ...common,
+      ...(p.raster ? { count: w * h } : {}),
+      args: [input, stride, frame, ...args],
+      extra: shared(grid) + extra,
+      body: place ? `{${place}${body}}` : body,
+    };
   }
   function fir(
-    input: number,
     y: Float32Array,
     a: Float32Array,
     b: Float32Array,
@@ -220,32 +287,39 @@ export function ntsc(o: FilterOptionValues, w: number, h: number, frame: number)
     q: number,
     dy: number,
     mode = 0,
-  ) {
+  ): Pass {
     const data = [cols, dy, i, q, +left, mode];
     for (let j = 0; j < 65; j++) data.push(y[j], a[j], b[j]);
     if (mode === 1) data.push(...carrier);
-    return { ...pass(input, data, convolve, line), group: true, count: cols * h * 256 };
+    const made = pass(data, "", line);
+    const body = p.raster ? `{let size=grid();${convolve}}` : convolve;
+    return { ...made, body, group: true, count: cols * h * 256 };
   }
-  function mono(
-    input: number,
-    coeff: Float32Array,
-    advance = 0,
-    zero = true,
-    loss = false,
-    blend = false,
-  ) {
-    return pass(input, [advance, +zero, +loss, +blend, ...coeff], lumaFilter);
+  function mono(coeff: Float32Array, advance = 0, zero = true, loss = false, blend = false) {
+    const gaps = loss ? [+p.dropoutCompensation, ...dropouts(p, w, h, stride)] : [];
+    return pass([advance, +zero, +loss, +blend, ...coeff, ...gaps], lumaFilter);
   }
   const delay = k.profile.chromaDelay + p.chromaDelayH;
-  return [
+  const encoded = p.raster
+    ? {
+        body: encode.replace("SOURCE", "halfRgb(resample(p))"),
+        extra: resample("sampleAt", "dims()", "grid()"),
+      }
+    : { body: encode.replace("SOURCE", "c"), extra: "" };
+  const passes: Pass[] = [
     {
-      ...pass(1, [...streams(w, h, stride, p.seed, frame, p.chromaLoss)], encode, yiq + noise),
+      ...pass(
+        [...streams(w, h, stride, p.seed, frame, p.chromaLoss)],
+        encoded.body,
+        yiq + noise + encoded.extra,
+      ),
       scratch: 8 * (3 * w * h + h),
     },
-    fir(0, k.demodulationNotch, k.outputIKernel, k.outputQKernel, false, 2, 4, 0, 1),
-    mono(1, k.compositePreemphasis),
+    fir(k.inputLuma, k.outputIKernel, k.outputQKernel, false, 2, 4, 0, separate ? 0 : 1),
+  ];
+  if (!separate) passes.push(mono(k.compositePreemphasis));
+  passes.push(
     pass(
-      0,
       [
         p.headSwitchingHeight,
         p.trackingHeight,
@@ -257,15 +331,53 @@ export function ntsc(o: FilterOptionValues, w: number, h: number, frame: number)
       ],
       applyNoise,
     ),
-    fir(1, k.demodulationNotch, k.identityKernel, k.identityKernel, true, 0, 0, 0, 2),
-    pass(0, [p.demodulation], demodulate, demodulation),
-    mono(1, k.smearKernel),
-    mono(0, k.ringingKernel, 1, false),
-    pass(1, [p.edgeWave, p.lumaNoise, p.chromaNoise, p.chromaPhaseError, p.chromaPhaseNoise], tape),
-    fir(0, k.lumaKernel, k.chromaKernel, k.chromaKernel, true, delay, delay, p.chromaDelayV),
-    mono(1, k.restoration, 0, true, true),
-    mono(0, k.sharpen, 0, true, false, p.chromaVertBlend),
-    fir(1, k.identityKernel, k.outputIKernel, k.outputQKernel, true, 2, 4, 0),
-    { ...pass(0, [p.fieldMode], weave, yiq), prepare: false, native: true },
-  ];
+  );
+  if (!separate)
+    passes.push(
+      fir(k.demodulationNotch, k.identityKernel, k.identityKernel, true, 0, 0, 0, 2),
+      pass([p.demodulation], demodulate, demodulation),
+    );
+  passes.push(
+    mono(k.smearKernel),
+    mono(k.ringingKernel, 1, false),
+    pass(
+      [
+        p.edgeWave,
+        p.lumaNoise,
+        p.chromaNoise,
+        p.chromaPhaseError + k.burst.turn,
+        p.chromaPhaseNoise,
+        k.burst.gain,
+      ],
+      tape,
+    ),
+    fir(k.lumaKernel, k.chromaKernel, k.chromaKernel, true, delay, delay, p.chromaDelayV),
+    mono(k.restoration, 0, true, true),
+    mono(k.sharpen, 0, true, false, p.chromaVertBlend),
+    fir(k.identityKernel, k.outputIKernel, k.outputQKernel, true, 2, 4, 0),
+  );
+  if (!p.raster) {
+    const last = pass([p.fieldMode], weave.replace("WRITE", "c=shade;"), yiq);
+    return [...passes, { ...last, prepare: false, native: true }];
+  }
+  passes.push(pass([p.fieldMode], weave.replace("WRITE", "writeSignal(i,shade);"), yiq));
+  passes.push({
+    half: true,
+    native: true,
+    args: [plane, stride, frame],
+    extra: shared(grid) + resample("sampleSignal", "grid()", "dims()"),
+    body: "c=resample(p);",
+  });
+  return passes;
+}
+
+function dropouts(p: ReturnType<typeof ntscSettings>, w: number, h: number, stride: number) {
+  const packed = new Float32Array(h * 4);
+  for (let parity = 0; parity < stride; parity++) {
+    const height = Math.ceil((h - parity) / stride);
+    const field = makeDropouts(w, height, p.seed, p.frame * stride + parity, p.dropout, p.disc);
+    for (let row = 0; row < height; row++)
+      packed.set(field.subarray(row * 4, row * 4 + 4), 4 * (row * stride + parity));
+  }
+  return packed;
 }

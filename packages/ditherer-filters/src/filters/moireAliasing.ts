@@ -152,7 +152,9 @@ float halftoneDot(vec2 p, float angle, float coverage) {
   // Evaluate derivatives across the entire quad, including blank dots.
   float antialias = max(fwidth(length(local)), 0.015);
   if (coverage <= 0.0) return 0.0;
-  float radius = sqrt(clamp(coverage, 0.0, 1.0) * 0.5);
+  // The dot covers its share of the cell. Beyond 0.785 it reaches into the corners.
+  float share = clamp(coverage, 0.0, 1.0);
+  float radius = share < 0.785 ? sqrt(share / 3.14159265) : mix(0.5, 0.7072, (share - 0.785) / 0.215);
   return 1.0 - smoothstep(radius - antialias, radius + antialias, length(local));
 }
 

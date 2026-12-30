@@ -52,7 +52,7 @@ void main() {
   float skyLikelihood = smoothstep(0.02, 0.3, src.b - max(src.r, src.g));
   float estimatedNir = clamp(
     luma * 0.6 + src.r * 0.25 + src.g * 0.15
-      + greenExcess * 1.4 * max(0.0, u_foliageResponse),
+      + greenExcess * 3.5 * max(0.0, u_foliageResponse),
     0.0, 1.0
   );
   estimatedNir *= 1.0 - skyLikelihood * clamp(u_skySuppression, 0.0, 1.0);

@@ -84,7 +84,7 @@ export const optionTypes = {
     range: [0.1, 5],
     step: 0.1,
     default: 1.2,
-    desc: "Dilate lines for thicker strokes",
+    desc: "Dilate lines for thicker strokes. Lines grow by whole pixels, so up to 1.6 they stay at their thinnest",
   },
   cleanupRadius: {
     type: RANGE,
@@ -113,7 +113,8 @@ export const defaults = {
 };
 
 // ── Shared shaders ──────────────────────────────────────────────────────
-const MAX_KERNEL = 30;
+// Three deviations of the widest Gaussian, sigma 5 at ratio 6.
+export const MAX_KERNEL = 90;
 
 const LUMA_FS = `#version 300 es
 precision highp float;

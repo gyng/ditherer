@@ -48,7 +48,8 @@ void main() {
     vec4 srcCol = sampleJS(sx, sy);
     if (srcCol.a == 0.0) continue;
     float lum = (0.2126 * srcCol.r + 0.7152 * srcCol.g + 0.0722 * srcCol.b) * 255.0;
-    if (lum < u_threshold) continue;
+    // A gray right at the threshold may come out a rounding error below it.
+    if (lum < u_threshold - 0.01) continue;
 
     if (d == 0) {
       outCol = srcCol;

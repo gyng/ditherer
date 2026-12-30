@@ -4,7 +4,7 @@ import { LiveSession } from "@src/live/session";
 import { MAX_BYTES, MediaBin, type Addition } from "@src/live/media";
 import { createTools, type WebMCPBindings } from "@src/webmcp/tools";
 
-const original = { action: "look", preset: "Amber Terminal" };
+const original = { action: "look", preset: "amber-terminal" };
 const own = [original, null, null, null, null, null, null, null];
 const live = new LiveSession(() => ({ canvas: null, source: null, steps: null }));
 const binCall = (args: object) =>

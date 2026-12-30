@@ -47,7 +47,7 @@ export const optionTypes = {
     step: 1,
     default: 12,
     label: "Offset angle spread",
-    desc: "Deterministically fan adjacent plate-offset directions by this angle",
+    desc: "Turns the direction in which neighboring plates slip apart",
   },
   paperColor: {
     type: COLOR,
@@ -59,21 +59,21 @@ export const optionTypes = {
     range: [0.1, 1],
     step: 0.05,
     default: 0.75,
-    desc: "Opacity of each spot-color layer",
+    desc: "How dense each ink is where it prints",
   },
   screenFrequency: {
     type: RANGE,
     range: [8, 120],
     step: 1,
-    default: 32,
-    desc: "Halftone cells across the shorter image axis",
+    default: 60,
+    desc: "Rows of dots across the shorter side",
   },
   dotGain: {
     type: RANGE,
     range: [-0.2, 0.4],
     step: 0.01,
     default: 0.05,
-    desc: "Pressure-driven expansion or contraction of printed halftone dots",
+    desc: "How much half-tone dots grow in print. White and solid areas keep their size.",
   },
   palette: {
     type: PALETTE,
@@ -126,11 +126,16 @@ vec3 samplePx(float sx, float sy) {
 float screenRank(vec2 point, mat2 rotation) {
   vec2 q = rotation * point / max(1.0, u_cellSize);
   vec2 d = fract(q) - 0.5;
-  return min(1.0, 4.0 * dot(d, d));
+  // The share of the cell within this distance of the middle. Past half a cell
+  // the dots of neighbors join, and the paper is left as holes.
+  float r = length(d);
+  float area = 3.14159265 * r * r;
+  if (r <= 0.5) return area;
+  return clamp(area - 4.0 * (r * r * acos(min(1.0, 0.5 / r)) - 0.5 * sqrt(max(0.0, r * r - 0.25))), 0.0, 1.0);
 }
 
 float halftone(float coverage, vec2 position, float angleDegrees) {
-  float ink = clamp(coverage + u_dotGain, 0.0, 1.0);
+  float ink = clamp(coverage + 4.0 * u_dotGain * coverage * (1.0 - coverage), 0.0, 1.0);
   if (ink <= 0.0) return 0.0;
   if (ink >= 1.0) return 1.0;
   float angle = radians(angleDegrees);
@@ -161,9 +166,9 @@ void main() {
     else if (p == 2) plateLuma = 1.0 - src.b;
     else             plateLuma = 1.0 - (0.2126 * src.r + 0.7152 * src.g + 0.0722 * src.b);
 
-    float ink = halftone(clamp(plateLuma * u_inkStrength, 0.0, 1.0), vec2(x, y), u_screenAngle[p]);
+    float ink = halftone(clamp(plateLuma, 0.0, 1.0), vec2(x, y), u_screenAngle[p]);
     if (ink > 0.01) {
-      rgb *= mix(vec3(1.0), u_plateColor[p], ink);
+      rgb *= mix(vec3(1.0), u_plateColor[p], ink * u_inkStrength);
     }
   }
   vec2 sourceUv = vec2((x + 0.5) / u_res.x, 1.0 - (y + 0.5) / u_res.y);
@@ -229,9 +234,8 @@ export const screenPlates = (width: number, height: number, options: Partial<typ
       Math.sin(theta) * offset * (0.5 + p * 0.25),
     ];
   });
-  const screenAngles = activeColors.map(
-    (_, p) => 22.5 + p * 60 + (p % 2 === 0 ? angleJitter : -angleJitter),
-  );
+  // The usual angles for three inks and black. Closer ones beat into coarse moiré.
+  const screenAngles = activeColors.map((_, p) => [15, 75, 0, 45][p]);
   const cellSize = Math.max(2, Math.min(width, height) / screenFrequency);
 
   return {
@@ -345,6 +349,7 @@ const screenPrint = (input: any, options: Partial<typeof defaults> = defaults) =
     outBuf[i + 3] = buf[i + 3];
   }
 
+  const through = (channel: number) => 1 - inkStrength * (1 - channel / 255);
   for (let p = 0; p < activeColors.length; p += 1) {
     const plateColor = activeColors[p];
     const [offX, offY] = plateOffsets[p];
@@ -364,16 +369,16 @@ const screenPrint = (input: any, options: Partial<typeof defaults> = defaults) =
                 ? 1 - srcB / 255
                 : 1 - (srcR * 0.2126 + srcG * 0.7152 + srcB * 0.0722) / 255;
 
-        const coverage = Math.max(0, Math.min(1, plateLuma * inkStrength));
+        const coverage = Math.max(0, Math.min(1, plateLuma));
         const ink = screenHalftoneDecision(coverage, x, y, cellSize, screenAngles[p], dotGain)
           ? 1
           : 0;
         if (ink <= 0.01) continue;
 
         const i = getBufferIndex(x, y, width);
-        outBuf[i] = clamp255(outBuf[i] * (plateColor[0] / 255));
-        outBuf[i + 1] = clamp255(outBuf[i + 1] * (plateColor[1] / 255));
-        outBuf[i + 2] = clamp255(outBuf[i + 2] * (plateColor[2] / 255));
+        outBuf[i] = clamp255(outBuf[i] * through(plateColor[0]));
+        outBuf[i + 1] = clamp255(outBuf[i + 1] * through(plateColor[1]));
+        outBuf[i + 2] = clamp255(outBuf[i + 2] * through(plateColor[2]));
       }
     }
   }
@@ -402,5 +407,5 @@ export default defineFilter({
   optionTypes,
   defaults,
   description:
-    "Rotated clustered-dot spot-color screens with subtractive overprint, dot gain, and deterministic plate misregistration",
+    "Flat transparent inks through halftone screens at the usual angles, with dot gain and plates that slipped",
 });

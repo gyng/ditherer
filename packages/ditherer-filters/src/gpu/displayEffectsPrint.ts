@@ -197,7 +197,13 @@ const halftoneLine: DisplayEffect = (o, w, h) => {
     h,
     pitch,
     2,
-    [mode, (Number(o.baseAngle) * Math.PI) / 180, ...rgb(o.inkColor), ...rgb(o.paperColor)],
+    [
+      mode,
+      (Number(o.baseAngle) * Math.PI) / 180,
+      ...rgb(o.inkColor),
+      ...rgb(o.paperColor),
+      +(o.sharp === true),
+    ],
     `
     var sum=0.0;
     for(var j=0;j<4;j++){for(var k=0;k<4;k++){
@@ -218,7 +224,14 @@ const halftoneLine: DisplayEffect = (o, w, h) => {
     tmp[i*2u+1u]=bitcast<u32>(angle);`,
     `
     let pair=bitcast<vec2f>(vec2u(tmp[2u*slot],tmp[2u*slot+1u]));
-    let d=clamp(1.0-pair.x,0.0,1.0);
+    var d=clamp(1.0-pair.x,0.0,1.0);
+    if(arg(10)>0.0){
+      var sum=0.0;
+      for(var j=-1;j<=1;j++){for(var k=-1;k<=1;k++){
+        sum+=lum(sampleAt(p+vec2i(floor(vec2f(f32(k),f32(j))*arg(0)*0.2+0.5))).rgb);
+      }}
+      d=clamp(1.0-sum/9.0,0.0,1.0);
+    }
     let q=select(vec2f(local)-(arg(0)-1.0)*0.5,vec2f(p),arg(2)==0.0);
     let a=pair.y;
     let normal=vec2f(-sin(a),cos(a));
@@ -243,7 +256,7 @@ const thermalPrinter: DisplayEffect = (o, w) => {
   if (
     !Number.isFinite(resolution) ||
     resolution < 50 ||
-    resolution > 400 ||
+    resolution > 576 ||
     fade < 0 ||
     fade > 1 ||
     density < 0 ||
@@ -316,12 +329,15 @@ fn luma(q:vec2i)->f32{
     let dense=clamp(softened+(softened-0.5)*arg(3)*0.18,0.0,1.0);
     let dist=min(1.0,abs(dense*2.0-1.0));
     var tone=clamp(0.5+sign(dense-0.5)*0.5*pow(dist,1.0/max(0.25,arg(0))),0.0,1.0);
-    if(arg(1)>0.0&&all(p>vec2i(0))&&all(p<size-1)){
-      let a=luma(p-x-y);let b=luma(p+y-x);
-      let d=luma(p+x-y);let e=luma(p+x+y);
-      let gx=-a-2.0*luma(p-x)-b+d+2.0*luma(p+x)+e;
-      let gy=-a-2.0*luma(p-y)-d+b+2.0*luma(p+y)+e;
-      tone=max(0.0,tone-length(vec2f(gx,gy))/5.66*arg(1));
+    if(arg(1)>0.0){
+      let ring=i32(max(2.0,floor(min(res.x,res.y)/80.0+0.5)));
+      var around=0.0;
+      for(var j=-1;j<=1;j++){for(var k=-1;k<=1;k++){
+        if(j==0&&k==0){continue;}
+        around+=luma(p+vec2i(k,j)*ring)+luma(p+vec2i(k,j)*(ring/2));
+      }}
+      let toner=(1.0-tone)*(1.0-0.7*arg(1))+(around/16.0-v)*1.6*arg(1);
+      tone=1.0-clamp(toner,0.0,1.0);
     }
     let amt=clamp(arg(2),0.0,1.0);
     let density=1.0-tone;

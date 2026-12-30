@@ -13,13 +13,53 @@ import {
   type Program,
   type TexEntry,
 } from "../gl/index";
-import { ntscKernels, makeNoiseStreams, makeRowNoisePlane } from "./vhsNtscConformance";
+import {
+  NTSC_LINE,
+  makeDropouts,
+  makeNoiseStreams,
+  makeRowNoisePlane,
+  ntscKernels,
+} from "./vhsNtscConformance";
 import type { VHSNTSCGLParams } from "./vhsNtscGL";
 
 const SIGNAL_READ = `
 vec4 signalAt(sampler2D tex, float x, float y, vec2 res) {
   vec2 p = clamp(vec2(x, y), vec2(0.0), res - vec2(1.0));
   return texture(tex, vec2(p.x + 0.5, res.y - 0.5 - p.y) / res);
+}
+`;
+
+// Between the picture and the lines of the signal, in either direction. Averages where there are
+// fewer samples than before and interpolates where there are more.
+const RESAMPLE_FS = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 fragColor;
+uniform sampler2D u_source;
+uniform sampler2D u_alpha;
+uniform vec2 u_from;
+uniform vec2 u_to;
+uniform int u_keepAlpha;
+void main() {
+  vec2 p = vec2(floor(v_uv.x * u_to.x), u_to.y - 1.0 - floor(v_uv.y * u_to.y));
+  vec2 ratio = u_from / u_to;
+  vec2 reach = max(ratio, vec2(1.0));
+  vec2 center = (p + 0.5) * ratio - 0.5;
+  ivec2 first = ivec2(ceil(center - reach));
+  ivec2 last = ivec2(floor(center + reach));
+  vec4 sum = vec4(0.0);
+  float total = 0.0;
+  for (int y = first.y; y <= last.y; y++) {
+    float wy = max(0.0, 1.0 - abs(float(y) - center.y) / reach.y);
+    for (int x = first.x; x <= last.x; x++) {
+      float w = wy * max(0.0, 1.0 - abs(float(x) - center.x) / reach.x);
+      ivec2 q = clamp(ivec2(x, y), ivec2(0), ivec2(u_from) - 1);
+      sum += texelFetch(u_source, ivec2(q.x, int(u_from.y) - 1 - q.y), 0) * w;
+      total += w;
+    }
+  }
+  fragColor = sum / total;
+  if (u_keepAlpha == 1) fragColor.a = texelFetch(u_alpha, ivec2(gl_FragCoord.xy), 0).a;
 }
 `;
 
@@ -201,6 +241,7 @@ uniform float u_lumaNoise;
 uniform float u_chromaNoise;
 uniform float u_chromaPhaseNoise;
 uniform float u_chromaPhaseError;
+uniform float u_chromaGain;
 uniform float u_edgeWave;
 const float PI = 3.14159265358979323846;
 ${SIGNAL_READ}
@@ -215,7 +256,7 @@ void main() {
   float luma = center.r;
   vec4 noise = noiseAt(x, y);
   luma += noise.g * u_lumaNoise;
-  vec2 chroma = center.gb + noise.ba * u_chromaNoise;
+  vec2 chroma = center.gb * u_chromaGain + noise.ba * u_chromaNoise;
   float phase = (u_chromaPhaseError + row.r * u_chromaPhaseNoise) * PI * 2.0;
   float s = sin(phase); float c = cos(phase);
   chroma = mat2(c, s, -s, c) * chroma;
@@ -303,12 +344,21 @@ in vec2 v_uv;
 out vec4 fragColor;
 uniform sampler2D u_source;
 uniform sampler2D u_rows;
+uniform sampler2D u_dropouts;
+uniform int u_compensate;
 uniform vec2 u_res;
 ${SIGNAL_READ}
 void main() {
   float x = floor(v_uv.x * u_res.x);
   float y = u_res.y - 1.0 - floor(v_uv.y * u_res.y);
   vec4 value = signalAt(u_source, x, y, u_res);
+  vec4 gaps = texture(u_dropouts, vec2(0.5, (y + 0.5) / u_res.y));
+  float start = x >= gaps.x && x < gaps.y ? gaps.x : x >= gaps.z && x < gaps.w ? gaps.z : -1.0;
+  if (start >= 0.0) {
+    // The player needs a moment to notice, and then repeats the line it kept.
+    if (u_compensate == 1 && x >= start + 3.0) value.rgb = signalAt(u_source, x, y - 1.0, u_res).rgb;
+    else value.rgb = vec3(0.95, 0.0, 0.0);
+  }
   float lost = texture(u_rows, vec2(0.5, (y + 0.5) / u_res.y)).g;
   value.gb *= 1.0 - step(0.5, lost);
   fragColor = value;
@@ -378,6 +428,7 @@ void main() {
 `;
 
 type Cache = {
+  resample: Program;
   noise: Program;
   streams: WebGLTexture[];
   encode: Program;
@@ -407,6 +458,13 @@ const makeStreamTexture = (gl: WebGL2RenderingContext): WebGLTexture => {
 
 const initCache = (gl: WebGL2RenderingContext): Cache =>
   (cache ??= {
+    resample: linkProgram(gl, RESAMPLE_FS, [
+      "u_source",
+      "u_alpha",
+      "u_from",
+      "u_to",
+      "u_keepAlpha",
+    ]),
     noise: linkProgram(gl, NOISE_FS, ["u_seeds", "u_offsets"]),
     streams: [makeStreamTexture(gl), makeStreamTexture(gl)],
     encode: linkProgram(gl, ENCODE_YIQ_FS, ["u_source", "u_res", "u_sourceRes", "u_parity"]),
@@ -443,6 +501,7 @@ const initCache = (gl: WebGL2RenderingContext): Cache =>
       "u_chromaNoise",
       "u_chromaPhaseNoise",
       "u_chromaPhaseError",
+      "u_chromaGain",
       "u_edgeWave",
     ]),
     fir: linkProgram(gl, FIR_ACCUMULATE_FS, [
@@ -469,7 +528,13 @@ const initCache = (gl: WebGL2RenderingContext): Cache =>
       "u_advance",
       "u_zeroLeft",
     ]),
-    chromaLoss: linkProgram(gl, CHROMA_LOSS_FS, ["u_source", "u_rows", "u_res"]),
+    chromaLoss: linkProgram(gl, CHROMA_LOSS_FS, [
+      "u_source",
+      "u_rows",
+      "u_dropouts",
+      "u_compensate",
+      "u_res",
+    ]),
     verticalBlend: linkProgram(gl, VERTICAL_BLEND_FS, ["u_source", "u_res", "u_enabled"]),
     output: linkProgram(gl, OUTPUT_FS, ["u_source", "u_res"]),
     weave: linkProgram(gl, WEAVE_FS, [
@@ -504,8 +569,8 @@ export const markVHSNTSCFloatFailure = (reason: string): void => {
 
 export const renderVHSNTSCConformanceGL = (
   source: HTMLCanvasElement | OffscreenCanvas,
-  width: number,
-  height: number,
+  pictureWidth: number,
+  pictureHeight: number,
   params: VHSNTSCGLParams,
 ): HTMLCanvasElement | OffscreenCanvas | null => {
   lastFloatPath = false;
@@ -523,9 +588,45 @@ export const renderVHSNTSCConformanceGL = (
   }
   const programs = initCache(gl);
   const vao = getQuadVAO(gl);
-  resizeGLCanvas(canvas, width, height);
-  const sourceTexture = ensureTexture(gl, "vhsNtscConformance:source", width, height);
-  uploadSourceTexture(gl, sourceTexture, source);
+  resizeGLCanvas(canvas, pictureWidth, pictureHeight);
+  const picture = ensureTexture(gl, "vhsNtscConformance:source", pictureWidth, pictureHeight);
+  uploadSourceTexture(gl, picture, source);
+  const { width, height } = params.raster
+    ? NTSC_LINE
+    : { width: pictureWidth, height: pictureHeight };
+  const resample = (from: TexEntry, to: TexEntry | null) => {
+    const { uniforms } = programs.resample;
+    const size = to ? [width, height] : [pictureWidth, pictureHeight];
+    drawPass(
+      gl,
+      to,
+      size[0],
+      size[1],
+      programs.resample,
+      () => {
+        bindTexture(gl, from.tex, 0);
+        gl.uniform1i(uniforms.u_source, 0);
+        bindTexture(gl, picture.tex, 1);
+        gl.uniform1i(uniforms.u_alpha, 1);
+        gl.uniform2f(uniforms.u_from, to ? pictureWidth : width, to ? pictureHeight : height);
+        gl.uniform2f(uniforms.u_to, size[0], size[1]);
+        gl.uniform1i(uniforms.u_keepAlpha, to ? 0 : 1);
+      },
+      vao,
+    );
+  };
+  let sourceTexture = picture;
+  let woven: TexEntry | null = null;
+  if (params.raster) {
+    const lines = ensureFloatTexture(gl, "vhsNtscConformance:lines", width, height);
+    woven = ensureFloatTexture(gl, "vhsNtscConformance:woven", width, height);
+    if (!lines || !woven) {
+      lastFloatStatus = "raster-allocation-failed";
+      return null;
+    }
+    resample(picture, lines);
+    sourceTexture = lines;
+  }
 
   const {
     profile,
@@ -539,8 +640,11 @@ export const renderVHSNTSCConformanceGL = (
     smearKernel,
     ringingKernel,
     demodulationNotch,
+    inputLuma,
     compositePreemphasis,
+    burst,
   } = ntscKernels(params);
+  const separate = params.demodulation === 3;
   const renderField = (
     parity: number,
     fieldFrame: number,
@@ -556,7 +660,18 @@ export const renderVHSNTSCConformanceGL = (
     const noise = ensureFloatTexture(gl, `${prefix}noise`, width, fieldHeight);
     const rows = ensureFloatTexture(gl, `${prefix}rows`, 1, fieldHeight);
     const final = ensureFloatTexture(gl, `${prefix}final:${key}`, width, fieldHeight);
-    if (!composite || !yiq || !preTape || !ping || !pong || !noise || !rows || !final) {
+    const dropouts = ensureFloatTexture(gl, `${prefix}dropouts`, 1, fieldHeight);
+    if (
+      !composite ||
+      !yiq ||
+      !preTape ||
+      !ping ||
+      !pong ||
+      !noise ||
+      !rows ||
+      !dropouts ||
+      !final
+    ) {
       lastFloatStatus = `field-${key}-allocation-failed`;
       return null;
     }
@@ -603,6 +718,13 @@ export const renderVHSNTSCConformanceGL = (
       vao,
     );
     uploadFloatTexture(gl, rows, 1, fieldHeight, rowPlane.data);
+    uploadFloatTexture(
+      gl,
+      dropouts,
+      1,
+      fieldHeight,
+      makeDropouts(width, fieldHeight, params.seed, fieldFrame, params.dropout, params.disc),
+    );
 
     drawPass(
       gl,
@@ -637,7 +759,7 @@ export const renderVHSNTSCConformanceGL = (
           bindTexture(gl, previous.tex, 1);
           gl.uniform1i(programs.fir.uniforms.u_accumulator, 1);
           gl.uniform2f(programs.fir.uniforms.u_res, width, fieldHeight);
-          gl.uniform1fv(programs.fir.uniforms["u_luma[0]"], paddedChunk(demodulationNotch, offset));
+          gl.uniform1fv(programs.fir.uniforms["u_luma[0]"], paddedChunk(inputLuma, offset));
           gl.uniform1fv(programs.fir.uniforms["u_i[0]"], paddedChunk(outputIKernel, offset));
           gl.uniform1fv(programs.fir.uniforms["u_q[0]"], paddedChunk(outputQKernel, offset));
           gl.uniform1i(programs.fir.uniforms.u_offset, offset);
@@ -654,37 +776,40 @@ export const renderVHSNTSCConformanceGL = (
       );
       inputAccumulator = target;
     }
-    drawPass(
-      gl,
-      composite,
-      width,
-      fieldHeight,
-      programs.modulate,
-      () => {
-        bindTexture(gl, inputAccumulator.tex, 0);
-        gl.uniform1i(programs.modulate.uniforms.u_yiq, 0);
-        gl.uniform2f(programs.modulate.uniforms.u_res, width, fieldHeight);
-        gl.uniform1f(programs.modulate.uniforms.u_frame, fieldFrame);
-        gl.uniform1i(programs.modulate.uniforms.u_parity, parity);
-      },
-      vao,
-    );
-    drawPass(
-      gl,
-      preTape,
-      width,
-      fieldHeight,
-      programs.lumaFir,
-      () => {
-        bindTexture(gl, composite.tex, 0);
-        gl.uniform1i(programs.lumaFir.uniforms.u_source, 0);
-        gl.uniform2f(programs.lumaFir.uniforms.u_res, width, fieldHeight);
-        gl.uniform1fv(programs.lumaFir.uniforms["u_kernel[0]"], compositePreemphasis);
-        gl.uniform1f(programs.lumaFir.uniforms.u_advance, 0);
-        gl.uniform1i(programs.lumaFir.uniforms.u_zeroLeft, 1);
-      },
-      vao,
-    );
+    // Separate wires carry the two signals as they are.
+    if (!separate) {
+      drawPass(
+        gl,
+        composite,
+        width,
+        fieldHeight,
+        programs.modulate,
+        () => {
+          bindTexture(gl, inputAccumulator.tex, 0);
+          gl.uniform1i(programs.modulate.uniforms.u_yiq, 0);
+          gl.uniform2f(programs.modulate.uniforms.u_res, width, fieldHeight);
+          gl.uniform1f(programs.modulate.uniforms.u_frame, fieldFrame);
+          gl.uniform1i(programs.modulate.uniforms.u_parity, parity);
+        },
+        vao,
+      );
+      drawPass(
+        gl,
+        preTape,
+        width,
+        fieldHeight,
+        programs.lumaFir,
+        () => {
+          bindTexture(gl, composite.tex, 0);
+          gl.uniform1i(programs.lumaFir.uniforms.u_source, 0);
+          gl.uniform2f(programs.lumaFir.uniforms.u_res, width, fieldHeight);
+          gl.uniform1fv(programs.lumaFir.uniforms["u_kernel[0]"], compositePreemphasis);
+          gl.uniform1f(programs.lumaFir.uniforms.u_advance, 0);
+          gl.uniform1i(programs.lumaFir.uniforms.u_zeroLeft, 1);
+        },
+        vao,
+      );
+    }
     drawPass(
       gl,
       yiq,
@@ -692,7 +817,7 @@ export const renderVHSNTSCConformanceGL = (
       fieldHeight,
       programs.compositeEffects,
       () => {
-        bindTexture(gl, preTape.tex, 0);
+        bindTexture(gl, (separate ? inputAccumulator : preTape).tex, 0);
         gl.uniform1i(programs.compositeEffects.uniforms.u_composite, 0);
         bindTexture(gl, noise.tex, 1);
         gl.uniform1i(programs.compositeEffects.uniforms.u_noise, 1);
@@ -714,65 +839,71 @@ export const renderVHSNTSCConformanceGL = (
       },
       vao,
     );
-    let notchAccumulator = ping;
-    for (let offset = 0, pass = 0; offset < 65; offset += 17, pass++) {
-      const target = pass % 2 === 0 ? ping : pong;
-      const previous = pass % 2 === 0 ? pong : ping;
+    if (!separate) {
+      let notchAccumulator = ping;
+      for (let offset = 0, pass = 0; offset < 65; offset += 17, pass++) {
+        const target = pass % 2 === 0 ? ping : pong;
+        const previous = pass % 2 === 0 ? pong : ping;
+        drawPass(
+          gl,
+          target,
+          width,
+          fieldHeight,
+          programs.fir,
+          () => {
+            bindTexture(gl, yiq.tex, 0);
+            gl.uniform1i(programs.fir.uniforms.u_source, 0);
+            bindTexture(gl, previous.tex, 1);
+            gl.uniform1i(programs.fir.uniforms.u_accumulator, 1);
+            gl.uniform2f(programs.fir.uniforms.u_res, width, fieldHeight);
+            gl.uniform1fv(
+              programs.fir.uniforms["u_luma[0]"],
+              paddedChunk(demodulationNotch, offset),
+            );
+            gl.uniform1fv(programs.fir.uniforms["u_i[0]"], paddedChunk(identityKernel, offset));
+            gl.uniform1fv(programs.fir.uniforms["u_q[0]"], paddedChunk(identityKernel, offset));
+            gl.uniform1i(programs.fir.uniforms.u_offset, offset);
+            gl.uniform1i(programs.fir.uniforms.u_first, pass === 0 ? 1 : 0);
+            gl.uniform1f(programs.fir.uniforms.u_iAdvance, 0);
+            gl.uniform1f(programs.fir.uniforms.u_qAdvance, 0);
+            gl.uniform1f(programs.fir.uniforms.u_chromaDelayH, 0);
+            gl.uniform1f(programs.fir.uniforms.u_chromaDelayV, 0);
+            gl.uniform1i(programs.fir.uniforms.u_lumaZeroLeft, 1);
+            gl.uniform1i(programs.fir.uniforms.u_iZeroLeft, 1);
+            gl.uniform1i(programs.fir.uniforms.u_qZeroLeft, 1);
+          },
+          vao,
+        );
+        notchAccumulator = target;
+      }
       drawPass(
         gl,
-        target,
+        composite,
         width,
         fieldHeight,
-        programs.fir,
+        programs.demodulate,
         () => {
           bindTexture(gl, yiq.tex, 0);
-          gl.uniform1i(programs.fir.uniforms.u_source, 0);
-          bindTexture(gl, previous.tex, 1);
-          gl.uniform1i(programs.fir.uniforms.u_accumulator, 1);
-          gl.uniform2f(programs.fir.uniforms.u_res, width, fieldHeight);
-          gl.uniform1fv(programs.fir.uniforms["u_luma[0]"], paddedChunk(demodulationNotch, offset));
-          gl.uniform1fv(programs.fir.uniforms["u_i[0]"], paddedChunk(identityKernel, offset));
-          gl.uniform1fv(programs.fir.uniforms["u_q[0]"], paddedChunk(identityKernel, offset));
-          gl.uniform1i(programs.fir.uniforms.u_offset, offset);
-          gl.uniform1i(programs.fir.uniforms.u_first, pass === 0 ? 1 : 0);
-          gl.uniform1f(programs.fir.uniforms.u_iAdvance, 0);
-          gl.uniform1f(programs.fir.uniforms.u_qAdvance, 0);
-          gl.uniform1f(programs.fir.uniforms.u_chromaDelayH, 0);
-          gl.uniform1f(programs.fir.uniforms.u_chromaDelayV, 0);
-          gl.uniform1i(programs.fir.uniforms.u_lumaZeroLeft, 1);
-          gl.uniform1i(programs.fir.uniforms.u_iZeroLeft, 1);
-          gl.uniform1i(programs.fir.uniforms.u_qZeroLeft, 1);
+          gl.uniform1i(programs.demodulate.uniforms.u_composite, 0);
+          bindTexture(gl, notchAccumulator.tex, 1);
+          gl.uniform1i(programs.demodulate.uniforms.u_notch, 1);
+          gl.uniform2f(programs.demodulate.uniforms.u_res, width, fieldHeight);
+          gl.uniform1f(programs.demodulate.uniforms.u_frame, fieldFrame);
+          gl.uniform1i(programs.demodulate.uniforms.u_parity, parity);
+          gl.uniform1i(programs.demodulate.uniforms.u_demodulation, params.demodulation);
         },
         vao,
       );
-      notchAccumulator = target;
     }
+    const [decoded, spare] = separate ? [yiq, composite] : [composite, yiq];
     drawPass(
       gl,
-      composite,
-      width,
-      fieldHeight,
-      programs.demodulate,
-      () => {
-        bindTexture(gl, yiq.tex, 0);
-        gl.uniform1i(programs.demodulate.uniforms.u_composite, 0);
-        bindTexture(gl, notchAccumulator.tex, 1);
-        gl.uniform1i(programs.demodulate.uniforms.u_notch, 1);
-        gl.uniform2f(programs.demodulate.uniforms.u_res, width, fieldHeight);
-        gl.uniform1f(programs.demodulate.uniforms.u_frame, fieldFrame);
-        gl.uniform1i(programs.demodulate.uniforms.u_parity, parity);
-        gl.uniform1i(programs.demodulate.uniforms.u_demodulation, params.demodulation);
-      },
-      vao,
-    );
-    drawPass(
-      gl,
-      yiq,
+      spare,
       width,
       fieldHeight,
       programs.lumaFir,
       () => {
-        bindTexture(gl, composite.tex, 0);
+        bindTexture(gl, decoded.tex, 0);
         gl.uniform1i(programs.lumaFir.uniforms.u_source, 0);
         gl.uniform2f(programs.lumaFir.uniforms.u_res, width, fieldHeight);
         gl.uniform1fv(programs.lumaFir.uniforms["u_kernel[0]"], smearKernel);
@@ -783,12 +914,12 @@ export const renderVHSNTSCConformanceGL = (
     );
     drawPass(
       gl,
-      composite,
+      decoded,
       width,
       fieldHeight,
       programs.lumaFir,
       () => {
-        bindTexture(gl, yiq.tex, 0);
+        bindTexture(gl, spare.tex, 0);
         gl.uniform1i(programs.lumaFir.uniforms.u_source, 0);
         gl.uniform2f(programs.lumaFir.uniforms.u_res, width, fieldHeight);
         gl.uniform1fv(programs.lumaFir.uniforms["u_kernel[0]"], ringingKernel);
@@ -804,7 +935,7 @@ export const renderVHSNTSCConformanceGL = (
       fieldHeight,
       programs.preTape,
       () => {
-        bindTexture(gl, composite.tex, 0);
+        bindTexture(gl, decoded.tex, 0);
         gl.uniform1i(programs.preTape.uniforms.u_yiq, 0);
         bindTexture(gl, noise.tex, 1);
         gl.uniform1i(programs.preTape.uniforms.u_noise, 1);
@@ -814,7 +945,11 @@ export const renderVHSNTSCConformanceGL = (
         gl.uniform1f(programs.preTape.uniforms.u_lumaNoise, params.lumaNoise);
         gl.uniform1f(programs.preTape.uniforms.u_chromaNoise, params.chromaNoise);
         gl.uniform1f(programs.preTape.uniforms.u_chromaPhaseNoise, params.chromaPhaseNoise);
-        gl.uniform1f(programs.preTape.uniforms.u_chromaPhaseError, params.chromaPhaseError);
+        gl.uniform1f(
+          programs.preTape.uniforms.u_chromaPhaseError,
+          params.chromaPhaseError + burst.turn,
+        );
+        gl.uniform1f(programs.preTape.uniforms.u_chromaGain, burst.gain);
         gl.uniform1f(programs.preTape.uniforms.u_edgeWave, params.edgeWave);
       },
       vao,
@@ -880,6 +1015,9 @@ export const renderVHSNTSCConformanceGL = (
         gl.uniform1i(programs.chromaLoss.uniforms.u_source, 0);
         bindTexture(gl, rows.tex, 1);
         gl.uniform1i(programs.chromaLoss.uniforms.u_rows, 1);
+        bindTexture(gl, dropouts.tex, 2);
+        gl.uniform1i(programs.chromaLoss.uniforms.u_dropouts, 2);
+        gl.uniform1i(programs.chromaLoss.uniforms.u_compensate, params.dropoutCompensation ? 1 : 0);
         gl.uniform2f(programs.chromaLoss.uniforms.u_res, width, fieldHeight);
       },
       vao,
@@ -971,7 +1109,7 @@ export const renderVHSNTSCConformanceGL = (
     if (!progressive) return null;
     drawPass(
       gl,
-      null,
+      woven,
       width,
       height,
       programs.weave,
@@ -997,7 +1135,7 @@ export const renderVHSNTSCConformanceGL = (
     if (!upper || !lower) return null;
     drawPass(
       gl,
-      null,
+      woven,
       width,
       height,
       programs.weave,
@@ -1014,7 +1152,8 @@ export const renderVHSNTSCConformanceGL = (
       vao,
     );
   }
-  const output = readoutToCanvas(canvas, width, height);
+  if (woven) resample(woven, null);
+  const output = readoutToCanvas(canvas, pictureWidth, pictureHeight);
   lastFloatPath = true;
   lastFloatStatus = "rgba16f";
   return output;

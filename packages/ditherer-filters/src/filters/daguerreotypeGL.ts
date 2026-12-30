@@ -71,9 +71,12 @@ vec3 linearToSrgb(vec3 value) {
   return mix(high, low, cutoff);
 }
 
+// Silver iodide and bromide see blue best and red hardly at all.
+const vec3 PLATE = vec3(0.06, 0.24, 0.7);
+
 float sourceLuma(vec2 uv) {
   vec3 linear = srgbToLinear(texture(u_blurH, clamp(uv, vec2(0.0), vec2(1.0))).rgb);
-  return dot(linear, vec3(0.2126, 0.7152, 0.0722));
+  return dot(linear, PLATE);
 }
 
 void main() {
@@ -91,7 +94,7 @@ void main() {
   float sourceAlpha = texture(u_blurH, (vec2(column, row) + 0.5) / u_res).a;
   vec4 source = vec4(sum / count, sourceAlpha);
   vec3 linearSource = srgbToLinear(source.rgb);
-  float luminance = dot(linearSource, vec3(0.2126, 0.7152, 0.0722));
+  float luminance = dot(linearSource, PLATE);
 
   vec2 texel = 1.0 / u_res;
   float neighbourhood = (

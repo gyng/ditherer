@@ -123,8 +123,9 @@ void main() {
   float mask;
   float soft = max(u_softness, 0.001);
   if (u_mode == 0) {
-    // Low-pass: pass below cutoff with smooth rolloff.
-    mask = 1.0 - smoothstep(u_cutoff - soft * 0.5, u_cutoff + soft * 0.5, r);
+    // Low-pass: pass below cutoff with smooth rolloff, which starts at DC at
+    // the earliest so that a soft edge does not darken the picture.
+    mask = 1.0 - smoothstep(max(u_cutoff - soft * 0.5, 0.0), u_cutoff + soft * 0.5, r);
   } else if (u_mode == 1) {
     // High-pass.
     mask = smoothstep(u_cutoff - soft * 0.5, u_cutoff + soft * 0.5, r);

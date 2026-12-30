@@ -3,19 +3,60 @@ import { defineFilter } from "./types";
 import { nearest } from "../palettes/index";
 import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
 import { logFilterBackend } from "../utils/index";
+import { TAPE_SPEEDS, type TapeSpeed } from "./vhsNtscConformance";
 import { renderVHSNTSCGL } from "./vhsNtscGL";
 
 export const optionTypes = {
   tapeSpeed: {
     type: ENUM,
+    label: "Format",
     options: [
-      { name: "SP (best quality)", value: "SP" },
-      { name: "LP", value: "LP" },
-      { name: "EP / SLP (softest)", value: "EP" },
-      { name: "Composite only", value: "NONE" },
+      { name: "VHS SP", value: "SP", desc: "240 lines of detail and 40 of color." },
+      {
+        name: "VHS LP",
+        value: "LP",
+        desc: "Softer and noisier than SP, as the tape runs at half the speed.",
+      },
+      {
+        name: "VHS EP / SLP",
+        value: "EP",
+        desc: "The softest and noisiest, at a third of the speed.",
+      },
+      { name: "S-VHS", value: "SVHS", desc: "400 lines of detail, but no more color than VHS." },
+      { name: "Betamax", value: "BETAMAX", desc: "250 lines, with slightly finer color than VHS." },
+      { name: "Video8", value: "VIDEO8", desc: "The small tape of camcorders, cleaner than VHS." },
+      { name: "Hi8", value: "HI8", desc: "400 lines, but no more color than Video8." },
+      {
+        name: "U-matic",
+        value: "UMATIC",
+        desc: "The low-band tape of newsrooms and schools: 250 lines with little noise.",
+      },
+      {
+        name: "LaserDisc",
+        value: "LASERDISC",
+        desc: "425 lines and the finest color. It has specks, but no tape faults.",
+      },
+      { name: "No tape", value: "NONE", desc: "Only the composite signal." },
     ],
     default: "LP",
-    desc: "VHS recording speed; slower modes reduce luma/chroma bandwidth and increase color delay",
+    desc: "What the picture was recorded on. Noise and tape faults left at their defaults follow the format",
+  },
+  signalSize: {
+    type: ENUM,
+    options: [
+      {
+        name: "NTSC line",
+        value: "LINE",
+        desc: "754 samples and 480 lines, so that pictures of any size are equally soft.",
+      },
+      {
+        name: "One sample per pixel",
+        value: "PIXEL",
+        desc: "The older behavior. Large pictures come out sharper than the format was.",
+      },
+    ],
+    default: "LINE",
+    desc: "How finely the picture is sampled for the signal",
   },
   fieldMode: {
     type: ENUM,
@@ -51,9 +92,14 @@ export const optionTypes = {
         value: "TWO_LINE_COMB",
         desc: "Fewest crawling dots, with more vertical blur.",
       },
+      {
+        name: "Separate (S-Video)",
+        value: "SVIDEO",
+        desc: "Detail and color never share a wire, so there are no crawling dots.",
+      },
     ],
     default: "NOTCH",
-    desc: "NTSC luma/chroma separation method; comb filters suppress dot crawl at the cost of vertical blending",
+    desc: "How detail and color are told apart. In place of Notch, S-VHS, Video8 and Hi8 use Separate and LaserDisc a one-line comb",
   },
   compositeSharpness: {
     type: RANGE,
@@ -130,28 +176,28 @@ export const optionTypes = {
     range: [0, 1],
     step: 0.01,
     default: 0.25,
-    desc: "ntsc-rs VHS luma sharpen stage, applied after tape filtering and chroma loss",
+    desc: "How much the player sharpens edges after the tape has softened them",
   },
   ringing: {
     type: RANGE,
     range: [0, 8],
     step: 0.1,
     default: 4,
-    desc: "ntsc-rs ringing intensity applied through a calibrated notch filter",
+    desc: "Echoes beside sharp edges. S-VHS, Video8, Hi8 and LaserDisc have none at the default",
   },
   ringingFrequency: {
     type: RANGE,
     range: [0, 1],
     step: 0.01,
     default: 0.45,
-    desc: "Normalized frequency of the ntsc-rs luma ringing notch",
+    desc: "How close together the echoes are",
   },
   ringingPower: {
     type: RANGE,
     range: [0.25, 8],
     step: 0.25,
     default: 4,
-    desc: "Quality factor (power) of the ntsc-rs luma ringing notch",
+    desc: "How far the echoes reach",
   },
   lumaNoise: {
     type: RANGE,
@@ -205,7 +251,26 @@ export const optionTypes = {
   chromaVertBlend: {
     type: BOOL,
     default: true,
-    desc: "Blend each chroma scanline with the preceding line as VHS does",
+    desc: "Blend the color of each line with the one before, which removes the color of the neighboring track. U-matic and LaserDisc do not",
+  },
+  dropout: {
+    type: RANGE,
+    range: [0, 1],
+    step: 0.01,
+    default: 0.1,
+    desc: "How often the signal is lost for a moment: streaks on tape, specks on a disc. High values look like laser rot",
+  },
+  dropoutCompensation: {
+    type: BOOL,
+    default: true,
+    desc: "Fill a lost part with the line before it. Without this it is white",
+  },
+  copies: {
+    type: RANGE,
+    range: [1, 5],
+    step: 1,
+    default: 1,
+    desc: "1 is the first recording. Each copy of a copy is softer and noisier, and its color sinks",
   },
   randomSeed: {
     type: RANGE,
@@ -240,6 +305,7 @@ export const optionTypes = {
 
 export const defaults = {
   tapeSpeed: optionTypes.tapeSpeed.default,
+  signalSize: optionTypes.signalSize.default,
   fieldMode: optionTypes.fieldMode.default,
   filterType: optionTypes.filterType.default,
   demodulation: optionTypes.demodulation.default,
@@ -265,6 +331,9 @@ export const defaults = {
   chromaDelayV: optionTypes.chromaDelayV.default,
   chromaLoss: optionTypes.chromaLoss.default,
   chromaVertBlend: optionTypes.chromaVertBlend.default,
+  dropout: optionTypes.dropout.default,
+  dropoutCompensation: optionTypes.dropoutCompensation.default,
+  copies: optionTypes.copies.default,
   randomSeed: optionTypes.randomSeed.default,
   animSpeed: optionTypes.animSpeed.default,
   palette: { ...optionTypes.palette.default, options: { levels: 256 } },
@@ -286,22 +355,77 @@ const DEMODULATION: Record<string, number> = {
   NOTCH: 0,
   ONE_LINE_COMB: 1,
   TWO_LINE_COMB: 2,
+  SVIDEO: 3,
 };
 
-const TAPE_PROFILE: Record<
-  string,
-  { id: number; lumaRadius: number; chromaRadius: number; chromaDelay: number }
-> = {
-  NONE: { id: 0, lumaRadius: 0, chromaRadius: 0, chromaDelay: 0 },
-  SP: { id: 1, lumaRadius: 1, chromaRadius: 4, chromaDelay: 4 },
-  LP: { id: 2, lumaRadius: 2, chromaRadius: 6, chromaDelay: 5 },
-  EP: { id: 3, lumaRadius: 3, chromaRadius: 8, chromaDelay: 6 },
+// Radii for the simple renderer, used where the GPU cannot draw to float textures.
+const SIMPLE_PROFILE: Record<TapeSpeed, [luma: number, chroma: number, delay: number]> = {
+  NONE: [0, 0, 0],
+  SP: [1, 4, 4],
+  LP: [2, 6, 5],
+  EP: [3, 8, 6],
+  SVHS: [0, 4, 4],
+  BETAMAX: [1, 4, 4],
+  VIDEO8: [1, 4, 4],
+  HI8: [0, 4, 4],
+  UMATIC: [1, 4, 4],
+  LASERDISC: [0, 2, 2],
+};
+
+type Baseline = Partial<Record<keyof typeof defaults, number | string | boolean>> & {
+  noise?: number;
+};
+
+/**
+ * Noise for a signal-to-noise ratio in dB, relative to the 43 dB of VHS. A wider band lets more
+ * noise through, so the second number brings the ratio in the finished picture to the rated one.
+ */
+const quieter = (ratio: number, wider = 0): number => 10 ** ((43 - ratio - wider) / 20);
+
+// How a format differs from VHS in the controls that are still at their defaults.
+const BASELINES: Partial<Record<TapeSpeed, Baseline>> = {
+  // The slower tape has tracks half and a third as wide, and noise grows as the root of that:
+  // 3 and 4.8 dB. No published ratings were found for either.
+  LP: { noise: quieter(40, -1.2) },
+  EP: { noise: quieter(38.2, -3.1) },
+  SVHS: { noise: quieter(46, 6.3), demodulation: "SVIDEO", ringing: 0, lumaSmear: 0 },
+  // A camcorder records what its sensor sees, with no composite signal in between.
+  VIDEO8: { noise: quieter(45, 2.5), demodulation: "SVIDEO", ringing: 0, lumaSmear: 0 },
+  HI8: { noise: quieter(45, 6.4), demodulation: "SVIDEO", ringing: 0, lumaSmear: 0 },
+  // Guard bands between the tracks leave no color of a neighbor to cancel.
+  UMATIC: { noise: quieter(46), chromaVertBlend: false },
+  // The disc holds the composite signal itself. It has no heads to switch and no color-under.
+  LASERDISC: {
+    noise: quieter(52, 1.9),
+    demodulation: "ONE_LINE_COMB",
+    compositeSharpness: 0,
+    ringing: 0,
+    lumaSmear: 0,
+    headSwitching: 0,
+    trackingNoise: 0,
+    edgeWave: 0,
+    chromaVertBlend: false,
+  },
 };
 
 type VHSNTSCOptions = typeof defaults & { _frameIndex?: number };
 
-export function ntscSettings(options: VHSNTSCOptions) {
-  const tape = TAPE_PROFILE[options.tapeSpeed] ?? TAPE_PROFILE.LP;
+export function ntscSettings(chosen: VHSNTSCOptions) {
+  const format = (TAPE_SPEEDS as readonly string[]).includes(chosen.tapeSpeed)
+    ? (chosen.tapeSpeed as TapeSpeed)
+    : "LP";
+  const [lumaRadius, chromaRadius, tapeChromaDelay] = SIMPLE_PROFILE[format];
+  const { noise = 1, ...baseline } = BASELINES[format] ?? {};
+  const options: VHSNTSCOptions = { ...chosen };
+  for (const [key, value] of Object.entries(baseline)) {
+    const name = key as keyof typeof defaults;
+    if ((chosen[name] ?? defaults[name]) === defaults[name])
+      Object.assign(options, { [name]: value });
+  }
+  const copies = format === "NONE" ? 1 : Math.min(5, Math.max(1, Math.round(chosen.copies ?? 1)));
+  // The noise of each copy adds to that of the last.
+  const level = (name: "compositeNoise" | "lumaNoise" | "chromaNoise") =>
+    chosen[name] === defaults[name] ? chosen[name] * noise : chosen[name];
   const frame = Number(options._frameIndex ?? 0);
 
   return {
@@ -310,12 +434,18 @@ export function ntscSettings(options: VHSNTSCOptions) {
     fieldMode: FIELD_MODE[options.fieldMode] ?? FIELD_MODE.INTERLEAVED,
     filterType: FILTER_TYPE[options.filterType] ?? FILTER_TYPE.BUTTERWORTH,
     demodulation: DEMODULATION[options.demodulation] ?? DEMODULATION.NOTCH,
-    tapeSpeed: tape.id,
-    lumaRadius: tape.lumaRadius,
-    chromaRadius: tape.chromaRadius,
-    tapeChromaDelay: tape.chromaDelay,
+    tapeSpeed: TAPE_SPEEDS.indexOf(format),
+    raster: options.signalSize !== "PIXEL",
+    copies,
+    // The first tape of a "No tape" signal does not exist, so it cannot have gaps either.
+    dropout: format === "NONE" ? 0 : Math.max(0, options.dropout ?? 0) * copies,
+    dropoutCompensation: options.dropoutCompensation ?? true,
+    disc: format === "LASERDISC",
+    lumaRadius,
+    chromaRadius,
+    tapeChromaDelay,
     compositeSharpness: options.compositeSharpness,
-    compositeNoise: options.compositeNoise,
+    compositeNoise: level("compositeNoise"),
     snow: options.snow,
     snowAnisotropy: options.snowAnisotropy,
     headSwitching: options.headSwitching,
@@ -324,7 +454,9 @@ export function ntscSettings(options: VHSNTSCOptions) {
     trackingHeight: options.trackingHeight,
     edgeWave: options.edgeWave,
     chromaDelayH: options.chromaDelayH,
-    chromaDelayV: options.chromaDelayV,
+    // Blending with the line before puts the color half a line lower with each copy.
+    chromaDelayV:
+      options.chromaDelayV - (options.chromaVertBlend ? Math.floor((copies - 1) / 2) : 0),
     chromaVertBlend: options.chromaVertBlend,
     chromaLoss: options.chromaLoss,
     chromaPhaseNoise: options.chromaPhaseNoise,
@@ -342,8 +474,8 @@ export function ntscSettings(options: VHSNTSCOptions) {
     ringingPower: Number.isFinite(options.ringingPower)
       ? options.ringingPower
       : defaults.ringingPower,
-    lumaNoise: options.lumaNoise,
-    chromaNoise: options.chromaNoise,
+    lumaNoise: level("lumaNoise") * Math.sqrt(copies),
+    chromaNoise: level("chromaNoise") * Math.sqrt(copies),
   };
 }
 const vhsNtsc = (

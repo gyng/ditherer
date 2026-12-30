@@ -16,7 +16,7 @@ void main(){vec2 px=1.0/max(u_res,vec2(1.0));float center=h(v_uv);vec2 grad=vec2
   for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 o=vec2(x,y);vec2 point=o+vec2(hash(cell+o),hash(cell+o+19.7));float d=length(f-point);if(d<first){second=first;first=d;}else second=min(second,d);}
   float crack=1.0-smoothstep(0.015,0.06,second-first);float fossilEdge=1.0-smoothstep(0.0,0.02,length(grad));float imprint=smoothstep(0.18,0.78,center)*(0.55+fossilEdge*0.45);
   vec3 stone=(u_stoneColor/255.0)*mix(0.72,1.1,bands);vec3 fossil=(u_fossilColor/255.0)*(0.45+center*0.85);vec3 rgb=mix(stone,fossil,imprint);
-  rgb*=diffuse;rgb=mix(rgb,vec3(0.05,0.035,0.025),crack);rgb+=vec3(0.18,0.42,0.52)*crack*u_mineral;fragColor=vec4(clamp(rgb,0.0,1.0),1.0);}`;
+  rgb*=diffuse;rgb=mix(rgb,vec3(0.05,0.035,0.025),crack);rgb+=vec3(0.18,0.42,0.52)*crack*u_mineral;fragColor=vec4(clamp(rgb,0.0,1.0),texture(u_source,v_uv).a);}`;
 export const optionTypes = {
   depth: {
     type: RANGE,

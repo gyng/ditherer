@@ -1,6 +1,7 @@
 import { FS as STIPPLE } from "../filters/stippleGL";
 import { stippleDotRadiusPx } from "../filters/printmakingToneContracts";
-import { material, rgb, screenMaterial } from "./fixedMaterials";
+import { waveletPasses } from "./wavelet";
+import { rgb, screenMaterial } from "./fixedMaterials";
 
 export const textureEffects = {
   Stipple: screenMaterial(STIPPLE, false, (o) => ({
@@ -9,5 +10,5 @@ export const textureEffects = {
     u_inkColor: rgb(o.inkColor, 255),
     u_paperColor: rgb(o.paperColor, 255),
   })),
-  "Wavelet Codec": material("Wavelet Codec"),
+  "Wavelet Codec": waveletPasses,
 };

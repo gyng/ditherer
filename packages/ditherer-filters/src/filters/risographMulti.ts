@@ -50,7 +50,7 @@ export const optionTypes = {
     range: [0, 1],
     step: 0.01,
     default: 0.25,
-    desc: "Paper texture grain amount",
+    desc: "Grain of the stencil, and uneven ink on large areas",
   },
   palette: {
     type: PALETTE,
@@ -122,20 +122,22 @@ void main() {
 
   for (int li = 0; li < 4; li++) {
     if (li >= u_layers) break;
-    float thresh = (float(li) + 1.0) / (float(u_layers) + 1.0);
+    float step_ = 1.0 / (float(u_layers) + 1.0);
     vec2 off = u_inkOffset[li];
     float sx = x - off.x;
     float sy = y - off.y;
     if (sx < 0.0 || sx >= u_res.x || sy < 0.0 || sy >= u_res.y) continue;
     float l = lum(samplePx(sx, sy));
-    float bandDist = abs(l - thresh);
-    if (bandDist > 0.3) continue;
+    // The first master prints only the shadows, the last all but the lights,
+    // and all of them black.
+    float cover = clamp(((float(li) + 2.0) * step_ - l) / (2.0 * step_), 0.0, 1.0);
+    // A master has holes or none, so half-tones are grain.
+    float hole = clamp((cover - 0.0625 - 0.875 * hash(vec2(x, y), float(li))) * 8.0 + 0.5, 0.0, 1.0);
+    float ink = mix(cover, hole, u_grain)
+      * (1.0 + stencilVariation(vec2(x, y), float(li)) * u_grain * 0.6);
 
-    float intensity = max(0.0, (0.3 - bandDist) / 0.3) * 0.7;
-    float n = u_grain > 0.0 ? stencilVariation(vec2(x, y), float(li)) * u_grain * 0.3 : 0.0;
-    float ink = clamp(intensity + n, 0.0, 1.0);
-
-    rgb = rgb * (1.0 - ink) + u_inkColor[li] * ink;
+    // The ink is transparent: each layer filters what is under it.
+    rgb *= mix(vec3(1.0), u_inkColor[li], clamp(ink, 0.0, 1.0));
   }
   vec2 sourceUv = vec2((x + 0.5) / u_res.x, 1.0 - (y + 0.5) / u_res.y);
   fragColor = vec4(clamp(rgb, 0.0, 1.0), texture(u_source, sourceUv).a);
@@ -255,11 +257,10 @@ const risographMulti = (input: any, options: Partial<typeof defaults> = defaults
   }
 
   const activeColors = colors.slice(0, layers);
-  const thresholds = activeColors.map((_, i) => (i + 1) / (activeColors.length + 1));
+  const step = 1 / (activeColors.length + 1);
 
   for (let li = 0; li < activeColors.length; li++) {
     const c = activeColors[li];
-    const thresh = thresholds[li];
     const [offX, offY] = offsets[li];
 
     for (let y = 0; y < H; y++) {
@@ -269,17 +270,17 @@ const risographMulti = (input: any, options: Partial<typeof defaults> = defaults
         if (srcX < 0 || srcX >= W || srcY < 0 || srcY >= H) continue;
         const l = lum[srcY * W + srcX];
 
-        const bandDist = Math.abs(l - thresh);
-        if (bandDist > 0.3) continue;
-
-        const intensity = Math.max(0, (0.3 - bandDist) / 0.3) * 0.7;
-        const n = grain > 0 ? stencilInkVariation(x, y, li) * grain * 0.3 : 0;
-        const ink = Math.max(0, Math.min(1, intensity + n));
+        const cover = Math.max(0, Math.min(1, ((li + 2) * step - l) / (2 * step)));
+        const wobble = 0.5 + stencilInkVariation(x * 3.5, y * 3.5, li) / 0.65;
+        const at = 0.0625 + 0.875 * Math.max(0, Math.min(1, wobble));
+        const hole = Math.max(0, Math.min(1, (cover - at) * 8 + 0.5));
+        const uneven = 1 + stencilInkVariation(x, y, li) * grain * 0.6;
+        const ink = Math.max(0, Math.min(1, (cover + (hole - cover) * grain) * uneven));
 
         const i = getBufferIndex(x, y, W);
-        outBuf[i] = Math.round(outBuf[i] * (1 - ink) + c[0] * ink);
-        outBuf[i + 1] = Math.round(outBuf[i + 1] * (1 - ink) + c[1] * ink);
-        outBuf[i + 2] = Math.round(outBuf[i + 2] * (1 - ink) + c[2] * ink);
+        outBuf[i] = Math.round(outBuf[i] * (1 - ink * (1 - c[0] / 255)));
+        outBuf[i + 1] = Math.round(outBuf[i + 1] * (1 - ink * (1 - c[1] / 255)));
+        outBuf[i + 2] = Math.round(outBuf[i + 2] * (1 - ink * (1 - c[2] / 255)));
       }
     }
   }
@@ -307,5 +308,5 @@ export default defineFilter({
   options: defaults,
   defaults,
   description:
-    "Fixed multi-master stencil print with balanced registration offsets and correlated emulsion-ink variation",
+    "Two to four transparent spot inks through grainy stencils, laid over each other a little out of place",
 });

@@ -533,6 +533,7 @@ export const runCcdChargeLinearBloom = (): Result => {
     length = 6,
     strength = 1;
   const output = run("CCD Charge Smear", source, {
+    kind: "BLOOMING",
     threshold,
     strength,
     decay,

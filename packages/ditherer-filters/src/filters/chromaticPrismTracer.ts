@@ -9,14 +9,25 @@ in vec2 v_uv;out vec4 fragColor;uniform sampler2D u_source;uniform vec2 u_res;un
 uniform float u_size;uniform float u_angle;uniform float u_ior;uniform float u_dispersion;uniform float u_reflections;uniform float u_blend;
 vec2 rotate2(vec2 p,float a){float c=cos(a),s=sin(a);return mat2(c,-s,s,c)*p;}
 float triangleSdf(vec2 p){const float k=1.7320508;p.x=abs(p.x)-1.0;p.y=p.y+0.5773503;if(p.x+k*p.y>0.0)p=vec2(p.x-k*p.y,-k*p.x-p.y)/2.0;p.x-=clamp(p.x,-2.0,0.0);return -length(p)*sign(p.y);}
-vec2 traceChannel(vec2 local,float eta){vec2 direction=normalize(vec2(0.32+eta*0.08,-0.95));vec2 p=local;
-  for(int i=0;i<28;i++){float d=triangleSdf(p);if(d>0.0&&i>0)break;p+=direction*max(0.012,abs(d)*0.32);if(float(i)<u_reflections*5.0&&abs(d)<0.025)direction=reflect(direction,normalize(p+vec2(0.0001)));}
-  return p;}
+/** The share of light that stays inside, for a ray that meets a face with this cosine. */
+float fresnel(float c,float ior){float s=ior*ior*(1.0-c*c);if(s>=1.0)return 1.0;float t=sqrt(1.0-s);
+  float across=(ior*c-t)/(ior*c+t);float along=(c-ior*t)/(c+ior*t);return 0.5*(across*across+along*along);}
+/** Follows a ray of one color. At each face a part leaves for the picture and the rest is reflected. */
+float traceChannel(vec2 p,float index,vec3 channel){float ior=max(index,1.0001);
+  // Snell's law at the base, for a ray that comes in at 40 degrees. Red is bent least.
+  vec2 direction=refract(vec2(0.6402,-0.7682),vec2(0.0,1.0),1.0/ior);
+  float a=radians(u_angle),light=1.0,sum=0.0;vec2 aspect=vec2(u_res.x/max(u_res.y,1.0),1.0);
+  for(int i=0;i<=4;i++){float way=1e6;vec2 face=vec2(0.0,-1.0);
+    for(int k=0;k<3;k++){vec2 normal=vec2(0.0,-1.0);if(k==1)normal=vec2(-0.8660254,0.5);if(k==2)normal=vec2(0.8660254,0.5);
+      float toward=dot(direction,normal);if(toward>0.00001){float d=max(0.5773503-dot(p,normal),0.0)/toward;if(d<way){way=d;face=normal;}}}
+    p+=direction*way;float kept=fresnel(dot(direction,face),ior);if(float(i)>=u_reflections)kept=0.0;
+    sum+=light*(1.0-kept)*dot(texture(u_source,clamp(u_center+rotate2(p,a)*u_size/aspect,0.0,1.0)).rgb,channel);
+    light*=kept;if(light<0.002)break;direction=reflect(direction,face);}
+  return sum;}
 void main(){float a=radians(u_angle);vec2 aspect=vec2(u_res.x/max(u_res.y,1.0),1.0);vec2 local=rotate2((v_uv-u_center)*aspect/u_size,-a);
   float sdf=triangleSdf(local);vec4 src=texture(u_source,v_uv);if(sdf>0.0){fragColor=src;return;}
-  vec2 pr=traceChannel(local,u_ior-u_dispersion*0.08);vec2 pg=traceChannel(local,u_ior);vec2 pb=traceChannel(local,u_ior+u_dispersion*0.08);
-  vec2 ur=u_center+rotate2(pr,a)*u_size/aspect;vec2 ug=u_center+rotate2(pg,a)*u_size/aspect;vec2 ub=u_center+rotate2(pb,a)*u_size/aspect;
-  vec3 spectrum=vec3(texture(u_source,clamp(ur,0.0,1.0)).r,texture(u_source,clamp(ug,0.0,1.0)).g,texture(u_source,clamp(ub,0.0,1.0)).b);
+  vec3 spectrum=vec3(traceChannel(local,u_ior-u_dispersion*0.08,vec3(1.0,0.0,0.0)),
+    traceChannel(local,u_ior,vec3(0.0,1.0,0.0)),traceChannel(local,u_ior+u_dispersion*0.08,vec3(0.0,0.0,1.0)));
   float edge=exp(-abs(sdf)*18.0);vec3 rgb=mix(src.rgb,spectrum,u_blend)+edge*vec3(0.35,0.5,0.8);fragColor=vec4(clamp(rgb,0.0,1.0),src.a);}`;
 export const optionTypes = {
   centerX: {
@@ -60,7 +71,7 @@ export const optionTypes = {
     range: [0, 4],
     step: 1,
     default: 1,
-    desc: "Approximate internal reflection count",
+    desc: "How often light can be reflected inside before all of it leaves",
   },
   blend: {
     type: RANGE,

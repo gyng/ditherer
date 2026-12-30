@@ -546,9 +546,9 @@ test("replacing unread pads is explicit and enables personal saves again", async
   expect(await stored()).toBe("{");
   await tab(page, "Media");
   await button(page, "Replace stored pads").click();
-  await expect.poll(stored).toContain("Amber Terminal");
+  await expect.poll(stored).toContain("amber-terminal");
   await button(page, "Clear pad").click();
-  await expect.poll(stored).not.toContain("Amber Terminal");
+  await expect.poll(stored).not.toContain("amber-terminal");
 });
 
 test("a person can cycle a signal and keep automatic pads playing through takeover on a phone", async ({

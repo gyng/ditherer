@@ -1,3 +1,4 @@
+import { filterById } from "utils/filterIds";
 import { useLayoutEffect, useRef, useState } from "react";
 import { hasTemporalBehavior } from "@gyng/ditherer-filters";
 import { Button } from "@src/ui";
@@ -9,7 +10,7 @@ import { CHAIN_PRESETS, type ChainPreset } from "components/ChainList/presets";
 import type { ChainEditor } from "components/ChainList/useChainEditor";
 import { FILTER_ATLAS, filterTile } from "components/FilterPicker/filterAtlas";
 import { favoriteFilters, favoriteLooks } from "components/favorites";
-import { allFilters, canRun, useFilterCatalog, type FilterEntry } from "components/filterCatalog";
+import { allFilters, canRun, type FilterEntry } from "components/filterCatalog";
 import s from "./styles.module.css";
 
 const COUNT = 12;
@@ -48,7 +49,7 @@ const pick = () => {
   );
   const filters = varied(
     allFilters.filter(
-      (entry) => usable(entry) && !hasTemporalBehavior(entry) && filterTile(entry.displayName),
+      (entry) => usable(entry) && !hasTemporalBehavior(entry) && filterTile(entry.id),
     ),
   );
   // Twice as many as there are places, as some can be favorites.
@@ -69,7 +70,6 @@ type Starter = {
 
 /** What to begin an empty chain with: favorites, then looks and filters by chance. */
 export const Starters = ({ editor, onUse }: { editor: ChainEditor; onUse: () => void }) => {
-  const { filterByName } = useFilterCatalog();
   const looks = favoriteLooks.use();
   const filters = favoriteFilters.use();
   const [chance] = useState(pick);
@@ -79,7 +79,7 @@ export const Starters = ({ editor, onUse }: { editor: ChainEditor; onUse: () => 
   }, []);
 
   const fromPreset = (preset: ChainPreset): Starter => ({
-    key: `preset:${preset.name}`,
+    key: `preset:${preset.id}`,
     name: preset.name,
     isLook: true,
     tip: preset.desc,
@@ -88,11 +88,11 @@ export const Starters = ({ editor, onUse }: { editor: ChainEditor; onUse: () => 
   });
 
   const fromFilter = (entry: FilterEntry): Starter => ({
-    key: `filter:${entry.displayName}`,
+    key: `filter:${entry.id}`,
     name: entry.displayName,
     isLook: false,
     tip: entry.description,
-    tile: filterTile(entry.displayName),
+    tile: filterTile(entry.id),
     atlas: FILTER_ATLAS,
     use: () => editor.add(entry),
   });
@@ -102,15 +102,15 @@ export const Starters = ({ editor, onUse }: { editor: ChainEditor; onUse: () => 
     ...[...looks].reverse().flatMap((key): Starter[] => {
       const name = key.slice(key.indexOf(":") + 1);
       if (key.startsWith("preset:")) {
-        const preset = CHAIN_PRESETS.find((candidate) => candidate.name === name);
+        const preset = CHAIN_PRESETS.find((candidate) => candidate.id === name);
         return preset && usable(preset) ? [fromPreset(preset)] : [];
       }
       return editor.savedChains.some((saved) => saved.name === name)
         ? [{ key, name, isLook: true, tile: null, use: () => editor.loadSavedChain(name) }]
         : [];
     }),
-    ...[...filters].reverse().flatMap((name): Starter[] => {
-      const entry = filterByName.get(name);
+    ...[...filters].reverse().flatMap((id): Starter[] => {
+      const entry = filterById.get(id);
       return entry && usable(entry) ? [fromFilter(entry)] : [];
     }),
   ];

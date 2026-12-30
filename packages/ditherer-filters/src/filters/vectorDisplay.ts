@@ -227,8 +227,9 @@ export const vectorDisplay = (input: FilterCanvas, options: VectorDisplayOptions
 
   const line = Math.max(0.5, (o.width * Math.max(width, height)) / 900);
   const random = mulberry32((o._frameIndex ?? 0) * 7919 + 17);
-  const toX = width / (gridWidth - 1);
-  const toY = height / (gridHeight - 1);
+  // A shade belongs to the middle of its cell. What leaves the grid goes on to the border.
+  const place = (at: number, cells: number, size: number) =>
+    at <= 0 ? 0 : at >= cells - 1 ? size : ((at + 0.5) * size) / cells;
   const beam = BEAM_COLORS[o.beam];
   let strokes = 0;
 
@@ -271,8 +272,8 @@ export const vectorDisplay = (input: FilterCanvas, options: VectorDisplayOptions
       const points = straighten(traced, o.straightness);
       const tremble = o.wobble * line * 1.5;
       for (let i = 0; i < points.length; i += 2) {
-        points[i] = points[i] * toX + (random() - 0.5) * tremble;
-        points[i + 1] = points[i + 1] * toY + (random() - 0.5) * tremble;
+        points[i] = place(points[i], gridWidth, width) + (random() - 0.5) * tremble;
+        points[i + 1] = place(points[i + 1], gridHeight, height) + (random() - 0.5) * tremble;
       }
       context.strokeStyle = ink;
       context.beginPath();

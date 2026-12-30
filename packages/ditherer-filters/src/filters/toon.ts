@@ -9,7 +9,7 @@ import {
   logFilterBackend,
   logFilterWasmStatus,
 } from "../utils/index";
-import { computeLuminance, sobelEdges } from "../utils/edges";
+import { computeLuminance } from "../utils/edges";
 import { defineFilter } from "./types";
 import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
 import {
@@ -38,7 +38,7 @@ export const optionTypes = {
     range: [0, 100],
     step: 1,
     default: 28,
-    desc: "Edge sensitivity for the ink outline",
+    desc: "How strong an edge must be to get an outline. Higher values draw fewer lines",
   },
   lineColor: {
     type: COLOR,
@@ -77,8 +77,8 @@ uniform float u_edgeThreshold;
 uniform vec3  u_lineColor;     // 0..1
 uniform float u_lineWidth;
 uniform int   u_ceilR;
-uniform float u_reach;
-uniform float u_edgeAlpha;
+uniform float u_reach;     // of the whole width below
+uniform float u_edgeAlpha; // of the ring that the next whole width adds
 
 float lum(vec3 c) { return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; }
 
@@ -109,6 +109,7 @@ void main() {
 
   // Edge detection + optional dilation (max of neighbourhood Sobel).
   float edgeVal = 0.0;
+  float ringVal = 0.0;
   if (u_ceilR <= 0) {
     edgeVal = sobelMag(x, y);
   } else {
@@ -116,8 +117,11 @@ void main() {
       if (ky < -u_ceilR || ky > u_ceilR) continue;
       for (int kx = -4; kx <= 4; kx++) {
         if (kx < -u_ceilR || kx > u_ceilR) continue;
-        if (sqrt(float(kx*kx + ky*ky)) > u_reach) continue;
-        edgeVal = max(edgeVal, sobelMag(x + float(kx), y + float(ky)));
+        float far = sqrt(float(kx*kx + ky*ky));
+        if (far > u_reach + 1.0) continue;
+        float mag = sobelMag(x + float(kx), y + float(ky));
+        ringVal = max(ringVal, mag);
+        if (far <= u_reach) edgeVal = max(edgeVal, mag);
       }
     }
   }
@@ -127,15 +131,11 @@ void main() {
   float step = 1.0 / max(1.0, u_levels - 1.0);
   vec3 poster = floor(src / step + 0.5) * step;
 
-  vec3 rgb;
+  vec3 rgb = poster;
   if (edgeVal > u_edgeThreshold) {
-    if (u_lineWidth < 1.0) {
-      rgb = mix(poster, u_lineColor, u_edgeAlpha);
-    } else {
-      rgb = u_lineColor;
-    }
-  } else {
-    rgb = poster;
+    rgb = u_lineWidth < 1.0 ? mix(poster, u_lineColor, u_edgeAlpha) : u_lineColor;
+  } else if (ringVal > u_edgeThreshold) {
+    rgb = mix(poster, u_lineColor, u_edgeAlpha);
   }
   fragColor = vec4(clamp(rgb, 0.0, 1.0), texture(u_source, v_uv).a);
 }
@@ -161,14 +161,36 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
   return _cache;
 };
 
+// Sobel up to the frame, where the outermost pixels repeat as in the shader.
+// The shared helper leaves them at 0.
+const edgeStrength = (lum: Float32Array, W: number, H: number): Float32Array => {
+  const magnitude = new Float32Array(W * H);
+  for (let y = 0; y < H; y++) {
+    const above = Math.max(0, y - 1) * W;
+    const here = y * W;
+    const below = Math.min(H - 1, y + 1) * W;
+    for (let x = 0; x < W; x++) {
+      const left = Math.max(0, x - 1);
+      const right = Math.min(W - 1, x + 1);
+      const corners = lum[below + right] - lum[above + left];
+      const others = lum[above + right] - lum[below + left];
+      const gx = corners + others + 2 * (lum[here + right] - lum[here + left]);
+      const gy = corners - others + 2 * (lum[below + x] - lum[above + x]);
+      magnitude[here + x] = Math.sqrt(gx * gx + gy * gy);
+    }
+  }
+  return magnitude;
+};
+
 const toon = (input: any, options = defaults) => {
   const { levels, edgeThreshold, lineColor, lineWidth, palette } = options;
   const W = input.width,
     H = input.height;
-  const radius = Math.max(0, lineWidth - 1);
-  const ceilR = Math.ceil(radius);
+  // Between whole widths, the ring that the next one adds is drawn in part.
+  const radius = Math.max(0, Math.floor(lineWidth) - 1);
+  const ceilR = Math.max(0, Math.ceil(lineWidth) - 1);
   const reach = radius + 0.35;
-  const edgeAlpha = Math.min(1, Math.max(0.1, lineWidth));
+  const edgeAlpha = lineWidth < 1 ? Math.max(0.1, lineWidth) : lineWidth % 1;
 
   if (glAvailable() && (options as { _webglAcceleration?: boolean })._webglAcceleration !== false) {
     const ctx = getGLCtx();
@@ -232,22 +254,27 @@ const toon = (input: any, options = defaults) => {
   const buf = inputCtx.getImageData(0, 0, W, H).data;
   const outBuf = new Uint8ClampedArray(buf.length);
   const lum = computeLuminance(buf, W, H);
-  const { magnitude } = sobelEdges(lum, W, H);
+  const magnitude = edgeStrength(lum, W, H);
   const edgeMap = lineWidth > 1 ? new Float32Array(W * H) : magnitude;
+  const ringMap = lineWidth > 1 ? new Float32Array(W * H) : magnitude;
 
   if (lineWidth > 1) {
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
         let maxVal = 0;
+        let ringVal = 0;
         for (let ky = -ceilR; ky <= ceilR; ky++) {
           for (let kx = -ceilR; kx <= ceilR; kx++) {
-            if (Math.hypot(kx, ky) > reach) continue;
+            const far = Math.hypot(kx, ky);
+            if (far > reach + 1) continue;
             const nx = Math.max(0, Math.min(W - 1, x + kx));
             const ny = Math.max(0, Math.min(H - 1, y + ky));
-            maxVal = Math.max(maxVal, magnitude[ny * W + nx]);
+            ringVal = Math.max(ringVal, magnitude[ny * W + nx]);
+            if (far <= reach) maxVal = Math.max(maxVal, magnitude[ny * W + nx]);
           }
         }
         edgeMap[y * W + x] = maxVal;
+        ringMap[y * W + x] = ringVal;
       }
     }
   }
@@ -258,13 +285,14 @@ const toon = (input: any, options = defaults) => {
     for (let x = 0; x < W; x++) {
       const i = getBufferIndex(x, y, W);
 
-      if (edgeMap[y * W + x] > edgeThreshold) {
+      const full = edgeMap[y * W + x] > edgeThreshold;
+      if (full || ringMap[y * W + x] > edgeThreshold) {
         const edgeColor = srgbPaletteGetColor(
           palette,
           rgba(lineColor[0], lineColor[1], lineColor[2], 255),
           palette.options,
         );
-        if (lineWidth < 1) {
+        if (lineWidth < 1 || !full) {
           const baseR = Math.round(Math.round(buf[i] / step) * step);
           const baseG = Math.round(Math.round(buf[i + 1] / step) * step);
           const baseB = Math.round(Math.round(buf[i + 2] / step) * step);

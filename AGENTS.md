@@ -94,6 +94,8 @@ into controls, including palettes, colours, curves and threshold previews.
   keyframes (`src/utils/keyframes.ts`, `src/ui/controls/RangeField`, `Shell/SeekKeys`)
 - `ChainColumn/PictureHandles` — dots over the picture that drag what a filter places in it. A filter gets one for
   each pair of settings such as `lightX` and `lightY` (or `x` and `y`) that go from 0 to 1, colored by `lightColor`
+- `Shell/useCameraDrag`, `utils/camera.ts` — a drag with the right button turns the camera of a 3D filter. The filter
+  names its two settings in `camera`. A press without a drag must still open the menu
 - `Shell/useZoom`, `Shell/useZoomGestures` — zoom and pan of the picture on the stage
 - `Shell/QualityButton` — scale, frame rates and the resolution each filter works at,
   which `App/useAdaptiveQuality.ts` chooses while it is on Auto. Anything that saves the picture must first await
@@ -213,7 +215,7 @@ The package runtime owns chain order and temporal state. `FilterContext.tsx` sup
 
 ### Filter System
 
-The picker has 391 filters (392 catalog entries including `None`). A filter is a module in `packages/ditherer-filters/src/filters/` exporting:
+The picker has 404 filters (405 catalog entries including `None`). A filter is a module in `packages/ditherer-filters/src/filters/` exporting:
 
 ```typescript
 // Every filter exports this shape
@@ -240,11 +242,13 @@ export default {
 
 The `optionTypes` declaration drives the UI — the `FilterControls` component reads it and renders the matching control for each option. This is a **data-driven UI** pattern: filters declare what controls they need, the framework renders them. Every option should have a `desc`, shown behind an info icon. A choice in an `ENUM` can have its own `desc`, shown under its name; add one when the name does not explain it. Set `rate: true` on a `RANGE` that the place in time is worked out from, such as a speed: it cannot have keyframes.
 
+**IDs:** the `id` of a filter or look never changes once released, and a new one is never reused. Whatever is kept (links, saved work, favorites, pads, MIDI links, thumbnails) names filters by it, through `src/utils/filterIds.ts`. The shown name can change at any time. When a released name goes to another filter, add it to `FORMER` there.
+
 **Control types:** `RANGE`, `BOOL`, `ENUM`, `STRING`, `TEXT`, `COLOR`,
 `COLOR_ARRAY`, `CURVE`, `PALETTE`, `ACTION` and `THRESHOLD_MAP_PREVIEW`. Each maps
 to a control in `src/ui/controls/FilterControls.tsx`.
 
-**Adding a new filter:** Create a new file in `packages/ditherer-filters/src/filters/`, define `optionTypes`, `defaults`, and the filter function, then import it and add a `catalog` entry with `displayName`/`category`/`description` in `packages/ditherer-filters/src/filters/index.ts`. This builds both `filterList` and the worker registry `filterIndex`. A filter that is one shader needs only options and GLSL: use `shaderFilter` (`utils/shaderFilter.ts`), as `kintsugi.ts` does. With `shape: true` it can ask how near a place is
+**Adding a new filter:** Create a new file in `packages/ditherer-filters/src/filters/`, define `optionTypes`, `defaults`, and the filter function, then import it and add a `catalog` entry with `id`/`displayName`/`category`/`description` in `packages/ditherer-filters/src/filters/index.ts`. This builds both `filterList` and the worker registry `filterIndex`. A filter that is one shader needs only options and GLSL: use `shaderFilter` (`utils/shaderFilter.ts`), as `kintsugi.ts` does. With `shape: true` it can ask how near a place is
 (`nearAt`) and where it faces (`normalAt`), guessed by `utils/shape.ts`; add `SURFACE_OPTION` so that a depth map works too. The UI controls are generated automatically from `optionTypes`. Then run `npm --prefix packages/ditherer-filters run generate`, which lists it for the package, and `npm run looks`, which draws its picture for the filter list (`npm run looks -- --all` after changing how filters look).
 
 Only JavaScript in Program requires exact, in-memory approval in `utils/codePolicy.ts`.
@@ -359,7 +363,7 @@ exit in shader; keep that connectivity invariant if its wall logic changes.
 
 Filters compose into chains (max 16 entries). The chain is the unit of work — the package runtime runs each enabled entry sequentially, feeding one output into the next, while `FilterContext` supplies app-level caching and scheduling. State is serialized to URL hash and localStorage so users can share or save chains.
 
-Curated chain presets live in `src/components/ChainList/presets.ts` (`CHAIN_PRESETS`). To add a preset, append an entry referencing existing filter `displayName`s — no code change needed. Its category says what one looks for; `Motion` is for what shows nothing on a still, and gets a moving picture. Then run `npm run looks`, which draws its picture for the looks browser.
+Curated chain presets live in `src/components/ChainList/presets.ts` (`CHAIN_PRESETS`). To add a preset, append an entry with an `id`, referencing existing filter `displayName`s — no code change needed. Its category says what one looks for; `Motion` is for what shows nothing on a still, and gets a moving picture. Then run `npm run looks`, which draws its picture for the looks browser.
 `npm run images` makes the link preview, icons and screenshots again (`scripts/generate-images.mjs`).
 Previews and thumbnails go through `src/utils/renderPreview.ts`, which runs them in a worker of
 their own. Do not run filters for them on the main thread.

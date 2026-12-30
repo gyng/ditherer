@@ -419,6 +419,12 @@ export type VHSNTSCGLParams = {
   filterType: number;
   demodulation: number;
   tapeSpeed: number;
+  /** Sample the picture as an NTSC line. Otherwise each pixel is a sample. */
+  raster: boolean;
+  copies: number;
+  dropout: number;
+  dropoutCompensation: boolean;
+  disc: boolean;
   lumaRadius: number;
   chromaRadius: number;
   tapeChromaDelay: number;

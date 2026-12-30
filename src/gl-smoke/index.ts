@@ -174,7 +174,13 @@ const main = async () => {
   }
 
   const registryStartedAt = performance.now();
-  for (const [name, filter] of Object.entries(filterIndex)) {
+  // `?part=1/3` takes every third filter from the first, and `?part=contracts` only the contracts,
+  // so that several browsers can share the work.
+  const part = new URLSearchParams(location.search).get("part");
+  const [nth, of] = part?.includes("/") ? part.split("/").map(Number) : [1, 1];
+  const swept = part === "contracts" ? [] : Object.entries(filterIndex);
+  for (const [index, [name, filter]] of swept.entries()) {
+    if (index % of !== nth - 1) continue;
     const f = filter as FilterLike;
     if (f.requiresGL) requiredGLFilters += 1;
     const defaults = (f.defaults as Record<string, unknown>) ?? {};
@@ -532,8 +538,11 @@ const main = async () => {
 
   const registryMs = performance.now() - registryStartedAt;
   const contractsStartedAt = performance.now();
-  const suitesMs = await runContractSuites(numericalContractSuites(), record);
-  Object.assign(suitesMs, await checkTransitions(record));
+  const checksContracts = !part || part === "contracts";
+  const suitesMs = checksContracts
+    ? await runContractSuites(numericalContractSuites(), record)
+    : {};
+  if (checksContracts) Object.assign(suitesMs, await checkTransitions(record));
 
   const contractsMs = performance.now() - contractsStartedAt;
 

@@ -19,14 +19,20 @@ uniform float u_time;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float dropletField(vec2 uv) {
-  vec2 grid = uv * u_dropletScale;
+  // Cells are square on the screen, and hold their whole droplet.
+  vec2 grid = uv * vec2(1.0, u_res.y / max(u_res.x, 1.0)) * u_dropletScale;
   vec2 id = floor(grid);
   vec2 f = fract(grid) - 0.5;
-  vec2 center = vec2(hash(id), hash(id + 17.3)) * 0.55 - 0.275;
-  center.y += sin(u_time * 0.7 + hash(id) * 6.283) * 0.08;
   float radius = mix(0.13, 0.38, hash(id + 9.1));
+  vec2 center = (vec2(hash(id), hash(id + 17.3)) * 2.0 - 1.0) * vec2(0.5 - radius, 0.42 - radius);
+  center.y += sin(u_time * 0.7 + hash(id) * 6.283) * 0.08;
   float d = length(f - center) / radius;
   return max(0.0, 1.0 - d * d);
+}
+/** How far to the side, in pixels, a ray from straight ahead leaves the glass. */
+vec2 bend(vec3 normal, float ior) {
+  vec3 ray = refract(vec3(0.0, 0.0, -1.0), normal, 1.0 / max(1.0, ior));
+  return ray.xy / max(-ray.z, 0.001) * u_thickness;
 }
 float surface(vec2 uv) {
   vec3 c = texture(u_source, clamp(uv, 0.0, 1.0)).rgb;
@@ -42,22 +48,16 @@ void main() {
   float u = surface(v_uv + vec2(0.0, px.y));
   vec3 normal = normalize(vec3((l - r) * u_thickness, (d - u) * u_thickness, 1.0));
   vec3 eye = vec3(0.0, 0.0, 1.0);
-  vec3 ray = refract(-eye, normal, 1.0 / max(1.001, u_ior));
-
-  vec2 marchUv = v_uv;
-  float remaining = u_thickness / max(u_res.x, u_res.y);
-  for (int i = 0; i < 32; i++) {
-    float stepSize = remaining / 32.0;
-    marchUv += ray.xy * stepSize;
-    remaining -= stepSize;
-    if (remaining <= 0.0001) break;
-  }
+  // A color bends with how far its index is above that of air: red least, blue most.
+  float strength = u_ior - 1.0, spread = min(u_dispersion / 3.0, 1.0);
+  vec2 red = bend(normal, 1.0 + strength * (1.0 - spread)) * px;
+  vec2 green = bend(normal, u_ior) * px;
+  vec2 blue = bend(normal, 1.0 + strength * (1.0 + spread)) * px;
   float jitter = (hash(floor(v_uv * u_res) + floor(u_time * 13.0)) - 0.5) * u_roughness;
   vec2 rough = vec2(jitter, -jitter) * px * 3.0;
-  vec2 chroma = normal.xy * u_dispersion * px * u_thickness;
-  float cr = texture(u_source, clamp(marchUv + rough + chroma, 0.0, 1.0)).r;
-  float cg = texture(u_source, clamp(marchUv + rough, 0.0, 1.0)).g;
-  float cb = texture(u_source, clamp(marchUv + rough - chroma, 0.0, 1.0)).b;
+  float cr = texture(u_source, clamp(v_uv + rough + red, 0.0, 1.0)).r;
+  float cg = texture(u_source, clamp(v_uv + rough + green, 0.0, 1.0)).g;
+  float cb = texture(u_source, clamp(v_uv + rough + blue, 0.0, 1.0)).b;
   float fresnel = pow(1.0 - max(dot(normal, eye), 0.0), 3.0);
   float highlight = pow(max(dot(reflect(normalize(vec3(-0.4, 0.5, -1.0)), normal), eye), 0.0), 32.0);
   vec3 rgb = vec3(cr, cg, cb) + fresnel * vec3(0.18, 0.24, 0.32) + highlight * (1.0 - u_roughness);

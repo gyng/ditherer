@@ -1,3 +1,19 @@
+import { runSpectrumContracts } from "./contracts/knownSpectrum";
+import { runToneContracts } from "./contracts/knownTone";
+import { runSpatialContracts } from "./contracts/knownSpatial";
+import { runMotionContracts } from "./contracts/knownMotion";
+import { runWarpContracts } from "./contracts/knownWarp";
+import { runOpticsContracts } from "./contracts/known3dOptics";
+import { runScenesContracts } from "./contracts/known3dScenes";
+import { runDevicesContracts } from "./contracts/knownDevices";
+import { runCraftContracts } from "./contracts/knownCraft";
+import { runCameraDeviceContracts } from "./contracts/deviceCamera";
+import { runInstrumentsDeviceContracts } from "./contracts/deviceInstruments";
+import { runVideoDeviceContracts } from "./contracts/deviceVideo";
+import { runNewDeviceContracts } from "./contracts/deviceNew";
+import { runPanelsDeviceContracts } from "./contracts/devicePanels";
+import { runTubeDeviceContracts } from "./contracts/deviceTubes";
+import { runPrintContracts } from "./contracts/knownPrint";
 import { runGuessedShape, runStableDither } from "./contracts/shape";
 import { runColorContracts } from "./contracts/color";
 import { runAdvancedContracts } from "./contracts/advanced";
@@ -163,6 +179,22 @@ export const numericalContractSuites = (): ContractSuite[] => [
       contract("palettes", "backend-agreement", runPaletteBackendAgreement),
       contract("Color", "known-ramps", runColorContracts),
       contract("Advanced", "known-signals", runAdvancedContracts),
+      contract("Spectrum", "known-answers", runSpectrumContracts),
+      contract("Tone", "known-answers", runToneContracts),
+      contract("Spatial", "known-answers", runSpatialContracts),
+      contract("Motion", "known-answers", runMotionContracts),
+      contract("Warp", "known-answers", runWarpContracts),
+      contract("Optics", "known-answers", runOpticsContracts),
+      contract("Scenes", "known-answers", runScenesContracts),
+      contract("Devices", "known-answers", runDevicesContracts),
+      contract("Craft", "known-answers", runCraftContracts),
+      contract("Print", "known-answers", runPrintContracts),
+      contract("Tubes", "real-device", runTubeDeviceContracts),
+      contract("Panels", "real-device", runPanelsDeviceContracts),
+      contract("Cameras", "real-device", runCameraDeviceContracts),
+      contract("Instruments", "real-device", runInstrumentsDeviceContracts),
+      contract("Video", "real-device", runVideoDeviceContracts),
+      contract("New devices", "real-device", runNewDeviceContracts),
       contract("Quantize", "palette-subset", runQuantizePaletteSubset),
       contract("Quantize", "palette-size-and-light", runQuantizeTransfer),
       contract("CMYK Halftone", "screen-angles", runCmykAngles),

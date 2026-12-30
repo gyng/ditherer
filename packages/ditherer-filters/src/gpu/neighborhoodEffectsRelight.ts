@@ -60,9 +60,11 @@ fn lamp(p:vec2f,n:vec3f,here:f32,base:vec3f,at:vec2f,color:vec3f,power:f32)->vec
   let fine=vec2f(lum(src(p+dx))-lum(src(p-dx)),lum(src(p+dx.yx))-lum(src(p-dx.yx)));
   n=normalize(n+vec3f(-fine*arg(16)*1.6,0.0));
   var sum=base*arg(14)*(0.75+0.25*n.z);
-  sum+=lamp(p,n,here,base,vec2f(arg(0),arg(1)),triple(3),arg(6)*1.5);
-  if(arg(8)>0.5){sum+=lamp(p,n,here,base,vec2f(arg(9),arg(10)),triple(11),arg(20)*1.5);}
-  sum=mix(sum,1.0-exp(-sum),smoothstep(0.5,1.2,max(sum.r,max(sum.g,sum.b))));
+  var lamps=lamp(p,n,here,base,vec2f(arg(0),arg(1)),triple(3),arg(6)*1.5);
+  if(arg(8)>0.5){lamps+=lamp(p,n,here,base,vec2f(arg(9),arg(10)),triple(11),arg(20)*1.5);}
+  sum+=lamps;
+  let strong=min(1.0,8.0*max(lamps.r,max(lamps.g,lamps.b)));
+  sum=mix(sum,1.0-exp(-sum),strong*smoothstep(0.5,1.2,max(sum.r,max(sum.g,sum.b))));
   return vec4f(sqrt(max(sum,vec3f(0))),1);
 }`;
 

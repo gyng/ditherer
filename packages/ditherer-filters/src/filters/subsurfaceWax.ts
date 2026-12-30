@@ -26,7 +26,8 @@ void main(){
   transmitted/=max(weight,0.001);
   float edge=length(vec2(lum(texture(u_source,v_uv+vec2(px.x,0)).rgb)-lum(texture(u_source,v_uv-vec2(px.x,0)).rgb),
                          lum(texture(u_source,v_uv+vec2(0,px.y)).rgb)-lum(texture(u_source,v_uv-vec2(0,px.y)).rgb)));
-  float glow=(1.0-localThickness/(u_thickness+0.15))*u_backlight+edge*u_backlight*2.0;
+  // Beer-Lambert: thicker wax lets less light through.
+  float glow=exp(-localThickness)*u_backlight+edge*u_backlight*2.0;
   vec3 scatter=transmitted*(u_waxColor/255.0)*(0.8+glow);
   vec3 rgb=mix(src.rgb,scatter,u_translucency)+vec3(1.0,0.38,0.18)*glow*0.18;
   fragColor=vec4(clamp(rgb,0.0,1.0),src.a);

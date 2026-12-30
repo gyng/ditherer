@@ -30,7 +30,7 @@ export const optionTypes = {
     range: [0, 360],
     step: 15,
     default: 135,
-    desc: "Light direction angle for the emboss relief effect",
+    desc: "Where the light comes from: 0 is the right, 90 the top. Bright areas are raised",
   },
   strength: {
     type: RANGE,
@@ -128,7 +128,8 @@ const embossFilter = (input: any, options = defaults) => {
   const kernel = new Float32Array(9);
   for (let ky = -1; ky <= 1; ky++) {
     for (let kx = -1; kx <= 1; kx++) {
-      const proj = kx * dx + ky * dy;
+      // A slope faces the light where it gets darker towards it, as bright is high.
+      const proj = -(kx * dx + ky * dy);
       kernel[(ky + 1) * 3 + (kx + 1)] = proj * strength;
     }
   }

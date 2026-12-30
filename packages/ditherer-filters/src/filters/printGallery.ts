@@ -8,6 +8,8 @@ vec3 shade(vec2 p) {
   vec2 mid = u_res * vec2(u_x, u_y), half_ = u_res * 0.5;
   vec2 z = (p - mid) / half_;
   z.x *= u_res.x / u_res.y;
+  // The angle has no defined value right at the vanishing point.
+  if (z == vec2(0.0)) z.x = 1e-5;
   float period = log(u_shrink);
   // In the logarithm of the plane the copies are rows. Tilted, a turn leads into the next copy.
   vec2 w = vec2(log(max(length(z), 1e-5)), atan(z.y, z.x));

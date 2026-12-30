@@ -107,11 +107,16 @@ void main() {
   vec3 acc = u_blendMode == 2 ? vec3(1.0) : vec3(0.0);
   vec3 weighted = vec3(0.0);
   float weightSum = 0.0;
+  float alpha = 0.0;
 
   for (int i = 0; i < ${MAX_EXPOSURES}; i++) {
     if (i >= u_filled) break;
     int layer = (u_oldestLayer + i) - (((u_oldestLayer + i) / u_capacity) * u_capacity);
-    vec3 f = texture(u_frames, vec3(v_uv, float(layer))).rgb;
+    vec4 exposure = texture(u_frames, vec3(v_uv, float(layer)));
+    // What is cut out exposes nothing.
+    if (exposure.a == 0.0) continue;
+    alpha = max(alpha, exposure.a);
+    vec3 f = exposure.rgb;
     if (u_isolate > 0.5 && u_haveEma > 0.5) {
       float diff = (abs(f.r - emaC.r) + abs(f.g - emaC.g) + abs(f.b - emaC.b)) / 3.0;
       if (diff < 15.0/255.0) continue;
@@ -124,15 +129,16 @@ void main() {
       float w = u_fadeMode == 1 ? float(i + 1)
               : u_fadeMode == 2 ? float(u_filled - i)
               : 1.0;
+      w *= exposure.a;
       weighted += f * w;
       weightSum += w;
     }
   }
 
   if (u_blendMode == 1 && weightSum > 0.0) {
-    fragColor = vec4(weighted / weightSum, 1.0);
+    fragColor = vec4(weighted / weightSum, alpha);
   } else {
-    fragColor = vec4(acc, 1.0);
+    fragColor = vec4(acc, alpha);
   }
 }
 `;

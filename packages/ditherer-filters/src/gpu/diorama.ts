@@ -22,6 +22,9 @@ const draw = material({
       u_bounces: o.bounces,
       u_roughness: o.roughness,
       u_exposure: o.exposure,
+      u_yaw: o.yaw,
+      u_pitch: o.pitch,
+      u_objects: o.objects,
       u_roomColor: [o.roomColor[0], o.roomColor[1], o.roomColor[2]],
     };
   },

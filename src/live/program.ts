@@ -24,6 +24,7 @@ import {
   type Look,
   type Pad,
   type Visual,
+  withIds,
 } from "./looks";
 import { MediaBin, type Playing } from "./media";
 import { thumbnail, usableFrame } from "./output";
@@ -102,8 +103,11 @@ function modulate(look: Look) {
     return { ...s, options };
   };
 }
-const lookKey = (p: Extract<Pad, { action: "look" }>) =>
-  stableStringify([p.preset, p.saved, p.filters]);
+/** A cue can name what a pad holds by its id. */
+const lookKey = (look: Extract<Pad, { action: "look" }>) => {
+  const { preset, saved, filters } = withIds(look);
+  return stableStringify([preset, saved, filters]);
+};
 
 function copyInput(
   input: HTMLCanvasElement,

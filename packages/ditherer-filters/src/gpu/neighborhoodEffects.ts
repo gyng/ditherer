@@ -16,7 +16,8 @@ function morphology(o: FilterOptionValues, w: number, h: number): Pass[] | null 
   const grow = o.mode === "DILATE" || o.mode === "CLOSE";
   const twice = o.mode === "OPEN" || o.mode === "CLOSE";
   if (!twice && !grow && o.mode !== "ERODE") return null;
-  // Match GL's disk traversal so ties pick the same color. Open and Close
+  // Match GL's disk traversal so ties pick the same color: the pixel's own
+  // first, then the first in the disk. Open and Close
   // read back their first result from a separate packed RGBA8 plane.
   const passes: Pass[] = [];
   for (let k = 0; k < (twice ? 2 : 1); k++) {
@@ -27,7 +28,8 @@ function morphology(o: FilterOptionValues, w: number, h: number): Pass[] | null 
       prepare,
       body: `
   let r = i32(arg(0));
-  var best = -2.0;
+  ${k === 0 ? "" : "c = unpack4x8unorm(tmp[i]).rgb;"}
+  var best = (0.2126*c.r + 0.7152*c.g + 0.0722*c.b) * arg(1);
   for (var y = -r; y <= r; y++) {
     for (var x = -r; x <= r; x++) {
       if (x*x + y*y > r*r) { continue; }

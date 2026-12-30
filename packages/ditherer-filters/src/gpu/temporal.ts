@@ -58,7 +58,7 @@ export function temporalPass(
     output = req.prevOutputs[id];
   const history: FrameHistory = {
     id,
-    needsInput: trails || filterName === "Temporal Edge",
+    needsInput: trails || filterName !== "Long Exposure",
     input: input?.byteLength === bytes ? input : undefined,
     output: output?.byteLength === bytes ? output : undefined,
   };
@@ -91,18 +91,27 @@ export function temporalPass(
         +!!history.output,
         Math.max(0, Math.min(0.95, Number(o.blend))),
         Math.max(0, Number(o.slack)) / 255,
+        +!!history.input,
       ],
       native: true,
       body: `
     if(arg(0)>0.0){
+      let current=c;
       var low=c;var high=c;
+      var still=arg(3)>0.0;
       for(var y=-1;y<=1;y++){for(var x=-1;x<=1;x++){
-        let other=sampleAt(p+vec2i(x,y)).rgb;
+        let j=indexAt(p+vec2i(x,y));
+        let other=unpack4x8unorm(src[j]).rgb;
+        still=still&&(src[j]&0xffffffu)==(tmp[j]&0xffffffu);
         low=min(low,other);
         high=max(high,other);
       }}
-      let last=unpack4x8unorm(tmp[i]).rgb;
+      let last=unpack4x8unorm(tmp[i+u32(size.x*size.y)]).rgb;
       c=mix(c,clamp(last,low-arg(2),high+arg(2)),arg(1));
+      if(still){
+        let stuck=(abs(c-last)<=vec3f(0.5/255.0))&(abs(current-last)>=vec3f(0.75/255.0));
+        c=select(c,last+sign(current-last)/255.0,stuck);
+      }
     }`,
     });
   const mode = ["BLEND", "MAX", "ADDITIVE", "RUNNING_AVERAGE"].indexOf(String(o.mode));

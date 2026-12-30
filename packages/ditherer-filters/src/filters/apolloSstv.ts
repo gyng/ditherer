@@ -119,7 +119,8 @@ uniform sampler2D u_history;
 uniform vec2 u_res;
 uniform float u_haveHistory;
 uniform float u_virtualLines;
-uniform float u_bandwidth;
+uniform float u_sigma;
+uniform float u_unit;
 uniform float u_persistence;
 uniform float u_vidiconLag;
 uniform float u_bloom;
@@ -145,28 +146,35 @@ void main() {
   float virtualY = floor(p.y * u_virtualLines / u_res.y);
   float sampleY = (virtualY + 0.5) * u_res.y / u_virtualLines;
   float wobble = sin(virtualY * 0.071 + u_pictureIndex * 1.73)
-    * u_syncError * 3.5;
-  float radius = clamp((0.5 / max(0.1, u_bandwidth)) * 2.0, 1.0, 6.0);
-  float signal = 0.0, weight = 0.0;
+    * u_syncError * 3.5 * u_unit;
+  // The radio link limits the picture and its own noise alike, so the noise is fine only across
+  // the lines.
+  float reach = max(1.0, u_sigma * 0.45);
+  float signal = 0.0;
+  float weight = 0.0;
+  float grain = 0.0;
+  float power = 0.0;
   for (int k = -6; k <= 6; k++) {
-    float fk = float(k);
-    float w = exp(-abs(fk) / radius);
+    float fk = float(k) * reach;
+    float w = exp(-0.5 * fk * fk / (u_sigma * u_sigma));
     signal += lumAt(vec2(p.x + fk + wobble, sampleY)) * w;
     weight += w;
+    float at = floor(p.x / reach) + float(k);
+    grain += (hash(vec2(at + u_pictureIndex * 7.0, virtualY + u_pictureIndex)) - 0.5) * w;
+    power += w * w;
   }
   signal /= weight;
 
   float bloom = 0.0;
   for (int k = -3; k <= 3; k++) {
-    bloom += max(0.0, lumAt(vec2(p.x + float(k) * 2.0, sampleY)) - 0.68);
+    bloom += max(0.0, lumAt(vec2(p.x + float(k) * 2.0 * u_unit, sampleY)) - 0.68);
   }
   signal += bloom / 7.0 * u_bloom * 0.8;
 
   // These belong to the incoming slow-scan/recording path. Apply them before
   // the magnetic-disc hold so replaying a held field does not repeatedly add
   // noise or multiply the optical edge falloff into its own history.
-  float n = (hash(p + vec2(u_pictureIndex, virtualY)) - 0.5) * u_noise * 0.24;
-  signal += n;
+  signal += grain / sqrt(power) * u_noise * 0.24;
   signal *= 0.93 + 0.07 * smoothstep(0.0, 0.08, p.x / u_res.x)
     * (1.0 - smoothstep(0.92, 1.0, p.x / u_res.x));
 
@@ -232,18 +240,24 @@ export const apolloTiming = (
 
 const apolloSstv = fragmentFilter<ApolloOptions>({
   name: "Apollo Slow-Scan TV",
-  key: "apolloSstv",
+  key: "apolloSstv:v2",
   defaults,
   source: FS,
   unavailable: glUnavailableStub,
   previousOutput: (frame) => Math.floor(frame) > 0,
-  uniforms(options, index, _width, _height, previous) {
+  uniforms(options, index, width, _height, previous) {
     const frame = Math.floor(finiteClamp(index, 0, 0, Number.MAX_SAFE_INTEGER));
     const timing = apolloTiming(options.mode, options.animSpeed, frame);
     return {
       u_haveHistory: previous ? 1 : 0,
       u_virtualLines: String(options.mode) === "1280_0625" ? 1280 : 320,
-      u_bandwidth: finiteClamp(options.bandwidth, defaults.bandwidth, 0.1, 0.8),
+      // A line lasts 1/3200 or 1/800 of a second, of which a tenth is blank.
+      u_sigma: Math.max(
+        0.2,
+        (0.1325 / finiteClamp(options.bandwidth, defaults.bandwidth, 0.1, 0.8)) *
+          (width / (String(options.mode) === "1280_0625" ? 1125 : 281)),
+      ),
+      u_unit: width / 960,
       u_persistence: finiteClamp(options.phosphorPersistence, defaults.phosphorPersistence, 0, 1),
       u_vidiconLag: finiteClamp(options.vidiconLag, defaults.vidiconLag, 0, 1),
       u_bloom: finiteClamp(options.vidiconBloom, defaults.vidiconBloom, 0, 1),

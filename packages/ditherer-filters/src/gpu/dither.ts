@@ -23,7 +23,7 @@ function edge(o: FilterOptionValues): Pass[] {
     {
       args: [Math.max(1, Math.floor(Number(o.levels)) - 1), Number(o.protection)],
       native: true,
-      extra: bayer,
+      extra: bayer + DITHER_LEVELS_WGSL,
       body: `
  var edge=0.0;
  for(var j=0;j<4;j++){
@@ -31,7 +31,8 @@ function edge(o: FilterOptionValues): Pass[] {
    edge=max(edge,length(c-sampleAt(p+d[j]).rgb));
  }
  let t=bayer(p)*(1.0-smoothstep(0.03,0.45,edge)*arg(1)*0.01);
- c=floor(c*arg(0)+0.5+t)/arg(0);`,
+ if(params[2]>0.0){c=pickLevel(c,vec3f(arg(0)),vec3f(0.5-t),false);}
+ else{c=floor(c*arg(0)+0.5+t)/arg(0);}`,
     },
   ];
 }
@@ -40,9 +41,15 @@ function gradient(o: FilterOptionValues, w: number, h: number): Pass[] | null {
   const args = gradientArgs(o, w, h);
   const palette = postPalette(o.palette, args.length);
   if (!palette || !args.every(Number.isFinite)) return null;
+  // With linear light the pattern itself picks the inks, as in the WebGL pass.
+  const colors = ditherColorsOf(o.palette);
+  const levels = (o.palette as { options?: { levels?: number } })?.options?.levels ?? 256;
+  const at = args.length + palette.args.length;
+  const inks = [levels - 1, colors?.length ?? 0];
+  for (const ink of colors ?? []) inks.push(ink[0] / 255, ink[1] / 255, ink[2] / 255);
   return [
     {
-      args: args.concat(palette.args),
+      args: args.concat(palette.args, inks),
       native: true,
       extra:
         gradientMath("wgsl") +
@@ -50,7 +57,8 @@ function gradient(o: FilterOptionValues, w: number, h: number): Pass[] | null {
  fn brightnessAt(p:vec2i)->i32{
    return i32(dot(round(sampleAt(p).rgb*255.0),vec3f(2126.0,7152.0,722.0)));
  }` +
-        palette.extra,
+        palette.extra +
+        DITHER_LEVELS_WGSL,
       body: `
  let center=brightnessAt(p);
  let neighbors=brightnessAt(p+vec2i(1,0))+brightnessAt(p-vec2i(1,0))+
@@ -58,11 +66,24 @@ function gradient(o: FilterOptionValues, w: number, h: number): Pass[] | null {
  let edge=detailAt(center,neighbors);
  let t=toneAt(p.x,p.y,center,edge);
  let rank=array<i32,16>(${BAYER_4X4.flat().join(",")})[(p.y%4)*4+p.x%4];
- let bias=biasAt(rank,edge);
+ var bias=biasAt(rank,edge);
+ let noise=vec3f(0.5-f32(bias)/4194304.0);
+ let inLight=${palette.body !== ""} && params[2]>0.0;
+ if(inLight){bias=0;}
  for(var j=0;j<3;j++){
    c[j]=f32(gradientByte(j,i32(round(c[j]*255.0)),t,edge,bias))/255.0;
  }
- ${palette.body}`,
+ if(inLight){
+   ${
+     colors
+       ? inkChoice(false, at + 1)
+       : levels < 2
+         ? "c=vec3f(0);"
+         : `c=pickLevel(c,vec3f(arg(${at}u)),noise,false);`
+   }
+ }else{
+   ${palette.body}
+ }`,
     },
   ];
 }
@@ -96,13 +117,13 @@ fn random01(h0:u32)->f32{
 
 // Select the nearest ink, then the best mixture of it and another ink.
 // Like dl_pickColor, both searches use the current working color space.
-const inkChoice = (triangle: boolean) => `
+const inkChoice = (triangle: boolean, at = 3) => `
  var first=vec3f(0);var a=vec3f(0);
  let targetColor=working(c);
- let inks=u32(arg(3));
+ let inks=u32(arg(${at}));
  var best=1e9;
  for(var j=0u;j<inks;j++){
-   let ink=triple(4u+3u*j);
+   let ink=triple(${at + 1}u+3u*j);
    let v=working(ink);
    let d=targetColor-v;
    let dist=dot(d,d);
@@ -112,7 +133,7 @@ const inkChoice = (triangle: boolean) => `
  var share=0.0;
  best=1e9;
  for(var j=0u;j<inks;j++){
-   let ink=triple(4u+3u*j);
+   let ink=triple(${at + 1}u+3u*j);
    let axis=working(ink)-a;
    let len2=dot(axis,axis);
    if(len2<1e-8){continue;}

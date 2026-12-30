@@ -42,7 +42,8 @@ vec3 shade(vec2 p) {
 
 const filter = shaderFilter({
   name: "Plasma Display",
-  description: "A plasma TV: light in pulses, with false contours on motion and noise in the dark",
+  description:
+    "An early plasma TV: light in eight pulses, with false contours on motion and noise in the dark",
   shader,
   animated: true,
   optionTypes: {

@@ -8,7 +8,7 @@ vi.mock("@src/live/sets", async (original) => ({
   ...(await original<typeof import("@src/live/sets")>()),
   deviceFiles: vi.fn(async () => []),
 }));
-const look = { action: "look", preset: "Amber Terminal" };
+const look = { action: "look", preset: "amber-terminal" };
 const sections = [
   { name: "First", cues: [{ action: "pad", pad: 1 }, look], bpm: 60, bars: 2, transition: 2 },
   { name: "Second", cues: [look], bpm: 100 },

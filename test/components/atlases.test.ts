@@ -13,8 +13,6 @@ it("has a picture of every premade chain", () => {
 });
 
 it("has a picture of every filter", () => {
-  const names = [...filterList, ...archivedFilters].flatMap((entry) =>
-    entry ? [entry.displayName] : [],
-  );
-  expect(names.filter((name) => name !== "None" && !filterTile(name))).toEqual([]);
+  const names = [...filterList, ...archivedFilters].flatMap((entry) => (entry ? [entry.id] : []));
+  expect(names.filter((name) => name !== "none" && !filterTile(name))).toEqual([]);
 });

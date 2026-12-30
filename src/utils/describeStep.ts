@@ -1,3 +1,4 @@
+import { savedStepName } from "./filterIds";
 import { validMix } from "@gyng/ditherer-filters";
 import type { SerializedChainEntry, ShareStateV2 } from "context/shareStateTypes";
 import { layerName, type Layer, type Stroke } from "./layers";
@@ -17,7 +18,7 @@ const STROKES: Record<string, string> = {
   cut: "Cut out",
   stamp: "Put down",
 };
-const nameOf = (entry: SerializedChainEntry) => entry.d ?? entry.n;
+const nameOf = (entry: SerializedChainEntry) => savedStepName(entry);
 const same = (one: unknown, other: unknown) => JSON.stringify(one) === JSON.stringify(other);
 /** "gridSize" as people read it. */
 const words = (key: string) => {

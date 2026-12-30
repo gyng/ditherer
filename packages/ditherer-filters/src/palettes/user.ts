@@ -2970,6 +2970,635 @@ export const THEMES: Record<string, number[][]> = {
     rgba(109, 117, 141, 255),
     rgba(179, 185, 209, 255),
   ],
+  // Maps, inks and pigments after printed and painted originals. The colors are chosen to match
+  // descriptions of them, except the process inks, which follow ISO 12647.
+  OS_POPULAR: [
+    rgba(246, 241, 223, 255), // paper
+    rgba(40, 37, 35, 255), // outline
+    rgba(207, 116, 52, 255), // contours
+    rgba(181, 82, 47, 255), // roads
+    rgba(227, 181, 140, 255), // minor roads
+    rgba(158, 191, 128, 255), // woods
+    rgba(91, 122, 78, 255), // trees
+    rgba(179, 214, 230, 255), // water
+    rgba(74, 127, 166, 255), // shoreline
+    rgba(156, 143, 126, 255), // hill shading
+  ],
+  OS_OLD_SERIES: [
+    rgba(242, 235, 214, 255), // paper
+    rgba(38, 34, 31, 255), // engraving
+    rgba(107, 69, 43, 255), // hachures
+    rgba(160, 124, 90, 255), // light hachures
+    rgba(216, 198, 164, 255), // aged paper
+    rgba(157, 179, 181, 255), // water
+    rgba(169, 175, 134, 255), // parks
+    rgba(201, 143, 124, 255), // boundaries
+  ],
+  LAYER_TINTS: [
+    rgba(115, 172, 203, 255), // deep water
+    rgba(199, 227, 237, 255), // shallows
+    rgba(168, 199, 140, 255), // lowest land
+    rgba(212, 222, 168, 255), // low land
+    rgba(242, 230, 184, 255), // foothills
+    rgba(217, 176, 125, 255), // hills
+    rgba(176, 128, 92, 255), // high hills
+    rgba(140, 106, 94, 255), // mountains
+    rgba(191, 168, 179, 255), // high mountains
+    rgba(247, 245, 242, 255), // peaks
+    rgba(74, 58, 48, 255), // lettering
+  ],
+  SWISS_RELIEF: [
+    rgba(250, 245, 230, 255), // lit snow
+    rgba(242, 227, 184, 255), // sunlit slope
+    rgba(211, 221, 190, 255), // valley
+    rgba(169, 192, 154, 255), // meadow
+    rgba(143, 163, 142, 255), // woods
+    rgba(168, 175, 192, 255), // light shade
+    rgba(111, 122, 148, 255), // shade
+    rgba(71, 78, 99, 255), // deep shade
+    rgba(184, 214, 232, 255), // lake
+    rgba(140, 98, 57, 255), // contours
+    rgba(64, 64, 63, 255), // rock
+  ],
+  USGS_QUADRANGLE: [
+    rgba(251, 250, 245, 255), // paper
+    rgba(31, 31, 31, 255), // culture
+    rgba(153, 97, 58, 255), // contours
+    rgba(217, 191, 166, 255), // contour tint
+    rgba(199, 227, 184, 255), // woods
+    rgba(95, 163, 90, 255), // vegetation
+    rgba(189, 222, 242, 255), // water
+    rgba(31, 102, 176, 255), // water lines
+    rgba(200, 55, 45, 255), // roads
+    rgba(242, 198, 192, 255), // built-up areas
+    rgba(138, 91, 160, 255), // revisions
+  ],
+  SEA_CHART: [
+    rgba(250, 250, 246, 255), // deep water
+    rgba(204, 232, 242, 255), // shallow water
+    rgba(148, 201, 227, 255), // shoals
+    rgba(179, 204, 153, 255), // tidal flats
+    rgba(242, 219, 163, 255), // land
+    rgba(201, 169, 104, 255), // land detail
+    rgba(168, 50, 125, 255), // magenta
+    rgba(38, 38, 38, 255), // soundings
+  ],
+  STRATA_1815: [
+    rgba(242, 234, 210, 255), // paper
+    rgba(237, 204, 115, 255), // limestone
+    rgba(140, 168, 128, 255), // chalk
+    rgba(133, 158, 189, 255), // clay
+    rgba(217, 140, 97, 255), // red marl
+    rgba(204, 158, 168, 255), // sandstone
+    rgba(179, 161, 191, 255), // lias
+    rgba(194, 184, 107, 255), // sand
+    rgba(133, 122, 117, 255), // coal
+    rgba(46, 40, 35, 255), // engraving
+  ],
+  FIRE_INSURANCE: [
+    rgba(241, 232, 210, 255), // paper
+    rgba(227, 160, 160, 255), // brick
+    rgba(239, 214, 117, 255), // timber
+    rgba(143, 178, 204, 255), // stone
+    rgba(163, 165, 163, 255), // iron
+    rgba(143, 143, 94, 255), // adobe
+    rgba(156, 107, 74, 255), // fireproof
+    rgba(42, 39, 37, 255), // outline
+  ],
+  MEANDER_BELT: [
+    rgba(243, 235, 214, 255), // paper
+    rgba(224, 143, 127, 255), // rose
+    rgba(242, 196, 141, 255), // apricot
+    rgba(232, 219, 138, 255), // straw
+    rgba(169, 192, 143, 255), // sage
+    rgba(111, 163, 154, 255), // teal
+    rgba(156, 193, 212, 255), // pale blue
+    rgba(183, 155, 191, 255), // lilac
+    rgba(192, 106, 75, 255), // rust
+    rgba(255, 255, 255, 255), // present river
+    rgba(59, 55, 50, 255), // outline
+  ],
+  UNDERGROUND_DIAGRAM: [
+    rgba(255, 255, 255, 255), // paper
+    rgba(28, 63, 148, 255), // dark blue
+    rgba(220, 36, 31, 255), // red
+    rgba(0, 125, 50, 255), // green
+    rgba(178, 99, 0, 255), // brown
+    rgba(255, 211, 41, 255), // yellow
+    rgba(0, 152, 216, 255), // light blue
+    rgba(155, 0, 88, 255), // magenta
+    rgba(161, 165, 167, 255), // gray
+    rgba(0, 0, 0, 255), // black
+  ],
+  OFFSET_INKS: [
+    rgba(239, 241, 244, 255), // paper
+    rgba(0, 151, 218, 255), // cyan
+    rgba(216, 12, 122, 255), // magenta
+    rgba(247, 224, 0, 255), // yellow
+    rgba(40, 51, 128, 255), // cyan on magenta
+    rgba(0, 143, 68, 255), // cyan on yellow
+    rgba(215, 29, 36, 255), // magenta on yellow
+    rgba(55, 55, 55, 255), // three inks
+    rgba(40, 40, 40, 255), // black
+  ],
+  NEWSPRINT_INKS: [
+    rgba(206, 204, 198, 255), // paper
+    rgba(34, 149, 183, 255), // cyan
+    rgba(196, 95, 134, 255), // magenta
+    rgba(212, 193, 79, 255), // yellow
+    rgba(93, 94, 133, 255), // cyan on magenta
+    rgba(62, 142, 95, 255), // cyan on yellow
+    rgba(193, 92, 84, 255), // magenta on yellow
+    rgba(95, 94, 93, 255), // three inks
+    rgba(88, 84, 78, 255), // black
+  ],
+  ENAMEL_SIGNS: [
+    rgba(22, 38, 79, 255),
+    rgba(36, 72, 154, 255),
+    rgba(142, 35, 35, 255),
+    rgba(31, 90, 68, 255),
+    rgba(224, 177, 60, 255),
+    rgba(243, 234, 210, 255),
+    rgba(27, 26, 26, 255),
+  ],
+  MAGIC_LANTERN: [
+    rgba(29, 28, 34, 255),
+    rgba(85, 83, 90, 255),
+    rgba(155, 151, 154, 255),
+    rgba(230, 223, 210, 255),
+    rgba(201, 138, 143, 255),
+    rgba(143, 176, 196, 255),
+    rgba(143, 159, 108, 255),
+    rgba(217, 184, 116, 255),
+  ],
+  RECRUITING_POSTER: [
+    rgba(20, 32, 63, 255),
+    rgba(179, 38, 43, 255),
+    rgba(123, 107, 67, 255),
+    rgba(168, 154, 108, 255),
+    rgba(230, 211, 165, 255),
+    rgba(244, 234, 211, 255),
+    rgba(42, 36, 32, 255),
+  ],
+  BALLET_COSTUME: [
+    rgba(15, 110, 120, 255),
+    rgba(29, 47, 102, 255),
+    rgba(224, 69, 42, 255),
+    rgba(240, 163, 38, 255),
+    rgba(106, 47, 125, 255),
+    rgba(215, 127, 161, 255),
+    rgba(245, 230, 200, 255),
+    rgba(23, 19, 28, 255),
+  ],
+  JAZZ_AGE: [
+    rgba(13, 15, 20, 255),
+    rgba(217, 178, 85, 255),
+    rgba(138, 106, 44, 255),
+    rgba(15, 111, 102, 255),
+    rgba(197, 204, 208, 255),
+    rgba(158, 31, 53, 255),
+    rgba(243, 234, 214, 255),
+  ],
+  CONSTRUCTIVIST_PRINT: [
+    rgba(200, 40, 30, 255),
+    rgba(17, 17, 17, 255),
+    rgba(127, 23, 18, 255),
+    rgba(138, 129, 114, 255),
+    rgba(216, 203, 171, 255),
+    rgba(239, 230, 207, 255),
+  ],
+  OCEAN_LINER: [
+    rgba(16, 20, 24, 255),
+    rgba(185, 46, 39, 255),
+    rgba(242, 237, 224, 255),
+    rgba(169, 198, 211, 255),
+    rgba(77, 127, 150, 255),
+    rgba(47, 106, 92, 255),
+    rgba(217, 185, 138, 255),
+  ],
+  DEPRESSION_GLASS: [
+    rgba(242, 198, 198, 255),
+    rgba(217, 143, 152, 255),
+    rgba(188, 217, 174, 255),
+    rgba(120, 171, 120, 255),
+    rgba(227, 169, 78, 255),
+    rgba(38, 66, 140, 255),
+    rgba(246, 241, 228, 255),
+    rgba(52, 57, 58, 255),
+  ],
+  PULP_COVER: [
+    rgba(23, 18, 26, 255),
+    rgba(125, 26, 31, 255),
+    rgba(217, 50, 42, 255),
+    rgba(246, 197, 49, 255),
+    rgba(31, 127, 134, 255),
+    rgba(232, 165, 124, 255),
+    rgba(247, 234, 208, 255),
+    rgba(59, 42, 87, 255),
+  ],
+  WARTIME_UTILITY: [
+    rgba(61, 65, 40, 255),
+    rgba(107, 111, 69, 255),
+    rgba(77, 97, 120, 255),
+    rgba(143, 74, 53, 255),
+    rgba(185, 169, 138, 255),
+    rgba(221, 210, 184, 255),
+    rgba(36, 36, 31, 255),
+  ],
+  DINER: [
+    rgba(201, 37, 45, 255),
+    rgba(72, 184, 176, 255),
+    rgba(247, 227, 161, 255),
+    rgba(244, 169, 176, 255),
+    rgba(251, 248, 239, 255),
+    rgba(184, 192, 196, 255),
+    rgba(26, 26, 28, 255),
+  ],
+  ATOMIC_KITCHEN: [
+    rgba(124, 199, 191, 255),
+    rgba(240, 133, 122, 255),
+    rgba(200, 204, 74, 255),
+    rgba(243, 208, 106, 255),
+    rgba(246, 239, 224, 255),
+    rgba(138, 143, 144, 255),
+    rgba(51, 56, 60, 255),
+  ],
+  FILLMORE_POSTER: [
+    rgba(232, 32, 58, 255),
+    rgba(31, 79, 209, 255),
+    rgba(20, 160, 90, 255),
+    rgba(255, 122, 18, 255),
+    rgba(247, 209, 23, 255),
+    rgba(193, 42, 155, 255),
+    rgba(43, 20, 92, 255),
+    rgba(251, 238, 210, 255),
+  ],
+  MOD: [
+    rgba(12, 12, 12, 255),
+    rgba(255, 255, 255, 255),
+    rgba(226, 35, 26, 255),
+    rgba(27, 77, 179, 255),
+    rgba(249, 200, 14, 255),
+    rgba(242, 122, 168, 255),
+    rgba(143, 199, 232, 255),
+  ],
+  SUPERGRAPHIC: [
+    rgba(58, 29, 18, 255),
+    rgba(122, 52, 23, 255),
+    rgba(194, 81, 28, 255),
+    rgba(238, 138, 42, 255),
+    rgba(244, 187, 69, 255),
+    rgba(249, 230, 192, 255),
+    rgba(109, 122, 58, 255),
+  ],
+  DISCO: [
+    rgba(18, 10, 28, 255),
+    rgba(74, 26, 107, 255),
+    rgba(194, 37, 127, 255),
+    rgba(240, 99, 43, 255),
+    rgba(249, 178, 51, 255),
+    rgba(111, 208, 224, 255),
+    rgba(207, 210, 220, 255),
+    rgba(255, 244, 224, 255),
+  ],
+  FLAT_INTERFACE: [
+    rgba(26, 188, 156, 255),
+    rgba(52, 152, 219, 255),
+    rgba(155, 89, 182, 255),
+    rgba(241, 196, 15, 255),
+    rgba(230, 126, 34, 255),
+    rgba(231, 76, 60, 255),
+    rgba(236, 240, 241, 255),
+    rgba(44, 62, 80, 255),
+  ],
+  MILLENNIAL_PINK: [
+    rgba(244, 201, 196, 255),
+    rgba(232, 169, 162, 255),
+    rgba(201, 111, 83, 255),
+    rgba(169, 184, 159, 255),
+    rgba(95, 116, 103, 255),
+    rgba(247, 243, 238, 255),
+    rgba(213, 208, 203, 255),
+    rgba(47, 47, 51, 255),
+  ],
+  GRAINY_GRADIENT: [
+    rgba(27, 15, 59, 255),
+    rgba(90, 43, 214, 255),
+    rgba(177, 77, 240, 255),
+    rgba(255, 93, 108, 255),
+    rgba(255, 159, 107, 255),
+    rgba(255, 217, 184, 255),
+    rgba(191, 227, 255, 255),
+    rgba(247, 244, 255, 255),
+  ],
+  DOPAMINE_DRESSING: [
+    rgba(255, 31, 163, 255),
+    rgba(255, 107, 26, 255),
+    rgba(31, 73, 255, 255),
+    rgba(185, 242, 39, 255),
+    rgba(200, 166, 255, 255),
+    rgba(255, 214, 10, 255),
+    rgba(255, 247, 236, 255),
+    rgba(17, 16, 21, 255),
+  ],
+  PINK_HIGHWAYS: [
+    rgba(18, 18, 18, 255), // outlines
+    rgba(26, 28, 92, 255), // shadow
+    rgba(232, 127, 176, 255), // motorway
+    rgba(246, 209, 64, 255), // main road
+    rgba(251, 226, 158, 255), // built-up land
+    rgba(251, 241, 209, 255), // land
+    rgba(119, 191, 148, 255), // park
+    rgba(122, 184, 232, 255), // water
+    rgba(255, 255, 255, 255), // street
+  ],
+  NEON_MAP: [
+    rgba(11, 3, 24, 255),
+    rgba(31, 10, 51, 255),
+    rgba(69, 18, 92, 255),
+    rgba(138, 31, 158, 255),
+    rgba(255, 46, 151, 255),
+    rgba(255, 138, 196, 255),
+    rgba(15, 58, 82, 255),
+    rgba(27, 231, 255, 255),
+    rgba(244, 236, 255, 255),
+  ],
+  BEACH_HOTEL: [
+    rgba(247, 161, 181, 255),
+    rgba(251, 208, 201, 255),
+    rgba(255, 243, 224, 255),
+    rgba(143, 216, 210, 255),
+    rgba(47, 167, 181, 255),
+    rgba(184, 227, 194, 255),
+    rgba(246, 221, 134, 255),
+    rgba(232, 85, 127, 255),
+    rgba(59, 58, 90, 255),
+  ],
+  LASER_PORTRAIT: [
+    rgba(13, 10, 36, 255),
+    rgba(43, 27, 94, 255),
+    rgba(90, 45, 156, 255),
+    rgba(176, 63, 196, 255),
+    rgba(255, 95, 168, 255),
+    rgba(63, 208, 255, 255),
+    rgba(242, 201, 164, 255),
+    rgba(253, 246, 255, 255),
+  ],
+  CASSETTE_LABELS: [
+    rgba(25, 23, 21, 255),
+    rgba(62, 58, 55, 255),
+    rgba(141, 137, 128, 255),
+    rgba(239, 231, 210, 255),
+    rgba(216, 54, 47, 255),
+    rgba(240, 127, 42, 255),
+    rgba(245, 195, 59, 255),
+    rgba(47, 127, 168, 255),
+  ],
+  AEROBICS_TAPE: [
+    rgba(255, 79, 154, 255),
+    rgba(255, 158, 203, 255),
+    rgba(122, 79, 208, 255),
+    rgba(54, 197, 216, 255),
+    rgba(255, 225, 77, 255),
+    rgba(255, 122, 69, 255),
+    rgba(247, 242, 238, 255),
+    rgba(42, 37, 64, 255),
+  ],
+  PAPER_CUP: [
+    rgba(250, 250, 246, 255),
+    rgba(207, 233, 230, 255),
+    rgba(5, 179, 184, 255),
+    rgba(0, 133, 154, 255),
+    rgba(97, 41, 143, 255),
+    rgba(58, 26, 92, 255),
+  ],
+  ARCADE_CARPET: [
+    rgba(11, 8, 23, 255),
+    rgba(42, 21, 87, 255),
+    rgba(255, 31, 158, 255),
+    rgba(26, 242, 230, 255),
+    rgba(250, 242, 38, 255),
+    rgba(107, 255, 64, 255),
+    rgba(255, 115, 20, 255),
+    rgba(242, 237, 255, 255),
+  ],
+  RAVE_FLYER: [
+    rgba(10, 10, 10, 255),
+    rgba(255, 230, 0, 255),
+    rgba(255, 106, 0, 255),
+    rgba(255, 20, 147, 255),
+    rgba(57, 255, 20, 255),
+    rgba(0, 194, 255, 255),
+    rgba(106, 0, 255, 255),
+    rgba(255, 255, 255, 255),
+  ],
+  CARTOON_SLIME: [
+    rgba(95, 212, 36, 255),
+    rgba(168, 240, 60, 255),
+    rgba(255, 107, 15, 255),
+    rgba(255, 184, 28, 255),
+    rgba(107, 47, 160, 255),
+    rgba(18, 165, 160, 255),
+    rgba(232, 48, 111, 255),
+    rgba(28, 28, 36, 255),
+    rgba(255, 248, 231, 255),
+  ],
+  WINDBREAKER: [
+    rgba(15, 163, 143, 255),
+    rgba(91, 42, 145, 255),
+    rgba(214, 39, 126, 255),
+    rgba(31, 79, 196, 255),
+    rgba(244, 196, 48, 255),
+    rgba(245, 245, 245, 255),
+    rgba(27, 29, 58, 255),
+    rgba(239, 90, 42, 255),
+  ],
+  COFFEEHOUSE: [
+    rgba(47, 31, 26, 255),
+    rgba(122, 59, 36, 255),
+    rgba(191, 95, 47, 255),
+    rgba(220, 162, 58, 255),
+    rgba(124, 130, 64, 255),
+    rgba(63, 98, 102, 255),
+    rgba(107, 53, 80, 255),
+    rgba(236, 217, 176, 255),
+  ],
+  BEIGE_BOX: [
+    rgba(216, 207, 180, 255),
+    rgba(191, 180, 153, 255),
+    rgba(160, 150, 128, 255),
+    rgba(111, 106, 96, 255),
+    rgba(60, 58, 56, 255),
+    rgba(239, 233, 214, 255),
+    rgba(63, 174, 73, 255),
+    rgba(200, 64, 47, 255),
+  ],
+  SOFT_CLUB: [
+    rgba(15, 34, 48, 255),
+    rgba(36, 72, 92, 255),
+    rgba(79, 133, 151, 255),
+    rgba(143, 191, 198, 255),
+    rgba(207, 230, 228, 255),
+    rgba(244, 250, 248, 255),
+    rgba(185, 216, 74, 255),
+    rgba(217, 139, 95, 255),
+  ],
+  GLOSSY_AERO: [
+    rgba(10, 61, 122, 255),
+    rgba(24, 120, 201, 255),
+    rgba(79, 183, 239, 255),
+    rgba(191, 232, 251, 255),
+    rgba(255, 255, 255, 255),
+    rgba(63, 143, 31, 255),
+    rgba(134, 201, 46, 255),
+    rgba(216, 242, 138, 255),
+    rgba(247, 181, 44, 255),
+  ],
+  FRUIT_PLASTIC: [
+    rgba(27, 111, 179, 255),
+    rgba(75, 184, 201, 255),
+    rgba(123, 79, 168, 255),
+    rgba(245, 138, 42, 255),
+    rgba(140, 198, 63, 255),
+    rgba(224, 68, 108, 255),
+    rgba(233, 238, 240, 255),
+    rgba(154, 165, 171, 255),
+  ],
+  SILHOUETTE_POSTERS: [
+    rgba(10, 10, 10, 255),
+    rgba(255, 255, 255, 255),
+    rgba(151, 215, 0, 255),
+    rgba(255, 45, 149, 255),
+    rgba(255, 212, 0, 255),
+    rgba(0, 181, 226, 255),
+    rgba(138, 63, 252, 255),
+    rgba(255, 106, 19, 255),
+  ],
+  FLIP_PHONE: [
+    rgba(22, 16, 26, 255),
+    rgba(255, 63, 164, 255),
+    rgba(255, 169, 214, 255),
+    rgba(255, 227, 241, 255),
+    rgba(201, 204, 214, 255),
+    rgba(139, 143, 156, 255),
+    rgba(226, 184, 90, 255),
+    rgba(127, 211, 240, 255),
+  ],
+  WEB_BADGES: [
+    rgba(243, 111, 33, 255),
+    rgba(255, 179, 71, 255),
+    rgba(155, 203, 60, 255),
+    rgba(63, 169, 245, 255),
+    rgba(11, 95, 165, 255),
+    rgba(238, 62, 128, 255),
+    rgba(242, 242, 242, 255),
+    rgba(125, 125, 125, 255),
+    rgba(51, 51, 51, 255),
+  ],
+  SCENE_PROFILE: [
+    rgba(5, 5, 5, 255),
+    rgba(255, 10, 120, 255),
+    rgba(182, 255, 0, 255),
+    rgba(0, 168, 255, 255),
+    rgba(122, 31, 209, 255),
+    rgba(255, 255, 255, 255),
+    rgba(110, 110, 110, 255),
+    rgba(228, 0, 43, 255),
+  ],
+  CHROMOLITHOGRAPH: [
+    rgba(243, 230, 203, 255), // paper
+    rgba(232, 201, 160, 255), // buff tint
+    rgba(237, 185, 163, 255), // flesh tint
+    rgba(210, 115, 107, 255), // rose
+    rgba(168, 50, 46, 255), // deep red
+    rgba(217, 164, 65, 255), // gold
+    rgba(143, 166, 107, 255), // light green
+    rgba(69, 96, 63, 255), // dark green
+    rgba(143, 176, 189, 255), // light blue
+    rgba(63, 91, 122, 255), // dark blue
+    rgba(122, 82, 54, 255), // brown
+    rgba(43, 33, 28, 255), // key
+  ],
+  ENGRAVED_STAMPS: [
+    rgba(244, 238, 223, 255), // paper
+    rgba(163, 34, 58, 255), // carmine
+    rgba(201, 87, 46, 255), // vermilion
+    rgba(45, 74, 138, 255), // ultramarine
+    rgba(47, 93, 80, 255), // bottle green
+    rgba(107, 127, 58, 255), // olive
+    rgba(94, 60, 43, 255), // sepia
+    rgba(106, 63, 107, 255), // violet
+    rgba(195, 138, 46, 255), // bistre
+    rgba(52, 55, 60, 255), // slate
+  ],
+  LASCAUX: [
+    rgba(239, 227, 204, 255), // calcite
+    rgba(217, 191, 148, 255), // limestone
+    rgba(209, 154, 63, 255), // yellow ochre
+    rgba(185, 101, 47, 255), // burnt ochre
+    rgba(142, 59, 34, 255), // red ochre
+    rgba(91, 42, 30, 255), // dark red
+    rgba(74, 59, 48, 255), // brown
+    rgba(30, 26, 24, 255), // manganese black
+  ],
+  EGYPTIAN_TOMB: [
+    rgba(241, 232, 211, 255), // gypsum
+    rgba(31, 95, 168, 255), // Egyptian blue
+    rgba(95, 160, 192, 255), // pale blue
+    rgba(63, 143, 114, 255), // green frit
+    rgba(156, 59, 36, 255), // red ochre
+    rgba(207, 154, 60, 255), // yellow ochre
+    rgba(240, 201, 59, 255), // orpiment
+    rgba(201, 142, 104, 255), // skin
+    rgba(31, 28, 26, 255), // soot
+  ],
+  APELLES: [
+    rgba(240, 234, 220, 255), // Melian white
+    rgba(216, 190, 140, 255), // white and ochre
+    rgba(194, 147, 63, 255), // Attic ochre
+    rgba(166, 90, 51, 255), // ochre and red
+    rgba(138, 51, 36, 255), // Sinopian red
+    rgba(185, 134, 116, 255), // flesh
+    rgba(110, 106, 102, 255), // gray
+    rgba(74, 42, 34, 255), // red and black
+    rgba(29, 26, 25, 255), // black
+  ],
+  BAYEUX_WOOL: [
+    rgba(230, 218, 189, 255), // linen
+    rgba(181, 83, 60, 255), // terracotta
+    rgba(138, 58, 48, 255), // dark red
+    rgba(209, 162, 74, 255), // gold
+    rgba(191, 174, 106, 255), // pale yellow
+    rgba(124, 132, 80, 255), // olive green
+    rgba(79, 107, 74, 255), // green
+    rgba(94, 133, 131, 255), // blue-green
+    rgba(53, 80, 106, 255), // blue
+    rgba(34, 48, 63, 255), // dark blue
+  ],
+  GREAT_WAVE: [
+    rgba(241, 233, 210, 255), // paper
+    rgba(227, 211, 174, 255), // buff sky
+    rgba(201, 191, 166, 255), // gray sky
+    rgba(169, 191, 196, 255), // pale blue
+    rgba(108, 149, 171, 255), // light blue
+    rgba(47, 102, 144, 255), // Prussian blue
+    rgba(31, 63, 102, 255), // deep blue
+    rgba(27, 42, 68, 255), // indigo
+    rgba(185, 139, 90, 255), // boats
+  ],
+  WPA_PARKS: [
+    rgba(243, 231, 198, 255), // cream
+    rgba(240, 182, 90, 255), // sun
+    rgba(219, 122, 60, 255), // orange
+    rgba(168, 69, 46, 255), // canyon
+    rgba(107, 58, 46, 255), // brown
+    rgba(143, 169, 160, 255), // sage
+    rgba(63, 111, 106, 255), // teal
+    rgba(43, 74, 58, 255), // pine
+    rgba(126, 147, 181, 255), // haze
+    rgba(47, 68, 112, 255), // dusk
+    rgba(30, 33, 48, 255), // night
+  ],
   EMPTY: [],
 };
 
@@ -3161,6 +3790,81 @@ export const THEME_CATEGORIES: Record<string, Array<{ key: string; desc: string 
     { key: "SOVIET_POSTER", desc: "Constructivist propaganda — bold red, black, cream, gold" },
     { key: "UKIYO_E", desc: "Japanese woodblock print — sumi, indigo, vermillion" },
   ],
+  Maps: [
+    {
+      key: "PINK_HIGHWAYS",
+      desc: "Pop map — pink motorways, yellow roads, cream land, green parks",
+    },
+    {
+      key: "OS_POPULAR",
+      desc: "Ordnance Survey touring map of the 1920s — orange contours, sienna roads, green woods",
+    },
+    {
+      key: "OS_OLD_SERIES",
+      desc: "Engraved one-inch map — black line, brown hachures, hand-laid washes",
+    },
+    {
+      key: "LAYER_TINTS",
+      desc: "Half-inch map after Bartholomew — green valleys, buff and brown hills, mauve peaks",
+    },
+    {
+      key: "SWISS_RELIEF",
+      desc: "Alpine relief in Imhof's manner — warm lit slopes, blue-gray shade, green valleys",
+    },
+    {
+      key: "USGS_QUADRANGLE",
+      desc: "American topographic sheet — brown contours, green woods, purple revisions",
+    },
+    {
+      key: "SEA_CHART",
+      desc: "Nautical chart — buff land, green tidal flats, blue shallows, magenta notes",
+    },
+    {
+      key: "STRATA_1815",
+      desc: "William Smith's hand-colored strata — chalk green, clay blue, red marl, coal",
+    },
+    {
+      key: "FIRE_INSURANCE",
+      desc: "City fire insurance atlas — pink brick, yellow timber, blue stone, gray iron",
+    },
+    {
+      key: "MEANDER_BELT",
+      desc: "River courses after Fisk — overlapping bands of rose, sage, ochre and blue",
+    },
+    { key: "UNDERGROUND_DIAGRAM", desc: "Transit diagram after Beck — bold line colors on white" },
+  ],
+  "Print Inks": [
+    {
+      key: "OFFSET_INKS",
+      desc: "Process inks on coated paper — the four solids and their real overprints",
+    },
+    {
+      key: "NEWSPRINT_INKS",
+      desc: "Process inks on newsprint — dull solids that sink into gray paper",
+    },
+    {
+      key: "CHROMOLITHOGRAPH",
+      desc: "Victorian trade card — flesh tint, rose, gold, soft greens over buff stone",
+    },
+    {
+      key: "ENGRAVED_STAMPS",
+      desc: "Recess-printed postage stamps — carmine, ultramarine, sepia, bottle green",
+    },
+  ],
+  "Pigments & Dyes": [
+    { key: "LASCAUX", desc: "Cave wall — red and yellow ochre, manganese black, pale calcite" },
+    {
+      key: "EGYPTIAN_TOMB",
+      desc: "Tomb painting — Egyptian blue and green, ochres, gypsum white, soot",
+    },
+    { key: "APELLES", desc: "The four colors of Greek painting — white, ochre, red earth, black" },
+    { key: "BAYEUX_WOOL", desc: "Embroidered wool on linen — madder, woad and weld" },
+    { key: "GREAT_WAVE", desc: "Hokusai's sea — Prussian blue over indigo, with buff sky" },
+    {
+      key: "WPA_PARKS",
+      desc: "Silkscreened park posters of the 1930s — flat dusk, pine and canyon colors",
+    },
+  ],
   "Monochrome CRT": [
     { key: "IBM_3278", desc: "IBM 3278 terminal — specific green-on-black tone" },
     { key: "PHOSPHOR_AMBER", desc: "P3 amber phosphor — warm IBM terminal glow" },
@@ -3193,6 +3897,95 @@ export const THEME_CATEGORIES: Record<string, Array<{ key: string; desc: string 
     { key: "NINETIES", desc: "Teal, plum, chartreuse — grunge meets early web" },
     { key: "SEVENTIES", desc: "Burnt orange, harvest gold, avocado — shag carpet era" },
     { key: "Y2K", desc: "Chrome silver, digital lavender, cyber blue — millennium" },
+  ],
+  "1900s": [
+    { key: "ENAMEL_SIGNS", desc: "Enamel shop signs — cobalt, oxblood, bottle green and cream" },
+    {
+      key: "MAGIC_LANTERN",
+      desc: "Hand-colored lantern slides — rose, sky and moss over gray glass",
+    },
+  ],
+  "1910s": [
+    { key: "RECRUITING_POSTER", desc: "Lithographed posters — flag red, navy, khaki and buff" },
+    { key: "BALLET_COSTUME", desc: "Stage sets — peacock, vermilion, saffron and violet" },
+  ],
+  "1920s": [
+    { key: "JAZZ_AGE", desc: "Ballroom — black, gold, jade, silver and lipstick" },
+    { key: "CONSTRUCTIVIST_PRINT", desc: "Two-ink posters — red and black on cheap paper" },
+  ],
+  "1930s": [
+    {
+      key: "OCEAN_LINER",
+      desc: "Liner posters — black hull, red funnel, pale blue sky and green sea",
+    },
+    { key: "DEPRESSION_GLASS", desc: "Pressed glass — pale pink, green, amber and cobalt" },
+  ],
+  "1940s": [
+    { key: "PULP_COVER", desc: "Newsstand covers — lurid red, yellow and teal over deep shadow" },
+    { key: "WARTIME_UTILITY", desc: "Rationing — olive drab, air force blue, brick and putty" },
+  ],
+  "1950s": [
+    { key: "DINER", desc: "Chrome diner — cherry, turquoise, butter and checkerboard" },
+    { key: "ATOMIC_KITCHEN", desc: "Kitchen laminate — aqua, coral, chartreuse and charcoal" },
+  ],
+  "1960s": [
+    { key: "FILLMORE_POSTER", desc: "Vibrating ink — hot red against blue, green and orange" },
+    { key: "MOD", desc: "Carnaby Street — black, white, scarlet, cobalt and sunflower" },
+  ],
+  "1970s": [
+    { key: "SUPERGRAPHIC", desc: "Wall stripes — chocolate, rust, orange, gold and cream" },
+    { key: "DISCO", desc: "Mirror ball — magenta, amber, violet and silver in the dark" },
+  ],
+  "1980s": [
+    { key: "NEON_MAP", desc: "Neon map — hot pink streets and cyan water on violet black" },
+    { key: "BEACH_HOTEL", desc: "Beachfront hotels — flamingo, turquoise, mint and lemon stucco" },
+    {
+      key: "LASER_PORTRAIT",
+      desc: "School photo with lasers — violet haze, magenta and cyan beams",
+    },
+    { key: "CASSETTE_LABELS", desc: "Blank tapes — cream, brown, red and orange stripes on black" },
+    {
+      key: "AEROBICS_TAPE",
+      desc: "Workout video — leotard pink, violet, aqua and headband yellow",
+    },
+  ],
+  "1990s": [
+    { key: "PAPER_CUP", desc: "Waxed cup — teal brush, purple scribble, white" },
+    {
+      key: "ARCADE_CARPET",
+      desc: "Bowling alley floor — fluorescent shapes under ultraviolet light",
+    },
+    { key: "RAVE_FLYER", desc: "Acid house flyer — smiley yellow, orange and fluorescent green" },
+    { key: "CARTOON_SLIME", desc: "Cable cartoons — slime green, orange, purple and teal" },
+    { key: "WINDBREAKER", desc: "Shell suit — jade, purple, magenta and royal blue nylon" },
+    { key: "COFFEEHOUSE", desc: "Coffee bar mural — terracotta, mustard, olive and plum woodcut" },
+    { key: "BEIGE_BOX", desc: "Home computer — aging beige plastic, gray keys and a green light" },
+    { key: "SOFT_CLUB", desc: "Late nineties lounge — cool cyan, mist, steel and lime light" },
+  ],
+  "2000s": [
+    { key: "GLOSSY_AERO", desc: "Glass and nature — sky, water, fresh grass and white shine" },
+    {
+      key: "FRUIT_PLASTIC",
+      desc: "Clear plastic computers — blueberry, grape, tangerine, lime and strawberry",
+    },
+    {
+      key: "SILHOUETTE_POSTERS",
+      desc: "Music player posters — lime, pink, yellow and cyan behind black",
+    },
+    { key: "FLIP_PHONE", desc: "Rhinestones — hot pink, baby pink, silver and gold on black" },
+    { key: "WEB_BADGES", desc: "Rounded buttons — orange, lime, sky and pink with soft gray" },
+    { key: "SCENE_PROFILE", desc: "Profile page — black, neon pink, lime and electric blue" },
+  ],
+  "2010s": [
+    { key: "FLAT_INTERFACE", desc: "Flat buttons — turquoise, sky, amethyst, sunflower and coral" },
+    { key: "MILLENNIAL_PINK", desc: "Lifestyle brand — dusty pink, sage, terracotta and marble" },
+  ],
+  "2020s": [
+    { key: "GRAINY_GRADIENT", desc: "Blurred color fields — ultraviolet, coral, peach and ice" },
+    {
+      key: "DOPAMINE_DRESSING",
+      desc: "Loud on purpose — fuchsia, tangerine, cobalt, lime and lilac",
+    },
   ],
   "Regional & Cultural": [
     { key: "ABORIGINAL", desc: "Australian ochre palette — earth pigments on bark" },

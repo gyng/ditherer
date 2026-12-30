@@ -12,6 +12,15 @@ import { applyPalettePassToCanvas } from "../palettes/backend";
 import { defineFilter } from "./types";
 import { scanlineGLAvailable, renderScanlineGL } from "./scanlineGL";
 
+const normalArea = (z: number) => 1 / (1 + Math.exp(-1.5976 * z - 0.070565992 * z ** 3));
+// The share of a Gaussian spot that lands on a pixel, as in CRT emulation.
+const beamShare = (away: number, height: number, sigma: number) => {
+  const width = Math.max(0.01, sigma);
+  return (
+    (normalArea((away + height / 2) / width) - normalArea((away - height / 2) / width)) / height
+  );
+};
+
 const MODE = {
   BEAM_PROFILE: "BEAM_PROFILE",
   DARKEN: "DARKEN",
@@ -194,28 +203,33 @@ const scanline = (input: any, options = defaults) => {
       let b = buf[i + 2];
 
       if (mode === MODE.BEAM_PROFILE) {
-        const linearR = (r / 255) ** 2.4;
-        const linearG = (g / 255) ** 2.4;
-        const linearB = (b / 255) ** 2.4;
-        const linearLuma = linearR * 0.2126 + linearG * 0.7152 + linearB * 0.0722;
-        const sigma =
-          beamMinWidth +
-          (Math.max(beamMinWidth, beamMaxWidth) - beamMinWidth) * Math.sqrt(linearLuma);
-        const linesPerPixel = Math.min(H, Math.max(1, visibleScanlines)) / H;
-        const rasterPosition = (y + 0.5) * linesPerPixel;
-        const beamAt = (position: number) => {
-          const distance = Math.abs(position - Math.floor(position) - 0.5);
-          return Math.exp(-0.5 * (distance / Math.max(0.01, sigma)) ** 2);
+        const lines = Math.min(H, Math.max(1, visibleScanlines));
+        const pitch = lines / H;
+        const position = (y + 0.5) * pitch;
+        const raster = [0, 0, 0];
+        for (let line = Math.floor(position) - 2; line <= Math.floor(position) + 2; line += 1) {
+          if (line < 0 || line >= lines) continue;
+          const light = [0, 0, 0];
+          for (let j = -1; j <= 1; j += 1) {
+            const at = Math.floor((line + 0.5 + j / 3) / pitch - 0.0017);
+            const k = getBufferIndex(x, Math.max(0, Math.min(H - 1, at)), W);
+            for (let c = 0; c < 3; c += 1) light[c] += buf[k + c] / 765;
+          }
+          for (let c = 0; c < 3; c += 1) light[c] **= 2.4;
+          const luma = light[0] * 0.2126 + light[1] * 0.7152 + light[2] * 0.0722;
+          const sigma =
+            beamMinWidth +
+            (Math.max(beamMinWidth, beamMaxWidth) - beamMinWidth) * Math.sqrt(Math.min(1, luma));
+          const share = beamShare(position - line - 0.5, pitch, sigma);
+          for (let c = 0; c < 3; c += 1) raster[c] += light[c] * share;
+        }
+        const drawn = (value: number, light: number) => {
+          const plain = (value / 255) ** 2.4;
+          return Math.round(255 * Math.min(1, plain + (light - plain) * beamStrength) ** (1 / 2.4));
         };
-        const integratedBeam =
-          (beamAt(rasterPosition - linesPerPixel / 3) +
-            beamAt(rasterPosition) +
-            beamAt(rasterPosition + linesPerPixel / 3)) /
-          3;
-        const beam = 1 + (integratedBeam - 1) * beamStrength;
-        r = Math.round(255 * (linearR * beam) ** (1 / 2.4));
-        g = Math.round(255 * (linearG * beam) ** (1 / 2.4));
-        b = Math.round(255 * (linearB * beam) ** (1 / 2.4));
+        r = drawn(r, raster[0]);
+        g = drawn(g, raster[1]);
+        b = drawn(b, raster[2]);
       } else if (mode === MODE.DARKEN) {
         const scale = y % gap < height ? intensity : 1;
         r *= scale;

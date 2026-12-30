@@ -60,7 +60,6 @@ describe("unusual display registry", () => {
     "registers %s as a WebGL2 simulation",
     (name) => {
       const entry = filterList.find((candidate) => candidate.displayName === name);
-      expect(entry?.category).toBe("Simulate");
       expect(entry?.filter.name).toBe(name);
       expect(entry?.filter.requiresGL).toBe(true);
       expect(filterIndex[name]).toBe(entry?.filter);

@@ -1,4 +1,5 @@
 import { resetWithGL } from "../gl/lifetime";
+import { SRGB_GLSL } from "./opticalConvolutionContracts";
 import { RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { cloneCanvas, logFilterBackend, logFilterWasmStatus } from "../utils/index";
@@ -21,7 +22,7 @@ export const optionTypes = {
     range: [0, 3],
     step: 0.1,
     default: 1.5,
-    desc: "Intensity of the complementary ghost",
+    desc: "How tired the eye gets",
   },
   threshold: {
     type: RANGE,
@@ -56,21 +57,20 @@ uniform sampler2D u_source;
 uniform sampler2D u_ema;
 uniform float u_strength;
 uniform float u_threshold;
-
+${SRGB_GLSL}
 void main() {
   vec4 cur = texture(u_source, v_uv);
   vec4 emaC = texture(u_ema, v_uv);
   vec3 c = cur.rgb * 255.0;
   vec3 e = emaC.rgb * 255.0;
 
-  float lumaLoss = ((e.r - c.r) + (e.g - c.g) + (e.b - c.b)) / 3.0;
-  float ghost = 0.0;
-  if (lumaLoss > u_threshold) {
-    ghost = min(1.0, (lumaLoss - u_threshold) / 80.0) * u_strength * 0.5;
-  }
-  vec3 inv = vec3(255.0) - e;
-  vec3 rgb = clamp(c + (inv - c) * ghost, 0.0, 255.0) / 255.0;
-  fragColor = vec4(rgb, cur.a);
+  // Each kind of cone turns its own gain down where it has seen much light and up where it has
+  // seen little. What is there now is multiplied by that, so black shows no ghost.
+  vec3 change = abs(e - c);
+  float amount = clamp((max(change.r, max(change.g, change.b)) - u_threshold) / 40.0, 0.0, 1.0);
+  vec3 light = oc_srgbToLinear(cur.rgb);
+  vec3 gain = min(vec3(1.8), pow((light + 0.1) / (oc_srgbToLinear(emaC.rgb) + 0.1), vec3(u_strength * 0.4)));
+  fragColor = amount > 0.0 ? vec4(oc_linearToSrgb(light * mix(vec3(1.0), gain, amount)), cur.a) : cur;
 }
 `;
 
@@ -112,6 +112,11 @@ const ensureEmaTex = (gl: WebGL2RenderingContext, cache: Cache, w: number, h: nu
   cache.emaBuf = null;
   return tex;
 };
+
+const toLinear = (v: number) =>
+  v <= 10.31475 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4;
+const toScreen = (v: number) =>
+  Math.round(255 * Math.min(1, v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055));
 
 const afterImage = (input: any, options: AfterImageOptions = defaults) => {
   const strength = Number(options.strength ?? defaults.strength);
@@ -194,19 +199,17 @@ const afterImage = (input: any, options: AfterImageOptions = defaults) => {
       eg = ema[i + 1],
       eb = ema[i + 2];
 
-    const lumaLoss = (er - r + (eg - g) + (eb - b)) / 3;
-    let ghost = 0;
-    if (lumaLoss > threshold) {
-      ghost = Math.min(1, (lumaLoss - threshold) / 80) * strength * 0.5;
+    const change = Math.max(Math.abs(er - r), Math.abs(eg - g), Math.abs(eb - b));
+    const amount = Math.max(0, Math.min(1, (change - threshold) / 40));
+    for (const [k, now, before] of [
+      [0, r, er],
+      [1, g, eg],
+      [2, b, eb],
+    ]) {
+      const light = toLinear(now);
+      const gain = Math.min(1.8, ((light + 0.1) / (toLinear(before) + 0.1)) ** (strength * 0.4));
+      outBuf[i + k] = toScreen(light * (1 + (gain - 1) * amount));
     }
-
-    const invR = 255 - er;
-    const invG = 255 - eg;
-    const invB = 255 - eb;
-
-    outBuf[i] = Math.min(255, Math.max(0, Math.round(r + (invR - r) * ghost)));
-    outBuf[i + 1] = Math.min(255, Math.max(0, Math.round(g + (invG - g) * ghost)));
-    outBuf[i + 2] = Math.min(255, Math.max(0, Math.round(b + (invB - b) * ghost)));
     outBuf[i + 3] = buf[i + 3];
   }
 
@@ -222,7 +225,7 @@ export default defineFilter({
   options: defaults,
   defaults,
   description:
-    "Complementary-colored ghost when bright objects move away — retinal fatigue simulation",
+    "What the eye has looked at leaves a ghost in the opposite color and brightness when it moves away",
   temporal: true,
 });
 

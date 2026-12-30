@@ -15,7 +15,13 @@ import {
   uploadSourceTexture,
   type Program,
 } from "../gl/index";
-import { fft2dAvailable, fft2dStageCount, forwardFFT2DToStage, nextPow2 } from "../gl/fft2d";
+import {
+  FFT_BINS_GLSL,
+  fft2dAvailable,
+  fft2dStageCount,
+  forwardFFT2DToStage,
+  nextPow2,
+} from "../gl/fft2d";
 
 // Visualise an intermediate FFT stage. Stage 0 is the padded spatial
 // luminance; the final stage is the fully-forward 2D FFT. In between each
@@ -73,22 +79,20 @@ float compress(float v) {
   return log(1.0 + v / u_samples * range) / log(1.0 + range);
 }
 
+${FFT_BINS_GLSL}
 void main() {
   vec2 px = v_uv * u_outRes;
   float ox = floor(px.x);
   float oy = u_outRes.y - 1.0 - floor(px.y);
 
-  float u = ox / u_outRes.x;
-  float v = oy / u_outRes.y;
-  float fx = floor(u * u_padRes.x);
-  float fy = floor(v * u_padRes.y);
-  if (u_shift.x == 1) fx = mod(fx + u_padRes.x * 0.5, u_padRes.x);
-  if (u_shift.y == 1) fy = mod(fy + u_padRes.y * 0.5, u_padRes.y);
-
-  vec4 c = texelFetch(u_state, ivec2(fx, fy), 0);
+  ivec2 pad = ivec2(u_padRes);
+  vec2 weight = vec2(u_mode != 2, u_mode != 1);
+  vec2 c = strongestBin(
+    u_state, ivec2(ox, oy), ivec2(u_outRes), pad, u_shift * pad / 2, weight
+  );
   vec3 rgb;
   if (u_mode == 0) {
-    rgb = magCmap(compress(length(c.rg)));
+    rgb = magCmap(compress(length(c)));
   } else if (u_mode == 1) {
     rgb = divergingCmap(sign(c.r) * compress(abs(c.r)));
   } else {

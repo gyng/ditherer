@@ -16,7 +16,8 @@ fn clip(x:vec3f)->vec3f {
 }
 `;
 const body = `
- let x=c*exp2(arg(1));
+ let tonemap=arg(0)<=2.0;
+ let x=select(c,light(c),tonemap)*exp2(arg(1));
  let l=lum(x);
  let gray=vec3f(l);
  let shadows=1.0-l;
@@ -127,6 +128,7 @@ const body = `
   }
   default:{}
  }
+ if(tonemap){y=screen(clip(y));}
  c=mix(c,y,arg(2));`;
 
 export function lut(o: FilterOptionValues): Pass[] | null {

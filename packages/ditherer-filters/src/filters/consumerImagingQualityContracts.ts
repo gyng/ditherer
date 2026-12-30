@@ -14,15 +14,11 @@ export const einkReflectanceLevel = (
   return black + (code / 15) * (white - black);
 };
 
-/** Four-bit channel quantization: 16³ combinations form a 4096-color cube. */
-export const kaleidoChannelLevel = (channel: number): number =>
-  Math.round(clamp01(channel) * 15) / 15;
+export const srgbToLinear = (value: number): number =>
+  value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
 
-/** Centre sample of the three-monochrome-pixel-wide Kaleido color cell. */
-export const kaleidoColorCell = (pixel: number): number => {
-  const coordinate = Math.max(0, Math.floor(finite(pixel)));
-  return Math.floor(coordinate / 3) * 3 + 1;
-};
+export const linearToSrgb = (light: number): number =>
+  light <= 0.0031308 ? light * 12.92 : 1.055 * light ** (1 / 2.4) - 0.055;
 
 /** Resolution-independent Gaussian raster-beam transmission. */
 export const vintageTvRasterGain = (

@@ -30,7 +30,8 @@ vec3 shade(vec2 p) {
     at += 0.07 * vec2(sin(u_time * 1.7 + own.x * 30.0), cos(u_time * 1.3 + own.y * 30.0));
     float soft = mix(0.35, 0.95, smoothstep(3.0, 6.0, k)), px = 0.7 / (cell * u_res.y);
     float flake = 1.0 - smoothstep(r * (1.0 - soft), r + px, length(at));
-    flake *= step(hash(id + 11.0), u_amount * 0.75) * mix(0.9, 0.42, smoothstep(3.0, 6.0, k));
+    // A hash can be 0, and no amount must mean no flakes.
+    flake *= (1.0 - step(u_amount * 0.75, hash(id + 11.0))) * mix(0.9, 0.42, smoothstep(3.0, 6.0, k));
     c = mix(c, vec3(0.96, 0.98, 1.0), flake * min(1.0, r / px * 1.2));
   }
   return c;

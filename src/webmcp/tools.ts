@@ -1,3 +1,5 @@
+import { filterIdOf } from "utils/filterIds";
+import { categoryWords } from "components/filterCatalog";
 import { previewColors, type PreviewColors } from "utils/previewColors";
 import { frameTiming } from "utils/videoTiming";
 import { inspectDraft } from "utils/shaderDraft";
@@ -201,6 +203,7 @@ const describeChain = (state: FilterState) =>
     const area = state.layers.find(({ id }) => id === entry.area);
     return {
       index,
+      id: filterIdOf(entry.displayName),
       name: entry.displayName,
       enabled: entry.enabled !== false,
       ...(area && { area: layerName(area, state.layers), areaId: area.id }),
@@ -259,11 +262,13 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
       const list = byWords(
         category ? all.filter((entry) => entry.category.toLowerCase() === category) : all,
         args.query,
-        (entry) => `${entry.displayName} ${entry.category} ${entry.description || ""}`,
+        (entry) =>
+          `${entry.displayName} ${entry.category} ${categoryWords(entry.category)} ${entry.description || ""}`,
       );
       return {
         count: list.length,
         filters: list.slice(0, args.limit ?? 30).map((entry) => ({
+          id: entry.id,
           name: entry.displayName,
           category: entry.category,
           description: entry.description || "",
@@ -281,7 +286,7 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
       type: "object",
       required: ["name"],
       properties: {
-        name: { type: "string", description: "Filter name from listFilters." },
+        name: { type: "string", description: "Filter id or name from listFilters." },
         shaderDraft: {
           type: "string",
           description:
@@ -291,11 +296,12 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
     },
     annotations: { readOnlyHint: true },
     execute: async (rawArgs) => {
-      const { displayName, category, description, filter } = findFilter(
+      const { id, displayName, category, description, filter } = findFilter(
         bindings.getFilterList(),
         (rawArgs as { name?: string } | undefined)?.name,
       );
       return {
+        id,
         name: displayName,
         category,
         description,
@@ -340,6 +346,7 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
       return {
         count: presets.length,
         presets: presets.slice(0, args.limit ?? 30).map((preset) => ({
+          id: preset.id,
           name: preset.name,
           category: preset.category,
           description: preset.desc,
@@ -571,6 +578,7 @@ const tools = (bindings: WebMCPBindings): WebMCPTool[] => [
       if (keys && keys !== entry.keys) actions.chainSetKeys(entry.id, keys);
       const rendered = await bindings.waitForResult?.(previous, bindings.signal);
       return {
+        id: filterIdOf(entry.displayName),
         name: entry.displayName,
         changed: Object.keys(options),
         rendered: rendered ?? false,

@@ -21,7 +21,8 @@ import { ensureFloatTex, fft2dAvailable, forwardFFT2D, inverseFFT2D, nextPow2 } 
 // source show up as distinct peaks in the cepstrum — commonly used in
 // speech analysis to find pitch and vocal-tract resonances. For images,
 // it surfaces repeating patterns (weaves, periodic dots) as discrete
-// bright points whose position is the pattern's spatial period.
+// bright points. Their distance from the origin is the pattern's spatial period,
+// scaled like the plot, which fits the padded picture into the size of the picture.
 
 const LOG_MAG_FS = `#version 300 es
 precision highp float;
@@ -78,24 +79,25 @@ void main() {
   float ox = floor(px.x);
   float oy = u_outRes.y - 1.0 - floor(px.y);
 
-  float u = ox / u_outRes.x;
-  float v = oy / u_outRes.y;
-  float fx = floor(u * u_padRes.x);
-  float fy = floor(v * u_padRes.y);
-  if (u_shift == 1) {
-    fx = mod(fx + u_padRes.x * 0.5, u_padRes.x);
-    fy = mod(fy + u_padRes.y * 0.5, u_padRes.y);
-  }
-
-  vec4 c = texelFetch(u_cepstrum, ivec2(fx, fy), 0);
-  float cep = abs(c.r * u_invN);
-  // Suppress the DC / low-quefrency region so repeating-pattern peaks
-  // stand out instead of the usual bright-centre glare.
-  if (u_suppressDC == 1) {
-    // The origin is the bin (0, 0), and the far half are negative periods.
-    float rad = length(min(vec2(fx, fy), u_padRes - vec2(fx, fy)));
-    float attn = smoothstep(2.0, 10.0, rad);
-    cep *= attn;
+  // An echo is a single point, so show the strongest of those a pixel covers.
+  // There are up to two along a side that was padded.
+  ivec2 pixel = ivec2(ox, oy);
+  ivec2 size = ivec2(u_outRes);
+  ivec2 pad = ivec2(u_padRes);
+  ivec2 shift = u_shift == 1 ? pad / 2 : ivec2(0);
+  ivec2 from = pixel * pad / size;
+  ivec2 to = (pixel + 1) * pad / size;
+  float cep = 0.0;
+  for (int i = 0; i < 4; i++) {
+    ivec2 k = from + ivec2(i % 2, i / 2);
+    if (k.x >= to.x || k.y >= to.y) continue;
+    k = (k + shift) % pad;
+    float value = abs(texelFetch(u_cepstrum, k, 0).r * u_invN);
+    // Suppress the DC / low-quefrency region so repeating-pattern peaks
+    // stand out instead of the usual bright-centre glare. The origin is the
+    // bin (0, 0), and the far half are negative periods.
+    if (u_suppressDC == 1) value *= smoothstep(2.0, 10.0, length(vec2(min(k, pad - k))));
+    cep = max(cep, value);
   }
   float t = log(1.0 + cep * u_scale) / log(1.0 + u_scale);
   vec3 rgb = magCmap(t) / 255.0;
@@ -112,7 +114,7 @@ export const optionTypes = {
   centred: {
     type: BOOL,
     default: true,
-    desc: "Centre DC of the cepstrum (the origin = repeating-period 0)",
+    desc: "Centre DC of the cepstrum (the origin = repeating-period 0). The plot spans the picture padded to powers of two",
   },
   suppressDC: {
     type: BOOL,
@@ -249,6 +251,6 @@ export default defineFilter({
   options: defaults,
   defaults,
   description:
-    "Cepstrum = inverse FFT of log |FFT|. Repeating patterns / echoes show up as discrete bright points at their spatial period",
+    "Cepstrum = inverse FFT of log |FFT|. Repeating patterns / echoes show up as discrete bright points, farther from the centre the longer their spatial period",
   noWASM: "Needs GPU 2D FFT.",
 });

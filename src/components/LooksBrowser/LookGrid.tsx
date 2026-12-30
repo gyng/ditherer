@@ -30,7 +30,7 @@ const Cell = memo((props: CellProps) => {
   const { item, selected, source, onSelect, onApply, favorite, onToggleFavorite, onMenu } = props;
   // A chain that works on motion shows little on the one frame there is of the source.
   const tile = useMemo(
-    () => (item.kind === "filter" ? filterTile(item.name) : atlasTile(item.preset.filters)),
+    () => (item.kind === "filter" ? filterTile(item.entry.id) : atlasTile(item.preset.filters)),
     [item],
   );
   const atlas = item.kind === "filter" ? FILTER_ATLAS : ATLAS;

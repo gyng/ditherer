@@ -46,7 +46,7 @@ vec3 shade(vec2 p) {
 const filter = shaderFilter({
   name: "Handheld LCD",
   description:
-    "A pocket game of the eighties: printed shapes of liquid crystal that are only on or off",
+    "In the style of a pocket game of the eighties: shapes of liquid crystal that are only on or off",
   shader,
 
   optionTypes: {

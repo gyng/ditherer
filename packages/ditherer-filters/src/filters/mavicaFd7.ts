@@ -9,6 +9,8 @@ import {
   withPooledCanvasCleanup,
 } from "../utils/index";
 import { tryApplyJpegArtifactToCanvas, defaults as jpegDefaults } from "./jpegArtifact";
+import { drawColumnSums, SMEAR_GLSL } from "../utils/columnSmear";
+import { SRGB_GLSL } from "./opticalConvolutionContracts";
 import { takeReadbackContext } from "../utils/readbackContext";
 import { defineFilter } from "./types";
 import {
@@ -146,7 +148,7 @@ export const optionTypes = {
     default: -0.08,
     desc: "Vertical flash aim offset (slightly above center feels more camera-like)",
   },
-  smear: { type: BOOL, default: false, desc: "CCD smear artifact on bright highlights" },
+  smear: { type: BOOL, default: false, desc: "Bright lights leave a streak from top to bottom" },
   nativeVgaOutput: {
     type: BOOL,
     label: "Native resolution ceiling",
@@ -162,7 +164,7 @@ export const optionTypes = {
       { name: "High", value: "3" },
     ],
     default: "2",
-    desc: "In frame mode, odd-field offset strength (camera/subject motion between fields)",
+    desc: "In frame mode, how far the picture moves between its two fields",
   },
 };
 
@@ -329,8 +331,9 @@ const getBudgetedJpegPreset = (quality: string, complexity: number, flash: boole
 };
 
 // ===== GL pre/post color stages =====
-// Pre-JPEG shader: AWB → saturation → flash illum → scene mode → picture
-// effect → soul tone → chroma delay. Interlace + vertical soften handled by
+// Pre-JPEG shader: smear (as the sensor adds it) → AWB → saturation → flash illum → sensor
+// noise → scene mode → picture effect → soul tone → chroma delay. What the sensor adds must
+// come before the JPEG, which smooths the noise and draws its blocks over it. Interlace + vertical soften handled by
 // separate passes since they depend on post-color-pipeline neighbours.
 const PRE_FS = `#version 300 es
 precision highp float;
@@ -351,7 +354,11 @@ uniform float u_flashMaxR;
 
 uniform int   u_sceneMode;    // 0 AUTO, 1 SOFT_PORTRAIT, 2 SPORTS, 3 BEACH_SKI, 4 SUNSET_MOON, 5 LANDSCAPE
 uniform int   u_fx;           // 0 NONE, 1 PASTEL, 2 NEG_ART, 3 SEPIA, 4 BW
-
+uniform sampler2D u_columns;  // overexposed light of each column
+uniform int   u_smear;
+uniform vec2  u_noise;        // red and blue, green
+uniform float u_shadowCut;
+${SRGB_GLSL}${SMEAR_GLSL}
 float hash2(vec2 p, float s) {
   p = fract(p * vec2(443.897, 441.423) + s);
   p += dot(p, p.yx + 19.19);
@@ -367,6 +374,11 @@ vec4 samplePx(float sx, float sy) {
 }
 
 vec3 processCameraColor(vec3 c, float x, float y) {
+  if (u_smear == 1) {
+    vec3 column = texelFetch(u_columns, ivec2(int(clamp(x, 0.0, u_res.x - 1.0)), 0), 0).rgb;
+    c = oc_linearToSrgb(oc_srgbToLinear(c / 255.0) + smearLight(column)) * 255.0;
+  }
+
   // AWB
   c *= u_awb;
   if (u_fluorescent == 1) {
@@ -393,6 +405,17 @@ vec3 processCameraColor(vec3 c, float x, float y) {
     c.r += spec;
     c.g += spec;
     c.b += spec * 0.95;
+  }
+
+  // Sensor noise, which shows in the shadows
+  float shade = 0.299 * c.r + 0.587 * c.g + 0.114 * c.b;
+  if (shade < u_shadowCut) {
+    vec3 grain = vec3(
+      hash2(vec2(x, y), u_seed + 73.0),
+      hash2(vec2(x, y), u_seed + 89.0),
+      hash2(vec2(x, y), u_seed + 97.0)
+    ) - 0.5;
+    c += grain * 2.0 * u_noise.xyx * (u_shadowCut - max(shade, 0.0)) / u_shadowCut;
   }
 
   // Scene mode
@@ -445,7 +468,9 @@ vec3 processCameraColor(vec3 c, float x, float y) {
   for (int k = 0; k < 3; k++) {
     float v = c[k] / 255.0;
     float toe = v < 0.08 ? v * 0.65 + 0.02 : v;
-    float shoulder = toe > 0.78 ? 0.78 + (toe - 0.78) * 0.58 : toe;
+    // Highlights are dull until the sensor is full, which is white.
+    float over = min(1.0, (toe - 0.78) / 0.22);
+    float shoulder = toe > 0.78 ? 0.78 + 0.22 * over * (0.58 + 0.42 * over * over * over) : toe;
     c[k] = clamp(shoulder * 255.0, 0.0, 255.0);
   }
 
@@ -526,12 +551,11 @@ void main() {
       fragColor = samplePx(x, y);
     }
   } else {
-    // FRAME: odd rows shifted by jitter (simulates second-field motion).
+    // FRAME: the second field is taken a moment later, so all of it has moved the same way.
     if (isOdd && u_jitter > 0.0) {
-      // floor(value + 0.5) matches JS Math.round, including negative values,
-      // and avoids floor's one-sided jitter bias.
-      float sx = floor((hash2(vec2(y, 0.0), u_seed + 211.0) - 0.5) * 2.0 * u_jitter + 0.5);
-      float sy = floor((hash2(vec2(y, 0.0), u_seed + 223.0) - 0.5) * u_jitter + 0.5);
+      float side = hash2(vec2(1.0, 0.0), u_seed + 211.0) - 0.5;
+      float sx = (side < 0.0 ? -1.0 : 1.0) * max(1.0, floor(abs(side) * 2.0 * u_jitter + 0.5));
+      float sy = 2.0 * floor((hash2(vec2(1.0, 0.0), u_seed + 223.0) - 0.5) * u_jitter * 0.5 + 0.5);
       float destinationCoverage = samplePx(x, y).a;
       fragColor = vec4(
         sampleForCoverage(x + sx, y + sy, destinationCoverage),
@@ -575,105 +599,17 @@ void main() {
 }
 `;
 
-// Post-JPEG shader: CCD smear + shadow noise + hard highlight/shadow clip.
-// Smear scans ±25 vertical px for bright source pixels and brightens the
-// output toward white by a decay factor. Noise and clip are per-pixel.
+// After the JPEG only the coverage is divided out again.
 const POST_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;
-
 uniform sampler2D u_input;
 uniform sampler2D u_alphaSource;
-uniform vec2  u_res;
-uniform int   u_smear;
-uniform float u_smearThreshold;
-uniform int   u_flash;
-uniform float u_noiseRB;
-uniform float u_noiseG;
-uniform float u_shadowCut;
-uniform float u_clipPoint;
-uniform float u_seed;
-
-float hash2(vec2 p, float s) {
-  p = fract(p * vec2(443.897, 441.423) + s);
-  p += dot(p, p.yx + 19.19);
-  return fract((p.x + p.y) * p.x);
-}
-
-vec4 samplePx(float sx, float sy) {
-  float cx = clamp(floor(sx), 0.0, u_res.x - 1.0);
-  float cy = clamp(floor(sy), 0.0, u_res.y - 1.0);
-  vec2 uv = vec2((cx + 0.5) / u_res.x, 1.0 - (cy + 0.5) / u_res.y);
-  return vec4(
-    texture(u_input, uv).rgb * 255.0,
-    texture(u_alphaSource, uv).a
-  );
-}
 
 void main() {
-  vec2 px = v_uv * u_res;
-  float x = floor(px.x);
-  float y = u_res.y - 1.0 - floor(px.y);
-
-  vec4 center = samplePx(x, y);
-  float outputAlpha = center.a;
-  vec3 c = clamp(center.rgb, vec3(0.0), vec3(255.0 * outputAlpha));
-
-  // Smear: for each vertical offset d in ±25, look at the pixel at (x, y+d).
-  // If that pixel is above threshold, it projects a smear onto us whose
-  // strength is decay^1.5 times 0.85; blend toward white.
-  if (u_smear == 1) {
-    for (int d = 1; d <= 25; d++) {
-      for (int side = 0; side < 2; side++) {
-        float yy = side == 0 ? y - float(d) : y + float(d);
-        if (yy < 0.0 || yy >= u_res.y) continue;
-        vec4 brightSample = samplePx(x, yy);
-        vec3 boundedBright = clamp(
-          brightSample.rgb,
-          vec3(0.0),
-          vec3(255.0 * brightSample.a)
-        );
-        vec3 bright = brightSample.a > 0.0
-          ? boundedBright / brightSample.a
-          : vec3(0.0);
-        float lum = 0.299 * bright.r + 0.587 * bright.g + 0.114 * bright.b;
-        if (lum <= u_smearThreshold) continue;
-        float decay = 1.0 - pow(float(d) / 25.0, 1.5);
-        float blend = decay * 0.85;
-        float smearCoverage = min(brightSample.a, outputAlpha);
-        vec3 smearedStraight = bright + (vec3(255.0) - bright) * blend;
-        vec3 smeared = smearedStraight * smearCoverage;
-        c = max(c, smeared);
-      }
-    }
-  }
-
-  // Shadow noise
-  vec3 straightForNoise = outputAlpha > 0.0 ? c / outputAlpha : vec3(0.0);
-  float lum = 0.299 * straightForNoise.r + 0.587 * straightForNoise.g + 0.114 * straightForNoise.b;
-  if (lum < u_shadowCut) {
-    float t = (u_shadowCut - lum) / u_shadowCut;
-    c.r += (hash2(vec2(x, y), u_seed + 73.0) - 0.5) * 2.0 * u_noiseRB * t * outputAlpha;
-    c.g += (hash2(vec2(x, y), u_seed + 89.0) - 0.5) * 2.0 * u_noiseG  * t * outputAlpha;
-    c.b += (hash2(vec2(x, y), u_seed + 97.0) - 0.5) * 2.0 * u_noiseRB * t * outputAlpha;
-  }
-
-  // Hard highlight clip + shadow crush
-  vec3 straight = outputAlpha > 0.0 ? c / outputAlpha : vec3(0.0);
-  c = vec3(
-    straight.r > u_clipPoint ? 255.0 * outputAlpha : c.r,
-    straight.g > u_clipPoint ? 255.0 * outputAlpha : c.g,
-    straight.b > u_clipPoint ? 255.0 * outputAlpha : c.b
-  );
-  float lum2 = 0.299 * straight.r + 0.587 * straight.g + 0.114 * straight.b;
-  if (lum2 < 8.0) c = vec3(0.0);
-
-  vec3 bounded = clamp(c, vec3(0.0), vec3(255.0 * outputAlpha));
-  vec3 straightOutput = outputAlpha > 0.0
-    ? bounded / (255.0 * outputAlpha)
-    : vec3(0.0);
-  fragColor = vec4(straightOutput, outputAlpha);
+  float a = texture(u_alphaSource, v_uv).a;
+  fragColor = a > 0.0 ? vec4(min(texture(u_input, v_uv).rgb / a, vec3(1.0)), a) : vec4(0.0);
 }
 `;
 
@@ -695,6 +631,10 @@ const initGLCache = (gl: WebGL2RenderingContext): GLCache => {
       "u_flashMaxR",
       "u_sceneMode",
       "u_fx",
+      "u_columns",
+      "u_smear",
+      "u_noise",
+      "u_shadowCut",
     ] as const),
     interlace: linkProgram(gl, INTERLACE_FS, [
       "u_input",
@@ -704,19 +644,7 @@ const initGLCache = (gl: WebGL2RenderingContext): GLCache => {
       "u_seed",
     ] as const),
     soften: linkProgram(gl, SOFTEN_FS, ["u_input", "u_res", "u_amount"] as const),
-    post: linkProgram(gl, POST_FS, [
-      "u_input",
-      "u_alphaSource",
-      "u_res",
-      "u_smear",
-      "u_smearThreshold",
-      "u_flash",
-      "u_noiseRB",
-      "u_noiseG",
-      "u_shadowCut",
-      "u_clipPoint",
-      "u_seed",
-    ] as const),
+    post: linkProgram(gl, POST_FS, ["u_input", "u_alphaSource"] as const),
   };
   return _glCache;
 };
@@ -770,6 +698,11 @@ const runGLPipeline = (
 
   const seed = ((frameIndex * 7919 + 31337) % 1000000) * 0.001;
 
+  const { rb: noiseRB, g: noiseG } =
+    NOISE_PARAMS[quality as keyof typeof NOISE_PARAMS] ?? NOISE_PARAMS[QUALITY_FINE];
+  const columns = smear
+    ? drawColumnSums(gl, vao, sourceTex, W, H, (flashOn ? 245 : 235) / 255)
+    : null;
   // Pass 1: color pipeline.
   const flashCx = W * (0.5 + Math.max(-1, Math.min(1, flashOffsetX)) * 0.2);
   const flashCy = H * (0.45 + Math.max(-1, Math.min(1, flashOffsetY)) * 0.2);
@@ -795,6 +728,12 @@ const runGLPipeline = (
       gl.uniform1f(cache.pre.uniforms.u_flashMaxR, flashMaxR);
       gl.uniform1i(cache.pre.uniforms.u_sceneMode, SCENE_MODE_ID[sceneMode] ?? 0);
       gl.uniform1i(cache.pre.uniforms.u_fx, FX_ID[pictureEffect] ?? 0);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, (columns ?? sourceTex).tex);
+      gl.uniform1i(cache.pre.uniforms.u_columns, 1);
+      gl.uniform1i(cache.pre.uniforms.u_smear, columns ? 1 : 0);
+      gl.uniform2f(cache.pre.uniforms.u_noise, noiseRB, noiseG);
+      gl.uniform1f(cache.pre.uniforms.u_shadowCut, flashOn ? 42 : 50);
     },
     vao,
   );
@@ -856,13 +795,11 @@ const runGLPipeline = (
     const jpegCanvas = tryApplyJpegArtifactToCanvas(preJpegCanvas, jpegPreset);
     if (!jpegCanvas) return JPEG_CODEC_UNAVAILABLE;
     return withPooledCanvasCleanup(jpegCanvas === preJpegCanvas ? [] : [jpegCanvas], () => {
-      // Pass 4: post (smear + noise + clip) reading from the JPEG result.
+      // Pass 4: divide the coverage out of the JPEG result.
       resizeGLCanvas(canvas, W, H);
       const postSrcTex = ensureTexture(gl, "mavicaFd7:postSrc", W, H);
       uploadSourceTexture(gl, postSrcTex, jpegCanvas);
 
-      const { rb: noiseRB, g: noiseG } =
-        NOISE_PARAMS[quality as keyof typeof NOISE_PARAMS] ?? NOISE_PARAMS[QUALITY_FINE];
       drawPass(
         gl,
         null,
@@ -876,15 +813,6 @@ const runGLPipeline = (
           gl.activeTexture(gl.TEXTURE1);
           gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
           gl.uniform1i(cache.post.uniforms.u_alphaSource, 1);
-          gl.uniform2f(cache.post.uniforms.u_res, W, H);
-          gl.uniform1i(cache.post.uniforms.u_smear, smear ? 1 : 0);
-          gl.uniform1f(cache.post.uniforms.u_smearThreshold, flashOn ? 245 : 235);
-          gl.uniform1i(cache.post.uniforms.u_flash, flashOn ? 1 : 0);
-          gl.uniform1f(cache.post.uniforms.u_noiseRB, noiseRB);
-          gl.uniform1f(cache.post.uniforms.u_noiseG, noiseG);
-          gl.uniform1f(cache.post.uniforms.u_shadowCut, flashOn ? 42 : 50);
-          gl.uniform1f(cache.post.uniforms.u_clipPoint, flashOn ? 244 : 248);
-          gl.uniform1f(cache.post.uniforms.u_seed, seed);
         },
         vao,
       );

@@ -7,6 +7,21 @@ package follows semantic versioning.
 
 ### Rendering
 
+- The categories Simulate and part of Advanced and Stylize are now Screens & TV, Cameras & Imaging, Print & Paper, Nature & Materials, Motion & Time, 3D & Light and Paint & Drawing. `filterCategories` and the catalog change. Filter names stay the same.
+- Added Film Stock, CCD Camera, Autochrome, Wet Plate, Two-Color Cinema, Storage Tube, Event Camera and Satellite Radar.
+- Checked the simulations against how the devices work. Default output changes for most of them, and stored options keep working. New options: `kind` (CCD Charge Smear, default `SMEAR`), `smooth` (Thermal camera), `shadow` and `amber` (Ultrasound), `antennaBeam` (Radar PPI), `encodedRange` (Metadata Mismatch Decode), `border` (PXL-2000, on by default), and `signalSize`, `dropout`, `dropoutCompensation` and `copies` (VHS / NTSC). `tapeSpeed` of VHS / NTSC also takes `SVHS`, `BETAMAX`, `VIDEO8`, `HI8`, `UMATIC` and `LASERDISC`, and its `demodulation` takes `SVIDEO`. See the [full list](../../CHANGELOG.md#simulations).
+- Wavelet Codec, Two-Color Cinema, Event Camera, Storage Tube and the motion search of Rolling Shutter also run on WebGPU.
+- Added a permanent `id` to every entry of `filterList`, `archivedFilters` and `filterCatalog`. Save this instead of `displayName`, which can change.
+- Moved the two-color Risograph from `filterList` to `archivedFilters`, with the `displayName` Risograph (legacy). The multi-layer one now has the `displayName` Risograph. The names in `filterIndex` and workers are still `Risograph` and `Risograph (multi-layer)`. Use the latter with `layers: 2` in place of the former.
+- Added Survey Map, City Map, Retro Pattern, Fine Print, Byzantine Mosaic and Neoplastic Grid, and 60 palettes of maps, print inks, pigments and each decade since 1900.
+- CMYK Halftone accepts `dotShape`, `inks`, `inkColor`, `gain`, `black` and `misregister`. Halftone Line accepts `sharp`. The defaults keep the previous output.
+- Checked 136 more filters against independent answers and fixed the defects in both WebGL and WebGPU. Default output changes for Emboss (light side), Zigzag, LUT (ACES, Reinhard and Hable), Dither gradient and Edge-aware Dither (linear light), Displacement map XY, Video feedback (hue shift), Pointillism, Linocut, Ukiyo-e, Cluster Quantize, Palette Optimizer, Broken Screen, Split-Flap, Deband, Vector Display, Optical Flow Trails, Temporal AA and the FFT plots. See the [full list](../../CHANGELOG.md#filters-checked-against-known-answers).
+- Checked 27 optics and 3D scene filters against the physics or independent renderers. Default output changes for Heightfield Raymarch, Path-Traced Diorama, Raymarched Maze, SDF Melt, Glass Surface, Relief Reflections, Volumetric Light, Black Hole Lens, Thin-Film Iridescence, Subsurface Wax, Cone-Traced AO and Chromatic Prism Tracer.
+- Removed `samples` from FFT Radial Profile. It now averages the whole ring and ignores the old value.
+- Temporal AA also needs `prevInput`.
+- Added `camera` to filter definitions. It names the two settings that turn the camera of a 3D scene.
+- Added `yaw` and `pitch` to Luminance Caverns, Portal Hall, Raymarched Maze, Volumetric Cloud Sculpture and Path-Traced Diorama. The default of 0 keeps the previous view.
+- Added `objects` (0–8, default 0) to Path-Traced Diorama for mirror balls and picture cubes.
 - With `webgpu: true`, Firefox no longer waits up to 100 ms to read each result back. Empty submissions prompt it to report finished work sooner. Other browsers are unaffected.
 - With `webgpu: true`, the worker can sample opaque frames, build a weighted RGB or Lab Median Cut palette and map pixels in one GPU submission. All three representative modes are supported. Grids below 8,192 samples or above the 128 MiB scratch budget keep the worker palette builder. No option or default changed.
 - Glitch accepts `newDamage: "cumulative"`. Set `rate` and `patterns` (2–12, default 4) to replay a rolling window of hits on the current input at the supplied playback time. All formats share a 300-hit limit. BMP can use WebGPU for up to 64 runs. Hold still keeps one seeded pattern.

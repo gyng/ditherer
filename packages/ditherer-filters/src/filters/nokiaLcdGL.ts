@@ -72,15 +72,17 @@ void main() {
   vec3 base = pixelActive ? PIXEL_ON : PIXEL_OFF;
 
   // Inter-pixel gaps reveal the unenergized LCD background; they do not
-  // invent darker third/fourth optical states. Suppress a grid axis until a
-  // one-output-pixel gap is narrow enough not to dominate the active cell.
+  // invent darker third/fourth optical states. Leave the grid out until a gap
+  // of one output pixel is narrow enough in both directions. Gaps in only one
+  // of them would turn dark areas into stripes.
   if (u_pixelGrid == 1) {
     float cellW = u_res.x / u_downRes.x;
     float cellH = u_res.y / u_downRes.y;
     float previousDx = floor(min(u_downRes.x - 1.0, max(0.0, jsX - 1.0) * u_downRes.x / u_res.x));
     float previousDy = floor(min(u_downRes.y - 1.0, max(0.0, jsY - 1.0) * u_downRes.y / u_res.y));
-    bool atV = cellW >= 6.0 && jsX > 0.0 && dx != previousDx;
-    bool atH = cellH >= 6.0 && jsY > 0.0 && dy != previousDy;
+    bool isWide = min(cellW, cellH) >= 6.0;
+    bool atV = isWide && jsX > 0.0 && dx != previousDx;
+    bool atH = isWide && jsY > 0.0 && dy != previousDy;
     if (atV || atH) base = PIXEL_OFF;
   }
 

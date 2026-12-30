@@ -11,7 +11,8 @@ vec3 shade(vec2 p) {
     float s = u_size;
     float dx = lum(area(m + vec2(s, 0), s)) - lum(area(m - vec2(s, 0), s));
     float dy = lum(area(m + vec2(0, s), s)) - lum(area(m - vec2(0, s), s));
-    if (abs(dx * dy) > 0.0008) turned = step(0.0, dx * dy);
+    // Unturned arcs rise to the right, as contours do where it brightens to the lower right.
+    if (abs(dx * dy) > 0.0008) turned = step(dx * dy, 0.0);
   }
   if (turned > 0.5) q.x = 1.0 - q.x;
   float d = min(abs(length(q) - 0.5), abs(length(q - 1.0) - 0.5)) * u_size;

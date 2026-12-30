@@ -192,6 +192,12 @@ export interface FilterDefinition<TOptions extends FilterOptionValues = FilterOp
   temporal?: boolean;
   /** Cache a step on unchanged input only while this tick stays the same. */
   cacheTick?: (options: FilterOptionValues) => number;
+  /**
+   * The settings that turn the camera of a 3D scene. A drag over the picture changes one as the
+   * pointer goes right and one as it goes down, up with 1 and down with -1. The scene should
+   * follow the pointer.
+   */
+  camera?: { across: [name: string, sign: 1 | -1]; down: [name: string, sign: 1 | -1] };
   // When true, adding this filter to the chain also kicks off the animation
   // loop. Intended for filters whose "interesting" state is a transient burst
   // (CRT Degauss's decaying wobble, etc.) that a first-time user won't see
@@ -219,6 +225,8 @@ export interface FilterDefinition<TOptions extends FilterOptionValues = FilterOp
 }
 
 export interface FilterListEntry<TOptions extends FilterOptionValues = FilterOptionValues> {
+  /** Never changes, so that saved work finds its filter. The shown name may. */
+  id: string;
   displayName: string;
   filter: FilterDefinition<TOptions>;
   category: string;

@@ -215,6 +215,8 @@ uniform vec2 u_res;
 uniform float u_sweep;
 uniform float u_tau;
 uniform float u_beam;
+uniform float u_antenna;
+uniform float u_turned;
 uniform float u_gain;
 uniform float u_stc;
 uniform float u_clutter;
@@ -242,6 +244,11 @@ const float RP_LINE_OUTER = 1.6;
 
 // Deterministic value hash. No Math.random anywhere in the shader; the frame
 // index only enters through u_clutterSeed, so the speckle boils reproducibly.
+float reflectivity(vec2 p) {
+  vec3 c = texture(u_source, vec2(p.x / u_res.x, 1.0 - p.y / u_res.y)).rgb;
+  return dot(oc_srgbToLinear(clamp(c, 0.0, 1.0)), vec3(0.2126, 0.7152, 0.0722));
+}
+
 float rp_hash(vec3 p) {
   vec3 q = fract(p * vec3(0.1031, 0.1030, 0.0973));
   q += dot(q, q.yzx + 33.33);
@@ -283,7 +290,21 @@ void main() {
 
   // Target reflectivity stand-in: LINEAR luminance of the source. Real radar
   // cross-section is not luminance; this is the honest substitution.
-  float sigma = dot(oc_srgbToLinear(clamp(src.rgb, 0.0, 1.0)), vec3(0.2126, 0.7152, 0.0722));
+  // An echo is painted for as long as the antenna's beam lies on the target, so
+  // a point becomes an arc that widens with range. The weights are the beam's
+  // power out and back again, with u_antenna its width at half power.
+  float sigma = 0.0;
+  float weights = 0.0;
+  for (int k = -4; k <= 4; k++) {
+    float turn = float(k) * 0.25 * u_antenna;
+    float weight = exp(-5.545177 * turn * turn / max(u_antenna * u_antenna, 1e-12));
+    float cosTurn = cos(turn);
+    float sinTurn = sin(turn);
+    vec2 at = centre + vec2(d.x * cosTurn - d.y * sinTurn, d.x * sinTurn + d.y * cosTurn);
+    sigma += weight * reflectivity(at);
+    weights += weight;
+  }
+  sigma /= weights;
 
   // Radar equation 1/R^4, relative to the calibration range, with STC ramping
   // the receiver gain back up as R^(4*stc).
@@ -295,7 +316,10 @@ void main() {
   // volume (rain) backscatter is diffuse and spread over a greater depth.
   float clutter = 0.0;
   if (u_clutterMode > 0) {
-    vec3 cell = vec3(floor(px / 1.0), u_clutterSeed);
+    // One draw for each cell the radar resolves, renewed when the beam passes.
+    float width = max(u_antenna, 0.0087266);
+    float turn = u_clutterSeed < 0.0 ? 0.0 : floor((u_clutterSeed + u_turned - bearing) / RP_TWO_PI + 1.0);
+    vec3 cell = vec3(floor(bearing / width), floor(rPix / 2.0), mod(turn, 512.0));
     float n = rp_hash(cell);
     float sea = pow(n, 5.0) * exp(-r / max(u_clutterRange, 0.01));
     float rain = (0.35 + 0.65 * rp_hash(cell.yxz)) * exp(-r / max(u_clutterRange * 2.4, 0.01));
@@ -389,6 +413,13 @@ export const optionTypes = {
     default: 2.5,
     desc: "Angular width of the illuminated sweep trace",
   },
+  antennaBeam: {
+    type: RANGE,
+    range: [0, 10],
+    step: 0.1,
+    default: 2,
+    desc: "Width of the antenna's beam in degrees. It spreads each echo into an arc, wider the farther out.",
+  },
   clutterMode: {
     type: ENUM,
     options: [
@@ -417,7 +448,7 @@ export const optionTypes = {
   clutterBoil: {
     type: BOOL,
     default: true,
-    desc: "Reseed the clutter speckle each frame so it boils between sweeps",
+    desc: "Changes the clutter at each pass of the sweep",
   },
   rings: {
     type: RANGE,
@@ -461,6 +492,7 @@ export const defaults = {
   sweepSpeed: optionTypes.sweepSpeed.default,
   persistence: optionTypes.persistence.default,
   beamWidth: optionTypes.beamWidth.default,
+  antennaBeam: optionTypes.antennaBeam.default,
   clutterMode: optionTypes.clutterMode.default as ClutterMode,
   clutter: optionTypes.clutter.default,
   clutterRange: optionTypes.clutterRange.default,
@@ -487,6 +519,7 @@ const radarPpi = fragmentFilter<RadarPpiOptions>({
     const sweepSpeed = normalizeRangeOption(options.sweepSpeed, defaults.sweepSpeed, 0, 45);
     const persistence = normalizeRangeOption(options.persistence, defaults.persistence, 2, 360);
     const beamWidth = normalizeRangeOption(options.beamWidth, defaults.beamWidth, 0.2, 30);
+    const antennaBeam = normalizeRangeOption(options.antennaBeam, defaults.antennaBeam, 0, 10);
     const clutterMode = normalizeEnumOption(
       options.clutterMode,
       CLUTTER_VALUES,
@@ -513,7 +546,12 @@ const radarPpi = fragmentFilter<RadarPpiOptions>({
       u_clutter: clutter,
       u_clutterRange: clutterRange,
       u_clutterMode: clutterId[clutterMode] ?? 1,
-      u_clutterSeed: clutterBoil ? frameIndex % 512 : 0,
+      u_antenna: antennaBeam * DEG,
+      // Whole turns and the rest apart, so that a late frame stays exact.
+      u_turned: sweep,
+      u_clutterSeed: clutterBoil
+        ? (Math.floor((frameIndex * sweepSpeed) / 360 + 1e-9) % 512) * TWO_PI
+        : -1,
       u_rings: rings,
       u_spokes: spokes,
       u_graticule: graticule,
@@ -533,7 +571,7 @@ export default defineFilter({
   options: defaults,
   defaults,
   description:
-    "Rotating plan-position-indicator scope — 1/r⁴ radar-equation falloff with STC, exponential phosphor persistence behind the sweep, short-range sea and rain clutter, range rings and bearing graticule. There is no radar data: image luminance stands in for target reflectivity",
+    "Rotating plan-position-indicator scope — 1/r⁴ radar-equation falloff with STC, exponential phosphor persistence behind the sweep, short-range sea and rain clutter, range rings and bearing graticule. There is no radar data: image luminance stands in for target reflectivity, spread into arcs by the antenna's beam",
   temporal: true,
   autoAnimate: true,
   autoAnimateFps: 30,

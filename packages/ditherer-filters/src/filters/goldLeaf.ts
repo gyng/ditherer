@@ -47,7 +47,8 @@ vec4 ornament(vec2 p, float l) {
 }
 vec3 shade(vec2 p) {
   vec2 torn = (vec2(fbm(p * 0.05), fbm(p * 0.05 + 40.0)) - 0.5) * 8.0;
-  float at = lit(p + torn), gilt = smoothstep(-0.012, 0.012, at) * step(0.001, u_amount);
+  // At the full amount nothing stays bare, not even pure black or white.
+  float at = u_amount > 0.999 ? 1.0 : lit(p + torn), gilt = smoothstep(-0.012, 0.012, at) * step(0.001, u_amount);
   vec3 c = calm(p, 6.0);
   float l = lum(c);
   // The rest is painted thinly, in soft colors.

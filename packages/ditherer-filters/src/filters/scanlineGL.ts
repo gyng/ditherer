@@ -36,9 +36,13 @@ uniform float u_brightness;
 uniform float u_levels;
 ${PALETTE_NEAREST_GLSL}
 
-float rasterBeam(float position, float sigma) {
-  float distanceToLine = abs(fract(position) - 0.5);
-  return exp(-0.5 * pow(distanceToLine / max(0.01, sigma), 2.0));
+// The share of a Gaussian spot that lands on a pixel, as in CRT emulation.
+float normalArea(float z) {
+  return 1.0 / (1.0 + exp(-1.5976 * z - 0.070565992 * z * z * z));
+}
+float beamShare(float away, float height, float sigma) {
+  float width = max(0.01, sigma);
+  return (normalArea((away + 0.5 * height) / width) - normalArea((away - 0.5 * height) / width)) / height;
 }
 
 void main() {
@@ -52,16 +56,26 @@ void main() {
 
   vec3 rgb;
   if (u_mode == 0) {
-    vec3 linear = pow(clamp(src.rgb, 0.0, 1.0), vec3(2.4));
-    float luminance = dot(linear, vec3(0.2126, 0.7152, 0.0722));
-    float sigma = mix(u_beamMinWidth, max(u_beamMinWidth, u_beamMaxWidth), sqrt(clamp(luminance, 0.0, 1.0)));
-    float linesPerPixel = min(u_visibleScanlines, u_res.y) / u_res.y;
-    float rasterPosition = (y + 0.5) * linesPerPixel;
-    float integrated = (rasterBeam(rasterPosition - linesPerPixel / 3.0, sigma)
-      + rasterBeam(rasterPosition, sigma)
-      + rasterBeam(rasterPosition + linesPerPixel / 3.0, sigma)) / 3.0;
-    float beam = mix(1.0, integrated, u_beamStrength);
-    rgb = pow(clamp(linear * beam, 0.0, 1.0), vec3(1.0 / 2.4)) * 255.0;
+    // One row of the signal for each line. Its spot keeps its light however wide it gets.
+    float lines = min(u_visibleScanlines, u_res.y);
+    float pitch = lines / u_res.y;
+    float position = (y + 0.5) * pitch;
+    vec3 raster = vec3(0.0);
+    for (int k = -2; k <= 2; k++) {
+      float line = floor(position) + float(k);
+      if (line < 0.0 || line >= lines) continue;
+      vec3 signal = vec3(0.0);
+      for (int j = -1; j <= 1; j++) {
+        float row = clamp(floor((line + 0.5 + float(j) / 3.0) / pitch - 0.0017), 0.0, u_res.y - 1.0);
+        signal += texture(u_source, vec2((x + 0.5) / u_res.x, 1.0 - (row + 0.5) / u_res.y)).rgb;
+      }
+      vec3 light = pow(signal / 3.0, vec3(2.4));
+      float luminance = dot(light, vec3(0.2126, 0.7152, 0.0722));
+      float sigma = mix(u_beamMinWidth, max(u_beamMinWidth, u_beamMaxWidth), sqrt(clamp(luminance, 0.0, 1.0)));
+      float away = position - line - 0.5;
+      raster += light * beamShare(away, pitch, sigma);
+    }
+    rgb = pow(clamp(mix(pow(src.rgb, vec3(2.4)), raster, u_beamStrength), 0.0, 1.0), vec3(1.0 / 2.4)) * 255.0;
   } else if (u_mode == 1) {
     float scale = mod(y, u_gap) < u_height ? u_intensity : 1.0;
     rgb = c255 * scale;

@@ -25,7 +25,7 @@ it("keeps spare work within observed headroom", () => {
   expect(waitingInterval(45, 5)).toBe(Infinity);
 });
 it("restores old pads but rejects malformed transition settings and grants", () => {
-  const p = { action: "look", preset: "Amber Terminal", transition: 1 };
+  const p = { action: "look", preset: "amber-terminal", transition: 1 };
   expect(readPad(p, true)).toEqual(p);
   for (const effect of [
     { type: "unknown" },

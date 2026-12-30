@@ -33,7 +33,7 @@ describe("raymarching worlds and materials suite", () => {
     for (const name of suite) {
       const entry = filterList.find((candidate) => candidate.displayName === name);
       expect(entry, name).toBeDefined();
-      expect(entry?.category, name).toBe("Advanced");
+      expect(entry?.category, name).toBe("3D & Light");
       expect(entry?.filter.requiresGL, name).toBe(true);
       expect(filterIndex[entry?.filter.name ?? ""], name).toBe(entry?.filter);
     }

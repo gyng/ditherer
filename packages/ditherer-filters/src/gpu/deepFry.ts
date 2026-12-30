@@ -57,8 +57,8 @@ export const deepFry: DisplayEffect = (o, w, h, frame) => {
   fn brightness(v:vec3f)->f32{return 0.299*v.r+0.587*v.g+0.114*v.b;}`,
       body: `
   if(arg(4)>0.0){
-    let l=p-vec2i(i32(ceil(arg(4))),0);
-    let r=p+vec2i(i32(floor(arg(4))),0);
+    let l=p-vec2i(i32(floor(arg(4)+0.5)),0);
+    let r=p+vec2i(i32(floor(arg(4)+0.5)),0);
     c=grade(vec3f(sampleAt(l).r,c.g,sampleAt(r).b));
   }else{c=at(p);}
   if(arg(5)>0.0){c=mix(c,at((p/8)*8+3),arg(5));}

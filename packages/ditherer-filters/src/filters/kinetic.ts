@@ -12,7 +12,8 @@ const range = (low: number, high: number, value: number, desc: string, step = 1)
 });
 
 function trail(name: string, description: string, flow: boolean) {
-  const brush = "return mix(mix(c,past(p,1),u_retention*0.01),c,motion*0.48);";
+  const brush =
+    "vec3 old=past(p,1);return fade(mix(mix(c,old,u_retention*0.01),c,motion*0.48),old,c);";
   const filter = shaderFilter({
     name,
     description,
@@ -58,6 +59,12 @@ vec3 past(vec2 p,int layer){
  ivec2 t=ivec2(clamp(p,vec2(0),u_res-1.0));
  return texelFetch(u_flow,t+ivec2(0,int(u_res.y)*layer),0).rgb;
 }
+// Rounding to bytes would leave the last levels of a trail forever. Move those by one.
+vec3 fade(vec3 next,vec3 old,vec3 goal){
+ if(u_retention>=100.0)return next;
+ vec3 stuck=step(abs(next-old),vec3(0.5/255.0))*step(vec3(0.75/255.0),abs(goal-old));
+ return mix(next,old+sign(goal-old)/255.0,stuck);
+}
 vec3 shade(vec2 p){
  // Use the exact pixel center before displacing a nearest history tap.
  p=floor(p)+0.5;
@@ -81,7 +88,7 @@ vec3 shade(vec2 p){
  }
  vec2 v=clamp(inverse(structure)*rhs,vec2(-5),vec2(5));
  vec3 trail=past(p-v*u_travel*motion,1);
- return mix(c,trail,u_retention*0.01*(1.0-0.3*motion));
+ return fade(mix(c,trail,u_retention*0.01*(1.0-0.3*motion)),trail,c);
  `
      : brush
  }

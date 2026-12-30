@@ -1,3 +1,4 @@
+import { askedFilter } from "utils/filterIds";
 import { requireReview, dismissReview } from "utils/codeReview";
 import { stableStringify } from "components/ChainList/presets";
 import { nextChoice, sampleEnergy, type Choice } from "./automation";
@@ -63,6 +64,7 @@ import {
   supersedes,
   type Visual,
   type Pad,
+  padName,
   readPad,
   slots,
 } from "./looks";
@@ -667,9 +669,12 @@ export class LiveSession {
       const p = r.action === "pad" ? this.pads[r.pad - 1] : r;
       const name =
         p?.action === "look"
-          ? (p.preset ??
-            p.saved ??
-            p.filters?.map((step) => (step as { name: string }).name).join(" + "))
+          ? (p.filters
+              ?.map((raw) => {
+                const { name } = raw as { name: string };
+                return askedFilter(name)?.displayName ?? name;
+              })
+              .join(" + ") ?? padName(p))
           : p?.action === "media"
             ? (this.bin.list().find((i) => i.id === p.media)?.name ?? p.media)
             : null;

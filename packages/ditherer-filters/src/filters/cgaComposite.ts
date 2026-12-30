@@ -12,8 +12,8 @@ export const optionTypes = {
     type: ENUM,
     options: [
       { name: "Composite artifact color", value: MODE_COMPOSITE },
-      { name: "320×200 cyan / magenta", value: MODE_PALETTE_0 },
-      { name: "320×200 red / green", value: MODE_PALETTE_1 },
+      { name: "320×200 cyan / magenta / gray", value: MODE_PALETTE_0 },
+      { name: "320×200 green / red / brown", value: MODE_PALETTE_1 },
       { name: "RGBI 16-color", value: MODE_RGBI },
     ],
     default: MODE_COMPOSITE,
@@ -38,7 +38,7 @@ export const optionTypes = {
     range: [0.2, 1],
     step: 0.05,
     default: 0.58,
-    desc: "Television luma/chroma bandwidth; lower values blend more adjacent carrier pixels",
+    desc: "Sharpness of the monitor. Low values blur the dots, high ones show the color carrier as stripes",
   },
   blackLevel: {
     type: RANGE,
@@ -85,13 +85,11 @@ vec3 sourceAt(float x, float y, float width) {
 }
 
 vec3 rgbi(int index) {
-  float intensity = (index & 8) != 0 ? 1.0 : 0.6667;
-  vec3 color = vec3((index & 4) != 0 ? intensity : 0.0, (index & 2) != 0 ? intensity : 0.0, (index & 1) != 0 ? intensity : 0.0);
-  if (index == 6) color.g *= 0.5;
-  if (index == 8) color = vec3(0.3333);
-  if (index == 7) color = vec3(0.6667);
-  if (index == 15) color = vec3(1.0);
-  return color;
+  // The intensity line adds a third to all three guns. The IBM 5153 halves the green of dark yellow.
+  vec3 color = vec3((index & 4) != 0 ? 2.0 : 0.0, (index & 2) != 0 ? 2.0 : 0.0, (index & 1) != 0 ? 2.0 : 0.0);
+  if ((index & 8) != 0) color += vec3(1.0);
+  if (index == 6) color.g = 1.0;
+  return color / 3.0;
 }
 
 vec3 nearestRgbi(vec3 source) {
@@ -109,13 +107,14 @@ vec3 nearestFour(vec3 source, int palette) {
   vec3 colors[4];
   colors[0] = vec3(0.0);
   if (palette == 0) {
-    colors[1] = vec3(0.0, 0.67, 0.67);
-    colors[2] = vec3(0.67, 0.0, 0.67);
+    colors[1] = rgbi(3);
+    colors[2] = rgbi(5);
+    colors[3] = rgbi(7);
   } else {
-    colors[1] = vec3(0.0, 0.67, 0.0);
-    colors[2] = vec3(0.67, 0.0, 0.0);
+    colors[1] = rgbi(2);
+    colors[2] = rgbi(4);
+    colors[3] = rgbi(6);
   }
-  colors[3] = vec3(0.67);
   vec3 best = colors[0];
   float bestError = 1e10;
   for (int index = 0; index < 4; index++) {
@@ -125,8 +124,11 @@ vec3 nearestFour(vec3 source, int palette) {
   return best;
 }
 
-vec3 rgbToYiq(vec3 rgb) {
-  return vec3(dot(rgb, vec3(0.299, 0.587, 0.114)), dot(rgb, vec3(0.596, -0.274, -0.322)), dot(rgb, vec3(0.211, -0.523, 0.312)));
+// Where the first dot of a cell lies on the color wheel. It puts the sixteen patterns at the hues
+// of a real card: 0001 dark green, 0010 blue, 0100 crimson, 1000 olive.
+const float FIRST_DOT = -0.995;
+vec3 yiqToRgb(float y, vec2 iq) {
+  return vec3(y + 0.956 * iq.x + 0.621 * iq.y, y - 0.272 * iq.x - 0.647 * iq.y, y - 1.106 * iq.x + 1.703 * iq.y);
 }
 
 // The four dots of a cell that come closest to its color, as bits.
@@ -140,13 +142,9 @@ int encodedCell(float macroX, float y) {
     float b2 = (pattern & 4) != 0 ? 1.0 : 0.0;
     float b3 = (pattern & 8) != 0 ? 1.0 : 0.0;
     float yy = (b0 + b1 + b2 + b3) * 0.25;
-    float ii = (b0 - b2) * 0.22;
-    float qq = (b1 - b3) * 0.22;
-    vec3 candidate = clamp(vec3(
-      yy + 0.956 * ii + 0.621 * qq,
-      yy - 0.272 * ii - 0.647 * qq,
-      yy - 1.106 * ii + 1.703 * qq
-    ), 0.0, 1.0);
+    vec2 iq = ((b0 - b2) * vec2(cos(FIRST_DOT), sin(FIRST_DOT))
+      + (b1 - b3) * vec2(-sin(FIRST_DOT), cos(FIRST_DOT))) * 0.5;
+    vec3 candidate = clamp(yiqToRgb(yy, iq), vec3(0.0), vec3(1.0));
     float error = dot(source - candidate, source - candidate);
     if (error < bestError) { bestError = error; bestPattern = pattern; }
   }
@@ -166,28 +164,34 @@ vec3 decodeComposite(float x, float y) {
   }
   float luma = 0.0;
   float weight = 0.0;
-  float radius = mix(4.0, 1.0, u_bandwidth);
+  // Four dots are one cycle of the carrier, so a filter of 4 or 8 dots removes it from the luma.
+  // A wider band lets it through as fine stripes.
+  float narrow = clamp(1.0 - u_bandwidth / 0.58, 0.0, 1.0);
+  float wide = clamp((u_bandwidth - 0.58) / 0.42, 0.0, 1.0);
   for (int tap = -4; tap <= 4; tap++) {
-    float w = max(0.0, radius + 1.0 - abs(float(tap)));
+    float away = abs(float(tap));
+    float four = away < 1.5 ? 0.25 : away < 2.5 ? 0.125 : 0.0;
+    float eight = away < 3.5 ? 0.125 : 0.0625;
+    float w = mix(mix(four, eight, narrow), away < 0.5 ? 1.0 : 0.0, wide * 0.5);
     luma += dots[tap + 4] * w;
     weight += w;
   }
-  luma /= max(weight, 1.0);
+  luma /= weight;
   float i = 0.0;
   float q = 0.0;
   float chromaWeight = 0.0;
   for (int tap = -4; tap <= 4; tap++) {
-    float w = max(0.0, 5.0 - abs(float(tap)));
-    float phase = mod(floor(x + float(tap)), 4.0) * 1.5707963 + u_hue;
+    float w = max(0.0, 4.0 - abs(float(tap)));
+    float phase = mod(floor(x + float(tap)), 4.0) * 1.5707963 + FIRST_DOT + u_hue;
     float centered = dots[tap + 4] - luma;
     i += centered * cos(phase) * w;
     q += centered * sin(phase) * w;
     chromaWeight += w;
   }
-  i = i / max(chromaWeight, 1.0) * 0.85 * u_saturation;
-  q = q / max(chromaWeight, 1.0) * 0.85 * u_saturation;
+  // Twice the mean is the full strength of the carrier, as the default saturation shows it.
+  vec2 iq = vec2(i, q) / chromaWeight * 2.0 / 1.15 * u_saturation;
   float yy = luma + u_blackLevel;
-  return vec3(yy + 0.956 * i + 0.621 * q, yy - 0.272 * i - 0.647 * q, yy - 1.106 * i + 1.703 * q);
+  return yiqToRgb(yy, iq);
 }
 
 void main() {
@@ -216,7 +220,7 @@ const clamp = (value: unknown, fallback: number, low: number, high: number): num
 
 const cgaComposite = fragmentFilter<CgaOptions>({
   name: "CGA Composite",
-  key: "cga-composite:v1",
+  key: "cga-composite:v2",
   source: FS,
   defaults,
   uniforms: (options) => {

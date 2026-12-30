@@ -26,9 +26,10 @@ import {
   type Program,
 } from "../gl/index";
 import {
-  ultrasoundBackscatter,
-  ultrasoundDepthTransmission,
-  ultrasoundRayleighEnvelope,
+  ultrasoundBoundaryEcho,
+  ultrasoundDepthLoss,
+  ultrasoundDisplayLevel,
+  ultrasoundTissueEcho,
 } from "./imagingSimulationContracts";
 import {
   normalizeBooleanOption,
@@ -42,23 +43,31 @@ export const optionTypes = {
     range: [30, 150],
     step: 1,
     default: 70,
-    desc: "Convex-probe sector angle",
+    desc: "How wide the probe looks. Curved ones for the abdomen see about 70 degrees.",
   },
   speckle: {
     type: RANGE,
     range: [0, 1],
     step: 0.01,
+    default: 0.8,
+    desc: "Grain where many small echoes meet. At 1 it is as strong as in an unprocessed scan.",
+  },
+  shadow: {
+    type: RANGE,
+    range: [0, 1],
+    step: 0.05,
     default: 0.4,
-    desc: "Correlated Rayleigh-envelope speckle strength",
+    desc: "How much bright things, like bone, darken what lies behind them",
   },
   brightness: {
     type: RANGE,
     range: [0, 3],
     step: 0.05,
     default: 2.5,
-    desc: "B-mode receive gain after depth attenuation",
+    desc: "Gain of the receiver",
   },
-  scanLines: { type: BOOL, default: true, desc: "Reveal subtle radial beam sampling lines" },
+  amber: { type: BOOL, default: false, desc: "Tints the gray picture, as some displays can" },
+  scanLines: { type: BOOL, default: false, desc: "Shows the single beams as faint lines" },
   markers: { type: BOOL, default: false, desc: "Show illustrative measurement crosses" },
   animSpeed: {
     type: RANGE,
@@ -66,13 +75,13 @@ export const optionTypes = {
     range: [1, 30],
     step: 1,
     default: 12,
-    desc: "Speckle refresh rate in frames per second",
+    desc: "How often the noise of the receiver changes, in frames per second",
   },
   animate: {
     type: ACTION,
     label: "Animate",
     toggle: true,
-    desc: "Start or stop the changing speckle realization",
+    desc: "Starts or stops the noise of the receiver",
     action: (actions: any, inputCanvas: any, _filterFunc: any, options: any) => {
       if (actions.isAnimating()) {
         actions.stopAnimLoop();
@@ -92,6 +101,8 @@ export const defaults = {
   fanAngle: optionTypes.fanAngle.default,
   speckle: optionTypes.speckle.default,
   brightness: optionTypes.brightness.default,
+  shadow: optionTypes.shadow.default,
+  amber: optionTypes.amber.default,
   scanLines: optionTypes.scanLines.default,
   markers: optionTypes.markers.default,
   animSpeed: optionTypes.animSpeed.default,
@@ -121,6 +132,26 @@ const valueNoise = (x: number, y: number, seed: number): number => {
   return top * (1 - sy) + bottom * sy;
 };
 
+/** The strength of the sum of many echoes with random phase, 1 on average in power. */
+const speckleAt = (x: number, y: number): number => {
+  const cellX = Math.floor(x);
+  const cellY = Math.floor(y);
+  let re = 0;
+  let im = 0;
+  let power = 0;
+  for (let j = -1; j <= 1; j++)
+    for (let i = -1; i <= 1; i++) {
+      const w = Math.exp(-2.5 * ((i + 0.5 - x + cellX) ** 2 + (j + 0.5 - y + cellY) ** 2));
+      const u = Math.max(1e-6, hash01(cellX + i, cellY + j, 1));
+      const phase = 2 * Math.PI * hash01(cellX + i, cellY + j, 2);
+      const strength = w * Math.sqrt(-2 * Math.log(u));
+      re += strength * Math.cos(phase);
+      im += strength * Math.sin(phase);
+      power += w * w;
+    }
+  return Math.sqrt((re * re + im * im) / (2 * power));
+};
+
 export const US_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
@@ -136,6 +167,9 @@ uniform int   u_numBeams;
 uniform float u_minRadius;
 uniform float u_maxRadius;
 uniform float u_seed;
+uniform float u_apexY;
+uniform float u_shadow;
+uniform int u_amber;
 uniform vec2  u_markers[3];
 uniform float u_markerSize;
 uniform int u_showMarkers;
@@ -145,8 +179,6 @@ float hash2(vec2 p) {
   p += dot(p, p.yx + 19.19);
   return fract((p.x + p.y) * p.x);
 }
-
-float lum(vec3 c) { return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; }
 
 float valueNoise(vec2 p, float seed) {
   vec2 cell = floor(p);
@@ -162,23 +194,36 @@ float valueNoise(vec2 p, float seed) {
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
+float lum(vec3 c) { return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; }
+
+// Many scatterers answer at once with random phase. Their sum over one
+// resolution cell is what makes speckle: its strength follows a Rayleigh curve.
+float speckleAt(vec2 at) {
+  vec2 cell = floor(at);
+  vec2 f = at - cell;
+  vec2 sum = vec2(0.0);
+  float power = 0.0;
+  for (int j = -1; j <= 1; j++) {
+    for (int i = -1; i <= 1; i++) {
+      vec2 q = vec2(float(i), float(j));
+      vec2 d = q + 0.5 - f;
+      float w = exp(-2.5 * dot(d, d));
+      vec2 id = cell + q + 7.0;
+      float strength = sqrt(-2.0 * log(max(1e-6, hash2(id))));
+      float phase = 6.2831853 * hash2(id + vec2(53.0, 17.0));
+      sum += w * strength * vec2(cos(phase), sin(phase));
+      power += w * w;
+    }
+  }
+  return length(sum) / sqrt(2.0 * power);
+}
+
 float sourceLuma(vec2 sourcePx) {
-  vec2 bounded = clamp(sourcePx, vec2(0.0), u_res - vec2(1.0));
+  // Whole pixels only. Between two, hidden color of a clear one would show.
+  vec2 bounded = clamp(floor(sourcePx + 0.5), vec2(0.0), u_res - vec2(1.0));
   vec2 uv = vec2((bounded.x + 0.5) / u_res.x, 1.0 - (bounded.y + 0.5) / u_res.y);
   vec4 sampleValue = texture(u_source, uv);
   return lum(sampleValue.rgb) * sampleValue.a;
-}
-
-float backscatter(vec2 sourcePx) {
-  float center = sourceLuma(sourcePx);
-  float axial = abs(sourceLuma(sourcePx + vec2(0.0, 1.5)) - sourceLuma(sourcePx - vec2(0.0, 1.5)));
-  float lateral = abs(sourceLuma(sourcePx + vec2(1.5, 0.0)) - sourceLuma(sourcePx - vec2(1.5, 0.0)));
-  float neighborhood = 0.25 * (
-    sourceLuma(sourcePx + vec2(0.0, 1.5)) + sourceLuma(sourcePx - vec2(0.0, 1.5)) +
-    sourceLuma(sourcePx + vec2(1.5, 0.0)) + sourceLuma(sourcePx - vec2(1.5, 0.0))
-  );
-  float mismatch = abs(center - neighborhood);
-  return clamp(0.025 + axial * 0.72 + lateral * 0.18 + mismatch * 0.2, 0.0, 1.0);
 }
 
 void main() {
@@ -191,7 +236,7 @@ void main() {
   if (u_showMarkers == 1) {
     for (int m = 0; m < 3; m++) {
       vec2 mp = u_markers[m];
-      vec2 md = mp - vec2(u_res.x * 0.5, 0.0);
+      vec2 md = mp - vec2(u_res.x * 0.5, u_apexY);
       float mAngle = atan(abs(md.x), md.y);
       if (mAngle <= u_halfAngleRad &&
           ((abs(x - mp.x) <= u_markerSize && abs(y - mp.y) < 0.5) ||
@@ -202,9 +247,10 @@ void main() {
     }
   }
 
-  float apexX = u_res.x * 0.5;
-  float dx = x - apexX;
-  float dy = y;
+  // The beams leave the curved face of the probe at right angles. The scan
+  // converter puts each echo back where it came from, so shapes stay true.
+  float dx = x - u_res.x * 0.5;
+  float dy = y - u_apexY;
   float dist = sqrt(dx * dx + dy * dy);
   float angle = atan(dx, dy);
 
@@ -213,25 +259,56 @@ void main() {
     return;
   }
 
-  float beamT = (angle + u_halfAngleRad) / (2.0 * u_halfAngleRad);
-  float beamF = beamT * (float(u_numBeams) - 1.0);
+  float beamF = (angle + u_halfAngleRad) / (2.0 * u_halfAngleRad) * (float(u_numBeams) - 1.0);
   float depthT = clamp((dist - u_minRadius) / max(1.0, u_maxRadius - u_minRadius), 0.0, 1.0);
-  vec2 sourcePx = vec2(beamT * (u_res.x - 1.0), depthT * (u_res.y - 1.0));
-  float echo = backscatter(sourcePx) * exp(-1.15 * depthT) * u_brightness;
-  float uniformValue = valueNoise(vec2(beamF * 0.42, depthT * u_res.y * 0.24), u_seed);
-  float rayleigh = min(3.0, sqrt(-2.0 * log(max(1e-6, 1.0 - uniformValue))) / sqrt(3.14159265 / 2.0));
-  float L = echo * mix(1.0, rayleigh, u_speckle);
+  vec2 here = vec2(x, y);
+  vec2 way = vec2(dx, dy) / dist;
+  float tissue = sourceLuma(here);
+
+  // An even boundary returns to the probe only what it faces.
+  vec2 slope = vec2(0.0);
+  for (int k = 1; k <= 2; k++) {
+    float reach = float(k);
+    slope.x += sourceLuma(here + vec2(reach, 0.0)) - sourceLuma(here - vec2(reach, 0.0));
+    slope.y += sourceLuma(here + vec2(0.0, reach)) - sourceLuma(here - vec2(0.0, reach));
+  }
+  slope *= 0.5;
+  float facing = abs(dot(slope, way));
+  // The noise of a photograph is not a boundary.
+  float mirror = max(0.0, facing * facing / max(length(slope), 1e-4) - 0.015);
+
+  // What reflects much leaves less sound for the places behind it.
+  float blocked = 0.0;
+  if (u_shadow > 0.0) {
+    for (int k = 0; k < 16; k++) {
+      float back = (float(k) + 0.5) / 16.0 * (dist - u_minRadius);
+      float strong = sourceLuma(here - way * back);
+      blocked += strong * strong * strong;
+    }
+    blocked *= depthT / 16.0;
+  }
+
+  // Bright tissue is 30 dB stronger than dark, on a 60 dB display. Time gain
+  // evens out the depth, all but the last of it.
+  float lossDb = 8.0 * depthT + 48.0 * u_shadow * blocked;
+  float echo = pow(10.0, (-45.0 + 30.0 * tissue - lossDb) / 20.0);
+  // The cell of one beam is as wide as the beam, which spreads with depth.
+  float cellF = beamF * 0.66;
+  float grain = mix(1.0, speckleAt(vec2(cellF, depthT * 170.0)), u_speckle);
+  echo = echo * grain + mirror * pow(10.0, -lossDb / 20.0);
+  // The same gain lifts the noise of the receiver, most where it is highest.
+  float noise = pow(10.0, (-66.0 + 14.0 * depthT) / 20.0)
+    * sqrt(-2.0 * log(max(1e-6, 1.0 - valueNoise(vec2(cellF * 2.0, depthT * 340.0), u_seed))));
+  echo = sqrt(echo * echo + noise * noise * u_speckle) * u_brightness * 0.4;
 
   if (u_scanLines == 1) {
     float beamDist = abs(beamF - floor(beamF + 0.5));
-    float beamLine = 1.0 + 0.12 * exp(-beamDist * beamDist * 120.0);
-    L *= beamLine;
+    echo *= 1.0 + 0.12 * exp(-beamDist * beamDist * 120.0);
   }
-  L = clamp(L, 0.0, 1.0);
-  L = log(1.0 + 18.0 * L) / log(19.0);
+  float L = clamp(1.0 + log(max(echo, 1e-6)) / 6.9077553, 0.0, 1.0);
 
   float amberMix = L * L;
-  vec3 rgb = vec3(
+  vec3 rgb = u_amber == 0 ? vec3(L) : vec3(
     L * (200.0 + 55.0 * amberMix),
     L * (180.0 + 40.0 * amberMix),
     L * (120.0 - 40.0 * amberMix)
@@ -256,6 +333,9 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
       "u_minRadius",
       "u_maxRadius",
       "u_seed",
+      "u_apexY",
+      "u_shadow",
+      "u_amber",
       "u_markers",
       "u_markerSize",
       "u_showMarkers",
@@ -271,17 +351,27 @@ export const resolveUltrasound = (options: UltrasoundOptions, W: number, H: numb
     fanAngle: normalizeRangeOption(supplied.fanAngle, defaults.fanAngle, 30, 150),
     speckle: normalizeRangeOption(supplied.speckle, defaults.speckle, 0, 1),
     brightness: normalizeRangeOption(supplied.brightness, defaults.brightness, 0, 3),
+    shadow: normalizeRangeOption(supplied.shadow, defaults.shadow, 0, 1),
+    amber: normalizeBooleanOption(supplied.amber, defaults.amber),
     scanLines: normalizeBooleanOption(supplied.scanLines, defaults.scanLines),
     markers: normalizeBooleanOption(supplied.markers, defaults.markers),
     animSpeed: normalizeRangeOption(supplied.animSpeed, defaults.animSpeed, 1, 30, true),
     palette: normalizePaletteOption(supplied.palette, defaults.palette),
   };
-  const { fanAngle, speckle, brightness, scanLines, markers: showMarkers, palette } = resolved;
+  const { fanAngle, speckle, brightness, shadow, amber, scanLines, palette } = resolved;
+  const showMarkers = resolved.markers;
 
   const frameIndex = resolved._frameIndex || 0;
   const halfAngleRad = ((fanAngle / 2) * Math.PI) / 180;
-  const minRadius = H * 0.08;
-  const maxRenderedRadius = H * 0.95;
+  // A curved abdominal probe has a radius of 50 mm and looks some 150 mm deep.
+  // Fit the whole sector into the picture.
+  const face = 0.25;
+  const maxRenderedRadius = Math.min(
+    (H * 0.96) / (1 - face * Math.cos(halfAngleRad)),
+    (W * 0.98) / (2 * Math.sin(Math.min(halfAngleRad, Math.PI / 2))),
+  );
+  const minRadius = maxRenderedRadius * face;
+  const apexY = H * 0.02 - minRadius * Math.cos(halfAngleRad);
   const numBeams = 128;
   const markerSize = Math.max(3, Math.floor(Math.min(W, H) * 0.015));
   const markers = [
@@ -295,11 +385,14 @@ export const resolveUltrasound = (options: UltrasoundOptions, W: number, H: numb
     fanAngle,
     speckle,
     brightness,
+    shadow,
+    amber,
     scanLines,
     showMarkers,
     palette,
     frameIndex,
     halfAngleRad,
+    apexY,
     minRadius,
     maxRenderedRadius,
     numBeams,
@@ -315,11 +408,14 @@ const ultrasound = (input: any, options: UltrasoundOptions = defaults) => {
     fanAngle,
     speckle,
     brightness,
+    shadow,
+    amber,
     scanLines,
     showMarkers,
     palette,
     frameIndex,
     halfAngleRad,
+    apexY,
     minRadius,
     maxRenderedRadius,
     numBeams,
@@ -363,6 +459,9 @@ const ultrasound = (input: any, options: UltrasoundOptions = defaults) => {
           gl.uniform1f(cache.us.uniforms.u_minRadius, minRadius);
           gl.uniform1f(cache.us.uniforms.u_maxRadius, maxRenderedRadius);
           gl.uniform1f(cache.us.uniforms.u_seed, ((frameIndex * 7919 + 31337) % 1000000) * 0.001);
+          gl.uniform1f(cache.us.uniforms.u_apexY, apexY);
+          gl.uniform1f(cache.us.uniforms.u_shadow, shadow);
+          gl.uniform1i(cache.us.uniforms.u_amber, amber ? 1 : 0);
           gl.uniform2fv(cache.us.uniforms.u_markers, markerArr);
           gl.uniform1f(cache.us.uniforms.u_markerSize, markerSize);
           gl.uniform1i(cache.us.uniforms.u_showMarkers, showMarkers ? 1 : 0);
@@ -395,9 +494,7 @@ const ultrasound = (input: any, options: UltrasoundOptions = defaults) => {
   const buf = inputCtx.getImageData(0, 0, W, H).data;
   const outBuf = new Uint8ClampedArray(buf.length);
 
-  // Fan geometry: apex at top-center
   const apexX = W / 2;
-  const apexY = 0;
 
   // --- Step 1: Compute source luminance ---
   const lumRaw = new Float32Array(W * H);
@@ -409,26 +506,11 @@ const ultrasound = (input: any, options: UltrasoundOptions = defaults) => {
     }
   }
 
-  const sampleLuma = (sampleX: number, sampleY: number): number => {
-    const boundedX = Math.max(0, Math.min(W - 1, sampleX));
-    const boundedY = Math.max(0, Math.min(H - 1, sampleY));
-    const x0 = Math.floor(boundedX);
-    const y0 = Math.floor(boundedY);
-    const x1 = Math.min(W - 1, x0 + 1);
-    const y1 = Math.min(H - 1, y0 + 1);
-    const fx = boundedX - x0;
-    const fy = boundedY - y0;
-    return (
-      lumRaw[y0 * W + x0] * (1 - fx) * (1 - fy) +
-      lumRaw[y0 * W + x1] * fx * (1 - fy) +
-      lumRaw[y1 * W + x0] * (1 - fx) * fy +
-      lumRaw[y1 * W + x1] * fx * fy
-    );
-  };
+  const sampleLuma = (x: number, y: number): number =>
+    lumRaw[Math.max(0, Math.min(H - 1, y)) * W + Math.max(0, Math.min(W - 1, x))];
 
-  // Render a convex-probe sector. The source luminance is an explicitly
-  // artistic impedance proxy; local changes generate specular echoes while a
-  // small diffuse floor represents unresolved tissue scatterers.
+  // The same model as the shader above.
+  const seed = frameIndex * 7919 + 31337;
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const i = getBufferIndex(x, y, W);
@@ -444,43 +526,51 @@ const ultrasound = (input: any, options: UltrasoundOptions = defaults) => {
         continue;
       }
 
-      const beamT = (angle + halfAngleRad) / (2 * halfAngleRad);
-      const beamF = beamT * (numBeams - 1);
-      const depthT = Math.max(
-        0,
-        Math.min(1, (dist - minRadius) / Math.max(1, maxRenderedRadius - minRadius)),
+      const beamF = ((angle + halfAngleRad) / (2 * halfAngleRad)) * (numBeams - 1);
+      const span = Math.max(1, maxRenderedRadius - minRadius);
+      const depthT = Math.max(0, Math.min(1, (dist - minRadius) / span));
+      const wayX = dx / dist;
+      const wayY = dy / dist;
+      let blocked = 0;
+      if (shadow > 0)
+        for (let k = 0; k < 16; k++) {
+          const back = ((k + 0.5) / 16) * (dist - minRadius);
+          blocked += sampleLuma(Math.round(x - wayX * back), Math.round(y - wayY * back)) ** 3;
+        }
+      const lossDb = ultrasoundDepthLoss(depthT) + 3 * shadow * blocked * depthT;
+      const cellF = beamF * 0.66;
+      const grain = 1 + (speckleAt(cellF, depthT * 170) - 1) * speckle;
+      const tissue = ultrasoundTissueEcho(sampleLuma(x, y), lossDb) * grain;
+      const mirror = ultrasoundBoundaryEcho(
+        (sampleLuma(x + 1, y) -
+          sampleLuma(x - 1, y) +
+          sampleLuma(x + 2, y) -
+          sampleLuma(x - 2, y)) /
+          2,
+        (sampleLuma(x, y + 1) -
+          sampleLuma(x, y - 1) +
+          sampleLuma(x, y + 2) -
+          sampleLuma(x, y - 2)) /
+          2,
+        wayX,
+        wayY,
       );
-      const srcX = beamT * (W - 1);
-      const srcY = depthT * (H - 1);
-      let lum =
-        ultrasoundBackscatter(
-          sampleLuma(srcX, srcY),
-          sampleLuma(srcX, srcY - 1.5),
-          sampleLuma(srcX, srcY + 1.5),
-          sampleLuma(srcX - 1.5, srcY),
-          sampleLuma(srcX + 1.5, srcY),
-        ) *
-        ultrasoundDepthTransmission(depthT) *
-        brightness;
+      let echo = tissue + mirror * 10 ** (-lossDb / 20);
+      const noise =
+        10 ** ((-66 + 14 * depthT) / 20) *
+        Math.sqrt(-2 * Math.log(Math.max(1e-6, 1 - valueNoise(cellF * 2, depthT * 340, seed))));
+      echo = Math.sqrt(echo * echo + noise * noise * speckle) * brightness * 0.4;
 
-      const uniformValue = valueNoise(beamF * 0.42, depthT * H * 0.24, frameIndex * 7919 + 31337);
-      lum *= ultrasoundRayleighEnvelope(uniformValue, speckle);
-
-      // Beam line visibility: subtle bright lines along each beam
       if (scanLines) {
         const beamDist = Math.abs(beamF - Math.round(beamF));
-        const beamLine = 1 + 0.12 * Math.exp(-beamDist * beamDist * 120);
-        lum *= beamLine;
+        echo *= 1 + 0.12 * Math.exp(-beamDist * beamDist * 120);
       }
+      const lum = ultrasoundDisplayLevel(echo);
 
-      lum = Math.max(0, Math.min(1, lum));
-      lum = Math.log(1 + 18 * lum) / Math.log(19);
-
-      // Grayscale with warm amber tint on brighter areas
       const amberMix = lum * lum;
-      const r = Math.round(lum * (200 + 55 * amberMix));
-      const g = Math.round(lum * (180 + 40 * amberMix));
-      const b2 = Math.round(lum * (120 - 40 * amberMix));
+      const r = Math.round(lum * (amber ? 200 + 55 * amberMix : 255));
+      const g = Math.round(lum * (amber ? 180 + 40 * amberMix : 255));
+      const b2 = Math.round(lum * (amber ? 120 - 40 * amberMix : 255));
 
       fillBufferPixel(outBuf, i, r, g, b2, buf[i + 3]);
     }
@@ -525,6 +615,6 @@ export default defineFilter({
   optionTypes,
   defaults,
   description:
-    "Source-derived acoustic-impedance proxy rendered as a convex B-mode sector with boundary echoes, depth attenuation, and correlated speckle",
+    "Scan by a curved probe, with the image as an impedance proxy: brighter places scatter more sound, edges facing the probe reflect it, and speckle widens with depth",
   temporal: true,
 });

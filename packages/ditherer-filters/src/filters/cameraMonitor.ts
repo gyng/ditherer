@@ -28,7 +28,11 @@ export const optionTypes = {
     options: [
       { name: "Focus peaking", value: MODE.FOCUS },
       { name: "Exposure zebras", value: MODE.ZEBRAS },
-      { name: "False color", value: MODE.FALSE_COLOR },
+      {
+        name: "False color",
+        value: MODE.FALSE_COLOR,
+        desc: "Green is 18% gray and pink one stop over it, as for skin. Yellow and red are about to clip, blue and purple are lost in the shadows.",
+      },
       { name: "Clipping warnings", value: MODE.CLIPPING },
       { name: "Combined monitor", value: MODE.COMBINED },
     ],
@@ -107,13 +111,18 @@ uniform vec3 u_focusColor;
 uniform int u_mode;
 
 float lumaAt(vec2 uv) { return dot(texture(u_source, clamp(uv, vec2(0.0), vec2(1.0))).rgb, vec3(0.2126, 0.7152, 0.0722)); }
-vec3 falseColor(float y) {
-  if (y < 0.05) return vec3(0.35, 0.0, 0.55);
-  if (y < 0.18) return mix(vec3(0.0, 0.1, 0.8), vec3(0.0, 0.75, 1.0), (y - 0.05) / 0.13);
-  if (y < 0.42) return mix(vec3(0.0, 0.75, 1.0), vec3(0.1, 0.85, 0.15), (y - 0.18) / 0.24);
-  if (y < 0.62) return mix(vec3(0.1, 0.85, 0.15), vec3(0.55), (y - 0.42) / 0.20);
-  if (y < 0.78) return mix(vec3(0.55), vec3(1.0, 0.75, 0.0), (y - 0.62) / 0.16);
-  return mix(vec3(1.0, 0.75, 0.0), vec3(1.0, 0.0, 0.1), (y - 0.78) / 0.22);
+// The zones of ARRI cameras. The picture is gray, and only these exposures have a color, so it is
+// zero alpha outside them. Stops count from 18% gray, and full signal is where it clips.
+vec4 falseColor(float y) {
+  if (y < 0.025) return vec4(0.42, 0.0, 0.62, 1.0);
+  if (y < 0.04) return vec4(0.0, 0.25, 0.9, 1.0);
+  float light = y <= 0.04045 ? y / 12.92 : pow((y + 0.055) / 1.055, 2.4);
+  float stops = log2(light / 0.18);
+  if (abs(stops) < 0.1666667) return vec4(0.2, 0.75, 0.2, 1.0);
+  if (abs(stops - 1.0) < 0.1666667) return vec4(1.0, 0.55, 0.65, 1.0);
+  if (light > 0.7937005) return vec4(1.0, 0.0, 0.0, 1.0);
+  if (light > 0.6299605) return vec4(1.0, 0.9, 0.0, 1.0);
+  return vec4(vec3(y), 0.0);
 }
 
 void main() {
@@ -127,7 +136,8 @@ void main() {
   float stripe = mod(pixel.x + pixel.y, u_stripeWidth * 2.0) < u_stripeWidth ? 1.0 : 0.0;
   vec3 focus = mix(source.rgb, u_focusColor, step(u_focusThreshold, edge) * u_opacity);
   vec3 zebras = mix(source.rgb, vec3(1.0 - stripe), step(u_zebraThreshold, y) * u_opacity * 0.85);
-  vec3 falseMapped = mix(source.rgb, falseColor(y), u_opacity);
+  vec4 zone = falseColor(y);
+  vec3 falseMapped = mix(source.rgb, zone.rgb, u_opacity);
   vec3 clipped = source.rgb;
   if (y <= u_shadowClip) clipped = mix(clipped, vec3(0.0, 0.25, 1.0), u_opacity);
   if (y >= u_highlightClip) clipped = mix(clipped, vec3(1.0, 0.0, 0.15), u_opacity);
@@ -136,7 +146,7 @@ void main() {
   else if (u_mode == 2) result = falseMapped;
   else if (u_mode == 3) result = clipped;
   else if (u_mode == 4) {
-    result = mix(source.rgb, falseColor(y), u_opacity * 0.28);
+    result = mix(source.rgb, zone.rgb, u_opacity * 0.28 * zone.a);
     result = mix(result, u_focusColor, step(u_focusThreshold, edge) * u_opacity);
     result = mix(result, vec3(1.0 - stripe), step(u_zebraThreshold, y) * u_opacity * 0.7);
     if (y <= u_shadowClip) result = mix(result, vec3(0.0, 0.25, 1.0), u_opacity);

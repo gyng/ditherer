@@ -1,3 +1,4 @@
+import { filterById, filterIdOf } from "utils/filterIds";
 import { pictureFrame, cancelPictureFrame } from "utils/pictureFrames";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChainEntry } from "reducers/filters";
@@ -29,7 +30,7 @@ const isLink = (value: unknown): value is MidiLink => {
   const link = value as MidiLink | null;
   return (
     typeof link?.control === "string" &&
-    typeof link.filter === "string" &&
+    filterById.has(link.filter) &&
     typeof link.option === "string" &&
     Number.isInteger(link.occurrence)
   );
@@ -49,10 +50,11 @@ const targetOf = (chain: ChainEntry[], key: string): Target | null => {
   const separator = key.indexOf(":");
   const index = chain.findIndex((entry) => entry.id === key.slice(0, separator));
   if (index < 0) return null;
-  const filter = chain[index].displayName;
+  const filter = filterIdOf(chain[index].displayName);
   return {
     filter,
-    occurrence: chain.slice(0, index).filter((entry) => entry.displayName === filter).length,
+    occurrence: chain.slice(0, index).filter((entry) => filterIdOf(entry.displayName) === filter)
+      .length,
     option: key.slice(separator + 1),
   };
 };
@@ -70,8 +72,8 @@ export const midiValue = (amount: number, { range, step = 0 }: RangeOption) => {
  */
 export const followSteps = (links: MidiLink[], before: ChainEntry[], after: ChainEntry[]) => {
   const next = links.flatMap((link) => {
-    const old = before.filter((entry) => entry.displayName === link.filter);
-    const current = after.filter((entry) => entry.displayName === link.filter);
+    const old = before.filter((entry) => filterIdOf(entry.displayName) === link.filter);
+    const current = after.filter((entry) => filterIdOf(entry.displayName) === link.filter);
     const step = old[link.occurrence];
     if (!step) return [link];
     const occurrence = current.findIndex((entry) => entry.id === step.id);
@@ -123,7 +125,9 @@ export const useMidiLinks = (
       for (const link of current) {
         const amount = moved.get(link.control);
         if (amount === undefined) continue;
-        const step = steps.filter((entry) => entry.displayName === link.filter)[link.occurrence];
+        const step = steps.filter((entry) => filterIdOf(entry.displayName) === link.filter)[
+          link.occurrence
+        ];
         const option = step?.filter.optionTypes?.[link.option] as RangeOption | undefined;
         if (!step || option?.type !== "RANGE" || !option.range) continue;
         const value = midiValue(amount, option);

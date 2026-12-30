@@ -118,8 +118,8 @@ function ink(o: FilterOptionValues, w: number, h: number, toon: boolean): Pass[]
     Number(o.edgeThreshold),
     levels,
     r,
-    toon ? width - 1 + 0.35 : 5,
-    toon ? Math.min(width, 1) : 1,
+    toon ? Math.max(1, Math.floor(width)) - 1 + 0.35 : 5,
+    toon ? (width < 1 ? width : width % 1) : 1,
     ...color(toon ? o.lineColor : o.edgeColor),
   ];
   const extra =
@@ -141,7 +141,8 @@ fn isEdge(q:vec2i) -> bool {
   let step = 255.0/(arg(1)-1.0);
   c = floor(floor(c*255.0/step+0.5)*step+0.5)/255.0;`) +
     `
-  if (mark) { c = mix(c,triple(5),arg(4)); }`;
+  if (mark) { c = mix(c,triple(5),${toon && width >= 1 ? "1.0" : "arg(4)"}); }
+  ${toon && r ? "else if (ring) { c = mix(c,triple(5),arg(4)); }" : ""}`;
   if (!r) return [{ args, extra, guard: true, body: `let mark = isEdge(p);${render}` }];
 
   // Dilation near the edge evaluates Sobel *outside* the picture as well.
@@ -157,12 +158,16 @@ fn isEdge(q:vec2i) -> bool {
       body: `
   let r = i32(arg(2));
   var mark = false;
+  ${toon ? "var ring = false;" : ""}
   for (var y=-r; y<=r && !mark; y++) {
     for (var x=-r; x<=r && !mark; x++) {
-      if (f32(x*x+y*y) > arg(3)*arg(3)) { continue; }
+      let far = sqrt(f32(x*x+y*y));
+      if (far > arg(3)${toon ? "+1.0" : ""}) { continue; }
       let q = p + vec2i(x,y);
-      if (any(q<vec2i(0)) || any(q>=size)) { mark = isEdge(q); }
-      else { mark = tmp[indexAt(q)] != 0u; }
+      var hit = false;
+      if (any(q<vec2i(0)) || any(q>=size)) { hit = isEdge(q); }
+      else { hit = tmp[indexAt(q)] != 0u; }
+      ${toon ? "ring = ring || hit; mark = hit && far <= arg(3);" : "mark = hit;"}
     }
   }${render}`,
     },

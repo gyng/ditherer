@@ -40,15 +40,18 @@ const vec3 GB_1 = vec3(48.0,  98.0,  48.0);
 const vec3 GB_2 = vec3(139.0, 172.0, 15.0);
 const vec3 GB_3 = vec3(155.0, 188.0, 15.0);
 
-// The cartridge controller stores three programmable thresholds for every
-// position in a 4x4 tile. This ordered default supplies those 16 positions;
-// u_ditherStrength blends it toward spatially uniform three-level thresholds.
+// The cartridge holds three thresholds for each place in a 4x4 tile. The camera's
+// program works them out from four values, in this order of places. Between two
+// values the 16 places take even steps, so all grays between two shades can be
+// shown. These are the four of its lowest contrast (0x80, 0x8F, 0xD0 and 0xE6),
+// stretched to the whole range. Contrast is applied to the signal instead.
 const float ORDERED_4X4[16] = float[16](
-   0.0/16.0,  8.0/16.0,  2.0/16.0, 10.0/16.0,
-  12.0/16.0,  4.0/16.0, 14.0/16.0,  6.0/16.0,
-   3.0/16.0, 11.0/16.0,  1.0/16.0,  9.0/16.0,
-  15.0/16.0,  7.0/16.0, 13.0/16.0,  5.0/16.0
+  0.0, 12.0, 3.0, 15.0,
+  8.0, 4.0, 11.0, 7.0,
+  2.0, 14.0, 1.0, 13.0,
+  10.0, 6.0, 9.0, 5.0
 );
+const vec4 STEPS = vec4(0.0, 15.0, 80.0, 102.0) * 2.5;
 
 float lumaAtDown(float dx, float dy) {
   float cx = clamp(dx, 0.0, u_downRes.x - 1.0);
@@ -88,7 +91,8 @@ void main() {
     float vertical = u_kernel.x * sensorAtDown(dx, dy - 1.0)
       + u_kernel.y * gray + u_kernel.z * sensorAtDown(dx, dy + 1.0);
     float filtered = u_edgeMode == 1 ? horizontal
-      : (u_edgeMode == 2 ? vertical : (horizontal + vertical) * 0.5);
+      : (u_edgeMode == 2 ? vertical : horizontal + vertical - gray);
+    // Both directions together are P + (4P - N - S - E - W) times the ratio.
     gray = mix(gray, filtered, u_edgeEnhance);
   }
 
@@ -97,11 +101,10 @@ void main() {
 
   int bx = int(mod(dx, 4.0));
   int by = int(mod(dy, 4.0));
-  float ordered = ORDERED_4X4[by * 4 + bx];
-  float offset = (ordered - 0.5) * u_ditherStrength * 96.0;
-  float threshold0 = 64.0 + offset;
-  float threshold1 = 128.0 + offset;
-  float threshold2 = 192.0 + offset;
+  float place = mix(0.5, (ORDERED_4X4[by * 4 + bx] + 0.5) / 16.0, u_ditherStrength);
+  float threshold0 = mix(STEPS.x, STEPS.y, place);
+  float threshold1 = mix(STEPS.y, STEPS.z, place);
+  float threshold2 = mix(STEPS.z, STEPS.w, place);
 
   vec3 palCol;
   if (gray < threshold0)       palCol = GB_0;

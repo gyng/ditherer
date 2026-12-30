@@ -24,6 +24,15 @@ run, up from 3. Riemersma went from 41 to 10 ms and an Invert still from
 Test Firefox in a normal window. Headless Firefox on macOS exposes
 `navigator.gpu` but never returns an adapter.
 
+**Filters** were checked against independent answers ([177](plan/177-known-answers-and-cameras.md)),
+and the simulations against the devices they imitate ([179](plan/179-simulation-audit.md)).
+Many saved looks draw differently. The changelog lists each one.
+[178](plan/178-reference-looks.md) covers the maps, prints and decades.
+
+Known limits: **POV Bands** keeps its old memory limit above 720p, **Temporal AA** can
+flicker by one level, and **Rolling Shutter** has only been tried on synthetic motion.
+Not tested: Firefox on Windows and a real GPU on Linux.
+
 ## Where to investigate
 
 - [Palette builder and limits](plan/176-webgpu-median-cut.md) covers the

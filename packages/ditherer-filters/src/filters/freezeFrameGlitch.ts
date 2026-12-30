@@ -16,7 +16,14 @@ const mulberry32 = (seed: number) => {
 
 /** What is frozen, for each place in the chain. */
 const gridAt = createEntryState<{
-  previous?: { cells: Uint8Array; size: string; frame: number; entry: string | undefined };
+  previous?: {
+    cells: Uint8Array;
+    // The grid this frame began with, so that drawing it again gives the same one.
+    before: Uint8Array;
+    size: string;
+    frame: number;
+    entry: string | undefined;
+  };
 }>(() => ({}));
 
 export const optionTypes = {
@@ -113,18 +120,20 @@ export function freezeBlocks(
   const prior = state.previous;
   const previous = prior?.size === size && prior.entry === entry ? prior : undefined;
   const repeat = trial && previous?.frame === frame;
-  const cells = repeat
-    ? previous.cells
-    : frame === 0 || !previous
+  const before =
+    frame === 0 || !previous
       ? new Uint8Array(gridSize)
-      : previous.cells.slice();
+      : previous.frame === frame
+        ? previous.before
+        : previous.cells;
+  const cells = repeat ? previous.cells : before.slice();
   if (!repeat) {
     const rng = mulberry32(frame * 7919 + 31337);
     for (let b = 0; b < gridSize; b++)
       if (rng() < (cells[b] ? thawRate : freezeChance)) cells[b] ^= 1;
   }
   const commit = () => {
-    if (!trial) state.previous = { entry, size, frame, cells };
+    if (!trial) state.previous = { entry, size, frame, cells, before };
   };
   return { blockSize, freezeChance, thawRate, channelIndependent, blocksX, blocksY, cells, commit };
 }

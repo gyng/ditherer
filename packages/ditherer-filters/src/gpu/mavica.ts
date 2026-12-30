@@ -16,6 +16,7 @@ import { takeReadbackContext } from "../utils/readbackContext";
 import { canvasPreview } from "../workers/preview";
 import type { WorkerFilterRequest } from "../workers/types";
 import { deviceGeneration, execute, type Stage } from "./device";
+import { columnSums, smearLight } from "./camera";
 import { jpegArtifact } from "./jpeg";
 
 const hash = `
@@ -28,11 +29,14 @@ fn luma(v:vec3f)->f32{return 0.299*v.r+0.587*v.g+0.114*v.b;}
 `;
 
 // Opaque camera input only. The original renderer owns all coverage math.
-const camera =
+const camera = (smear: boolean) =>
   hash +
+  (smear ? smearLight : "") +
   `
 fn color(at:vec2i)->vec3f{
- var v=sampleAt(at).rgb*255.0*triple(0);
+ var v=sampleAt(at).rgb;
+ ${smear ? "v=screen(min(vec3f(1),light(v)+smearLight(at.x)));" : ""}
+ v*=255.0*triple(0);
  if(arg(3)>0.0){v.g+=(noise(vec2f(at),arg(4)+7.0)-0.5)*8.0;}
  let gray=(v.r+v.g+v.b)/3.0;
  v=gray+(v-gray)*1.06;
@@ -41,6 +45,11 @@ fn color(at:vec2i)->vec3f{
    let flash=arg(5)*pow(clamp(1.0-d,0.0,1.0),arg(6));
    v=v*(0.74+flash*1.35)*vec3f(1.02,1,0.98);
    v+=pow(clamp((luma(v)-120.0)/135.0,0.0,1.0),2.0)*flash*125.0*vec3f(1,1,0.95);
+ }
+ let shade=luma(v);
+ if(shade<arg(12)){
+   let n=vec3f(noise(vec2f(at),arg(4)+73.0),noise(vec2f(at),arg(4)+89.0),noise(vec2f(at),arg(4)+97.0))-0.5;
+   v+=n*2.0*vec3f(arg(13),arg(14),arg(13))*(arg(12)-max(shade,0.0))/arg(12);
  }
  let y=luma(v);
  switch(i32(arg(10))){
@@ -60,7 +69,8 @@ fn color(at:vec2i)->vec3f{
  }
  v/=255.0;
  v=select(v,v*0.65+0.02,v<vec3f(0.08));
- v=select(v,0.78+(v-0.78)*0.58,v>vec3f(0.78));
+ let over=min(vec3f(1),(v-0.78)/0.22);
+ v=select(v,0.78+0.22*over*(0.58+0.42*over*over*over),v>vec3f(0.78));
  return clamp(v*255.0,vec3f(0),vec3f(255));
 }`;
 
@@ -69,34 +79,13 @@ const interlace = `
    if(arg(0)>0.0){
      c=(sampleAt(p-vec2i(0,1)).rgb+sampleAt(p+vec2i(0,1)).rgb)*0.5;
    }else if(arg(1)>0.0){
-     let xy=vec2f(f32(p.y),0.0);
+     // The second field is taken a moment later, so all of it has moved the same way.
+     let xy=vec2f(1,0);
      let jitter=vec2f(noise(xy,arg(2)+211.0),noise(xy,arg(2)+223.0))-0.5;
-     c=sampleAt(p+vec2i(floor(jitter*vec2f(2,1)*arg(1)+0.5))).rgb;
+     let sx=select(1.0,-1.0,jitter.x<0.0)*max(1.0,floor(abs(jitter.x)*2.0*arg(1)+0.5));
+     c=sampleAt(p+vec2i(i32(sx),2*i32(floor(jitter.y*arg(1)*0.5+0.5)))).rgb;
    }
  }`;
-
-const finish = `
- c*=255.0;
- if(arg(0)>0.0){
-   for(var d=1;d<=25;d++){
-     let blend=(1.0-pow(f32(d)/25.0,1.5))*0.85;
-     for(var signY=-1;signY<=1;signY+=2){
-       let q=p+vec2i(0,signY*d);
-       if(q.y<0||q.y>=size.y){continue;}
-       let b=sampleAt(q).rgb*255.0;
-       if(luma(b)>arg(0)){c=max(c,b+(255.0-b)*blend);}
-     }
-   }
- }
- let y=luma(c);
- if(y<arg(1)){
-   let xy=vec2f(p);let seed=arg(2);
-   let n=vec3f(noise(xy,seed+73.0),noise(xy,seed+89.0),noise(xy,seed+97.0));
-   c+=(n-0.5)*2.0*triple(3)*((arg(1)-y)/arg(1));
- }
- let black=luma(c)<8.0;
- c=select(c,vec3f(255),c>vec3f(arg(6)));
- c=select(c/255.0,vec3f(0),black);`;
 
 export function mavicaPlan(req: WorkerFilterRequest, options: Record<string, unknown>) {
   if (
@@ -129,23 +118,14 @@ export function mavicaPlan(req: WorkerFilterRequest, options: Record<string, unk
     height = scaled ? MAX_H : req.height;
   const seed = ((req.frameIndex * 7919 + 31337) % 1000000) * 0.001;
   const field = o.flash || o.captureMode === "FIELD";
-  const { rb, g } = NOISE_PARAMS[o.quality as keyof typeof NOISE_PARAMS];
   const stage: Stage = {
     index: 0,
     passes: [
       {
-        extra: hash,
-        body: finish,
-        native: true,
-        args: [
-          o.smear ? (o.flash ? 245 : 235) : 0,
-          o.flash ? 42 : 50,
-          seed,
-          rb,
-          g,
-          rb,
-          o.flash ? 244 : 248,
-        ],
+        // The sensor, the camera and the JPEG are done by now.
+        body: "dst[i]=src[i];",
+        prepare: true,
+        args: [],
       },
     ],
   };
@@ -172,13 +152,15 @@ export async function renderMavica(
       data = sensor.getImageData(0, 0, width, height).data;
     }
     const wb = o.lighting === "AUTO" ? computeAutoAwb(data) : AWB[o.lighting as keyof typeof AWB];
+    const { rb, g } = NOISE_PARAMS[o.quality as keyof typeof NOISE_PARAMS];
     const pre: Stage[] = [
       {
         index: 0,
         passes: [
+          ...(o.smear ? [columnSums((o.flash ? 245 : 235) / 255, width)] : []),
           {
             native: true,
-            extra: camera,
+            extra: camera(!!o.smear),
             args: [
               ...wb,
               +(o.lighting === "FLUORESCENT"),
@@ -190,6 +172,9 @@ export async function renderMavica(
               Math.max(width, height) * 0.9,
               SCENE_MODE_ID[o.sceneMode],
               FX_ID[o.pictureEffect],
+              o.flash ? 42 : 50,
+              rb,
+              g,
             ],
             body: `let left=color(p-vec2i(1,0));c=vec3f(left.r,color(p).g,left.b)/255.0;`,
           },

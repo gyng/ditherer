@@ -59,9 +59,10 @@ uniform vec2  u_resolution;
 
 void main() {
   if (u_filled <= 0) { fragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
-  float bandHeight = ceil(u_resolution.y / float(u_bands));
-  float py = u_resolution.y - 1.0 - floor(v_uv.y * u_resolution.y);
-  int band = int(min(float(u_bands - 1), floor(py / bandHeight)));
+  // Share the rows out, as rounding the height of a band up could lose the last ones.
+  int height = int(u_resolution.y);
+  int row = height - 1 - int(floor(v_uv.y * u_resolution.y));
+  int band = row * u_bands / height;
   int frameOffset = min(u_filled - 1, band * u_framesPerBand);
   int newest = (u_head - 1 + u_capacity) - (((u_head - 1 + u_capacity) / u_capacity) * u_capacity);
   int layerSigned = newest - frameOffset;

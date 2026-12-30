@@ -1,11 +1,14 @@
 const unit = (value: number): number =>
   Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0;
 
-/** Display-domain grain excursion derived from density and user amount. */
-export const filmGrainAmplitude = (luminance: number, amount: number): number => {
-  const luma = unit(luminance);
-  const densityEnvelope = 0.2 + 0.8 * Math.sqrt(Math.max(0, 4 * luma * (1 - luma)));
-  return unit(amount) * 0.25 * densityEnvelope;
+/**
+ * What grain does to a display value: a change of density, whose spread grows with the root of
+ * the density, as more grains lie on top of each other. So it multiplies the light. Black stays
+ * black, the clear film keeps the little grain of its base, and the light middle tones show most.
+ */
+export const filmGrainFactor = (value: number, amount: number, noise: number): number => {
+  const density = -2.2 * Math.log10(Math.max(unit(value), 1 / 255));
+  return Math.exp(unit(amount) * noise * 0.63 * Math.sqrt(density + 0.04));
 };
 
 const densityHash = (x: number, y: number, seed: number): number => {

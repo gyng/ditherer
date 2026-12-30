@@ -221,8 +221,7 @@ export function lens(
       ];
       initial = `
   let lin = light(c);
-  let excess = max(0.0,lum(lin)-light(vec3f(arg(1))).r);
-  let highlight = mix(light(triple(2)),lin,0.3)*excess;
+  let highlight = max(vec3f(0),lin-light(vec3f(arg(1))).r)*mix(light(triple(2)),vec3f(1),0.3);
   storeFloat(i,asHalf(vec4f(highlight,alpha)));`;
       composite = `
   let glow = getFloat(i).rgb*arg(0);

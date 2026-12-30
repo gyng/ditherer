@@ -29,6 +29,8 @@ const priority = new Map<string, number>();
 
 const common = new Map(
   Object.entries({
+    at: 4,
+    was: 4,
     flowAt: 4,
     heading: 1,
     painted: 4,

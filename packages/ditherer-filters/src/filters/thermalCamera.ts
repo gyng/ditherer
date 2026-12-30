@@ -113,7 +113,12 @@ export const optionTypes = {
     range: [0, 0.1],
     step: 0.005,
     default: 0.01,
-    desc: "Stable per-detector response variation",
+    desc: "Differences between the detectors and their columns, which stay in place",
+  },
+  smooth: {
+    type: BOOL,
+    default: true,
+    desc: "Fill the gaps between the detectors smoothly, as the screen of such a camera does",
   },
   crosshair: {
     type: BOOL,
@@ -149,6 +154,7 @@ export const defaults = {
   sensorWidth: optionTypes.sensorWidth.default,
   noiseAmount: optionTypes.noiseAmount.default,
   fixedPatternNoise: optionTypes.fixedPatternNoise.default,
+  smooth: optionTypes.smooth.default,
   crosshair: optionTypes.crosshair.default,
   animSpeed: optionTypes.animSpeed.default,
   palette: { ...optionTypes.palette.default, options: { levels: 256 } },
@@ -173,6 +179,7 @@ uniform float u_frameSeed;
 uniform int u_stopCount;
 uniform vec3 u_stops[${MAX_STOPS}];
 uniform int u_crosshair;
+uniform int u_smooth;
 uniform vec3 u_hotColor;
 
 float hash21(vec2 point, float seed) {
@@ -193,10 +200,8 @@ vec3 sampleGradient(float value) {
   return mix(u_stops[index], u_stops[index + 1], position - float(index));
 }
 
-void main() {
-  vec2 pixel = floor(v_uv * u_res);
-  float cellSize = max(1.0, u_res.x / max(1.0, u_sensorWidth));
-  vec2 cell = floor(pixel / cellSize);
+/** What one detector reports, with its noise. */
+float detector(vec2 cell, float cellSize) {
   vec2 cellCenterPixel = (cell + 0.5) * cellSize;
   vec2 sampleOffset = vec2(cellSize * 0.27);
 
@@ -209,9 +214,31 @@ void main() {
   float safeSpan = max(0.01, u_span);
   float proxy = (luminance - (u_level - safeSpan * 0.5)) / safeSpan;
   proxy = (proxy - 0.5) * u_contrast + 0.5;
-  float fixedNoise = (hash21(cell, 9.17) - 0.5) * u_fixedPatternNoise;
+  // A column shares its amplifier, so a part of the pattern is upright stripes.
+  float fixedNoise = (hash21(cell, 9.17) - 0.5) * 0.6 + (hash21(vec2(cell.x, 0.5), 4.31) - 0.5) * 0.8;
   float temporalNoise = (hash21(cell, u_frameSeed) - 0.5) * u_noise;
-  proxy = clamp(proxy + fixedNoise + temporalNoise, 0.0, 1.0);
+  return clamp(proxy + fixedNoise * u_fixedPatternNoise + temporalNoise, 0.0, 1.0);
+}
+
+void main() {
+  vec2 pixel = floor(v_uv * u_res);
+  float cellSize = max(1.0, u_res.x / max(1.0, u_sensorWidth));
+  float proxy;
+  if (u_smooth == 1 && cellSize > 1.0) {
+    // The screen has more pixels than the sensor. The gaps are filled before the colors are
+    // looked up, so all colors between two readings show.
+    vec2 last = ceil(u_res / cellSize) - 1.0;
+    vec2 at = (pixel + 0.5) / cellSize - 0.5;
+    vec2 low = floor(at), part = at - low;
+    vec2 a = clamp(low, vec2(0.0), last), b = clamp(low + 1.0, vec2(0.0), last);
+    proxy = mix(
+      mix(detector(a, cellSize), detector(vec2(b.x, a.y), cellSize), part.x),
+      mix(detector(vec2(a.x, b.y), cellSize), detector(b, cellSize), part.x),
+      part.y
+    );
+  } else {
+    proxy = detector(floor(pixel / cellSize), cellSize);
+  }
   vec3 result = sampleGradient(proxy);
 
   if (u_crosshair == 1) {
@@ -248,6 +275,7 @@ const getProgram = (gl: WebGL2RenderingContext): Program => {
         "u_stopCount",
         "u_stops[0]",
         "u_crosshair",
+        "u_smooth",
         "u_hotColor",
       ] as const),
     };
@@ -277,6 +305,7 @@ const thermalCamera = (input: any, options: ThermalOptions = defaults) => {
     sensorWidth,
     noiseAmount,
     fixedPatternNoise,
+    smooth,
     crosshair,
     palette,
   } = resolved;
@@ -322,6 +351,7 @@ const thermalCamera = (input: any, options: ThermalOptions = defaults) => {
       gl.uniform1i(program.uniforms.u_stopCount, stopCount);
       gl.uniform3fv(program.uniforms["u_stops[0]"], flatStops);
       gl.uniform1i(program.uniforms.u_crosshair, crosshair ? 1 : 0);
+      gl.uniform1i(program.uniforms.u_smooth, smooth ? 1 : 0);
       gl.uniform3f(
         program.uniforms.u_hotColor,
         hotColor[0] / 255,

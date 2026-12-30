@@ -52,7 +52,7 @@ fn process(@builtin(global_invocation_id) global:vec3u){
    if(params[9]>0.0){age=1.0-age;}
    distance=u32(floor(age*f32(count-1u)+0.5));
  } else if(mode==2u){
-   let band=i/w/u32(params[8]);
+   let band=i/w*u32(params[8])/h;
    distance=min(count-1u,band*u32(params[9]));
  } else if(mode==3u){
    let size=u32(params[8]);
@@ -227,7 +227,7 @@ export function ringPass(
     const perBand = Math.max(1, Math.round(Number(o.framesPerBand)));
     if (!(bands <= 20 && perBand <= 10)) return null;
     depth = frameDepth(kind, w, h, bands * perBand);
-    params.push(2, Math.ceil(h / bands), perBand);
+    params.push(2, bands, perBand);
   } else if (kind === "Time Mosaic") {
     depth = Number(o.maxDelay);
     const size = Number(o.tileSize);

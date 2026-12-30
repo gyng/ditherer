@@ -284,12 +284,12 @@ export const runCgaRgbiPalette = (): { ok: true } | { ok: false; reason: string 
     "170,85,0",
     "170,170,170",
     "85,85,85",
-    "0,0,255",
-    "0,255,0",
-    "0,255,255",
-    "255,0,0",
-    "255,0,255",
-    "255,255,0",
+    "85,85,255",
+    "85,255,85",
+    "85,255,255",
+    "255,85,85",
+    "255,85,255",
+    "255,255,85",
     "255,255,255",
   ]);
   for (let index = 0; index < pixels.length; index += 4) {
@@ -307,15 +307,16 @@ export const runAppleHgrDotContract = (): { ok: true } | { ok: false; reason: st
   const context = input.getContext("2d");
   if (!context) return { ok: false, reason: "Apple HGR fixture has no 2d context" };
   context.fillStyle = "white";
-  context.fillRect(1, 0, 2, 1);
-  context.fillRect(4, 0, 1, 1);
-  context.fillRect(8, 0, 1, 1);
+  // Dots in every second column on the left, all dots on the right.
+  for (let x = 0; x < 140; x += 2) context.fillRect(x, 0, 1, 192);
+  context.fillRect(140, 0, 140, 192);
   const render = (phase: string): Uint8ClampedArray | null => {
     try {
       const output = filter.func(input, {
         ...(filter.defaults ?? {}),
         phase,
         threshold: 0.5,
+        dither: 0,
         colorBleed: 0,
         monitor: "COLOR",
       }) as HTMLCanvasElement;
@@ -327,20 +328,20 @@ export const runAppleHgrDotContract = (): { ok: true } | { ok: false; reason: st
   const phase0 = render("PURPLE_GREEN");
   const phase1 = render("BLUE_ORANGE");
   if (!phase0 || !phase1) return { ok: false, reason: "Apple HGR render/readback failed" };
-  const color = (pixels: Uint8ClampedArray, x: number) =>
-    Array.from(pixels.slice(x * 4, x * 4 + 3)).join(",");
+  const color = (pixels: Uint8ClampedArray, x: number) => [
+    ...pixels.slice((96 * 280 + x) * 4, (96 * 280 + x) * 4 + 3),
+  ];
+  const near = (value: number[], wanted: number[]) =>
+    value.every((v, i) => Math.abs(v - wanted[i]) <= 12);
   const contract =
-    color(phase0, 0) === "0,0,0" &&
-    color(phase0, 1) === "255,255,255" &&
-    color(phase0, 2) === "255,255,255" &&
-    color(phase0, 4) === "208,64,255" &&
-    color(phase1, 4) === "64,128,255" &&
-    color(phase1, 8) === "64,128,255";
+    [70, 71].every((x) => near(color(phase0, x), [207, 45, 255])) &&
+    [70, 71].every((x) => near(color(phase1, x), [6, 162, 255])) &&
+    near(color(phase0, 210), [255, 255, 255]);
   return contract
     ? { ok: true }
     : {
         ok: false,
-        reason: `Apple HGR dot colors drifted (${color(phase0, 4)} / ${color(phase1, 4)})`,
+        reason: `Apple HGR pattern colors drifted (${color(phase0, 70)} / ${color(phase1, 70)})`,
       };
 };
 

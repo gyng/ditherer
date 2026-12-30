@@ -5,8 +5,13 @@ import { defineFilter } from "./types";
 const shader = `
 vec3 shade(vec2 p) {
   vec2 n = (p - u_res * 0.5) / (min(u_res.x, u_res.y) * 0.5);
-  // The paper is bent in the box, which stretches the sides.
-  vec2 q = u_res * 0.5 + n * (1.0 - u_bend * 0.16 * (min(dot(n, n), 1.7 / max(u_bend, 0.01)) - 0.4)) * min(u_res.x, u_res.y) * 0.5;
+  // The paper follows the wall of a round box across from the hole. A place on it is an angle,
+  // so upright lines stay straight and level ones bow toward the middle at the sides.
+  float turnBy = 0.28 * u_bend, side_ = u_res.x / min(u_res.x, u_res.y);
+  float limit = min(1.2, turnBy * side_), a0 = clamp(turnBy * n.x, -limit, limit);
+  float shrink = cos(limit), rise = cos(a0);
+  vec2 q = u_res * 0.5 + min(u_res.x, u_res.y) * 0.5 * shrink
+    * (u_bend > 0.0 ? vec2(tan(a0) / turnBy, n.y / (rise * rise)) : n);
   vec3 c = vec3(0.0);
   for (int i = 0; i < 20; i++) {
     float a = float(i) * 2.39996, r = sqrt((float(i) + 0.5) / 20.0) * u_hole;
@@ -24,9 +29,11 @@ vec3 shade(vec2 p) {
   c += u_leak * leak * vec3(1.3, 0.42, 0.1);
   c += (hash(p + 0.5) - 0.5) * 0.05 * u_grain * sqrt(max(c, 0.0));
   c = pow(max(c, 0.0), vec3(1.0 / 2.2));
-  float l = lum(c);
+  // Photo paper sees blue and green, but no red.
+  float l = dot(pow(c, vec3(2.2)), vec3(0.03, 0.32, 0.65));
+  l = pow(l, 1.0 / 2.2);
   if (u_paper > 0.5 && u_paper < 1.5) c = mix(vec3(0.1, 0.075, 0.06), vec3(0.96, 0.92, 0.83), smoothstep(0.04, 0.9, l));
-  if (u_paper > 1.5) c = mix(vec3(0.93, 0.93, 0.9), vec3(0.09, 0.09, 0.1), smoothstep(0.02, 0.88, l * 0.8 + 0.2 * c.b));
+  if (u_paper > 1.5) c = mix(vec3(0.93, 0.93, 0.9), vec3(0.09, 0.09, 0.1), smoothstep(0.02, 0.88, l));
   return c;
 }`;
 
@@ -56,7 +63,7 @@ const filter = shaderFilter({
       range: [0, 2],
       step: 0.05,
       default: 0.7,
-      desc: "How much the paper is bent",
+      desc: "How round the box is that the paper lies in",
     },
     paper: {
       type: ENUM,

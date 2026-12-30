@@ -235,10 +235,14 @@ try {
               throw Error("step " + id + " shape");
             let max = 0,
               sum = 0;
+            let near = 0;
+            const far = new Set();
             for (let i = 0; i < a.length; i++) {
               const d = Math.abs(a[i] - b[i]);
               max = Math.max(max, d);
               sum += d;
+              if (d > limit) far.add(i >> 2);
+              else near += d;
             }
             const first = req.chain[0];
             const visual =
@@ -248,7 +252,12 @@ try {
                 proceduralEffects.has(first.filterName) ||
                 ["CMYK Halftone", "Screen Print", "Newspaper"].includes(first.filterName) ||
                 (first.filterName === "Line Art" && first.options.mode === "FDOG"));
-            if (
+            // Blurred noise is at half brightness nearly everywhere, which is where one sheet of
+            // paper ends. Rounding may move that edge at a few places.
+            if (req.chain.length === 1 && first.filterName === "Layered Paper") {
+              if (far.size > (a.length / 4) * 0.003 || near / a.length > 0.2)
+                throw Error("moved " + far.size + " edges");
+            } else if (
               visual
                 ? !compatibleOutput(req.chain, size.width, size.height, a.buffer, b.buffer)
                 : max > limit || sum / a.length > 0.2
@@ -827,15 +836,16 @@ try {
           if (
             !actual ||
             Object.keys(actual.prevOutputs).join(",") !== "1,3,4" ||
-            Object.keys(actual.prevInputs).join(",") !== "1"
+            Object.keys(actual.prevInputs).join(",") !== "1,4"
           )
             throw Error("Wrong temporal captures: " + mode);
           const close = (a, b, limit = 1) => {
             const bytes = new Uint8Array(b);
             return new Uint8Array(a).every((v, i) => Math.abs(v - bytes[i]) <= limit);
           };
-          if (!close(actual.prevInputs[1], ref.prevInputs[1], 0))
-            throw Error("Incorrect temporal input");
+          for (const id of ["1", "4"])
+            if (!close(actual.prevInputs[id], ref.prevInputs[id], id === "1" ? 0 : 1))
+              throw Error("Incorrect temporal input");
           for (const id of ["1", "3", "4"]) {
             if (!close(actual.prevOutputs[id].imageData, ref.prevOutputs[id].imageData))
               throw Error("Incorrect temporal output: " + mode + " frame " + frame + " step " + id);

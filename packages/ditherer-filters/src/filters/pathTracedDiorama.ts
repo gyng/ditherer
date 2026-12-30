@@ -32,6 +32,9 @@ uniform float u_lightSize;
 uniform float u_bounces;
 uniform float u_roughness;
 uniform float u_exposure;
+uniform float u_yaw;
+uniform float u_pitch;
+uniform float u_objects;     // balls and cubes on the floor, in turn
 uniform vec3 u_roomColor;
 
 struct Hit { float t; vec3 p; vec3 n; vec2 uv; int material; };
@@ -41,16 +44,65 @@ vec2 rand2(vec2 seed) { return vec2(hash(seed), hash(seed + 37.19)); }
 
 Hit noHit() { return Hit(1e9, vec3(0.0), vec3(0.0), vec2(0.0), -1); }
 
+// Where object i stands: across, its radius or half its side, toward the camera, and its turn.
+vec4 objectAt(int i) {
+  if (i == 0) return vec4(-0.82, 0.20, 0.42, 0.0);
+  if (i == 1) return vec4(0.84, 0.17, 0.38, 0.5);
+  if (i == 2) return vec4(0.46, 0.11, 0.72, 0.0);
+  if (i == 3) return vec4(-0.42, 0.10, 0.74, 1.0);
+  if (i == 4) return vec4(1.12, 0.13, 0.80, 0.0);
+  if (i == 5) return vec4(-1.12, 0.12, 0.85, 0.25);
+  if (i == 6) return vec4(0.02, 0.08, 0.82, 0.0);
+  return vec4(0.20, 0.06, 0.50, 0.8);
+}
+
+Hit traceObjects(vec3 ro, vec3 rd, Hit best) {
+  for (int i = 0; i < 8; i++) {
+    if (float(i) >= u_objects) break;
+    vec4 at = objectAt(i);
+    vec3 from = ro - vec3(at.x, at.y - 0.75, at.z);
+    if (i == 0 || i == 2 || i == 4 || i == 6) {
+      float b = dot(from, rd);
+      float inside = b * b - dot(from, from) + at.y * at.y;
+      if (inside <= 0.0) continue;
+      float t = -b - sqrt(inside);
+      if (t > 0.001 && t < best.t) {
+        best = Hit(t, ro + rd * t, (from + rd * t) / at.y, vec2(0.0), 2);
+      }
+    } else {
+      float c = cos(at.w), s = sin(at.w);
+      vec3 o = vec3(c * from.x - s * from.z, from.y, s * from.x + c * from.z);
+      vec3 d = vec3(c * rd.x - s * rd.z, rd.y, s * rd.x + c * rd.z);
+      d += vec3(lessThan(abs(d), vec3(1e-5))) * 1e-4;
+      vec3 a = (-vec3(at.y) - o) / d, z = (vec3(at.y) - o) / d;
+      vec3 near = min(a, z), far = max(a, z);
+      float t = max(near.x, max(near.y, near.z));
+      if (t > 0.001 && t < min(far.x, min(far.y, far.z)) && t < best.t) {
+        vec3 q = (o + d * t) / at.y * 0.5 + 0.5;
+        vec3 n = t == near.x ? vec3(-sign(d.x), 0.0, 0.0)
+          : t == near.y ? vec3(0.0, -sign(d.y), 0.0) : vec3(0.0, 0.0, -sign(d.z));
+        // The picture stands upright on each side, and lies on the top.
+        vec2 uv = n.x != 0.0 ? vec2(0.5 - n.x * (q.z - 0.5), q.y)
+          : n.y != 0.0 ? vec2(q.x, 1.0 - q.z) : vec2(0.5 + n.z * (q.x - 0.5), q.y);
+        best = Hit(t, ro + rd * t, vec3(c * n.x + s * n.z, n.y, c * n.z - s * n.x), uv, 3);
+      }
+    }
+  }
+  return best;
+}
+
 Hit traceScene(vec3 ro, vec3 rd) {
   Hit best = noHit();
+  // As large as fits on the wall in the shape of the source.
+  vec2 frame = u_res * min(0.92 / u_res.x, 0.58 / u_res.y);
   float t;
   vec3 p;
 
   if (abs(rd.z) > 0.0001) {
     t = -ro.z / rd.z;
     p = ro + rd * t;
-    if (t > 0.001 && abs(p.x) < 0.92 && p.y > -0.58 && p.y < 0.58 && t < best.t) {
-      best = Hit(t, p, vec3(0,0,1), vec2(p.x / 1.84 + 0.5, p.y / 1.16 + 0.5), 1);
+    if (t > 0.001 && abs(p.x) < frame.x && abs(p.y) < frame.y && t < best.t) {
+      best = Hit(t, p, vec3(0,0,1), p.xy / frame * 0.5 + 0.5, 1);
     }
     t = (-0.18 - ro.z) / rd.z;
     p = ro + rd * t;
@@ -82,11 +134,12 @@ Hit traceScene(vec3 ro, vec3 rd) {
       best = Hit(t, p, vec3(-1,0,0), p.yz, 0);
     }
   }
-  return best;
+  return traceObjects(ro, rd, best);
 }
 
 vec3 materialAt(Hit hit) {
-  if (hit.material == 1) return texture(u_source, hit.uv).rgb;
+  if (hit.material == 2) return vec3(0.75);
+  if (hit.material == 1 || hit.material == 3) return texture(u_source, hit.uv).rgb;
   float checker = mod(floor(hit.p.x * 4.0) + floor(hit.p.z * 4.0), 2.0);
   return (u_roomColor / 255.0) * mix(0.78, 1.05, checker * step(abs(hit.n.y), 0.9));
 }
@@ -97,7 +150,10 @@ void main() {
   vec2 screen = ((v_uv * u_res + jitter) / u_res) * 2.0 - 1.0;
   screen.x *= u_res.x / max(u_res.y, 1.0);
 
-  vec3 camera = vec3(0.0, 0.02, 2.15);
+  // Around the middle of the picture. The options keep it inside the room.
+  float yaw = radians(u_yaw), pitch = radians(u_pitch);
+  float back = 2.15 * cos(pitch) - 0.02 * sin(pitch);
+  vec3 camera = vec3(sin(yaw) * back, 0.02 * cos(pitch) + 2.15 * sin(pitch), cos(yaw) * back);
   vec3 target = vec3(0.0, 0.0, 0.0);
   vec3 forward = normalize(target - camera);
   vec3 right = normalize(cross(forward, vec3(0,1,0)));
@@ -110,6 +166,17 @@ void main() {
   vec3 rd = normalize(focusPoint - ro);
 
   Hit hit = traceScene(ro, rd);
+  // The balls are mirrors, so show what they reflect, and one ball in another.
+  float shine = 1.0, glint = 0.0;
+  for (int i = 0; i < 2; i++) {
+    if (hit.material != 2) break;
+    vec2 blur = (rand2(seed + 733.9 + float(i) * 51.7) - 0.5) * u_roughness * 0.15;
+    rd = normalize(reflect(rd, hit.n) + vec3(blur, 0.0));
+    glint += shine * pow(max(dot(rd, normalize(vec3(0.0, 0.92, 0.55) - hit.p)), 0.0), 220.0);
+    shine *= 0.85;
+    ro = hit.p + hit.n * 0.003;
+    hit = traceScene(ro, rd);
+  }
   vec3 sampleColor = vec3(0.015, 0.02, 0.035);
   if (hit.material >= 0) {
     vec3 base = materialAt(hit);
@@ -130,6 +197,7 @@ void main() {
       if (bounce.material >= 0) sampleColor += materialAt(bounce) * max(dot(bounce.n, -reflected), 0.0) * 0.32;
     }
   }
+  sampleColor = sampleColor * shine + glint * 1.5;
   sampleColor = vec3(1.0) - exp(-sampleColor * u_exposure);
 
   vec3 history = texture(u_history, v_uv).rgb;
@@ -195,6 +263,28 @@ export const optionTypes = {
     default: [126, 111, 105],
     desc: "Material color of the diorama walls and floor",
   },
+  objects: {
+    type: RANGE,
+    label: "Balls and cubes",
+    range: [0, 8],
+    step: 1,
+    default: 0,
+    desc: "How many stand on the floor. The balls are mirrors, and the cubes wear the picture",
+  },
+  yaw: {
+    type: RANGE,
+    range: [-35, 35],
+    step: 1,
+    default: 0,
+    desc: "Moves the camera around the scene. Drag over the picture with the right mouse button",
+  },
+  pitch: {
+    type: RANGE,
+    range: [-15, 25],
+    step: 1,
+    default: 0,
+    desc: "Moves the camera up or down around the scene. Drag over the picture with the right mouse button",
+  },
   palette: { type: PALETTE, default: nearest, desc: "Optional output palette quantization" },
 };
 
@@ -207,6 +297,9 @@ export const defaults = {
   exposure: optionTypes.exposure.default,
   maxFrames: optionTypes.maxFrames.default,
   roomColor: optionTypes.roomColor.default,
+  objects: optionTypes.objects.default,
+  yaw: optionTypes.yaw.default,
+  pitch: optionTypes.pitch.default,
   palette: { ...optionTypes.palette.default, options: { levels: 256 } },
 };
 
@@ -224,8 +317,30 @@ const VIDEO_SAMPLES = 6;
 // Both renderers accumulate the same samples. A failed frame or an
 // unpresented comparison must never change the next sample's weight.
 export function dioramaSample(options: DioramaOptions, slot: number, haveHistory: boolean) {
-  const { aperture, focus, lightSize, bounces, roughness, exposure, roomColor } = options;
-  const scene = [aperture, focus, lightSize, bounces, roughness, exposure, ...roomColor].join();
+  const {
+    aperture,
+    focus,
+    lightSize,
+    bounces,
+    roughness,
+    exposure,
+    roomColor,
+    yaw,
+    pitch,
+    objects,
+  } = options;
+  const scene = [
+    aperture,
+    focus,
+    lightSize,
+    bounces,
+    roughness,
+    exposure,
+    yaw,
+    pitch,
+    objects,
+    ...roomColor,
+  ].join();
   const before = accumulated.get(slot);
   const samples = haveHistory && before?.scene === scene ? before.samples + 1 : 1;
   return {
@@ -252,6 +367,9 @@ const getProgram = (gl: WebGL2RenderingContext): Program => {
     "u_bounces",
     "u_roughness",
     "u_exposure",
+    "u_yaw",
+    "u_pitch",
+    "u_objects",
     "u_roomColor",
   ] as const);
   return program;
@@ -306,6 +424,9 @@ const pathTracedDiorama = (
       gl.uniform1f(prog.uniforms.u_bounces, options.bounces);
       gl.uniform1f(prog.uniforms.u_roughness, options.roughness);
       gl.uniform1f(prog.uniforms.u_exposure, options.exposure);
+      gl.uniform1f(prog.uniforms.u_yaw, options.yaw ?? 0);
+      gl.uniform1f(prog.uniforms.u_pitch, options.pitch ?? 0);
+      gl.uniform1f(prog.uniforms.u_objects, options.objects ?? 0);
       gl.uniform3f(
         prog.uniforms.u_roomColor,
         options.roomColor[0],
@@ -336,6 +457,7 @@ export default defineFilter({
   optionTypes,
   options: defaults,
   defaults,
+  camera: { across: ["yaw", -1], down: ["pitch", 1] },
   description:
     "Progressively path-trace the source as a framed image inside a softly lit miniature room",
   temporal: true,

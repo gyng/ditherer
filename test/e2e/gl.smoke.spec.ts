@@ -1,18 +1,21 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { startBrowserCoverage, writeBrowserCoverage } from "./browserCoverage";
 import type { GlSmokeResult } from "../../src/gl-smoke/types";
 
-test.setTimeout(120_000);
+// Software rendering takes a minute or two for each part.
+test.setTimeout(300_000);
 
-test("every reachable GL shader compiles and renders in a real browser", async ({ page }) => {
+const run = async (page: Page, part: string) => {
   await startBrowserCoverage(page);
   const consoleErrors: string[] = [];
   page.on("console", (message) => {
     if (message.type() === "error") consoleErrors.push(message.text());
   });
 
-  await page.goto("/gl-smoke.html");
-  await expect(page.locator('[data-testid="status"]')).toHaveText(/ok|failed/, { timeout: 60_000 });
+  await page.goto(`/gl-smoke.html?part=${part}`, { waitUntil: "commit" });
+  await expect(page.locator('[data-testid="status"]')).toHaveText(/ok|failed/, {
+    timeout: 280_000,
+  });
 
   const result = await page.evaluate(
     () => (window as unknown as { __glSmokeResult?: GlSmokeResult }).__glSmokeResult,
@@ -37,32 +40,42 @@ test("every reachable GL shader compiles and renders in a real browser", async (
   // sweep (e.g. a filter dropping its ENUM option) show up as a visible
   // drop in the CI log instead of silently passing.
   console.log(
-    `gl-smoke: passed=${result.passed} skipped=${result.skipped} ` +
+    `gl-smoke ${part}: passed=${result.passed} skipped=${result.skipped} ` +
       `glFilters=${result.glFilters} requiredGL=${result.requiredGLFilters} ` +
       `compiles=${result.shaderCompiles} links=${result.programLinks} draws=${result.drawCalls} ` +
       `time=${result.timings.totalMs.toFixed(0)}ms ` +
       `(registry=${result.timings.registryMs.toFixed(0)}ms contracts=${result.timings.contractsMs.toFixed(0)}ms)`,
   );
   console.log(
-    "gl-smoke suites: " +
+    `gl-smoke ${part} suites: ` +
       Object.entries(result.timings.suitesMs)
         .map(([name, elapsed]) => `${name}=${elapsed.toFixed(0)}ms`)
         .join(" "),
   );
-  // Coverage floor: lowering this requires an intentional review of which GPU
-  // path was removed or stopped activating. New filters are discovered without
-  // changing the test.
-  expect(result.glFilters).toBeGreaterThanOrEqual(250);
-  expect(result.requiredGLFilters).toBeGreaterThanOrEqual(133);
-  expect(result.glFilters).toBeGreaterThan(result.requiredGLFilters);
   expect(result.shaderCompiles).toBeGreaterThan(0);
   expect(result.programLinks).toBeGreaterThan(0);
   expect(result.shaderFailures).toBe(0);
-  expect(result.drawCalls).toBeGreaterThan(result.glFilters);
-  expect(result.timings.totalMs).toBeGreaterThan(0);
-  expect(result.timings.registryMs).toBeGreaterThan(0);
-  expect(result.timings.contractsMs).toBeGreaterThan(0);
-  expect(Object.keys(result.timings.suitesMs).length).toBeGreaterThan(0);
   expect(consoleErrors).toEqual([]);
-  await writeBrowserCoverage(page, "gl-smoke");
+  await writeBrowserCoverage(page, `gl-smoke-${part.replace("/", "-of-")}`);
+  return result;
+};
+
+const PARTS = 3;
+for (let part = 1; part <= PARTS; part += 1)
+  test(`every reachable GL shader compiles and renders in a real browser, part ${part}`, async ({
+    page,
+  }) => {
+    const result = await run(page, `${part}/${PARTS}`);
+    // Coverage floor: lowering this requires an intentional review of which GPU
+    // path was removed or stopped activating. New filters are discovered without
+    // changing the test.
+    expect(result.glFilters).toBeGreaterThanOrEqual(110);
+    expect(result.requiredGLFilters).toBeGreaterThanOrEqual(50);
+    expect(result.glFilters).toBeGreaterThan(result.requiredGLFilters);
+    expect(result.drawCalls).toBeGreaterThan(result.glFilters);
+  });
+
+test("every reachable GL shader keeps its contracts in a real browser", async ({ page }) => {
+  const result = await run(page, "contracts");
+  expect(Object.keys(result.timings.suitesMs).length).toBeGreaterThan(10);
 });

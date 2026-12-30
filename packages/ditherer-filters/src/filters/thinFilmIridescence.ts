@@ -16,14 +16,21 @@ void main() {
                           (h(v_uv-vec2(0,px.y))-h(v_uv+vec2(0,px.y))) * u_variation, 1.0));
   float a = radians(u_lightAngle); vec3 light = normalize(vec3(cos(a), sin(a), 0.8));
   float cosTheta = clamp(dot(n, light), 0.0, 1.0);
-  float optical = (u_thickness + h(v_uv) * u_variation * 180.0 + sin(u_time + v_uv.x*9.0)*18.0) * u_ior * max(cosTheta, 0.12);
-  vec3 wavelengths = vec3(650.0, 510.0, 440.0);
-  vec3 phase = 6.283185 * optical / wavelengths;
-  vec3 interference = 0.5 + 0.5 * cos(phase);
+  float film = u_thickness + h(v_uv) * u_variation * 180.0 + sin(u_time + v_uv.x*9.0)*18.0 ;
+  // Light reflected below the film goes 2 n d cos(refracted angle) farther than light reflected
+  // above it, which turns over as well. So a film of no thickness is black.
+  float index = max(u_ior, 1.0);
+  float path = 2.0 * index * max(film, 0.0) * sqrt(1.0 - (1.0 - cosTheta * cosTheta) / (index * index));
+  // Each color of a screen takes in a band of wavelengths, over which thick films even out.
+  // Middles and widths fitted to the colors of the whole spectrum.
+  vec3 wavelengths = vec3(608.0, 542.0, 450.0);
+  vec3 phase = 6.283185 * path / wavelengths;
+  vec3 blur = phase * vec3(22.0, 28.0, 21.0) / wavelengths;
+  vec3 interference = 0.5 - 0.5 * exp(-0.5 * blur * blur) * cos(phase);
   interference = mix(interference, vec3(dot(interference, vec3(0.333))), u_roughness);
   float fresnel = pow(1.0 - max(n.z, 0.0), 3.0);
   vec4 src = texture(u_source, v_uv);
-  vec3 rgb = mix(src.rgb, src.rgb * (0.35 + interference * 1.25), u_intensity) + interference * fresnel * 0.35;
+  vec3 rgb = mix(src.rgb, src.rgb * (0.35 + interference * 1.25), u_intensity) + interference * fresnel * u_intensity * 0.4375;
   fragColor = vec4(clamp(rgb,0.0,1.0), src.a);
 }`;
 export const optionTypes = {
@@ -32,7 +39,7 @@ export const optionTypes = {
     range: [80, 1200],
     step: 10,
     default: 420,
-    desc: "Base optical film thickness in nanometers",
+    desc: "Film thickness in nanometers",
   },
   variation: {
     type: RANGE,

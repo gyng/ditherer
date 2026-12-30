@@ -41,12 +41,15 @@ export const resolvePresetFilter = (entry: PresetFilterEntry): FilterChoice | nu
   };
 };
 
+/** Heavy scenes, plots and code editors, which say little about the picture. */
+const NOT_RANDOM = new Set(["3D & Light", "Advanced"]);
+
 export const pickRandomChain = (): FilterChoice[] => {
   // Usually pick 2-4 random filters, with small chances of 1- or 5-filter chains.
   // Skip filters the runtime flagged as slow this session so slideshow mode
   // can't land on a filter that just hung the UI.
   const candidates = filterList.filter(
-    (f) => f && f.category !== "Advanced" && !isSlowFilter(f.filter.name),
+    (f) => f && !NOT_RANDOM.has(f.category) && !isSlowFilter(f.filter.name),
   );
   if (candidates.length === 0) return [];
   const roll = Math.random();

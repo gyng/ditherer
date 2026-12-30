@@ -36,7 +36,7 @@ export const optionTypes = {
     range: [0, 1],
     step: 0.01,
     default: 0.5,
-    desc: "Intensity of per-pixel random static noise",
+    desc: "Strength of the snow",
   },
   barHeight: {
     type: RANGE,
@@ -57,7 +57,8 @@ export const optionTypes = {
     range: [0, 50],
     step: 1,
     default: 0,
-    desc: "Vertical rolling/shifting of the image per frame",
+    rate: true,
+    desc: "How far the picture rolls with each frame, with the black bar that lies between two pictures",
   },
   ghosting: {
     type: RANGE,
@@ -163,7 +164,9 @@ uniform int   u_hasPrev;
 uniform float u_noiseAmount;
 uniform float u_barHeight;
 uniform float u_barIntensity;
-uniform int   u_vShift;
+uniform float u_roll;
+uniform float u_total;
+uniform vec2  u_grain;
 uniform float u_ghosting;
 uniform float u_ghostDelay;
 uniform int   u_color;
@@ -176,6 +179,17 @@ float hash(vec2 p, float s) {
   vec3 q = fract(p.xyx * 0.1031 + s);
   q += dot(q, q.yzx + 33.33);
   return fract((q.x + q.y) * q.z);
+}
+
+// Snow passes the same 4.2 MHz band as the picture. So along a line it has 442 values at the most,
+// however many pixels there are, and down the screen one for each line.
+float grain(float at, float line, float s) {
+  return hash(vec2(at, line), s) + hash(vec2(at + 31.0, line + 57.0), s) - 1.0;
+}
+float snow(float x, float y, float s) {
+  float at = x * u_grain.x;
+  float line = floor(y * u_grain.y);
+  return mix(grain(floor(at), line, s), grain(floor(at) + 1.0, line, s), fract(at)) * 1.73;
 }
 
 vec4 samplePx4(float sx, float sy) {
@@ -194,8 +208,8 @@ void main() {
   float x = floor(px.x);
   float y = u_res.y - 1.0 - floor(px.y);
 
-  float srcY = mod(y - float(u_vShift), u_res.y);
-  if (srcY < 0.0) srcY += u_res.y;
+  // Of the 525 lines in a picture 45 are blank. They show when the set loses its vertical hold.
+  float srcY = mod(y - u_roll + u_total, u_total);
 
   vec4 baseS = samplePx4(x, srcY);
   vec3 c = baseS.rgb;
@@ -213,6 +227,8 @@ void main() {
     c = c * (1.0 - (g1 + g2 + g3)) + e1 * g1 + e2 * g2 + e3 * g3;
   }
 
+  if (srcY >= u_res.y) c = vec3(0.0);
+
   // Noise bands: drifting horizontal bands of ELEVATED per-pixel snow variance
   // (not a DC luminance offset). Band pattern scrolls over frames.
   float barDrift = u_frameIndex * 1.5;
@@ -222,14 +238,14 @@ void main() {
 
   if (amp > 0.0) {
     if (u_color == 1) {
-      // Parts of one, as the hash drops whole numbers.
-      float nr = (hash(vec2(x, y), u_seed + 0.17) - 0.5) * amp * 2.0;
-      float ng = (hash(vec2(x, y), u_seed + 0.43) - 0.5) * amp * 2.0;
-      float nb = (hash(vec2(x, y), u_seed + 0.71) - 0.5) * amp * 2.0;
-      c += vec3(nr, ng, nb);
+      // Parts of one, as the hash drops whole numbers. A set finds color in the noise near the
+      // color carrier, which holds a fifth of the detail.
+      float i = snow(x * 0.2, y, u_seed + 0.43) * 0.6;
+      float q = snow(x * 0.2, y, u_seed + 0.71) * 0.6;
+      c += (snow(x, y, u_seed + 0.17) + vec3(0.956 * i + 0.621 * q, -0.272 * i - 0.647 * q,
+        -1.106 * i + 1.703 * q)) * amp;
     } else {
-      float n = (hash(vec2(x, y), u_seed) - 0.5) * amp * 2.0;
-      c += vec3(n);
+      c += snow(x, y, u_seed) * amp;
     }
   }
 
@@ -266,7 +282,9 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
     "u_noiseAmount",
     "u_barHeight",
     "u_barIntensity",
-    "u_vShift",
+    "u_roll",
+    "u_total",
+    "u_grain",
     "u_ghosting",
     "u_ghostDelay",
     "u_color",
@@ -297,7 +315,7 @@ const ensurePrevTex = (gl: WebGL2RenderingContext, cache: Cache, w: number, h: n
   return tex;
 };
 
-export function staticSettings(options: AnalogStaticOptions) {
+export function staticSettings(options: AnalogStaticOptions, width: number, height: number) {
   const noiseAmount = normalizeRangeOption(options.noiseAmount, defaults.noiseAmount, 0, 1);
   const barHeight = normalizeRangeOption(options.barHeight, defaults.barHeight, 1, 100, true);
   const barIntensity = normalizeRangeOption(options.barIntensity, defaults.barIntensity, 0, 1);
@@ -310,7 +328,8 @@ export function staticSettings(options: AnalogStaticOptions) {
   const frameIndex = normalizeRangeOption(options._frameIndex, 0, 0, Number.MAX_SAFE_INTEGER, true);
   const prevOutput = options._prevOutput ?? null;
 
-  const vShift = Math.round(verticalHold * Math.sin(frameIndex * 0.3));
+  const total = Math.round((height * 525) / 480);
+  const roll = Math.round(verticalHold * frameIndex) % total;
 
   const seed = ((frameIndex * 7919 + 31337) % 1000000) * 0.001;
   return {
@@ -324,7 +343,11 @@ export function staticSettings(options: AnalogStaticOptions) {
     palette,
     frameIndex,
     prevOutput,
-    vShift,
+    roll,
+    total,
+    // 4.2 MHz over the 52.66 µs of a line.
+    grainX: Math.min(1, 442 / width),
+    grainY: Math.min(1, 480 / height),
     seed,
   };
 }
@@ -340,9 +363,12 @@ const analogStatic = (input: any, options: AnalogStaticOptions = defaults) => {
     palette,
     frameIndex,
     prevOutput,
-    vShift,
+    roll,
+    total,
+    grainX,
+    grainY,
     seed,
-  } = staticSettings(options);
+  } = staticSettings(options, input.width, input.height);
   const W = input.width;
   const H = input.height;
   if (glAvailable() && options._webglAcceleration !== false) {
@@ -385,7 +411,9 @@ const analogStatic = (input: any, options: AnalogStaticOptions = defaults) => {
           gl.uniform1f(cache.prog.uniforms.u_noiseAmount, noiseAmount);
           gl.uniform1f(cache.prog.uniforms.u_barHeight, Math.max(1, barHeight));
           gl.uniform1f(cache.prog.uniforms.u_barIntensity, barIntensity);
-          gl.uniform1i(cache.prog.uniforms.u_vShift, vShift);
+          gl.uniform1f(cache.prog.uniforms.u_roll, roll);
+          gl.uniform1f(cache.prog.uniforms.u_total, total);
+          gl.uniform2f(cache.prog.uniforms.u_grain, grainX, grainY);
           gl.uniform1f(cache.prog.uniforms.u_ghosting, ghosting);
           gl.uniform1f(cache.prog.uniforms.u_ghostDelay, Math.max(1, ghostDelay));
           gl.uniform1i(cache.prog.uniforms.u_color, colorNoise ? 1 : 0);
@@ -447,12 +475,37 @@ const analogStatic = (input: any, options: AnalogStaticOptions = defaults) => {
   const keep = persistence;
   const fresh = 1 - persistence;
 
+  // One line of band-limited snow for each channel, as in the shader.
+  const snow = [new Float32Array(W), new Float32Array(W), new Float32Array(W)];
+  const drawSnow = (line: Float32Array, step: number) => {
+    const values = Float32Array.from(
+      { length: Math.ceil(W * step) + 2 },
+      () => (rng() + rng() - 1) * 1.73,
+    );
+    for (let x = 0; x < W; x++) {
+      const at = Math.floor(x * step);
+      const part = x * step - at;
+      line[x] = values[at] * (1 - part) + values[at + 1] * part;
+    }
+  };
+  let lastLine = -1;
+
   for (let y = 0; y < H; y++) {
-    const srcY = (((y - vShift) % H) + H) % H;
+    const srcY = (y - roll + total) % total;
     const amp = noiseAmount + barBoost[y];
+    const blank = srcY >= H;
+    const line = Math.floor(y * grainY);
+    if (line !== lastLine && amp > 0) {
+      lastLine = line;
+      drawSnow(snow[0], grainX);
+      if (colorNoise) {
+        drawSnow(snow[1], grainX * 0.2);
+        drawSnow(snow[2], grainX * 0.2);
+      }
+    }
 
     for (let x = 0; x < W; x++) {
-      const si = getBufferIndex(x, srcY, W);
+      const si = getBufferIndex(x, Math.min(srcY, H - 1), W);
       const di = getBufferIndex(x, y, W);
 
       let r = buf[si];
@@ -460,7 +513,11 @@ const analogStatic = (input: any, options: AnalogStaticOptions = defaults) => {
       let b = buf[si + 2];
 
       // Multipath ghosting: attenuated, delay-shifted full-RGB echoes.
-      if (ghosting > 0) {
+      if (blank) {
+        r = 0;
+        g = 0;
+        b = 0;
+      } else if (ghosting > 0) {
         const e1 = getBufferIndex(Math.max(0, x - ghostDelay), srcY, W);
         const e2 = getBufferIndex(Math.max(0, x - ghostDelay * 2), srcY, W);
         const e3 = getBufferIndex(Math.max(0, x - ghostDelay * 3), srcY, W);
@@ -471,11 +528,16 @@ const analogStatic = (input: any, options: AnalogStaticOptions = defaults) => {
 
       if (amp > 0) {
         if (colorNoise) {
-          r = Math.max(0, Math.min(255, Math.round(r + (rng() - 0.5) * amp * 510)));
-          g = Math.max(0, Math.min(255, Math.round(g + (rng() - 0.5) * amp * 510)));
-          b = Math.max(0, Math.min(255, Math.round(b + (rng() - 0.5) * amp * 510)));
+          const n = snow[0][x];
+          const i = snow[1][x] * 0.6;
+          const q = snow[2][x] * 0.6;
+          const add = (value: number, noise: number) =>
+            Math.max(0, Math.min(255, Math.round(value + noise * amp * 255)));
+          r = add(r, n + 0.956 * i + 0.621 * q);
+          g = add(g, n - 0.272 * i - 0.647 * q);
+          b = add(b, n - 1.106 * i + 1.703 * q);
         } else {
-          const n = (rng() - 0.5) * amp * 510;
+          const n = snow[0][x] * amp * 255;
           r = Math.max(0, Math.min(255, Math.round(r + n)));
           g = Math.max(0, Math.min(255, Math.round(g + n)));
           b = Math.max(0, Math.min(255, Math.round(b + n)));

@@ -298,6 +298,12 @@ export async function videoEffectChecks(only) {
     ["Motion Analysis", { renderMode: "HEATMAP", colorMap: "VIRIDIS" }],
     ["Motion Analysis", { renderMode: "HEATMAP", colorMap: "HOT" }],
     ["Motion Analysis", { renderMode: "DIFFERENCE", backgroundColor: [255, 153, 84] }],
+    ["Two-Color Cinema", {}],
+    ["Two-Color Cinema", { color: 0.5, flicker: 1 }],
+    ["Event Camera", {}],
+    ["Event Camera", { colors: "DARK", noise: 1, shake: 0, threshold: 0.1 }],
+    ["Storage Tube", {}],
+    ["Storage Tube", { hold: 4, line: 2, spacing: 7 }],
     ["Rolling Shutter", {}],
     [
       "Rolling Shutter",
@@ -427,7 +433,10 @@ export async function videoEffectChecks(only) {
           );
       };
       const [ref, actual] = outputs;
-      assert(new Uint8Array(ref.imageData), new Uint8Array(actual.imageData), "output", 1);
+      // Each side builds on its own history. From a shared one every draw of Video Feedback agrees
+      // to one level, but turning the hue of a pixel that is already one off can carry it to two.
+      const drift = name === "Video Feedback" ? 2 : 1;
+      assert(new Uint8Array(ref.imageData), new Uint8Array(actual.imageData), "output", drift);
       for (const [id, buffer] of Object.entries(ref.emaMaps))
         assert(new Float32Array(buffer), new Float32Array(actual.emaMaps[id]), "EMA", 0);
       for (const [id, buffer] of Object.entries(ref.prevInputs))

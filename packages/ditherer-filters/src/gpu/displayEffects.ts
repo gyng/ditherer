@@ -4,6 +4,7 @@ import { printFinish } from "./printFinish";
 import { faxMachine } from "./faxMachine";
 import { risograph, multiLayer } from "./risograph";
 import { printInks } from "./printInks";
+import { P43 } from "../filters/nightVision";
 import { colormaps } from "../filters/thermalCamera";
 import { crt } from "./displayEffectsCrt";
 import { printEffects, rgb, type DisplayEffect } from "./displayEffectsPrint";
@@ -62,25 +63,50 @@ const lcd: DisplayEffect = (o) => {
   return [
     {
       args: [layout, pitch, Number(o.brightness), Number(o.gapDarkness)],
+      extra: `
+fn cellColor(corner:vec2i)->vec3f{
+  var sum=vec3f(0);
+  for(var j=0;j<3;j++){for(var i=0;i<3;i++){
+    sum+=sampleAt(corner+vec2i(floor(arg(1)*(vec2f(f32(i),f32(j))+0.5)/3.0+0.001))).rgb;
+  }}
+  return sum/9.0;
+}
+fn covered(start:f32,end:f32,x:f32)->f32{
+  return clamp(min(end*arg(1),x+1.0)-max(start*arg(1),x),0.0,1.0);
+}`,
       body: `
     let pitch=i32(arg(1));let cell=p/pitch;
-    let source=sampleAt(cell*pitch+pitch/2).rgb*arg(2);
-    let f=vec2f(p%pitch)/arg(1);
+    var corner=cell*pitch;
+    let at=(vec2f(p-corner)+0.5)/arg(1);
+    let warm=(cell.x+cell.y)%2*2;
+    var share=1.0;
     var channel=-1;
     if(arg(0)==0.0){
-      let x=f.x*3.0;
+      let f=vec2f(p-corner)/arg(1);let x=f.x*3.0;
       if(f.y>=0.06&&f.y<=0.94&&fract(x)>=0.06&&fract(x)<=0.94){channel=i32(x);}
     }else if(arg(0)==1.0){
-      if(all(f>=vec2f(0.06))&&all(f<=vec2f(0.94))&&abs(f.x-0.5)>=0.05){
-         channel=select((cell.x+cell.y)%2*2,1,f.x>=0.5);
+      if(at.y>=0.06&&at.y<=0.94){
+        let x=f32(p.x-corner.x);
+        let big=covered(0.02,0.62,x);let small=covered(0.68,0.98,x);
+        channel=select(warm,1,small>big);
+        share=max(small,big);
       }
     }else{
-      let q=abs(f-0.5);
-      if(q.x+abs(q.y-0.25)<=0.18){channel=1;}
-      else if(q.y+abs(q.x-0.25)<=0.22){channel=select(0,2,f.x>0.5);}
+      let middle=abs(at-0.5);let side=0.5-middle;
+      let big=0.46-middle.x-middle.y;let small=0.325-side.x-side.y;
+      channel=warm;
+      share=clamp(0.5+max(big,small)*arg(1)/1.4142,0.0,1.0);
+      if(small>big){
+        channel=1;
+        corner=vec2i(floor((floor(vec2f(cell)+at+0.5)-0.5)*arg(1)));
+      }
     }
-    c=vec3f(0.12*(1.0-arg(3)));
-    if(channel>=0){c=vec3f(0);c[channel]=source[channel];}`,
+    let light=min(cellColor(corner)*arg(2),vec3f(1));
+    c=light*0.12*(1.0-arg(3));
+    if(channel>=0){
+      var on=vec3f(0);on[channel]=light[channel];
+      c=mix(c,on,pow(share,1.0/2.2));
+    }`,
     },
   ];
 };
@@ -134,18 +160,22 @@ const nightVision: DisplayEffect = (o, w, h, frame) => {
       prepare: true,
       body: `
      var sum=0.0;
+     var total=0.0;
      let r=i32(arg(1));
      var value=0u;
      for(var j=-r;j<=r;j++){
-       let v=sampleAt(p+vec2i(j,0)).rgb;
+       let v=light(sampleAt(p+vec2i(j,0)).rgb);
        let l=v.r*0.2126+v.g*0.7152+v.b*0.0722;
        // Use the same normalized byte for the center and the glow
        // as the GL amplification pass writing its RG8 texture.
-       let k=pack4x8unorm(vec4f(1.0-exp(-l*arg(0))));
+       let k=pack4x8unorm(vec4f(sqrt(1.0-exp(-l*arg(0)))));
        if(j==0){value=k&255u;}
-       sum+=max(0.0,unpack4x8unorm(k).r-0.6);
+       let root=unpack4x8unorm(k).r;
+       let weight=exp(-f32(j*j)*2.0/f32(max(1,r*r)));
+       sum+=max(0.0,root*root-0.6)*weight;
+       total+=weight;
      }
-     let glow=select(0.0,round(sum/f32(2*r+1)*255.0),r>0);
+     let glow=select(0.0,round(sqrt(sum/total)*255.0),r>0);
      tmp[i]=value+256u*u32(glow);`,
     },
     {
@@ -160,12 +190,17 @@ fn noise(point:vec2f,seed:f32)->f32{
 }`,
       body: `
      var sum=0.0;
+     var total=0.0;
      let r=i32(arg(1));
      for(var j=-r;j<=r;j++){
-       sum+=unpack4x8unorm(tmp[indexAt(p+vec2i(0,j))]).g;
+       let root=unpack4x8unorm(tmp[indexAt(p+vec2i(0,j))]).g;
+       let weight=exp(-f32(j*j)*2.0/f32(max(1,r*r)));
+       sum+=root*root*weight;
+       total+=weight;
      }
-     let glow=round(sum/f32(2*r+1)*255.0)/255.0;
-     var v=clamp(unpack4x8unorm(tmp[i]).r+glow*arg(2),0.0,1.0);
+     let glow=round(sqrt(sum/total)*255.0)/255.0;
+     let direct=unpack4x8unorm(tmp[i]).r;
+     var v=clamp(direct*direct+glow*glow*arg(2),0.0,1.0);
      if(arg(3)>0.0){
        let amplitude=arg(3)*(0.018+0.19*sqrt(v));
        let delta=noise(vec2f(p),arg(5))+noise(vec2f(p+vec2i(37,71)),arg(5)+19.0)-1.0;
@@ -177,7 +212,7 @@ fn noise(point:vec2f,seed:f32)->f32{
        let fade=1.0-clamp((d-edge)/(1.0-edge+0.001),0.0,1.0);
        v=select(v*fade*fade,0.0,d>1.0);
      }
-     c=vec3f(20.0/255.0,1.0,20.0/255.0)*clamp(v,0.0,1.0);`,
+     c=vec3f(${P43.map((v) => (v / 255).toFixed(6)).join(",")})*screen(vec3f(clamp(v,0.0,1.0))).r;`,
     },
   ];
 };
@@ -198,6 +233,7 @@ const thermal: DisplayEffect = (o, _w, _h, frame) => {
         o.crosshair ? 1 : 0,
         ramp.length - 1,
         ...ramp.flat().map((v) => v / 255),
+        +(o.smooth !== false),
       ],
       extra: `
 fn temperature(point:vec2f,seed:f32)->f32{
@@ -206,6 +242,20 @@ fn temperature(point:vec2f,seed:f32)->f32{
 fn visibleLuma(pixel:vec2f)->f32{
   let q=vec2i(floor(pixel));
   return lum(sampleAt(vec2i(q.x,dims().y-1-q.y)).rgb);
+}
+fn detector(cell:vec2f,pitch:f32)->f32{
+  let center=(cell+0.5)*pitch;
+  let offset=vec2f(pitch*0.27);
+  let skew=offset*vec2f(-1,1);
+  var l=visibleLuma(center)*0.4;
+  l+=visibleLuma(center+offset)*0.15;
+  l+=visibleLuma(center+skew)*0.15;
+  l+=visibleLuma(center-skew)*0.15;
+  l+=visibleLuma(center-offset)*0.15;
+  let span=max(0.01,arg(1));
+  let temp=((l-(arg(0)-span*0.5))/span-0.5)*arg(2)+0.5;
+  let still=(temperature(cell,9.17)-0.5)*0.6+(temperature(vec2f(cell.x,0.5),4.31)-0.5)*0.8;
+  return clamp(temp+still*arg(5)+(temperature(cell,arg(6))-0.5)*arg(4),0.0,1.0);
 }
 fn gradient(t:f32)->vec3f{
   let f=clamp(t,0.0,1.0)*arg(8);
@@ -216,19 +266,17 @@ fn gradient(t:f32)->vec3f{
       body: `
     let xy=vec2f(f32(p.x),f32(size.y-1-p.y));
     let pitch=max(1.0,res.x/max(1.0,arg(3)));
-    let cell=floor(xy/pitch);
-    let center=(cell+0.5)*pitch;
-    let offset=vec2f(pitch*0.27);
-    let skew=offset*vec2f(-1,1);
-    var l=visibleLuma(center)*0.4;
-    l+=visibleLuma(center+offset)*0.15;
-    l+=visibleLuma(center+skew)*0.15;
-    l+=visibleLuma(center-skew)*0.15;
-    l+=visibleLuma(center-offset)*0.15;
-    let span=max(0.01,arg(1));
-    let temp=((l-(arg(0)-span*0.5))/span-0.5)*arg(2)+0.5;
-    let noise=(temperature(cell,9.17)-0.5)*arg(5)+(temperature(cell,arg(6))-0.5)*arg(4);
-    c=gradient(temp+noise);
+    var temp=0.0;
+    let smoothly=arg(${9 + 3 * ramp.length})>0.0;
+    if(smoothly&&pitch>1.0){
+      let last=ceil(res/pitch)-1.0;
+      let at=(xy+0.5)/pitch-0.5;
+      let low=floor(at);let part=at-low;
+      let a=clamp(low,vec2f(0),last);let b=clamp(low+1.0,vec2f(0),last);
+      temp=mix(mix(detector(a,pitch),detector(vec2f(b.x,a.y),pitch),part.x),
+               mix(detector(vec2f(a.x,b.y),pitch),detector(b,pitch),part.x),part.y);
+    }else{temp=detector(floor(xy/pitch),pitch);}
+    c=gradient(temp);
     if(arg(7)>0.0){
       let d=abs(xy-floor(res*0.5));let length=floor(min(res.x,res.y)*0.04);
       let gap=max(2.0,floor(length*0.4));

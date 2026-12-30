@@ -1,3 +1,4 @@
+import { filterIdOf } from "utils/filterIds";
 import { ariaKeys, withKey } from "utils/shortcuts";
 import { Icon } from "@src/ui/Icon";
 import { TextField } from "@src/ui";
@@ -94,7 +95,7 @@ export const EntrySettings = ({
       />
       <div hidden={!"strength and mask linear light".includes(query.toLowerCase().trim())}>
         <MixControls
-          remember={compact ? "ditherer-mix-" + displayName : undefined}
+          remember={compact ? "ditherer-mix-" + filterIdOf(displayName) : undefined}
           mix={mix}
           animated={Boolean(animation && keys?.[STRENGTH])}
           onChange={(next) => editor.setMix(id, next)}

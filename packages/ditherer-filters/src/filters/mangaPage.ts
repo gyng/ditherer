@@ -46,7 +46,7 @@ vec3 shade(vec2 p) {
   float l = clamp((smooth_(p, 3.0) - 0.5) * 1.2 + 0.54, 0.0, 1.0);
   // Tone comes in sheets, so there are only a few kinds of gray.
   float dark = 1.0 - l;
-  float cover = dark < 0.26 ? 0.0 : dark > u_black ? 1.0
+  float cover = dark < 0.26 ? 0.0 : dark >= u_black ? 1.0
               : (floor((dark - 0.26) / (u_black - 0.26) * u_sheets) + 0.6) / u_sheets * 0.52 + 0.05;
   ink = max(ink, cover >= 1.0 ? 1.0 : tone(p, cover));
   float d = panel(p);

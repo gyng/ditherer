@@ -149,14 +149,16 @@ describe("Dither Gradient — dithering and palette", () => {
   it("the dither amount actually perturbs the result", () => {
     // amount is what turns a flat band into a pattern; at 0 a flat source must
     // stay flat, and above 0 it must not.
-    const off = run({ amount: 0, sourceInfluence: 0, detailInfluence: 0 });
-    const on = run({ amount: 1, sourceInfluence: 0, detailInfluence: 0 });
+    const flatTone = { color1: [90, 90, 90], color2: [90, 90, 90], sourceInfluence: 0 };
+    const off = run({ ...flatTone, amount: 0 });
+    const on = run({ ...flatTone, amount: 1 });
     const distinct = (b: Uint8ClampedArray) => {
       const s = new Set<string>();
       for (let i = 0; i < b.length; i += 4) s.add(`${b[i]},${b[i + 1]},${b[i + 2]}`);
       return s.size;
     };
-    expect(distinct(on)).toBeGreaterThan(distinct(off));
+    expect(distinct(off)).toBe(1);
+    expect(distinct(on)).toBe(2);
   });
 
   it("responds to source luminance", () => {

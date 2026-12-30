@@ -100,12 +100,11 @@ void main() {
     alpha = ls.a;
 
   // Chroma tap at the delayed position, optionally low-pass filtered
-  // horizontally to reproduce VHS 3.58 MHz chroma bandwidth (~250-line
-  // colour vs ~330-line luma).
+  // horizontally to the 320 kHz that VHS leaves for color.
     vec2 chromaSum = vec2(0.0);
     float wsum = 0.0;
-    int band = int(clamp(u_chromaBandwidth, 0.0, 16.0));
-    for (int k = -16; k <= 16; k++) {
+    int band = int(clamp(u_chromaBandwidth, 0.0, 32.0));
+    for (int k = -32; k <= 32; k++) {
       if (k < -band || k > band) continue;
       float radius = max(float(band) + 1.0, 1.0);
       float weight = 1.0 - abs(float(k)) / radius;

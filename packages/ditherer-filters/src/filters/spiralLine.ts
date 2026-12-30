@@ -7,7 +7,8 @@ vec3 shade(vec2 p) {
   vec2 q = p - vec2(u_centerX, u_centerY) * u_res;
   float r = length(q), a = atan(q.y, q.x) / (2.0 * PI);
   float dark = 1.0 - lum(area(p, u_spacing * 0.8));
-  float shake = sin(a * PI * 2.0 * floor(r / u_spacing + 1.0) * 5.0) * u_wobble * dark * u_spacing * 0.35;
+  // The number of the turn, not of the ring, or the line would break where it leaves a ring.
+  float shake = sin(a * PI * 2.0 * floor(r / u_spacing - a + 1.0) * 5.0) * u_wobble * dark * u_spacing * 0.35;
   float d = abs(fract((r + shake) / u_spacing - a) - 0.5) * u_spacing;
   float width = 0.25 + dark * dark * u_spacing * 0.48 * u_weight * (1.0 - 0.6 * u_wobble);
   return mix(u_paper, u_ink, inside(d - width));

@@ -157,7 +157,15 @@ export async function simulateContracts() {
     });
   const smear = request(
     "CCD Charge Smear",
-    { direction: "DOWN", threshold: 0.5, antiBlooming: 0, length: 3, strength: 1, decay: 0.5 },
+    {
+      kind: "BLOOMING",
+      direction: "DOWN",
+      threshold: 0.5,
+      antiBlooming: 0,
+      length: 3,
+      strength: 1,
+      decay: 0.5,
+    },
     impulse([255]),
   );
   await both(smear, impulse([255, 188, 137, 99]), "CCD column charge");

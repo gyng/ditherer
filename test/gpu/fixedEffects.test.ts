@@ -103,36 +103,43 @@ it("composes call panes only from a matching previous output for this entry", ()
   expect(planChain({ ...req, chain: [oversized] })).toBeNull();
 });
 
-it.each(["Rolling Shutter", "PXL-2000"])(
-  "keeps transparent %s history from feeding an opaque-only pass",
-  (name) => {
-    const first = entry(name);
-    const req = request(first, entry("Motion Pixelate"));
-    new Uint8Array(req.imageData).fill(255);
-    req.frameIndex = 1;
-    const history = name === "Rolling Shutter" ? req.prevInputs : req.prevOutputs;
-    const bind = (trial = false) => bindVideo(req, planChain(req)!.stages, trial);
-    history[first.id] = req.imageData.slice(0);
-    expect(bind()).not.toBeNull();
-    new Uint8Array(history[first.id])[7] = 254;
-    expect(bind()).toBeNull();
-    expect(bind(true)).toBeNull();
-    // Ignore stale data and inactive history. Neither can affect this frame.
-    const translucent = history[first.id];
-    history[first.id] = new ArrayBuffer(16);
-    expect(bind()).not.toBeNull();
-    history[first.id] = translucent;
-    if (name === "Rolling Shutter") first.options = { ...first.options, readout: 0 };
-    else req.frameIndex = 2;
-    expect(bind()).not.toBeNull();
-    if (name === "PXL-2000") {
-      first.options = { ...first.options, animSpeed: 60 };
-      expect(bind()).toBeNull();
-      req.frameIndex = 4;
-      expect(bind()).not.toBeNull();
-    }
-  },
-);
+it("searches for motion in Rolling Shutter only when it has the last frame and reads it", () => {
+  const first = entry("Rolling Shutter");
+  const req = request(first);
+  const searches = () => planChain(req)?.stages[0].passes.some((pass) => pass.group);
+  expect(searches()).toBe(false);
+  req.prevInputs[first.id] = new ArrayBuffer(16);
+  expect(searches()).toBe(false);
+  req.prevInputs[first.id] = req.imageData.slice(0);
+  expect(searches()).toBe(true);
+  first.options = { ...first.options, readout: 0 };
+  expect(searches()).toBe(false);
+});
+
+it("keeps transparent PXL-2000 history from feeding an opaque-only pass", () => {
+  const first = entry("PXL-2000");
+  const req = request(first, entry("Motion Pixelate"));
+  new Uint8Array(req.imageData).fill(255);
+  req.frameIndex = 1;
+  const history = req.prevOutputs;
+  const bind = (trial = false) => bindVideo(req, planChain(req)!.stages, trial);
+  history[first.id] = req.imageData.slice(0);
+  expect(bind()).not.toBeNull();
+  new Uint8Array(history[first.id])[7] = 254;
+  expect(bind()).toBeNull();
+  expect(bind(true)).toBeNull();
+  // Ignore stale data and inactive history. Neither can affect this frame.
+  const translucent = history[first.id];
+  history[first.id] = new ArrayBuffer(16);
+  expect(bind()).not.toBeNull();
+  history[first.id] = translucent;
+  req.frameIndex = 2;
+  expect(bind()).not.toBeNull();
+  first.options = { ...first.options, animSpeed: 60 };
+  expect(bind()).toBeNull();
+  req.frameIndex = 4;
+  expect(bind()).not.toBeNull();
+});
 
 it("rejects stale slow-scan history after a seek and refreshes cassette stills", () => {
   const draw = (name: string, frameIndex: number, isAnimating: boolean, length = 13 * 7 * 4) => {
@@ -271,9 +278,9 @@ it("uses downsampled flow and a full-size painted texture only where required", 
   expect(bytes("Pencil Sketch")).toBe(sourceAndResult + flow);
   expect(bytes("Watercolor")).toBe(sourceAndResult + painted);
   expect(bytes("Brush Strokes")).toBe(sourceAndResult + flow + painted);
-  // Bokeh uses two RGBA8 fields. The radiograph retains its original
+  // Bokeh uses two RGBA16F fields. The radiograph retains its original
   // transmission and both R16F scatter targets.
-  expect(bytes("Bokeh")).toBe(sourceAndResult + 80 * 37 * 8);
+  expect(bytes("Bokeh")).toBe(sourceAndResult + 80 * 37 * 16);
   expect(bytes("X-Ray")).toBe(sourceAndResult + 80 * 37 * 6);
 });
 

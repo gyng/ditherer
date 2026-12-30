@@ -29,9 +29,16 @@ fn sampleTube(source:vec2f)->vec3f{
   let t=nearestTexel(uv,dims());
   return sampleAt(vec2i(t.x,dims().y-1-t.y)).rgb;
 }
-fn beam(position:f32,sigma:f32)->f32{
-  let distance=abs(fract(position)-0.5)/max(0.01,sigma);
-  return exp(-0.5*distance*distance);
+fn normalArea(z:f32)->f32{
+  return 1.0/(1.0+exp(-1.5976*z-0.070565992*z*z*z));
+}
+fn beamShare(away:f32,height:f32,sigma:f32)->f32{
+  let width=max(0.01,sigma);
+  return (normalArea((away+0.5*height)/width)-normalArea((away-0.5*height)/width))/height;
+}
+fn toLight(signal:vec3f)->vec3f{
+  let voltage=clamp((signal-0.5)*exp2(arg(3)/20.0)+(0.5+arg(4)/255.0),vec3f(0),vec3f(1));
+  return pow(voltage,vec3f(max(0.01,arg(5))))*max(0.0,arg(6));
 }
 fn emit(pixel:vec2i)->vec3f{
   let extent=vec2f(dims());
@@ -40,6 +47,7 @@ fn emit(pixel:vec2i)->vec3f{
   let delta=point-mid;
   let norm=sqrt(mid.x*mid.x+mid.y*mid.y);
   var source=point;
+  var rasterY=point.y;
   if(arg(0)>0.0){
     let xy=delta/norm;
     let targetRadius=sqrt(xy.y*xy.y+xy.x*xy.x);
@@ -48,37 +56,54 @@ fn emit(pixel:vec2i)->vec3f{
     ${refine.repeat(8)}
     var scale=1.0;
     if(targetRadius>0.0){scale=r/targetRadius;}
-    source=floor(mid+xy*scale*norm+0.5);
+    let bent=mid+xy*scale*norm;
+    rasterY=bent.y;
+    source=floor(bent+0.5);
   }
   if(arg(1)>0.0){
     let zoom=1.0/max(0.5,1.0-arg(1));
     source=mid+(source-mid)*zoom;
   }
   if(any(source<vec2f(0))||any(source>=extent)){return vec3f(0);}
-  var rgb=sampleTube(source);
+  var redAt=vec2f(0);
+  var blueAt=vec2f(0);
   if(arg(2)>0.0){
     let d=delta/mid;
     let offset=floor(arg(2)*sqrt(d.y*d.y+d.x*d.x)+0.5);
     // Preserve the intermediate rounding before the vertical 30% scale.
     let shift=vec2f(d.x*offset,clamp(d.y*offset,-offset,offset)*0.3);
-    rgb.r=sampleTube(source+floor(shift+0.5)).r;
-    rgb.b=sampleTube(source+floor(-shift+0.5)).b;
+    redAt=floor(shift+0.5);
+    blueAt=floor(-shift+0.5);
   }
-  let voltage=clamp((rgb-0.5)*exp2(arg(3)/20.0)+(0.5+arg(4)/255.0),vec3f(0),vec3f(1));
-  var lightOut=pow(voltage,vec3f(max(0.01,arg(5))))*max(0.0,arg(6));
+  var lightOut=vec3f(0);
+  if(arg(23)>0.0){
+    let radial=clamp(length(delta/max(mid,vec2f(1))),0.0,1.5);
+    let lines=arg(17);
+    let pitch=lines/extent.y;
+    let position=(rasterY+0.5)*pitch;
+    let zoom=1.0/max(0.5,1.0-arg(1));
+    for(var k=-2;k<=2;k++){
+      let line=floor(position)+f32(k);
+      if(line<0.0||line>=lines){continue;}
+      var signal=vec3f(0);
+      for(var j=-1;j<=1;j++){
+        let at=(line+0.5+f32(j)/3.0)/pitch-0.5;
+        let row=vec2f(source.x,floor(mid.y+(at-mid.y)*zoom+0.4983));
+        signal+=vec3f(sampleTube(row+redAt).r,sampleTube(row).g,sampleTube(row+blueAt).b);
+      }
+      let emitted=toLight(signal/3.0);
+      let current=sqrt(clamp(lum(emitted),0.0,1.0));
+      let sigma=mix(arg(14),max(arg(14),arg(15)),current)+arg(16)*radial*radial;
+      let away=position-line-0.5;
+      lightOut+=emitted*mix(max(0.0,1.0-abs(away)),beamShare(away,pitch,sigma),clamp(arg(13),0.0,1.0));
+    }
+  }else{
+    lightOut=toLight(vec3f(sampleTube(source+redAt).r,sampleTube(source).g,sampleTube(source+blueAt).b));
+  }
   let maskSize=vec2i(i32(arg(8)),i32(arg(9)));
   let cell=(pixel/i32(arg(7)))%maskSize;
   let index=u32(cell.y*maskSize.x+cell.x);
-  lightOut*=triple(22u+3u*index)*triple(10);
-  if(arg(13)>0.0){
-    let luma=sqrt(clamp(lum(lightOut),0.0,1.0));
-    let radial=clamp(length(delta/max(mid,vec2f(1))),0.0,1.5);
-    let sigma=mix(arg(14),max(arg(14),arg(15)),luma)+arg(16)*radial*radial;
-    let pitch=arg(17)/extent.y;
-    let row=(point.y+0.5)*pitch;
-    let profile=(beam(row-pitch/3.0,sigma)+beam(row,sigma)+beam(row+pitch/3.0,sigma))/3.0;
-    lightOut*=mix(1.0,profile,clamp(arg(13),0.0,1.0));
-  }
+  lightOut*=triple(24u+3u*index)*triple(10);
   if(arg(18)>0.0&&arg(19)>0.0){
     let y=(point.y+0.5)/extent.y;
     var distance=abs(y-0.5);
@@ -127,7 +152,7 @@ function tube(
     mW,
     mH,
     ...maskCompensation,
-    o.includeScanline ? Number(o.scanlineStrength) : 0,
+    Number(o.scanlineStrength),
     setting("beamMinWidth", profile.beamMinSigma),
     setting("beamMaxWidth", profile.beamMaxSigma),
     setting("cornerFocus", profile.cornerFocus),
@@ -138,6 +163,8 @@ function tube(
       ? 1 - flicker + flicker * (Math.sin(frame * 7.3 + Math.cos(frame * 3.1)) * 0.5 + 0.5)
       : 1,
     Number(o.vignette),
+    0,
+    +!!o.includeScanline,
     ...Array.from(flat, (v) => Math.round(v * 255) / 255),
   ];
   // Reuse two RGBA16F planes. After beam spread, the first bloom pass
@@ -250,7 +277,13 @@ export function crtHistory(
   const field = interlace && req.isAnimating ? frameIndex % 2 : -1;
   const lines = resolveVisibleScanlines(o.tubeProfile, Number(o.visibleScanlines), height);
   passes.push({
-    args: [+!!output, field, lines, Number(o.persistence)],
+    args: [
+      +!!output,
+      field,
+      lines,
+      Number(o.persistence),
+      resolveCrtProfileSetting(Number(o.curvature), defaults.curvature, profile.curvature),
+    ],
     half: true,
     native: true,
     body: `
@@ -258,7 +291,15 @@ export function crtHistory(
    var emitted=getFloat((n+1u)/2u+i).rgb;
    if(arg(0)>0.0){
      let previous=light(unpack4x8unorm(tmp[i]).rgb);
-     let line=floor(pos.y*arg(2)/res.y);
+     let middle=res*0.5;
+     let n2=(vec2f(p)-middle)/length(middle);
+     let targetRadius=length(n2);
+     let k=arg(4)*2.0;
+     var r=targetRadius;
+     for(var j=0;j<8;j++){r-=(r*(1.0+k*r*r)-targetRadius)/(1.0+3.0*k*r*r);}
+     var y=f32(p.y);
+     if(targetRadius>0.0){y=middle.y+n2.y*(r/targetRadius)*length(middle);}
+     let line=floor((y+0.5)*arg(2)/res.y);
      if(arg(1)>=0.0&&i32(line)%2!=i32(arg(1))){
        emitted=asHalf(vec4f(previous,1)).rgb;
      }

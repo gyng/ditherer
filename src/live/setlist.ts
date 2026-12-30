@@ -40,13 +40,13 @@ export function readSections(raw: unknown): Section[] {
       (!Number.isInteger(s.bars) || s.bars < s.cues.length || s.bars > 1024)
     )
       throw new Error("Allow at least one bar per cue, up to 1024 bars");
-    for (const cue of s.cues) {
-      if (cue?.action === "pad") {
-        fields(cue, ["action", "pad"]);
-        if (!slots.includes(cue.pad)) throw new Error("Choose pad 1–8");
-      } else readPad(cue, true);
-    }
-    return s;
+    const cues = s.cues.map((cue) => {
+      if (cue?.action !== "pad") return readPad(cue, true);
+      fields(cue, ["action", "pad"]);
+      if (!slots.includes(cue.pad)) throw new Error("Choose pad 1–8");
+      return cue;
+    });
+    return { ...s, cues };
   });
 }
 

@@ -146,7 +146,7 @@ const operations: Record<string, Transform> = {
       args: [mode, Number(o.cutoff), Number(o.bandWidth), Number(o.softness), Number(o.gain)],
       body: `
     let s=max(arg(5),0.001)*0.5;
-    let low=smoothstep(arg(3)-s,arg(3)+s,r);
+    let low=smoothstep(select(arg(3)-s,max(arg(3)-s,0.0),arg(2)==0.0),arg(3)+s,r);
     let high=arg(3)+arg(4);
     var a=select(low,1.0-low,arg(2)==0.0);
     if(arg(2)==2.0){a*=1.0-smoothstep(high-s,high+s,r);}
@@ -186,7 +186,8 @@ const operations: Record<string, Transform> = {
     let angle=atan2(f.y,f.x)-arg(2);
     let dist=abs(angle-tau*0.5*round(angle*2.0/tau));
     let soft=max(arg(4),0.001)*0.5;
-    let outside=smoothstep(arg(3)-soft,arg(3)+soft,dist);
+    let outside=smoothstep(arg(3)-soft,arg(3)+soft,dist)
+     +smoothstep(arg(3)-soft,arg(3)+soft,tau*0.5-dist)-1.0;
     v*=select(1.0-outside,outside,arg(5)>0.0)*arg(6);
    }`,
   }),
@@ -265,11 +266,6 @@ function transform(name: string, process: Transform) {
     if (name === "FFT Dephase" && !(Number(o.amount) >= 0 && Number(o.amount) <= 1)) return null;
     if (name === "FFT Deconvolve" && o.kernel !== "GAUSSIAN" && o.kernel !== "MOTION") return null;
     if (name === "FFT Log-Polar" && (!(Number(o.rMin) > 0) || !(Number(o.rMax) > 0))) return null;
-    if (
-      name === "FFT Radial Profile" &&
-      (!Number.isInteger(o.samples) || Number(o.samples) < 4 || Number(o.samples) > 64)
-    )
-      return null;
     const x = nextPow2(w),
       y = nextPow2(h),
       log = +(name === "FFT Homomorphic");
@@ -317,7 +313,7 @@ function transform(name: string, process: Transform) {
       passes.push({
         prepare: true,
         count: w,
-        extra: complex,
+        extra: complex + (mask.extra ?? ""),
         args: [x, y, ...mask.args],
         body: mask.profile,
       });

@@ -120,7 +120,7 @@ export const optionTypes = {
     range: [2, 60],
     step: 1,
     default: 16,
-    desc: "Streamline length in pixels",
+    desc: "How far each streak reaches to either side, in pixels",
   },
   steps: {
     type: RANGE,

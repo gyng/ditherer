@@ -38,7 +38,7 @@ export const optionTypes = {
     range: [0, 1],
     step: 0.05,
     default: 0.3,
-    desc: "Toner buildup along high-contrast detail edges",
+    desc: "How much toner gathers at edges, while the inside of large black areas prints lighter",
   },
   speckle: {
     type: RANGE,
@@ -115,20 +115,21 @@ void main() {
     + lum(samplePx(x, y - radius))
     + lum(samplePx(x, y + radius))) * 0.2;
   float l = generationTone(sourceLuma, localMean);
+  float ring = max(2.0, floor(min(u_res.x, u_res.y) / 80.0 + 0.5));
 
-  if (u_edgeDarken > 0.0 && x > 0.0 && x < u_res.x - 1.0 && y > 0.0 && y < u_res.y - 1.0) {
-    float a = lum(samplePx(x - 1.0, y - 1.0));
-    float b = lum(samplePx(x,       y - 1.0));
-    float c = lum(samplePx(x + 1.0, y - 1.0));
-    float d = lum(samplePx(x - 1.0, y      ));
-    float f = lum(samplePx(x + 1.0, y      ));
-    float g = lum(samplePx(x - 1.0, y + 1.0));
-    float h = lum(samplePx(x,       y + 1.0));
-    float iv = lum(samplePx(x + 1.0, y + 1.0));
-    float gx = -a - 2.0 * d - g + c + 2.0 * f + iv;
-    float gy = -a - 2.0 * b - c + g + 2.0 * h + iv;
-    float edge = sqrt(gx * gx + gy * gy) / 5.66;
-    l = max(0.0, l - edge * u_edgeDarken);
+  // Toner follows the field above the charge, which is strongest where the
+  // charge changes and weak inside a large solid.
+  if (u_edgeDarken > 0.0) {
+    float around = 0.0;
+    for (int j = -1; j <= 1; j++) for (int k = -1; k <= 1; k++) {
+      if (j == 0 && k == 0) continue;
+      vec2 far = vec2(k, j) * ring;
+      vec2 close = vec2(k, j) * floor(ring * 0.5);
+      around += lum(samplePx(x + far.x, y + far.y)) + lum(samplePx(x + close.x, y + close.y));
+    }
+    float charge = 1.0 - l;
+    float field = around / 16.0 - sourceLuma;
+    l = 1.0 - clamp(charge * (1.0 - 0.7 * u_edgeDarken) + field * 1.6 * u_edgeDarken, 0.0, 1.0);
   }
 
   float artifact = clamp(u_speckle, 0.0, 1.0);
@@ -175,6 +176,8 @@ const coordinateHash = (x: number, y: number, offset = 0): number => {
   value = Math.imul(value ^ (value >>> 16), 0x45d9f3b);
   return ((value ^ (value >>> 16)) >>> 0) / 4294967296;
 };
+
+const WAYS = [-1, 0, 1].flatMap((x) => [-1, 0, 1].map((y) => [x, y])).filter(([x, y]) => x || y);
 
 const photocopier = (input: any, options: Partial<typeof defaults> = defaults) => {
   const { contrast, edgeDarken, speckle, generationLoss, palette } = { ...defaults, ...options };
@@ -244,6 +247,9 @@ const photocopier = (input: any, options: Partial<typeof defaults> = defaults) =
       lum[y * W + x] = 0.2126 * buf[i] + 0.7152 * buf[i + 1] + 0.0722 * buf[i + 2];
     }
 
+  const ring = Math.max(2, Math.round(Math.min(W, H) / 80));
+  const lumaAt = (x: number, y: number) =>
+    lum[Math.max(0, Math.min(H - 1, y)) * W + Math.max(0, Math.min(W - 1, x))] / 255;
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const i = getBufferIndex(x, y, W);
@@ -260,24 +266,13 @@ const photocopier = (input: any, options: Partial<typeof defaults> = defaults) =
         generationLoss,
       );
 
-      if (edgeDarken > 0 && x > 0 && x < W - 1 && y > 0 && y < H - 1) {
-        const gx =
-          -lum[(y - 1) * W + (x - 1)] -
-          2 * lum[y * W + (x - 1)] -
-          lum[(y + 1) * W + (x - 1)] +
-          lum[(y - 1) * W + (x + 1)] +
-          2 * lum[y * W + (x + 1)] +
-          lum[(y + 1) * W + (x + 1)];
-        const gy =
-          -lum[(y - 1) * W + (x - 1)] -
-          2 * lum[(y - 1) * W + x] -
-          lum[(y - 1) * W + (x + 1)] +
-          lum[(y + 1) * W + (x - 1)] +
-          2 * lum[(y + 1) * W + x] +
-          lum[(y + 1) * W + (x + 1)];
-        const edge = Math.sqrt(gx * gx + gy * gy) / 1440;
-        l -= edge * edgeDarken;
-        l = Math.max(0, l);
+      if (edgeDarken > 0) {
+        let around = 0;
+        for (const [dx, dy] of WAYS)
+          for (const reach of [ring, ring >> 1]) around += lumaAt(x + dx * reach, y + dy * reach);
+        const field = around / 16 - sourceLuma;
+        const toner = (1 - l) * (1 - 0.7 * edgeDarken) + field * 1.6 * edgeDarken;
+        l = 1 - Math.max(0, Math.min(1, toner));
       }
 
       const artifact = Math.min(1, speckle);
@@ -307,5 +302,5 @@ export default defineFilter({
   options: defaults,
   defaults,
   description:
-    "Fixed-sheet xerographic copy with continuous density transfer, edge toner, background scatter, and transfer voids",
+    "Copy with hard contrast, dark edges around paler solid areas, stray toner and small voids",
 });

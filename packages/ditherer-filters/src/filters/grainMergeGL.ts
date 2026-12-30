@@ -24,16 +24,18 @@ uniform vec2  u_dir;     // (1/W, 0) or (0, 1/H)
 uniform int   u_radius;
 
 void main() {
+  // Weighted by alpha, or the black behind a cutout would brighten its edge.
   vec4 acc = vec4(0.0);
   float cnt = 0.0;
   for (int k = -10; k <= 10; k++) {
     if (k < -u_radius || k > u_radius) continue;
     vec2 uv = clamp(v_uv + u_dir * float(k),
                     vec2(0.5) / u_res, vec2(1.0) - vec2(0.5) / u_res);
-    acc += texture(u_input, uv);
+    vec4 c = texture(u_input, uv);
+    acc += vec4(c.rgb * c.a, c.a);
     cnt += 1.0;
   }
-  fragColor = acc / max(1.0, cnt);
+  fragColor = vec4(acc.rgb / max(acc.a, 0.00001), acc.a / cnt);
 }
 `;
 

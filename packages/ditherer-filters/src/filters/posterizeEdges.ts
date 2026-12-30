@@ -13,7 +13,7 @@ export const optionTypes = {
     range: [0, 100],
     step: 1,
     default: 25,
-    desc: "Edge detection sensitivity",
+    desc: "Least contrast that gets an outline. Lower values find more edges",
   },
   edgeWidth: { type: RANGE, range: [1, 4], step: 1, default: 1, desc: "Edge outline thickness" },
   edgeColor: { type: COLOR, default: [0, 0, 0], desc: "Edge outline color" },

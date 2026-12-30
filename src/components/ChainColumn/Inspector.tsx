@@ -1,3 +1,4 @@
+import { filterIdOf, keptFilter } from "utils/filterIds";
 import { useState, useRef, useLayoutEffect } from "react";
 import { ACTION, TEXT, THRESHOLD_MAP_PREVIEW, knobLabels } from "@gyng/ditherer-filters";
 import { Icon } from "@src/ui/Icon";
@@ -18,12 +19,14 @@ function readPins(): Pin[] {
   try {
     const pins = JSON.parse(localStorage.getItem(PIN_KEY) ?? "[]");
     return Array.isArray(pins)
-      ? pins.filter(
-          (pin) =>
-            typeof pin?.id === "string" &&
-            typeof pin.filter === "string" &&
-            typeof pin.name === "string",
-        )
+      ? pins
+          .filter(
+            (pin) =>
+              typeof pin?.id === "string" &&
+              typeof pin.filter === "string" &&
+              typeof pin.name === "string",
+          )
+          .map((pin) => ({ ...pin, filter: keptFilter(pin.filter)?.id ?? pin.filter }))
       : [];
   } catch {
     return [];
@@ -45,6 +48,7 @@ export function Inspector({
   onSelect: (index: number) => void;
 }) {
   const { id, displayName, branch, filter } = entry;
+  const filterId = filterIdOf(displayName);
   const [pins, setPins] = useState(readPins);
   const save = (next: Pin[]) => {
     const recent = next.slice(-256);
@@ -56,10 +60,10 @@ export function Inspector({
     }
   };
   const first = pins
-    .filter((pin) => pin.id === id && pin.filter === displayName)
+    .filter((pin) => pin.id === id && pin.filter === filterId)
     .map((pin) => pin.name);
   const body = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => rememberScroll(body.current, "settings-" + displayName), [id, displayName]);
+  useLayoutEffect(() => rememberScroll(body.current, "settings-" + filterId), [id, filterId]);
   const settings = settingsOf(entry);
   const shader = filter.options?.shader;
   const labels = typeof shader === "string" ? knobLabels(shader) : {};
@@ -70,7 +74,7 @@ export function Inspector({
         {editor.chain.map((other, index) => {
           if (other.id === id) return null;
           const selected = pins.filter(
-            (pin) => pin.id === other.id && pin.filter === other.displayName,
+            (pin) => pin.id === other.id && pin.filter === filterIdOf(other.displayName),
           );
           if (!selected.length) return null;
           const names = settingsOf(other)
@@ -142,7 +146,7 @@ export function Inspector({
                 {settings.map(([name, option]) => {
                   const label = labels[name] || rowLabel(option.label || name);
                   const current = pins.find(
-                    (pin) => pin.id === id && pin.filter === displayName && pin.name === name,
+                    (pin) => pin.id === id && pin.filter === filterId && pin.name === name,
                   );
                   return (
                     <Field key={name} label={label}>
@@ -152,7 +156,7 @@ export function Inspector({
                         onChange={(on) =>
                           save(
                             on
-                              ? [...pins, { id, filter: displayName, name }]
+                              ? [...pins, { id, filter: filterId, name }]
                               : pins.filter((pin) => pin !== current),
                           )
                         }

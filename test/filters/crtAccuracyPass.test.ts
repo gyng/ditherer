@@ -33,8 +33,8 @@ describe("CRT beam and raster contracts", () => {
   });
 
   it("resolves profile raster counts independently of output height", () => {
-    expect(resolveVisibleScanlines(CRT_PROFILE.CONSUMER_525, 999, 1080)).toBe(240);
-    expect(resolveVisibleScanlines(CRT_PROFILE.CONSUMER_625, 999, 2160)).toBe(288);
+    expect(resolveVisibleScanlines(CRT_PROFILE.CONSUMER_525, 999, 1080)).toBe(480);
+    expect(resolveVisibleScanlines(CRT_PROFILE.CONSUMER_625, 999, 2160)).toBe(576);
     expect(resolveVisibleScanlines(CRT_PROFILE.ARCADE_240P, 999, 720)).toBe(240);
     expect(resolveVisibleScanlines(CRT_PROFILE.CUSTOM, 360, 720)).toBe(360);
   });

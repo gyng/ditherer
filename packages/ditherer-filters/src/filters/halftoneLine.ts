@@ -1,4 +1,4 @@
-import { RANGE, ENUM, COLOR, PALETTE } from "../constants/controlTypes";
+import { BOOL, RANGE, ENUM, COLOR, PALETTE } from "../constants/controlTypes";
 import { nearest } from "../palettes/index";
 import { rgba, srgbPaletteGetColor, logFilterBackend } from "../utils/index";
 import { defineFilter } from "./types";
@@ -29,6 +29,12 @@ export const optionTypes = {
     default: 45,
     desc: "Base line angle in degrees",
   },
+  sharp: {
+    type: BOOL,
+    default: false,
+    label: "Follow the edges",
+    desc: "Let a line swell and thin along its way, instead of one width for each cell",
+  },
   inkColor: { type: COLOR, default: [20, 18, 15], desc: "Ink color of the rendered line marks" },
   paperColor: {
     type: COLOR,
@@ -42,6 +48,7 @@ export const defaults = {
   cellSize: optionTypes.cellSize.default,
   angleMode: optionTypes.angleMode.default,
   baseAngle: optionTypes.baseAngle.default,
+  sharp: optionTypes.sharp.default,
   inkColor: optionTypes.inkColor.default,
   paperColor: optionTypes.paperColor.default,
   palette: { ...optionTypes.palette.default, options: { levels: 256 } },
@@ -89,6 +96,7 @@ const halftoneLine = (input: any, options: typeof defaults = defaults) => {
     (baseAngle * Math.PI) / 180,
     [inkMapped[0], inkMapped[1], inkMapped[2]],
     [paperMapped[0], paperMapped[1], paperMapped[2]],
+    normalized.sharp === true,
   );
   if (!rendered) return input;
   logFilterBackend("Halftone Line", "WebGL2", `cell=${cellSize} mode=${angleMode}`);

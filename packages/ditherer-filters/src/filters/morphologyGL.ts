@@ -26,8 +26,10 @@ uniform int   u_radius;
 uniform int   u_isDilate;   // 1 = dilate (max lum), 0 = erode (min lum)
 
 void main() {
+  // Start from the pixel itself, so that a tie does not move it. A black shape
+  // on transparent black would otherwise slide by the radius.
   vec4 best = texture(u_input, v_uv);
-  float bestLum = u_isDilate == 1 ? -1.0 : 1e9;
+  float bestLum = 0.2126 * best.r + 0.7152 * best.g + 0.0722 * best.b;
   int r = u_radius;
   for (int ky = -10; ky <= 10; ky++) {
     if (ky < -r || ky > r) continue;

@@ -10,6 +10,16 @@ import {
   logFilterWasmStatus,
 } from "../utils/index";
 import { gradientArgs, gradientMath, gradientProjection } from "./ditherGradientMath";
+import {
+  DITHER_COLOR_UNIFORMS,
+  DITHER_COLORS_GLSL,
+  DITHER_LEVELS_GLSL,
+  ditherColorsOf,
+  pickDitherColor,
+  pickDitherLevel,
+  uploadDitherColors,
+} from "./ditherLevelsContracts";
+import { SRGB_GLSL } from "./opticalConvolutionContracts";
 import { defineFilter } from "./types";
 import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
 import {
@@ -100,12 +110,15 @@ export const defaults = {
   palette: { ...optionTypes.palette.default, options: { levels: 2 } },
 };
 
-const DITHER_FS = `#version 300 es
+// In linear light the pattern chooses between two inks by the light between them, so the
+// palette has to be part of this pass. Otherwise it moves the tone, and the palette comes after.
+const ditherShader = (light: boolean) => `#version 300 es
 precision highp float;
 precision highp int;
 out vec4 fragColor;
 uniform highp sampler2D u_source;
 ${gradientMath("glsl")}
+${light ? SRGB_GLSL + DITHER_LEVELS_GLSL + DITHER_COLORS_GLSL + "uniform float u_levels;" : ""}
 const int BAYER[16] = int[16](${BAYER_4X4.flat().join(",")});
 int brightnessAt(ivec2 p) {
   vec3 c=texelFetch(u_source,clamp(p,ivec2(0),textureSize(u_source,0)-1),0).rgb;
@@ -122,20 +135,26 @@ void main() {
   int bias=biasAt(BAYER[(y%4)*4+p.x%4],edge);
   vec4 src=texelFetch(u_source,p,0);
   ivec3 rgb=ivec3(round(src.rgb*255.0));
-  for(int j=0;j<3;j++) rgb[j]=gradientByte(j,rgb[j],t,edge,bias);
-  fragColor=vec4(vec3(rgb)/255.0,src.a);
+  for(int j=0;j<3;j++) rgb[j]=gradientByte(j,rgb[j],t,edge,${light ? "0" : "bias"});
+  vec3 color=vec3(rgb)/255.0;
+  ${
+    light
+      ? `float threshold=0.5-float(bias)/4194304.0;
+  color=u_ditherCount>0 ? dl_pickColor(color,threshold,true,false)
+    : dl_pickLevel(color,vec3(threshold),vec3(u_levels),true,false);`
+      : ""
+  }
+  fragColor=vec4(color,src.a);
 }
 `;
 
-type Cache = { dither: Program };
-let _cache: Cache | null = null;
-const initCache = (gl: WebGL2RenderingContext): Cache => {
-  if (_cache) return _cache;
-  _cache = {
-    dither: linkProgram(gl, DITHER_FS, ["u_source", "u_args[0]"] as const),
-  };
-  return _cache;
-};
+const programs: Program[] = [];
+const programFor = (gl: WebGL2RenderingContext, light: boolean): Program =>
+  (programs[+light] ??= linkProgram(gl, ditherShader(light), [
+    "u_source",
+    "u_args[0]",
+    ...(light ? [...DITHER_COLOR_UNIFORMS, "u_levels"] : []),
+  ]));
 
 const ditherGradient = (input: any, options: any = defaults) => {
   const {
@@ -152,13 +171,17 @@ const ditherGradient = (input: any, options: any = defaults) => {
   const W = input.width,
     H = input.height;
 
+  // Without a palette there are no inks to choose between.
+  const light = !!options._linearize && !paletteIsIdentity(palette);
+  const inks = light ? ditherColorsOf(palette) : null;
+  const levels = Math.round(Number(palette?.options?.levels ?? 256));
   const { cosA, sinA, minProj, range } = gradientProjection(angle, W, H);
 
   if (glAvailable() && options._webglAcceleration !== false) {
     const ctx = getGLCtx();
     if (ctx) {
       const { gl, canvas } = ctx;
-      const cache = initCache(gl);
+      const program = programFor(gl, light);
       const vao = getQuadVAO(gl);
       resizeGLCanvas(canvas, W, H);
       const sourceTex = ensureTexture(gl, "ditherGradient:source", W, H);
@@ -169,22 +192,26 @@ const ditherGradient = (input: any, options: any = defaults) => {
         null,
         W,
         H,
-        cache.dither,
+        program,
         () => {
           gl.activeTexture(gl.TEXTURE0);
           gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
-          gl.uniform1i(cache.dither.uniforms.u_source, 0);
+          gl.uniform1i(program.uniforms.u_source, 0);
           gl.uniform1iv(
-            cache.dither.uniforms["u_args[0]"],
+            program.uniforms["u_args[0]"],
             gradientArgs({ ...defaults, ...options }, W, H),
           );
+          if (light) {
+            uploadDitherColors(gl, program.uniforms as never, inks);
+            gl.uniform1f(program.uniforms.u_levels, levels);
+          }
         },
         vao,
       );
 
       const rendered = readoutToCanvas(canvas, W, H);
       if (rendered) {
-        const identity = paletteIsIdentity(palette);
+        const identity = light || paletteIsIdentity(palette);
         const out = identity ? rendered : applyPalettePassToCanvas(rendered, W, H, palette);
         if (out) {
           logFilterBackend(
@@ -268,6 +295,15 @@ const ditherGradient = (input: any, options: any = defaults) => {
           ? threshold * 255 * amount * (1 + edge * detailInfluence * 2)
           : threshold * 255 * amount * (0.55 + edge * detailInfluence);
 
+      if (light) {
+        const tone = [r, g, b].map((v) => Math.max(0, Math.min(255, Math.round(v))) / 255);
+        const at = 0.5 - ditherBias / 255;
+        const ink = inks
+          ? pickDitherColor(tone, at, inks, true)
+          : tone.map((v) => Math.round(255 * pickDitherLevel(v, at, levels, true)));
+        fillBufferPixel(outBuf, i, ink[0], ink[1], ink[2], src[i + 3]);
+        continue;
+      }
       const color = paletteGetColor(
         palette,
         rgba(

@@ -49,6 +49,18 @@ vec3 magCmap(float t) {
   return stops[idx] + (stops[idx + 1] - stops[idx]) * frac;
 }
 
+// Whether bin k is drawn at this pixel. Every bin up to the rim has one pixel.
+bool drawnAt(vec2 k, vec2 pixel, float rMax, float fftRMax) {
+  vec2 f = k / u_padRes;
+  float freq = length(f);
+  if (freq > 0.500001) return false;
+  float rNorm = u_logRadius == 1
+    ? log(1.0 + 2.0 * freq * fftRMax) / log(fftRMax + 1.0)
+    : 2.0 * freq;
+  vec2 at = f / max(freq, 1e-9) * rNorm * rMax;
+  return floor(at + u_outRes * 0.5 + 0.5) == pixel;
+}
+
 void main() {
   vec2 px = v_uv * u_outRes;
   float ox = floor(px.x);
@@ -79,14 +91,38 @@ void main() {
 
   float kx = freq * u_padRes.x * cos(theta);
   float ky = freq * u_padRes.y * sin(theta);
-  float fx = kx < 0.0 ? kx + u_padRes.x : kx;
-  float fy = ky < 0.0 ? ky + u_padRes.y : ky;
-  fx = mod(fx, u_padRes.x);
-  fy = mod(fy, u_padRes.y);
+  // The nearest bin. Cutting off the fraction would shift the disc by half a
+  // bin, and opposite halves would no longer show the same conjugate pairs.
+  float fx = mod(floor(kx + 0.5), u_padRes.x);
+  float fy = mod(floor(ky + 0.5), u_padRes.y);
 
-  vec4 c = texelFetch(u_fft, ivec2(fx, fy), 0);
+  float most = length(texelFetch(u_fft, ivec2(fx, fy), 0).rg);
+  // Show the strongest of the bins that fall on this pixel. The box around them follows from how fast the
+  // frequency climbs at the outer edge of the pixel.
+  float climb = 0.5 / rMax;
+  if (u_logRadius == 1) {
+    float edge = min((rPx + 1.0) / rMax, 1.0);
+    climb *= exp(edge * log(fftRMax + 1.0)) * log(fftRMax + 1.0) / fftRMax;
+  }
+  ivec2 reach = ivec2(ceil(0.75 * climb * u_padRes)) + 1;
+  ivec2 middle = ivec2(floor(vec2(kx, ky) + 0.5));
+  ivec2 pad = ivec2(u_padRes);
+  bool found = false;
+  for (int y = -512; y <= 512; y++) {
+    if (y < -reach.y) y = -reach.y;
+    if (y > reach.y) break;
+    for (int x = -512; x <= 512; x++) {
+      if (x < -reach.x) x = -reach.x;
+      if (x > reach.x) break;
+      ivec2 k = middle + ivec2(x, y);
+      if (!drawnAt(vec2(k), vec2(ox, oy), rMax, fftRMax)) continue;
+      float strength = length(texelFetch(u_fft, (k + pad) % pad, 0).rg);
+      most = found ? max(most, strength) : strength;
+      found = true;
+    }
+  }
   // Per pixel of the picture, so that the plot is the same at every size.
-  float mag = length(c.rg) / (u_padRes.x * u_padRes.y);
+  float mag = most / (u_padRes.x * u_padRes.y);
   float range = u_scale * 1000.0;
   float t = log(1.0 + mag * range) / log(1.0 + range);
   vec3 rgb = magCmap(t) / 255.0 * clamp(rMax + 0.5 - rPx, 0.0, 1.0);

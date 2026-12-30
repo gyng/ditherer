@@ -1,7 +1,23 @@
 export const NTSC_RATE = (315_000_000 / 88) * 4;
 export const FIR_TAPS = 65;
 
-export type TapeSpeed = "NONE" | "SP" | "LP" | "EP";
+/** The visible part of an NTSC line, 52.66 µs, sampled at four times the color carrier. */
+export const NTSC_LINE = { width: 754, height: 480 };
+
+// The order is that of the numeric ids.
+export const TAPE_SPEEDS = [
+  "NONE",
+  "SP",
+  "LP",
+  "EP",
+  "SVHS",
+  "BETAMAX",
+  "VIDEO8",
+  "HI8",
+  "UMATIC",
+  "LASERDISC",
+] as const;
+export type TapeSpeed = (typeof TAPE_SPEEDS)[number];
 export type TapeFilterType = "BUTTERWORTH" | "CONSTANT_K";
 
 export type TapeProfile = {
@@ -15,6 +31,15 @@ export const TAPE_PROFILES: Record<TapeSpeed, TapeProfile> = {
   SP: { lumaCutoff: 2_400_000, chromaCutoff: 320_000, chromaDelay: 4 },
   LP: { lumaCutoff: 1_900_000, chromaCutoff: 300_000, chromaDelay: 5 },
   EP: { lumaCutoff: 1_400_000, chromaCutoff: 280_000, chromaDelay: 6 },
+  // The bands of the other formats are those of VHS SP, scaled by their rated lines of
+  // resolution: 240 of luma and 40 of color for VHS.
+  SVHS: { lumaCutoff: 4_000_000, chromaCutoff: 320_000, chromaDelay: 4 },
+  BETAMAX: { lumaCutoff: 2_500_000, chromaCutoff: 360_000, chromaDelay: 4 },
+  // Less than its 272 lines ask for, as no notch for the color carrier narrows it any further.
+  VIDEO8: { lumaCutoff: 2_250_000, chromaCutoff: 320_000, chromaDelay: 4 },
+  HI8: { lumaCutoff: 4_000_000, chromaCutoff: 320_000, chromaDelay: 4 },
+  UMATIC: { lumaCutoff: 2_500_000, chromaCutoff: 360_000, chromaDelay: 4 },
+  LASERDISC: { lumaCutoff: 4_250_000, chromaCutoff: 560_000, chromaDelay: 5 },
 };
 
 type Transfer = { num: number[]; den: number[] };
@@ -497,21 +522,63 @@ export const makeRowNoisePlane = (
   return { data, width: 1, height };
 };
 
+/**
+ * Where the signal is lost for a moment: two gaps for each line, as first and last sample.
+ * Loose oxide on a tape takes out a good part of a line, a flaw in a disc only a speck.
+ */
+export const makeDropouts = (
+  width: number,
+  height: number,
+  seed: number,
+  frame: number,
+  amount: number,
+  disc: boolean,
+): Float32Array => {
+  const gaps = new Float32Array(height * 4);
+  if (!(amount > 0)) return gaps;
+  const stream = new SplitMix64(seed).mix(12).mix(frame);
+  const chance = Math.min(1, amount * (disc ? 0.15 : 0.02));
+  const [shortest, longest] = disc ? [3, 14] : [16, 260];
+  for (let y = 0; y < height; y++) {
+    const row = stream.clone().mix(y);
+    for (let j = 0; j < 4; j += 2) {
+      if (row.nextFloat() >= chance) continue;
+      const start = Math.floor(row.nextFloat() * width);
+      gaps[y * 4 + j] = start;
+      gaps[y * 4 + j + 1] =
+        start + Math.round(shortest + (longest - shortest) * row.nextFloat() ** 2);
+    }
+  }
+  return gaps;
+};
+
+/**
+ * The band that is left after several copies. Each deck evens out its delay and boosts what it
+ * loses, so a copy adds no more than its own band limit: here a second-order one.
+ */
+const afterCopies = (cutoff: number, copies: number): number =>
+  cutoff * (2 ** (1 / copies) - 1) ** 0.25;
+
 export function ntscKernels(params: import("./vhsNtscGL").VHSNTSCGLParams) {
-  const tapeSpeed = (["NONE", "SP", "LP", "EP"][params.tapeSpeed] ?? "LP") as TapeSpeed;
+  const tapeSpeed = TAPE_SPEEDS[params.tapeSpeed] ?? "LP";
+  const copies = tapeSpeed === "NONE" ? 1 : params.copies;
   const filterType = (params.filterType === 1 ? "CONSTANT_K" : "BUTTERWORTH") as TapeFilterType;
   const profile = TAPE_PROFILES[tapeSpeed];
+  const lumaCutoff = afterCopies(profile.lumaCutoff, copies);
+  const chromaCutoff = afterCopies(profile.chromaCutoff, copies);
   const tapeSharpness = Number.isFinite(params.tapeSharpness) ? params.tapeSharpness : 0.25;
-  const lumaKernel = makeLowpassKernel(profile.lumaCutoff, filterType);
-  const chromaKernel = makeLowpassKernel(profile.chromaCutoff, filterType);
-  const restoration =
-    tapeSpeed === "NONE"
-      ? makeLowpassKernel(0, filterType, 17)
-      : makeRestorationKernel(profile.lumaCutoff);
-  const sharpen =
-    tapeSpeed === "NONE"
-      ? makeLowpassKernel(0, filterType, 17)
-      : makeSharpenKernel(profile.lumaCutoff, filterType, tapeSharpness);
+  const lumaKernel = makeLowpassKernel(lumaCutoff, filterType);
+  const chromaKernel = makeLowpassKernel(chromaCutoff, filterType);
+  // Only the composite tape decks boost the detail that their narrow band loses. A disc has no
+  // sharpening at all.
+  const flat = tapeSpeed === "NONE" || tapeSpeed === "LASERDISC";
+  const wide = flat || ["SVHS", "VIDEO8", "HI8"].includes(tapeSpeed);
+  const restoration = wide
+    ? makeLowpassKernel(0, filterType, 17)
+    : makeRestorationKernel(lumaCutoff);
+  const sharpen = flat
+    ? makeLowpassKernel(0, filterType, 17)
+    : makeSharpenKernel(lumaCutoff, filterType, tapeSharpness);
   const outputIKernel = makeLowpassKernel(1_300_000, filterType);
   const outputQKernel = makeLowpassKernel(600_000, filterType);
   const identityKernel = makeLowpassKernel(0, filterType);
@@ -522,7 +589,26 @@ export function ntscKernels(params: import("./vhsNtscGL").VHSNTSCGLParams) {
     params.ringing,
   );
   const demodulationNotch = makeNotchKernel(0.5, 2, 1, 65);
+  // Studio encoders leave the detail near the color carrier in. A comb filter can recover it.
+  const inputLuma =
+    params.demodulation === 3 || tapeSpeed === "LASERDISC" ? identityKernel : demodulationNotch;
   const compositePreemphasis = makeCompositePreemphasisKernel(params.compositeSharpness);
+  // Whatever the composite path does to the color carrier it also does to the color burst, from
+  // which a decoder sets its color gain and hue. So the two cancel out.
+  let real = 0;
+  let imaginary = 0;
+  if (params.demodulation !== 3) {
+    compositePreemphasis.forEach((value, i) => {
+      real += value * Math.round(Math.cos((i * Math.PI) / 2));
+      imaginary -= value * Math.round(Math.sin((i * Math.PI) / 2));
+    });
+  } else {
+    real = 1;
+  }
+  const burst = {
+    gain: 1 / Math.hypot(real, imaginary),
+    turn: Math.atan2(imaginary, real) / (2 * Math.PI),
+  };
 
   return {
     profile,
@@ -536,6 +622,8 @@ export function ntscKernels(params: import("./vhsNtscGL").VHSNTSCGLParams) {
     smearKernel,
     ringingKernel,
     demodulationNotch,
+    inputLuma,
     compositePreemphasis,
+    burst,
   };
 }

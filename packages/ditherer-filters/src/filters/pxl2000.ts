@@ -51,6 +51,11 @@ export const optionTypes = {
     default: 0.7,
     desc: "Horizontal line displacement from cassette transport instability, in sensor pixels",
   },
+  border: {
+    type: BOOL,
+    default: true,
+    desc: "Black border that the camera leaves around its small picture",
+  },
   animSpeed: {
     type: RANGE,
     rate: true,
@@ -79,6 +84,7 @@ export const defaults = {
   cassetteNoise: optionTypes.cassetteNoise.default,
   dropout: optionTypes.dropout.default,
   tracking: optionTypes.tracking.default,
+  border: optionTypes.border.default,
   animSpeed: optionTypes.animSpeed.default,
 };
 
@@ -106,6 +112,7 @@ uniform float u_noise;
 uniform float u_dropout;
 uniform float u_tracking;
 uniform float u_capture;
+uniform float u_border;
 
 float hash(vec2 p) {
   p = fract(p * vec2(0.1031, 0.1030));
@@ -114,7 +121,7 @@ float hash(vec2 p) {
 }
 
 float lumaAt(float x, float y) {
-  vec3 rgb = texture(u_source, vec2((clamp(x, 0.0, 119.0) + 0.5) / 120.0, 1.0 - (clamp(y, 0.0, 89.0) + 0.5) / 90.0)).rgb;
+  vec3 rgb = texture(u_source, vec2(clamp((x + 0.5) / 120.0, 0.0, 1.0), 1.0 - clamp((y + 0.5) / 90.0, 0.0, 1.0))).rgb;
   return dot(rgb, vec3(0.299, 0.587, 0.114));
 }
 
@@ -128,31 +135,46 @@ float centerMeter() {
   return total / 25.0;
 }
 
+// Each cell of the sensor collects the light that falls on all of it.
+float cellAt(float x, float y) {
+  float total = 0.0;
+  for (int j = 0; j < 3; j++)
+    for (int i = 0; i < 3; i++)
+      total += lumaAt(x + (float(i) - 1.0) / 3.0, y + (float(j) - 1.0) / 3.0);
+  return total / 9.0;
+}
+
+float shutter(float value, float iris) {
+  return clamp(0.5 + (clamp(value * iris, 0.0, 1.0) - 0.5) * u_contrast, 0.0, 1.0);
+}
+
 void main() {
   if (u_haveHistory == 1 && u_newCapture == 0) {
     fragColor = texture(u_history, v_uv);
     return;
   }
-  float jsX = floor(v_uv.x * u_res.x);
-  float jsY = u_res.y - 1.0 - floor(v_uv.y * u_res.y);
-  float sx = floor(jsX * 120.0 / u_res.x);
-  float sy = floor(jsY * 90.0 / u_res.y);
-  float lineShift = (hash(vec2(sy, floor(u_capture * 0.5))) - 0.5) * 2.0 * u_tracking;
-  sx += lineShift;
+  vec2 js = vec2(floor(v_uv.x * u_res.x), u_res.y - 1.0 - floor(v_uv.y * u_res.y));
+  // The frame store puts its picture in the middle of the television frame.
+  vec2 place = ((js + 0.5) / u_res - 0.5) / (1.0 - u_border) + 0.5;
+  if (place.x < 0.0 || place.x >= 1.0 || place.y < 0.0 || place.y >= 1.0) {
+    fragColor = vec4(0.0, 0.0, 0.0, 1.0);
+    return;
+  }
+  float sx = floor(place.x * 120.0);
+  float sy = floor(place.y * 90.0);
+  sx += (hash(vec2(sy, floor(u_capture * 0.5))) - 0.5) * 2.0 * u_tracking;
+  float iris = (u_autoIris == 1 ? clamp(0.46 / max(centerMeter(), 0.03), 0.25, 4.0) : 1.0) * exp2(u_exposure);
 
-  float radius = mix(4.0, 1.0, u_bandwidth);
+  // The low-pass filter sits before the tape. One pixel of the sensor takes 1/180000 of a second.
+  float sigma = 0.1325 / u_bandwidth;
   float signal = 0.0;
   float weight = 0.0;
-  for (int tap = -4; tap <= 4; tap++) {
-    float useTap = abs(float(tap)) <= radius ? 1.0 : 0.0;
-    float tapWeight = useTap * (radius + 1.0 - abs(float(tap)));
-    signal += lumaAt(sx + float(tap), sy) * tapWeight;
-    weight += tapWeight;
+  for (int tap = -2; tap <= 2; tap++) {
+    float w = exp(-0.5 * float(tap * tap) / (sigma * sigma));
+    signal += shutter(cellAt(sx + float(tap), sy), iris) * w;
+    weight += w;
   }
-  signal /= max(weight, 1.0);
-  float iris = u_autoIris == 1 ? clamp(0.46 / max(centerMeter(), 0.03), 0.25, 4.0) : 1.0;
-  signal = clamp(signal * iris * exp2(u_exposure), 0.0, 1.0);
-  signal = clamp(0.5 + (signal - 0.5) * u_contrast, 0.0, 1.0);
+  signal /= weight;
 
   float grain = (hash(vec2(sx * 1.7 + sy * 0.11, sy + u_capture * 13.0)) - 0.5) * 2.0 * u_noise;
   float dropoutRoll = hash(vec2(floor(sy * 0.5), u_capture * 7.0 + 83.0));
@@ -176,7 +198,7 @@ const captureAt = (frame: number, speed: unknown) =>
 
 const pxl2000 = fragmentFilter<PxlOptions>({
   name: "PXL-2000",
-  key: "pxl-2000",
+  key: "pxl-2000:v2",
   defaults,
   source: FS,
   // A fresh capture, including any still, never needs the prior picture.
@@ -194,6 +216,7 @@ const pxl2000 = fragmentFilter<PxlOptions>({
       u_noise: clamp(options.cassetteNoise, defaults.cassetteNoise, 0, 0.3),
       u_dropout: clamp(options.dropout, defaults.dropout, 0, 0.15),
       u_tracking: clamp(options.tracking, defaults.tracking, 0, 6),
+      u_border: options.border === false ? 0 : 0.2,
       // Wrap before the hash runs out of precision.
       u_capture: timing.captureIndex % 256,
     };

@@ -18,8 +18,9 @@ import { stateEffects, statePass, bindState } from "./textureState";
 import { stablePass, bindStable } from "./stableFlow";
 import type { WorkerFilterRequest } from "../workers/types";
 import type { FilterOptionValues } from "../filters/types";
-import { shutterOffsets } from "../filters/rollingShutter";
+import { shutterStage } from "./rollingShutter";
 import { feedbackEffects, feedbackPass, bindBlocks } from "./feedback";
+import { historyEffects, historyStage } from "./historyEffects";
 import { heldKeyframe } from "../filters/keyframeSmear";
 import { readTexture } from "../utils/temporalTextures";
 import { heldSource } from "../filters/stopMotion";
@@ -28,6 +29,7 @@ import { opaqueRGBA } from "../utils/opaque";
 
 export const videoEffects = new Set([
   ...feedbackEffects,
+  ...historyEffects,
   ...damageEffects,
   ...signalEffects,
   ...abaEffects,
@@ -184,44 +186,6 @@ export function bindVideo(req: WorkerFilterRequest, stages: Stage[], trial: bool
   };
 }
 
-function shutter(req: WorkerFilterRequest, index: number, o: FilterOptionValues): Stage {
-  const { id } = req.chain[index];
-  const prior = req.prevInputs[id];
-  const input =
-    Number(o.readout) > 0 && prior?.byteLength === req.width * req.height * 4 ? prior : undefined;
-  return {
-    index,
-    history: { id, needsInput: true, inputOnly: true, input, output: undefined },
-    passes: [
-      {
-        args: [
-          +!!input,
-          +(o.axis === "COLUMNS"),
-          +(o.direction === "REVERSE"),
-          Number(o.readout),
-          Number(o.exposureBlend),
-          ...shutterOffsets(req.width, req.height, o, req.frameIndex),
-        ],
-        native: true,
-        body: `
-      let column=arg(1)>0.0;
-      var scan=select(1.0-pos.y/res.y,pos.x/res.x,column);
-      if(arg(2)>0.0){scan=1.0-scan;}
-      let weight=arg(0)*clamp((1.0-scan)*arg(3),0.0,1.0);
-      let shift=arg(5u+u32(select(size.y-1-p.y,p.x,column)));
-      let axis=select(vec2i(1,0),vec2i(0,-1),column);
-      let q=clamp(p+axis*i32(shift),vec2i(0),size-1);
-      let current=sampleAt(q);
-      var last=current;
-      if(arg(0)>0.0){last=unpack4x8unorm(tmp[indexAt(q)]);}
-      let soft=(sampleAt(q-axis)+current+sampleAt(q+axis))/3.0;
-      let color=mix(mix(current,last,weight),soft,arg(4)*weight*(1.0-weight)*4.0);
-      c=color.rgb;alpha=color.a;`,
-      },
-    ],
-  };
-}
-
 const averageShader = `
 fn mean255(j:u32)->vec3f{
   let at=j*4u;
@@ -373,9 +337,11 @@ function averagePass(
       extra: averageShader,
       body: `
     let avg=round(mean255(i));
-    let d=avg-c*255.0;
-    let ghost=clamp(((d.r+d.g+d.b)/3.0-arg(1))/80.0,0.0,1.0)*arg(0)*0.5;
-    c=clamp(c+(1.0-avg/255.0-c)*ghost,vec3f(0),vec3f(1));`,
+    let d=abs(avg-c*255.0);
+    let amount=clamp((max(d.r,max(d.g,d.b))-arg(1))/40.0,0.0,1.0);
+    let now=light(c);
+    let gain=min(vec3f(1.8),pow((now+0.1)/(light(avg/255.0)+0.1),vec3f(arg(0)*0.4)));
+    if(amount>0.0){c=screen(min(vec3f(1),now*mix(vec3f(1),gain,amount)));}`,
     };
   return null;
 }
@@ -411,7 +377,8 @@ export function videoPass(
   if (filterName === "Cellular Automata") return cellPass(req, index, o);
   if (filterName === "Time Mosaic" && o.behavior === "STABILIZER") return holdTiles(req, index, o);
   if (ringEffects.has(filterName)) return ringPass(req, index, o);
-  if (filterName === "Rolling Shutter") return shutter(req, index, o);
+  if (historyEffects.has(filterName)) return historyStage(req, index, o);
+  if (filterName === "Rolling Shutter") return shutterStage(req, index, o);
   if (filterName === "Stop Motion" || filterName === "Keyframe Smear") {
     const smear = filterName === "Keyframe Smear";
     const hold = Number(smear ? o.keyframeInterval : o.holdFrames);

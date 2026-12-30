@@ -16,38 +16,28 @@ export const nightVisionNoiseAmplitude = (amplifiedSignal: number, grain: number
   return Math.min(0.25, amount * (0.018 + 0.19 * Math.sqrt(signal)));
 };
 
-/**
- * Visible-luminance proxy for diffuse tissue backscatter plus impedance
- * discontinuities. Axial change carries more weight than lateral change.
- */
-export const ultrasoundBackscatter = (
-  center: number,
-  axialBefore: number,
-  axialAfter: number,
-  lateralBefore: number,
-  lateralAfter: number,
+// Ultrasound. Echo strengths are amplitudes, 1 being a full reflection.
+
+/** Tissue scatters 45 dB below a mirror where the picture is black, 15 dB where it is white. */
+export const ultrasoundTissueEcho = (luminance: number, lossDb = 0): number =>
+  10 ** ((-45 + 30 * clamp01(luminance) - Math.max(0, finite(lossDb))) / 20);
+
+/** An even boundary returns to the probe only the part of its slope that faces the beam. */
+export const ultrasoundBoundaryEcho = (
+  slopeX: number,
+  slopeY: number,
+  beamX: number,
+  beamY: number,
 ): number => {
-  const c = clamp01(center);
-  const axial = Math.abs(clamp01(axialAfter) - clamp01(axialBefore));
-  const lateral = Math.abs(clamp01(lateralAfter) - clamp01(lateralBefore));
-  const localMismatch = Math.abs(
-    c -
-      (clamp01(axialBefore) +
-        clamp01(axialAfter) +
-        clamp01(lateralBefore) +
-        clamp01(lateralAfter)) *
-        0.25,
-  );
-  return clamp01(0.025 + axial * 0.72 + lateral * 0.18 + localMismatch * 0.2);
+  const facing = finite(slopeX) * finite(beamX) + finite(slopeY) * finite(beamY);
+  const echo = (facing * facing) / Math.max(Math.hypot(finite(slopeX), finite(slopeY)), 1e-4);
+  // The noise of a photograph is not a boundary.
+  return Math.max(0, echo - 0.015);
 };
 
-/** Round-trip propagation transmission for a normalized B-mode depth. */
-export const ultrasoundDepthTransmission = (depth: number): number =>
-  Math.exp(-1.15 * clamp01(depth));
+/** What is left of the loss over depth, in dB, after time gain. */
+export const ultrasoundDepthLoss = (depth: number): number => 8 * clamp01(depth);
 
-/** Unit-mean Rayleigh envelope from a uniform variate, bounded for rendering. */
-export const ultrasoundRayleighEnvelope = (uniform: number, mix = 1): number => {
-  const u = Math.max(1e-6, Math.min(1 - 1e-6, finite(uniform, 0.5)));
-  const rayleigh = Math.min(3, Math.sqrt(-2 * Math.log(1 - u)) / Math.sqrt(Math.PI / 2));
-  return Math.max(0, Math.min(3, 1 + (rayleigh - 1) * clamp01(mix)));
-};
+/** A scan is shown over 60 dB, in equal steps of loudness. */
+export const ultrasoundDisplayLevel = (echo: number): number =>
+  clamp01(1 + Math.log(Math.max(finite(echo), 1e-6)) / Math.log(1000));

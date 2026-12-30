@@ -29,7 +29,7 @@ export const optionTypes = {
     range: [0, 1],
     step: 0.05,
     default: 0.28,
-    desc: "Visibility of the fine 512×512 horizontal and vertical electrode structure",
+    desc: "Visibility of the fine 512×512 electrodes, in pictures of more than 1024 pixels",
   },
   glassTint: {
     type: RANGE,
@@ -85,8 +85,11 @@ const float BAYER[16] = float[16](
   15.0, 7.0, 13.0, 5.0
 );
 
+// The square panel shows the middle of the picture in its true proportions.
 vec3 sourceAt(vec2 logical) {
-  vec2 uv = (clamp(logical, vec2(0.0), vec2(511.0)) + 0.5) / 512.0;
+  float panelSize = min(u_res.x, u_res.y);
+  vec2 at = (clamp(logical, vec2(0.0), vec2(511.0)) + 0.5) / 512.0 * panelSize;
+  vec2 uv = (at + (u_res - vec2(panelSize)) * 0.5) / u_res;
   return texture(u_source, vec2(uv.x, 1.0 - uv.y)).rgb;
 }
 
@@ -110,14 +113,24 @@ void main() {
     fragColor = vec4(vec3(0.012, 0.009, 0.006), 1.0);
     return;
   }
-  vec2 logical = panel * 512.0;
-  vec2 cell = floor(logical);
-  vec2 within = fract(logical) - 0.5;
-  float lit = cellAt(cell);
-  float halo = lit * exp(-dot(within, within) * 8.0);
-  halo += (cellAt(cell + vec2(1.0, 0.0)) + cellAt(cell - vec2(1.0, 0.0))
-    + cellAt(cell + vec2(0.0, 1.0)) + cellAt(cell - vec2(0.0, 1.0))) * 0.055 * u_bloom;
-  float electrode = smoothstep(0.42, 0.49, max(abs(within.x), abs(within.y)));
+  vec2 cell = floor(panel * 512.0);
+  float lit = 0.0, halo = 0.0, electrode = 0.0;
+  // A pixel can cover parts of several cells. Take four places in it, or the
+  // cells beat with the pixels.
+  for (int i = 0; i < 4; i++) {
+    vec2 part = vec2(float(i % 2), float(i / 2)) * 0.5 - 0.25;
+    vec2 logical = clamp(panel * 512.0 + part * 512.0 / panelSize, vec2(0.0), vec2(511.999));
+    vec2 there = floor(logical);
+    vec2 within = fract(logical) - 0.5;
+    float on = cellAt(there);
+    lit += on * 0.25;
+    halo += on * exp(-dot(within, within) * 8.0) * 0.25;
+    halo += (cellAt(there + vec2(1.0, 0.0)) + cellAt(there - vec2(1.0, 0.0))
+      + cellAt(there + vec2(0.0, 1.0)) + cellAt(there - vec2(0.0, 1.0))) * 0.01375 * u_bloom;
+    electrode += smoothstep(0.42, 0.49, max(abs(within.x), abs(within.y))) * 0.25;
+  }
+  // The electrodes are too fine to see until a cell covers a few pixels.
+  electrode *= smoothstep(2.0, 4.0, panelSize / 512.0);
   vec3 underlay = sourceAt(cell) * vec3(0.56, 0.48, 0.36) * u_underlay;
   vec3 glass = vec3(0.035, 0.018, 0.006) * (0.35 + u_glass);
   vec3 neon = vec3(1.0, 0.285, 0.035) * (lit * 0.52 + halo * (0.72 + u_bloom * 0.48));

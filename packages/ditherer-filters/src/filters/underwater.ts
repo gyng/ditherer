@@ -49,7 +49,7 @@ vec3 shade(vec2 p) {
     vec2 w = q / cell + vec2(sin(q.y * 14.0 + t * 2.0 + k) * 0.12, t * (0.75 - 0.12 * k)) + k * 9.0, id = floor(w);
     vec2 at = fract(w) - 0.25 - 0.5 * hash2(id);
     float r = 0.05 + 0.13 * pow(hash(id + 2.0), 2.0), d = length(at);
-    float on = step(hash(id + 8.0), u_bubbles * 0.5), px = 1.0 / (cell * u_res.y);
+    float on = 1.0 - step(u_bubbles * 0.5, hash(id + 8.0)), px = 1.0 / (cell * u_res.y);
     float inner = 1.0 - smoothstep(r - px, r + px, d);
     float ring = inner * smoothstep(r * 0.55, r, d);
     float shine = inner * (1.0 - smoothstep(0.0, r * 0.35 + px, length(at + r * vec2(0.4, 0.45))));

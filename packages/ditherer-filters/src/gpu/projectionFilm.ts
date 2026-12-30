@@ -1,5 +1,5 @@
 import { projectionFrame } from "../filters/projectionFilm";
-import { MAX_DUST, MAX_SCRATCH } from "../filters/projectionFilmGL";
+import { BLOOM_FROM, MAX_DUST, MAX_SCRATCH } from "../filters/projectionFilmGL";
 import type { FilterOptionValues } from "../filters/types";
 import type { Pass } from "./device";
 
@@ -19,6 +19,10 @@ fn densityNoise(p:vec2f,seed:u32)->f32{
  let top=mix(densityHash(cell,seed),densityHash(cell+vec2u(1,0),seed),t.x);
  let bottom=mix(densityHash(cell+vec2u(0,1),seed),densityHash(cell+1u,seed),t.x);
  return mix(top,bottom,t.y);
+}
+fn grainFactor(value:f32,n:f32)->f32{
+  let density=-2.2*log(max(value,1.0/255.0))/2.302585;
+  return exp(n*0.63*sqrt(max(density,0.0)+0.04));
 }`;
 
 const composite = `
@@ -29,19 +33,16 @@ const composite = `
  rgb.r+=(255.0-rgb.r)*warmth*0.12;
  rgb.g+=(255.0-rgb.g)*warmth*0.04;
  rgb.b*=1.0-warmth*0.08;
- rgb*=arg(3);
  if(arg(4)>0.0){
    let y=lum(rgb/255.0);
-   let gain=0.2+0.8*sqrt(max(0.0,4.0*y*(1.0-y)));
    let seed=u32(i32(arg(5)));
    let noise=(densityHash(vec2u(p),seed)
     +densityNoise(pixel+vec2f(19.1,7.3),seed+11u)
     +densityNoise(pixel+vec2f(3.7,29.9),seed+29u)
     +densityNoise(pixel+vec2f(41.3,17.7),seed+47u)-2.0)*0.5;
-   rgb+=vec3f(noise*arg(4)*0.25*gain*255.0);
+   rgb*=grainFactor(y,noise*arg(4));
  }
- let dist=length(pixel-res*0.5)/length(res*0.5);
- rgb=clamp(rgb*(1.0-dist*dist*arg(6)),vec3f(0),vec3f(255));
+ rgb=clamp(rgb,vec3f(0),vec3f(255));
  let spots=u32(arg(7));
  for(var j=0u;j<spots;j++){
    let base=9u+j*4u;
@@ -58,7 +59,9 @@ const composite = `
    if(a.z<0.0){rgb*=1.0-a.y*cover*abs(a.z);}
    else{rgb=mix(rgb,mix(vec3f(190,175,155),vec3f(255),a.z),a.y*cover);}
  }
- c=rounded(rgb/255.0);`;
+ let dist=length(pixel-res*0.5)/length(res*0.5);
+ rgb*=arg(3)*(1.0-dist*dist*arg(6));
+ c=rounded(clamp(rgb/255.0,vec3f(0),vec3f(1)));`;
 
 export function projection(
   o: FilterOptionValues,
@@ -120,11 +123,14 @@ export function projection(
       body: `
     let r=i32(arg(1));
     var bright=vec3f(0);
+    var total=0.0;
     for(var k=-r;k<=r;k++){
      let a=unpack4x8unorm(tmp[indexAt(p+vec2i(k,0))]).rgb;
-     bright+=max(vec3f(0),a*255.0-160.0);
+     let weight=exp(-2.0*f32(k*k)/f32(max(1,r*r)));
+     bright+=max(vec3f(0),light(a)-${BLOOM_FROM})*weight;
+     total+=weight;
     }
-    tmp[u32(arg(0))+i]=pack4x8unorm(vec4f(bright/f32(2*r+1)/255.0,1));`,
+    tmp[u32(arg(0))+i]=pack4x8unorm(vec4f(sqrt(bright/total),1));`,
     },
     {
       args: blur,
@@ -132,10 +138,14 @@ export function projection(
       body: `
     let r=i32(arg(1));
     var bright=vec3f(0);
+    var total=0.0;
     for(var k=-r;k<=r;k++){
-     bright+=unpack4x8unorm(tmp[u32(arg(0))+indexAt(p-vec2i(0,k))]).rgb*255.0;
+     let root=unpack4x8unorm(tmp[u32(arg(0))+indexAt(p-vec2i(0,k))]).rgb;
+     let weight=exp(-2.0*f32(k*k)/f32(max(1,r*r)));
+     bright+=root*root*weight;
+     total+=weight;
     }
-    c=(unpack4x8unorm(tmp[i]).rgb*255.0+bright/f32(2*r+1)*arg(2))/255.0;`,
+    c=screen(min(vec3f(1),light(unpack4x8unorm(tmp[i]).rgb)+bright/total*arg(2)));`,
     },
   ];
 }

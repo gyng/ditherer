@@ -5,7 +5,8 @@ import type { FilterDefinition, FilterOptionValues } from "@gyng/ditherer-filter
 import { useFilter } from "context/useFilter";
 import type { ChainEntry } from "reducers/filters";
 import { visibleOptionEntries } from "@src/ui/controls/helpers";
-import { optionsAt, setKey, videoTimeOf, withKeys, type Keyframes } from "utils/keyframes";
+import { optionsAt, videoTimeOf } from "utils/keyframes";
+import { setValues } from "./setValues";
 import s from "./PictureHandles.module.css";
 
 /** The element over the picture that takes the handles. Null while nothing can be moved there. */
@@ -80,14 +81,8 @@ export const PictureHandles = ({ entry }: { entry: ChainEntry }) => {
   const { filter, keys, id } = entry;
   const options = optionsAt(entry, videoTimeOf(state)) ?? {};
   const move = ({ x, y, ranges }: Pair, to: [number, number], time: number) => {
-    let next: Keyframes | null = keys ?? null;
-    for (const [i, name] of [x, y].entries()) {
-      const value = clampTo(ranges[i], to[i]);
-      const own = keys?.[name];
-      if (own) next = withKeys(next ?? undefined, name, setKey(own, time, value));
-      else if (value !== options[name]) actions.setFilterOption(name, value);
-    }
-    if (next !== (keys ?? null)) actions.chainSetKeys(id, next);
+    const values = { [x]: clampTo(ranges[0], to[0]), [y]: clampTo(ranges[1], to[1]) };
+    setValues(actions, entry, options, values, videoTimeOf(state) === null ? null : time);
   };
   const now = () => state.video?.currentTime ?? 0;
 

@@ -15,9 +15,9 @@ const LETTERS = [
   "01110 10001 10000 01110 00001 10001 01110",
   "01110 10001 10001 11111 10001 10001 10001",
   "11111 10000 10000 11110 10000 10000 11111",
+  "10001 10001 10001 10101 10101 11011 10001",
   "01110 10001 10011 10101 11001 10001 01110",
   "11110 10001 10001 11110 10001 10001 11110",
-  "10001 10001 10001 10101 10101 11011 10001",
   "01110 10001 10111 10101 10111 10000 01110",
   "11111 11111 11111 11111 11111 11111 11111",
 ];
@@ -36,7 +36,8 @@ vec3 face(vec2 cell, vec2 f, float turned, vec2 size) {
   vec3 c = area((cell + 0.5) * size, size.x);
   float l = clamp((lum(c) - 0.5) * 1.15 + 0.5, 0.0, 1.0);
   int letter = int(l * 15.99);
-  if (turned > 0.0) letter = int(hash(cell + turned) * 15.0);
+  // Cards hang on a drum that turns one way, so they always come in the same order.
+  if (turned > 0.0) letter = (letter + int(turned)) % 16;
   vec3 card = vec3(0.075, 0.075, 0.08);
   if (u_flaps > 1.5) return turned > 0.0 ? mix(c, vec3(hash(cell + turned)), 0.6) : c;
   vec3 paint = u_flaps < 0.5 ? vec3(0.95, 0.93, 0.86)
@@ -48,15 +49,15 @@ vec3 shade(vec2 p) {
   // Interpolation noise at the moving lip can show the opposite card.
   vec2 xy = (floor(p) + 0.5) / size;
   vec2 cell = floor(xy), f = fract(xy);
-  // Now and then a card turns through a few others before it comes to rest.
+  // A drum only turns forward. To show a card again, it turns past all the others.
   float clock = u_time * 1.6 + hash(cell + 1.0) * 40.0;
   float turning = step(1.0 - u_flips, hash(cell + floor(clock / 4.0) * 3.7));
-  float at = mod(clock, 4.0) * 2.5;
+  float at = mod(clock, 4.0) * 10.0;
   float n = floor(at), swing = fract(at);
-  float last = 4.0;
+  float last = 16.0;
   bool isTurning = turning > 0.5 && n < last;
-  float now = isTurning && n > 0.0 ? n + floor(clock / 4.0) * 7.0 + 0.5 : 0.0;
-  float next = isTurning && n + 1.0 < last ? n + 1.0 + floor(clock / 4.0) * 7.0 + 0.5 : 0.0;
+  float now = isTurning && n > 0.0 ? n : 0.0;
+  float next = isTurning && n + 1.0 < last ? n + 1.0 : 0.0;
   bool isTop = f.y < 0.5;
   vec3 c = face(cell, f, isTurning && isTop ? next : now, size);
   float light = isTop ? 1.0 : 0.88;

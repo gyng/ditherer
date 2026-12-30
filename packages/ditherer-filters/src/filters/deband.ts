@@ -37,7 +37,8 @@ vec3 shade(vec2 p){
  vec4 s=raw(p+round(vec2(cos(a),sin(a))*sqrt((float(i)+0.5)/16.0)*u_radius));
  vec3 delta=abs(s.rgb-center.rgb);
  float d=max(max(delta.x,delta.y),delta.z)*255.0;
- float w=s.a*(1.0-smoothstep(0.5*u_threshold,u_threshold,d));
+ // The largest difference still counts by half. Above it nothing does.
+ float w=s.a*(1.0-0.5*smoothstep(0.5*u_threshold,u_threshold,d))*step(d,u_threshold+0.01);
  sum+=s.rgb*w;
  total+=w;
  }

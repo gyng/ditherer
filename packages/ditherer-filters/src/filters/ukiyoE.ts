@@ -13,7 +13,7 @@ vec3 shade(vec2 p) {
   float s = u_size;
   // Carved curves are smooth.
   vec2 shake = (vec2(noise(p / (s * 2.2)), noise(p / (s * 2.2) + 31.0)) - 0.5) * s * 0.7;
-  vec3 c = calm(p + shake, s) * 0.5 + calm(p + shake + s * 0.35, s * 0.8) * 0.5;
+  vec3 c = calm(p + shake - s * 0.175, s) * 0.5 + calm(p + shake + s * 0.175, s * 0.8) * 0.5;
   float l = lum(c);
   // Clear tones: paper for the light and dark blue for the shade.
   float lit = floor(clamp(l * 1.12, 0.0, 0.999) * u_blocks + 0.5) / u_blocks;

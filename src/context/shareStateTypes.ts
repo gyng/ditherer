@@ -28,14 +28,20 @@ export interface SerializedFilterReference {
 }
 
 export interface SerializedSelectedState {
+  /** Of the filter in the catalog. */
+  id?: string;
   displayName?: string;
   name?: string;
   filter: SerializedFilterReference;
 }
 
 export interface SerializedChainEntry {
+  /** The name the filter runs by. */
   n: string;
+  /** Its id in the catalog, where several can run by one name. */
+  f?: string;
   i?: string;
+  /** The shown name, in what was saved before there were ids. */
   d?: string;
   o?: SerializedOptionMap;
   e?: boolean;

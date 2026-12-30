@@ -74,6 +74,7 @@ const loadersSource =
   `export const filterLoaders = {\n${loaderRows.join("\n")}\n} satisfies Record<string, () => Promise<FilterDefinition>>;\n`;
 
 const catalog = registry.filterList.map((entry) => ({
+  id: entry.id,
   displayName: entry.displayName,
   filterName: entry.filter.name,
   category: entry.category,

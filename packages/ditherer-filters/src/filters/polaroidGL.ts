@@ -34,6 +34,11 @@ float mulberryFirst(int seed) {
   return float(t) / 4294967296.0;
 }
 
+float grainFactor(float value, float n) {
+  float density = -2.2 * log(max(value, 1.0 / 255.0)) / 2.302585;
+  return exp(n * 0.63 * sqrt(max(density, 0.0) + 0.04));
+}
+
 void main() {
   vec2 px = v_uv * u_res;
   float jsX = floor(px.x);
@@ -42,6 +47,16 @@ void main() {
   // Film chemistry does not impose an output-pixel-sized blur. Camera focus
   // and motion blur belong in optical effects, so retain source definition.
   vec3 rgb = texture(u_source, v_uv).rgb * 255.0;
+
+  // The lens darkens the corners before the film sees them, so they end in the film's own black.
+  if (u_vignette > 0.0) {
+    float cx = u_res.x * 0.5;
+    float cy = u_res.y * 0.5;
+    float dx = (jsX - cx) / cx;
+    float dy = (jsY - cy) / cy;
+    float dist = sqrt(dx * dx + dy * dy);
+    rgb *= 1.0 - u_vignette * dist * dist * 0.5;
+  }
 
   // Desaturate toward luma.
   float luma = rgb.r * 0.2126 + rgb.g * 0.7152 + rgb.b * 0.0722;
@@ -64,19 +79,8 @@ void main() {
   // Grain (per-pixel deterministic noise).
   if (u_grain > 0.0) {
     int seed = int(jsX) * 31 + int(jsY) * 997 + 42;
-    float noise = (mulberryFirst(seed) - 0.5) * u_grain * 255.0;
-    rgb += vec3(noise);
-  }
-
-  // Vignette.
-  if (u_vignette > 0.0) {
-    float cx = u_res.x * 0.5;
-    float cy = u_res.y * 0.5;
-    float dx = (jsX - cx) / cx;
-    float dy = (jsY - cy) / cy;
-    float dist = sqrt(dx * dx + dy * dy);
-    float vig = 1.0 - u_vignette * dist * dist * 0.5;
-    rgb *= vig;
+    float noise = (mulberryFirst(seed) - 0.5) * u_grain * 2.4;
+    rgb *= grainFactor(dot(rgb, vec3(0.2126, 0.7152, 0.0722)) / 255.0, noise);
   }
 
   rgb = clamp(floor(rgb + 0.5), 0.0, 255.0);

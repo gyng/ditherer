@@ -8,17 +8,17 @@ import { renderThermalPrinterGL } from "./thermalPrinterGL";
 export const optionTypes = {
   resolution: {
     type: RANGE,
-    range: [50, 400],
-    step: 10,
-    default: 200,
-    desc: "Print resolution in pixels wide",
+    range: [50, 576],
+    step: 2,
+    default: 384,
+    desc: "Dots across the paper. A 58 mm printer has 384, an 80 mm one 576.",
   },
   fadeGradient: {
     type: RANGE,
     range: [0, 1],
     step: 0.05,
-    default: 0.3,
-    desc: "Thermal fade toward paper edges",
+    default: 0,
+    desc: "Paler print toward the top and bottom",
   },
   dotDensity: {
     type: RANGE,

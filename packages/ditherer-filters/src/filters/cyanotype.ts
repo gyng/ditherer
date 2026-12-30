@@ -144,7 +144,10 @@ void main() {
   vec2 pixel = floor(v_uv * u_res);
   vec4 source = texture(u_source, (pixel + 0.5) / u_res);
   vec3 linearSource = srgbToLinear(source.rgb);
-  float luminance = dot(linearSource, vec3(0.2126, 0.7152, 0.0722));
+  // A negative made for the process spreads the tones of the picture over the
+  // whole print, so the paper follows lightness and not the light itself.
+  float light = dot(linearSource, vec3(0.2126, 0.7152, 0.0722));
+  float luminance = light <= 0.0031308 ? light * 12.92 : 1.055 * pow(light, 1.0 / 2.4) - 0.055;
 
   float shifted = clamp(luminance + u_exposure * 0.35, 0.0, 1.0);
   float paperSignal = clamp((shifted - 0.5) * u_contrast + 0.5, 0.0, 1.0);

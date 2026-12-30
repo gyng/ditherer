@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { filterIndex, filterList } from "filters/index";
 
 const sdfOperators = [
-  ["SDF Boolean Sculpt", "Advanced", false],
+  ["SDF Boolean Sculpt", "3D & Light", false],
   ["SDF Medial Axis", "Stylize", false],
   ["SDF Flow Warp", "Distort", true],
 ] as const;

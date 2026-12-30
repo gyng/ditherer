@@ -25,8 +25,9 @@ export type CrtProfileDefaults = {
 const P22_T10_MS = Object.freeze({ red: 1, green: 0.06, blue: 0.022 });
 
 const PROFILES: Record<CrtProfile, CrtProfileDefaults> = {
+  // Broadcast pictures have two fields of half these lines each.
   [CRT_PROFILE.CONSUMER_525]: {
-    visibleScanlines: 240,
+    visibleScanlines: 480,
     interlaced: true,
     mask: "HEX_GAP",
     overscan: 0.035,
@@ -38,7 +39,7 @@ const PROFILES: Record<CrtProfile, CrtProfileDefaults> = {
     phosphorT10Ms: P22_T10_MS,
   },
   [CRT_PROFILE.CONSUMER_625]: {
-    visibleScanlines: 288,
+    visibleScanlines: 576,
     interlaced: true,
     mask: "TILED",
     overscan: 0.035,

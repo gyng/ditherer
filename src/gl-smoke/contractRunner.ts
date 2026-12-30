@@ -16,6 +16,7 @@ export const runContractSuites = async (
   for (const suite of suites) {
     const startedAt = performance.now();
     for (const contract of suite.contracts) {
+      const began = performance.now();
       let result: CheckResult;
       try {
         result = await contract.run();
@@ -26,6 +27,9 @@ export const runContractSuites = async (
         };
       }
       record(contract.name, contract.mode, result);
+      const took = performance.now() - began;
+      // Software rendering in CI has a time limit, so show what uses it up.
+      if (took > 1000) timings[`${suite.name} / ${contract.name} / ${contract.mode}`] = took;
     }
     timings[suite.name] = performance.now() - startedAt;
   }

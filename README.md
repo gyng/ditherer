@@ -16,7 +16,7 @@ Drop in a picture or video, pick a look, change what you like, and export it. Di
 
 ![One photo of a butterfly in eleven looks, among them blue noise dithering, Gameboy green, risograph, pen and wash, stained glass and snow](docs/screenshots/styles.jpg)
 
-Choose from 194 ready-made looks and 391 filters, including dithering, old computer palettes, print, film, CRT and VHS, glitches, paint, weather, light and 3D. Stack them, blend them on branching lines, or paint one onto just a part of the picture.
+Choose from 266 ready-made looks and 404 filters, including dithering, old computer palettes, print, film, CRT and VHS, glitches, paint, weather, light and 3D. Stack them, blend them on branching lines, or paint one onto just a part of the picture.
 
 ![A photo as watercolor with ink lines, and the two filters on branching lines beside it](docs/screenshots/editor.jpg)
 

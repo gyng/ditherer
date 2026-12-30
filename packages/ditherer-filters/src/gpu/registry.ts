@@ -178,6 +178,14 @@ export const resampling = new Set([
 // or histogram bin. Require exact upstream samples during calibration.
 export const hardDecisions = new Set([
   "Oscilloscope",
+  "Neoplastic Grid",
+  "City Map",
+  "Retro Pattern",
+  "Survey Map",
+  "Fine Print",
+  "Event Camera",
+  "Storage Tube",
+  "Rolling Shutter",
   "Stipple",
   "Wavelet Codec",
   "Amiga HAM6",

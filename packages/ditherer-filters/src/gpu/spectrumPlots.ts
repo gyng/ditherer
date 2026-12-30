@@ -1,5 +1,4 @@
 import type { FilterOptionValues } from "../filters/types";
-import { profileDirections } from "../filters/fftRadialProfile";
 import { COLORMAPS } from "../filters/fftMagnitudePlot";
 
 export type Transform = (
@@ -28,16 +27,31 @@ const indexed =
   dims +
   `
  let shift=vec2u(u32(arg(2)),u32(arg(3)));
- let point=(vec2u(p)*d/vec2u(size)+shift)%d;
- let z=readBin(point.y*d.x+point.x);`;
+ let first=vec2u(p)*d/vec2u(size);
+ let past=(vec2u(p)+1u)*d/vec2u(size);
+ // The strongest bin the pixel covers, and the strongest of each component.
+ // There is more than one along a side that was padded.
+ var z=vec2f(0);
+ var parts=vec2f(0);
+ var most=vec3f(-1);
+ for(var y=first.y;y<past.y;y++){
+  for(var x=first.x;x<past.x;x++){
+   let k=(vec2u(x,y)+shift)%d;
+   let v=readBin(k.y*d.x+k.x);
+   let m=vec3f(abs(v),length(v));
+   if(m.x>most.x*1.00001){most.x=m.x;parts.x=v.x;}
+   if(m.y>most.y*1.00001){most.y=m.y;parts.y=v.y;}
+   if(m.z>most.z*1.00001){most.z=m.z;z=v;}
+  }
+ }`;
 
 function center(o: FilterOptionValues, w: number, h: number) {
   return o.centred ? [w / 2, h / 2] : [0, 0];
 }
 
-const wrapped = `
- let padRes=vec2f(d);
- let point=vec2u(k-floor(k/padRes)*padRes)%d;
+// The nearest bin, so that conjugate bins lie opposite each other.
+const nearestBin = `
+ let point=vec2u(vec2i(floor(k+0.5))+vec2i(d))%d;
  let z=readBin(point.y*d.x+point.x);`;
 
 // A numbered offset lets the four false-colour plots share exactly
@@ -75,7 +89,7 @@ export const plots: Record<string, Transform> = {
       plot:
         indexed +
         `
-   let values=sign(z)*log(vec2f(1)+abs(z)/n*arg(4))/log(1.0+arg(4));
+   let values=sign(parts)*log(vec2f(1)+abs(parts)/n*arg(4))/log(1.0+arg(4));
    if(arg(5)==2.0){
     c=vec3f(128.0+values*127.0,128)/255.0;
    }else{
@@ -120,7 +134,7 @@ export const plots: Record<string, Transform> = {
     let t=log(1.0+length(z)/arg(5)*arg(4))/log(1.0+arg(4));
     ${ramp(7)}
    }else{
-    let component=select(z.x,z.y,arg(6)==2.0);
+    let component=select(parts.x,parts.y,arg(6)==2.0);
     let v=sign(component)*log(1.0+abs(component)/arg(5)*arg(4))/log(1.0+arg(4));
     ${diverging(200)}
    }`,
@@ -130,16 +144,26 @@ export const plots: Record<string, Transform> = {
     args: [...center(o, w, h), Number(o.scale), +!!o.suppressDC, ...COLORMAPS.MAGMA.flat()],
     body: "v=vec2f(log(1.0+length(v)),0);",
     plot:
-      indexed +
+      dims +
       `
-   var cep=abs(z.x/n);
-   if(arg(5)>0.0){cep*=smoothstep(2.0,10.0,length(vec2f(min(point,d-point))));}
+   let shift=vec2u(u32(arg(2)),u32(arg(3)));
+   let first=vec2u(p)*d/vec2u(size);
+   let past=(vec2u(p)+1u)*d/vec2u(size);
+   var cep=0.0;
+   for(var y=first.y;y<past.y;y++){
+    for(var x=first.x;x<past.x;x++){
+     let k=(vec2u(x,y)+shift)%d;
+     var value=abs(readBin(k.y*d.x+k.x).x/n);
+     if(arg(5)>0.0){value*=smoothstep(2.0,10.0,length(vec2f(min(k,d-k))));}
+     cep=max(cep,value);
+    }
+   }
    let t=log(1.0+cep*arg(4))/log(1.0+arg(4));` +
       ramp(6, COLORMAPS.MAGMA),
   }),
   "FFT Log-Polar": (o, _, w, h) => ({
     args: [
-      Number(o.scale),
+      Number(o.scale) * 1000,
       Number(o.rMin),
       Math.min(Number(o.rMax), Math.min(w, h) * 0.5),
       +!!o.fullTurn,
@@ -151,12 +175,21 @@ export const plots: Record<string, Transform> = {
    let theta=f32(p.x)/res.x*select(tau*0.5,tau,arg(5)>0.0);
    let v=1.0-f32(size.y-1-p.y)/res.y;
    let r=exp(mix(log(arg(3)),log(arg(4)),v));
-   let k=r*vec2f(cos(theta),sin(theta));
-   ${wrapped}
-   let t=log(1.0+length(z)*arg(2))/log(1.0+arg(2));` +
+   let k=r*vec2f(cos(theta),sin(theta))+0.0002;
+   ${nearestBin}
+   let t=log(1.0+length(z)/n*arg(2))/log(1.0+arg(2));` +
       ramp(6),
   }),
   "FFT Polar Heatmap": (o) => ({
+    extra: `
+  // Whether bin k is drawn at the pixel, as in the WebGL version.
+  fn drawnAt(k:vec2f,d:vec2f,pixel:vec2f,res:vec2f,radius:f32,high:f32)->bool{
+   let f=k/d;
+   let freq=length(f);
+   if(freq>0.500001){return false;}
+   let norm=select(2.0*freq,log(1.0+2.0*freq*high)/log(high+1.0),arg(3)>0.0);
+   return all(floor(f/max(freq,1e-9)*norm*radius+res*0.5+0.5)==pixel);
+  }`,
     args: [Number(o.scale) * 1000, +!!o.logRadius, ...COLORMAPS.INFERNO.flat()],
     plot:
       dims +
@@ -169,31 +202,78 @@ export const plots: Record<string, Transform> = {
    let high=f32(min(d.x,d.y))*0.5;
    let freq=select(norm,(exp(norm*log(high+1.0))-1.0)/high,arg(3)>0.0)*0.5;
    let k=freq*vec2f(d)*vec2f(cos(theta),sin(theta));
-   ${wrapped}
-   let t=log(1.0+length(z)/n*arg(2))/log(1.0+arg(2));
+   ${nearestBin}
+   var most=length(z);
+   var climb=0.5/radius;
+   if(arg(3)>0.0){
+    let edge=min((r+1.0)/radius,1.0);
+    climb*=exp(edge*log(high+1.0))*log(high+1.0)/high;
+   }
+   let reach=vec2i(ceil(0.75*climb*vec2f(d)))+1;
+   let middle=vec2i(floor(k+0.5));
+   var found=false;
+   if(r<=radius+0.5){
+    for(var y=-reach.y;y<=reach.y;y++){
+     for(var x=-reach.x;x<=reach.x;x++){
+      let bin=middle+vec2i(x,y);
+      if(!drawnAt(vec2f(bin),vec2f(d),vec2f(p),res,radius,high)){continue;}
+      let at=vec2u(bin+vec2i(d))%d;
+      let strength=length(readBin(at.y*d.x+at.x));
+      most=select(strength,max(most,strength),found);
+      found=true;
+     }
+    }
+   }
+   let t=log(1.0+most/n*arg(2))/log(1.0+arg(2));
    ${ramp(4)}
    c*=clamp(radius+0.5-r,0.0,1.0);`,
   }),
   "FFT Radial Profile": (o) => ({
-    args: [
-      Number(o.samples),
-      +!!o.logScale,
-      +!!o.showGrid,
-      ...profileDirections(Number(o.samples)),
-    ],
+    args: [+!!o.logScale, +!!o.showGrid],
+    extra: `
+  // The rings of the WebGL version, told apart by the same whole numbers.
+  fn edge(column:i32,columns:i32,longest:i32)->i32{
+   if(column<=0){return 0;}
+   if(column>=columns){return (longest/2)*(longest/2)+1;}
+   let r=(f32(column)-0.5)*f32(longest)/f32(2*columns);
+   return i32(ceil(r*r));
+  }
+  fn firstBin(square:i32,stride:i32)->i32{
+   if(square<=0){return 0;}
+   var k=max(0,i32(sqrt(f32(square))/f32(stride))-1);
+   for(var i=0;i<4;i++){if(k*stride*k*stride<square){k++;}}
+   return k;
+  }
+  fn ring(low:i32,high:i32,pad:vec2i)->vec2f{
+   let stride=max(pad.x,pad.y)/pad;
+   let nyquist=pad/2;
+   let pixels=f32(pad.x)*f32(pad.y);
+   var sum=vec2f(0);
+   for(var ky=0;ky<=nyquist.y;ky++){
+    let row=ky*stride.y*ky*stride.y;
+    if(row>=high){break;}
+    let both=select(2.0,1.0,ky==0||ky==nyquist.y);
+    let end=min(firstBin(high-row,stride.x),nyquist.x+1);
+    for(var kx=firstBin(low-row,stride.x);kx<end;kx++){
+     var value=readBin(u32(ky*pad.x+kx))/pixels;
+     sum+=both*vec2f(dot(value,value),1);
+     if(kx==0||kx==nyquist.x){continue;}
+     value=readBin(u32(ky*pad.x+pad.x-kx))/pixels;
+     sum+=both*vec2f(dot(value,value),1);
+    }
+   }
+   return sum;
+  }`,
     // Average each column only once, then draw the graph from this row.
     profile:
       dims +
       `
-   var sum=0.0;
-   let freq=0.5*f32(i)/res.x;
-   for(var j=0u;j<min(64u,u32(arg(2)));j++){
-    let k=freq*vec2f(d)*vec2f(arg(5u+j*2u),arg(6u+j*2u));
-    ${wrapped}
-    sum+=dot(z,z);
-   }
-   let power=sum/max(1.0,arg(2))/n/n;
-   let y=select(power*1e3,1.0+log(max(power,1e-20))/log(1e12),arg(3)>0.0);
+   let column=i32(i);
+   let longest=i32(max(d.x,d.y));
+   var sum=ring(edge(column,size.x,longest),edge(column+1,size.x,longest),vec2i(d));
+   if(sum.y==0.0){sum=ring(edge(column-1,size.x,longest),edge(column+2,size.x,longest),vec2i(d));}
+   let power=sum.x/max(1.0,sum.y);
+   let y=select(power*1e3,1.0+log(max(power,1e-20))/log(1e12),arg(2)>0.0);
    tmp[2u*d.x*d.y+1u+i]=bitcast<u32>(clamp(y,0.0,1.0)*res.y);`,
     plot:
       dims +
@@ -201,7 +281,7 @@ export const plots: Record<string, Transform> = {
    let y=f32(size.y-1-p.y);
    let top=bitcast<f32>(tmp[2u*d.x*d.y+1u+u32(p.x)]);
    var bg=vec3f(20,24,28);
-   if(arg(4)>0.0){
+   if(arg(3)>0.0){
     let coord=vec2f(f32(p.x),y)/res;
     let grid=coord-floor(coord/0.1)*0.1;
     if(grid.y<0.005||grid.y>0.095){bg=mix(bg,vec3f(60,70,80),0.3);}

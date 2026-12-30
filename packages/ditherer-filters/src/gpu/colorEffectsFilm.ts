@@ -102,7 +102,7 @@ export function infrared(o: FilterOptionValues): Pass[] {
  let source=light(c);
  let green=max(0.0,source.g-(source.r+source.b)*0.5);
  let sky=smoothstep(0.02,0.3,source.b-max(source.r,source.g));
- var nir=clamp(lum(source)*0.6+source.r*0.25+source.g*0.15+green*1.4*max(0.0,arg(0)),0.0,1.0);
+ var nir=clamp(lum(source)*0.6+source.r*0.25+source.g*0.15+green*3.5*max(0.0,arg(0)),0.0,1.0);
  nir*=1.0-sky*clamp(arg(1),0.0,1.0);
  var film=screen(mix(vec3f(nir),vec3f(nir,source.r,source.g),clamp(arg(2),0.0,1.0)));
  film=clamp((film-0.5)*arg(3)+0.5,vec3f(0),vec3f(1));
@@ -143,7 +143,7 @@ export function cyanotype(o: FilterOptionValues): Pass[] | null {
  }`,
       body: `
  let pixel=vec2f(f32(p.x),f32(size.y-1-p.y));
- let shifted=clamp(lum(light(c))+arg(0)*0.35,0.0,1.0);
+ let shifted=clamp(screen(vec3f(lum(light(c)))).x+arg(0)*0.35,0.0,1.0);
  let signal=clamp((shifted-0.5)*arg(1)+0.5,0.0,1.0);
  var density=select(1.0-signal,signal,arg(2)>0.0)*arg(3);
  density=mix(density,smoothstep(0.07,0.78,density),arg(4)*0.72);
@@ -161,6 +161,11 @@ export function cyanotype(o: FilterOptionValues): Pass[] | null {
   ];
 }
 
+const grainFactor = `
+ fn grainFactor(value:f32,n:f32)->f32{
+   let density=-2.2*log(max(value,1.0/255.0))/2.302585;
+   return exp(n*0.63*sqrt(max(density,0.0)+0.04));
+ }`;
 export function filmGrain(o: FilterOptionValues, _w: number, _h: number, frame: number): Pass[] {
   return [
     {
@@ -170,7 +175,8 @@ export function filmGrain(o: FilterOptionValues, _w: number, _h: number, frame: 
         +!!o.monochrome,
         ((frame * 7919) % 1_000_000) * 0.001,
       ],
-      extra: `
+      extra:
+        `
  fn grainAt(point:vec2f,seed:f32)->f32{
    var q=fract(point*vec2f(443.897,441.423)+seed);
    q+=dot(q,q.yx+19.19);
@@ -188,18 +194,20 @@ export function filmGrain(o: FilterOptionValues, _w: number, _h: number, frame: 
    let sum=valueNoise(q,s)+valueNoise(q+vec2f(19.1,7.3),s+11.0)
      +valueNoise(q+vec2f(3.7,29.9),s+29.0)+valueNoise(q+vec2f(41.3,17.7),s+47.0);
    return (sum-2.0)*0.5;
- }`,
+ }` + grainFactor,
       body: `
  let q=vec2f(p)/arg(1);
  let l=lum(c);
- let amplitude=arg(0)*0.25*(0.2+0.8*sqrt(max(0.0,4.0*l*(1.0-l))));
  let seed=arg(3);
  var noise=vec3f(densityNoise(q,seed));
+ var tone=vec3f(l);
  if(arg(2)==0.0){
+   tone=c;
    let dye=vec3f(densityNoise(q,seed+101.0),densityNoise(q,seed+211.0),densityNoise(q,seed+307.0));
    noise=mix(noise,dye,0.35);
  }
- c+=noise*amplitude;`,
+ noise*=arg(0);
+ c*=vec3f(grainFactor(tone.r,noise.r),grainFactor(tone.g,noise.g),grainFactor(tone.b,noise.b));`,
     },
   ];
 }
@@ -214,7 +222,13 @@ export function polaroid(o: FilterOptionValues): Pass[] {
         Number(o.grain),
         Number(o.vignette),
       ],
+      extra: grainFactor,
       body: `
+ if(arg(4)>0.0){
+   let center=res*0.5;
+   let d=length((vec2f(p)-center)/center);
+   c*=1.0-arg(4)*d*d*0.5;
+ }
  let base=c*255.0;
  let y=lum(base);
  c=(y+(base-y)*arg(0))/255.0;
@@ -228,12 +242,7 @@ export function polaroid(o: FilterOptionValues): Pass[] {
    var t=(seed^(seed>>15u))*(1u|seed);
    t=((t^(t>>7u))*(61u|t))^t;
    let v=f32(t^(t>>14u))/4294967296.0;
-   c+=(v-0.5)*arg(3);
- }
- if(arg(4)>0.0){
-   let center=res*0.5;
-   let d=length((vec2f(p)-center)/center);
-   c*=1.0-arg(4)*d*d*0.5;
+   c*=grainFactor(lum(c),(v-0.5)*arg(3)*2.4);
  }`,
     },
   ];
@@ -265,19 +274,32 @@ export function scanline(o: FilterOptionValues): Pass[] | null {
       extra:
         LEVEL_BYTE_WGSL +
         `
- fn rasterBeam(at:f32,sigma:f32)->f32{
-   let d=abs(fract(at)-0.5);
-   return exp(-0.5*pow(d/max(0.01,sigma),2.0));
+ fn normalArea(z:f32)->f32{
+   return 1.0/(1.0+exp(-1.5976*z-0.070565992*z*z*z));
+ }
+ fn beamShare(away:f32,height:f32,sigma:f32)->f32{
+   let width=max(0.01,sigma);
+   return (normalArea((away+0.5*height)/width)-normalArea((away-0.5*height)/width))/height;
  }`,
       body: `
  let y=f32(p.y);
  if(arg(0)==0.0){
-   let linear=pow(c,vec3f(2.4));
-   let sigma=mix(arg(2),max(arg(2),arg(3)),sqrt(clamp(lum(linear),0.0,1.0)));
-   let pitch=min(arg(1),res.y)/res.y;
-   let center=(y+0.5)*pitch;
-   let beam=(rasterBeam(center-pitch/3.0,sigma)+rasterBeam(center,sigma)+rasterBeam(center+pitch/3.0,sigma))/3.0;
-   c=pow(clamp(linear*mix(1.0,beam,arg(4)),vec3f(0),vec3f(1)),vec3f(1.0/2.4));
+   let lines=min(arg(1),res.y);
+   let pitch=lines/res.y;
+   let position=(y+0.5)*pitch;
+   var raster=vec3f(0);
+   for(var k=-2;k<=2;k++){
+     let line=floor(position)+f32(k);
+     if(line<0.0||line>=lines){continue;}
+     var signal=vec3f(0);
+     for(var j=-1;j<=1;j++){
+       signal+=sampleAt(vec2i(p.x,i32(floor((line+0.5+f32(j)/3.0)/pitch-0.0017)))).rgb;
+     }
+     let emitted=pow(signal/3.0,vec3f(2.4));
+     let sigma=mix(arg(2),max(arg(2),arg(3)),sqrt(clamp(lum(emitted),0.0,1.0)));
+     raster+=emitted*beamShare(position-line-0.5,pitch,sigma);
+   }
+   c=pow(clamp(mix(pow(c,vec3f(2.4)),raster,arg(4)),vec3f(0),vec3f(1)),vec3f(1.0/2.4));
  }else if(arg(0)==1.0){
    if(y%arg(5)<arg(6)){c*=arg(7);}
  }else{

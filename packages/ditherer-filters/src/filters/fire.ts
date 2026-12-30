@@ -58,7 +58,7 @@ vec3 shade(vec2 p) {
     float cell = u_res.y / (13.0 + 7.0 * float(k));
     vec2 q = p / cell + vec2(sin(p.y / cell * 0.7 + u_time * 2.0) * 0.35, u_time * (2.6 + float(k)));
     vec2 id = floor(q), at = fract(q) - 0.2 - 0.6 * hash2(id + float(k) * 31.0);
-    if (hash(id + 9.0) > u_sparks * 0.6) continue;
+    if (hash(id + 9.0) >= u_sparks * 0.6) continue;
     // They fly well above the flames.
     vec2 spot = p - at * cell;
     float near = 0.0, size = max(0.9, u_res.y / 300.0);

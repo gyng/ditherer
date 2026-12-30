@@ -12,9 +12,10 @@ import {
   type Program,
 } from "../gl/index";
 
-// Magnified emitter renderer. RGB stripe uses equal thirds; PenTile uses one
-// green plus an alternating shared red/blue emitter per logical cell; Diamond
-// uses two smaller green diamonds and one red/blue diamond each.
+// Magnified emitter renderer. In white, every layout gives off as much red as
+// green and blue. A PenTile cell has one green and shares its red and blue with
+// the next cell, so those two are twice the size of a green. In the diamond
+// layout the greens lie on the corners between them.
 const LCD_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
@@ -29,62 +30,65 @@ uniform float u_gapDarkness;
 uniform float u_levels;
 ${PALETTE_NEAREST_GLSL}
 
-float diamondDistance(vec2 p, vec2 center) {
-  return abs(p.x - center.x) + abs(p.y - center.y);
+// The picture is scaled to the panel, so a cell shows the mean of its area.
+vec3 cellColor(vec2 corner) {
+  vec3 sum = vec3(0.0);
+  for (int j = 0; j < 3; j++) for (int i = 0; i < 3; i++) {
+    vec2 at = corner + floor(u_pixelSize * (vec2(i, j) + 0.5) / 3.0 + 0.001);
+    at = clamp(at, vec2(0.0), u_res - 1.0);
+    vec4 taken = texture(u_source, vec2((at.x + 0.5) / u_res.x, 1.0 - (at.y + 0.5) / u_res.y));
+    sum += taken.rgb * taken.a;
+  }
+  return sum / 9.0;
+}
+
+// How much of a pixel lies between two places in the cell.
+float covered(float from, float to, float x) {
+  return clamp(min(to * u_pixelSize, x + 1.0) - max(from * u_pixelSize, x), 0.0, 1.0);
 }
 
 void main() {
   vec2 px = v_uv * u_res;
-  float x = floor(px.x);
-  // JS-y space to match the CPU reference.
-  float y = u_res.y - 1.0 - floor(px.y);
-
-  float halfP = floor(u_pixelSize / 2.0);
-
-  // Sample the cell-centre source pixel.
-  float gx = floor(x / u_pixelSize) * u_pixelSize + halfP;
-  float gy = floor(y / u_pixelSize) * u_pixelSize + halfP;
-  gx = min(u_res.x - 1.0, gx);
-  gy = min(u_res.y - 1.0, gy);
-  vec4 cellSample = texture(u_source, vec2((gx + 0.5) / u_res.x, 1.0 - (gy + 0.5) / u_res.y));
-  vec3 src = cellSample.rgb * cellSample.a * 255.0;
-
-  vec2 local = vec2(mod(x, u_pixelSize), mod(y, u_pixelSize)) / u_pixelSize;
-  float cellX = floor(x / u_pixelSize);
-  float cellY = floor(y / u_pixelSize);
-  float matrix = 0.12 * (1.0 - u_gapDarkness);
-  float alpha = texture(u_source, vec2((x + 0.5) / u_res.x, 1.0 - (y + 0.5) / u_res.y)).a;
-
-  vec3 rgb = vec3(0.0);
+  // Count rows from the top.
+  vec2 p = vec2(floor(px.x), u_res.y - 1.0 - floor(px.y));
+  vec2 cell = floor(p / u_pixelSize);
+  vec2 corner = cell * u_pixelSize;
+  vec2 at = (p - corner + 0.5) / u_pixelSize;
+  // The share of the pixel that lies on a color. Without it, few pixels to a cell would tint white.
+  float share = 1.0;
+  int channel = -1;
   if (u_layout == 0) {
-    float stripe = local.x * 3.0;
-    float withinStripe = fract(stripe);
-    bool matrixGap = local.y < 0.06 || local.y > 0.94 || withinStripe < 0.06 || withinStripe > 0.94;
-    if (matrixGap) rgb = vec3(matrix * 255.0);
-    else if (stripe < 1.0) rgb.r = src.r * u_brightness;
-    else if (stripe < 2.0) rgb.g = src.g * u_brightness;
-    else rgb.b = src.b * u_brightness;
+    vec2 local = (p - corner) / u_pixelSize;
+    float within = fract(local.x * 3.0);
+    if (local.y >= 0.06 && local.y <= 0.94 && within >= 0.06 && within <= 0.94)
+      channel = int(local.x * 3.0);
   } else if (u_layout == 1) {
-    bool matrixGap = local.x < 0.06 || local.x > 0.94 || local.y < 0.06 || local.y > 0.94
-      || abs(local.x - 0.5) < 0.05;
-    if (matrixGap) rgb = vec3(matrix * 255.0);
-    else if (local.x >= 0.5) rgb.g = src.g * u_brightness;
-    else if (mod(cellX + cellY, 2.0) < 0.5) rgb.r = src.r * u_brightness;
-    else rgb.b = src.b * u_brightness;
+    if (at.y >= 0.06 && at.y <= 0.94) {
+      float big = covered(0.02, 0.62, p.x - corner.x), small = covered(0.68, 0.98, p.x - corner.x);
+      channel = small > big ? 1 : mod(cell.x + cell.y, 2.0) < 0.5 ? 0 : 2;
+      share = max(small, big);
+    }
   } else {
-    if (diamondDistance(local, vec2(0.5, 0.25)) <= 0.18
-        || diamondDistance(local, vec2(0.5, 0.75)) <= 0.18) {
-      rgb.g = src.g * u_brightness;
-    } else if (diamondDistance(local, vec2(0.25, 0.5)) <= 0.22) {
-      rgb.r = src.r * u_brightness;
-    } else if (diamondDistance(local, vec2(0.75, 0.5)) <= 0.22) {
-      rgb.b = src.b * u_brightness;
-    } else {
-      rgb = vec3(matrix * 255.0);
+    vec2 middle = abs(at - 0.5), side = 0.5 - middle;
+    // The two never touch, so a pixel lies on one of them at most.
+    float big = 0.46 - middle.x - middle.y, small = 0.325 - side.x - side.y;
+    channel = mod(cell.x + cell.y, 2.0) < 0.5 ? 0 : 2;
+    share = clamp(0.5 + max(big, small) * u_pixelSize / 1.4142, 0.0, 1.0);
+    if (small > big) {
+      channel = 1;
+      corner = (floor(cell + at + 0.5) - 0.5) * u_pixelSize;
+      corner = floor(corner);
     }
   }
-
-  rgb = clamp(rgb, 0.0, 255.0) / 255.0;
+  vec3 light = min(cellColor(corner) * u_brightness, vec3(1.0));
+  float alpha = texture(u_source, vec2((p.x + 0.5) / u_res.x, 1.0 - (p.y + 0.5) / u_res.y)).a;
+  // The matrix gives off no light. What it shows leaks from the cell.
+  vec3 leak = light * 0.12 * (1.0 - u_gapDarkness);
+  vec3 rgb = leak;
+  if (channel >= 0) {
+    vec3 on = vec3(channel == 0, channel == 1, channel == 2) * light;
+    rgb = mix(leak, on, pow(share, 1.0 / 2.2));
+  }
   rgb = nearestRGB(rgb, u_levels);
   fragColor = vec4(rgb, alpha);
 }

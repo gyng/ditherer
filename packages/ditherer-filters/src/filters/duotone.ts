@@ -55,7 +55,7 @@ export const optionTypes = {
     range: [0.5, 2],
     step: 0.05,
     default: 1,
-    desc: "Width of the second-ink midtone density bump",
+    desc: "Falloff of the second ink. Higher values keep it closer to the midtones",
   },
   palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };

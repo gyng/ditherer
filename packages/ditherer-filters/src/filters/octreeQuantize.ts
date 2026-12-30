@@ -2,13 +2,7 @@ import { RANGE, ENUM } from "../constants/controlTypes";
 import { renderAdaptivePaletteGL } from "../utils/adaptivePaletteGL";
 import { choosePalette } from "../utils/pictureColors";
 import { normalizeRangeOption } from "../utils/filterOptions";
-import {
-  cloneCanvas,
-  fillBufferPixel,
-  getBufferIndex,
-  logFilterBackend,
-  reducePaletteToCap,
-} from "../utils/index";
+import { cloneCanvas, fillBufferPixel, getBufferIndex, logFilterBackend } from "../utils/index";
 import { defineFilter } from "./types";
 
 const REDUCE = {
@@ -117,6 +111,39 @@ const reduceOctree = (nodes: OctreeLevel, depth: number, target: number): Leaf[]
 };
 
 /**
+ * The octree has up to eight branches at its root. To keep fewer, join the two leaves whose
+ * average moves the picture least, until few enough are left.
+ */
+const joinLeaves = (leaves: Leaf[], target: number) => {
+  while (leaves.length > target) {
+    let least = Infinity,
+      first = 0,
+      second = 1;
+    for (let i = 0; i < leaves.length; i += 1)
+      for (let j = i + 1; j < leaves.length; j += 1) {
+        const { pixelCount: m, color: p } = leaves[i],
+          { pixelCount: n, color: q } = leaves[j];
+        const cost =
+          ((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2) * ((m * n) / (m + n));
+        if (cost < least) {
+          least = cost;
+          first = i;
+          second = j;
+        }
+      }
+    const a = leaves[first],
+      b = leaves[second],
+      pixelCount = a.pixelCount + b.pixelCount;
+    leaves[first] = {
+      key: a.key,
+      pixelCount,
+      color: a.color.map((v, k) => (v * a.pixelCount + b.color[k] * b.pixelCount) / pixelCount),
+    };
+    leaves.splice(second, 1);
+  }
+};
+
+/**
  * If a coarse level already exceeds the target, every finer level must
  * collapse into it. Count the sampled pixels directly in that level in
  * first-appearance order, keeping the original RGB sums for the leaves.
@@ -130,6 +157,18 @@ export function buildOctreePalette(
   sampleRate: number,
   reduceMode: string,
 ) {
+  // A picture that already fits keeps every color. Others leave this loop early.
+  const fitting = new Set<number>();
+  let last = -1;
+  for (let i = 0; i < buf.length && fitting.size <= maxColors; i += 4) {
+    const color = (buf[i] << 16) | (buf[i + 1] << 8) | buf[i + 2];
+    if (color === last || !buf[i + 3]) continue;
+    fitting.add(color);
+    last = color;
+  }
+  if (fitting.size > 0 && fitting.size <= maxColors)
+    return Array.from(fitting, (c) => [c >> 16, (c >> 8) & 255, c & 255]);
+
   const step = Math.max(1, Math.round(sampleRate) || 1);
   const popular = reduceMode === REDUCE.POPULARITY;
   const target = popular ? maxColors * POPULARITY_CHOICE : maxColors;
@@ -181,20 +220,8 @@ export function buildOctreePalette(
     leaves.sort((a, b) => b.pixelCount - a.pixelCount);
     leaves.length = Math.min(leaves.length, maxColors);
   }
-  const palette = leaves.map((leaf) => leaf.color);
-
-  // The octree cannot merge below its top-level octants, so for small
-  // maxColors it stops short of what was asked. Finish on the palette itself
-  // rather than returning more colours than requested.
-  const capped =
-    palette.length > maxColors
-      ? reducePaletteToCap(
-          palette.map((c) => [c[0], c[1], c[2], 255]),
-          maxColors,
-        )
-      : palette;
-
-  return capped.length > 0 ? capped : [[0, 0, 0]];
+  joinLeaves(leaves, maxColors);
+  return leaves.length > 0 ? leaves.map((leaf) => leaf.color.map(Math.round)) : [[0, 0, 0]];
 }
 
 const nearestColor = (pixel: number[], palette: number[][]) => {

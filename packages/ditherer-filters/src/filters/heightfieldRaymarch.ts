@@ -50,20 +50,20 @@ void main() {
   float hR = heightAt(hitUv + vec2(px.x, 0.0));
   float hD = heightAt(hitUv - vec2(0.0, px.y));
   float hU = heightAt(hitUv + vec2(0.0, px.y));
-  vec3 n = normalize(vec3((hL - hR) * u_depth, (hD - hU) * u_depth, 1.0));
+  // Heights are u_depth pixels at most, and the samples are two pixels apart.
+  vec3 n = normalize(vec3(vec2(hL - hR, hD - hU) * 0.5 * u_depth, 1.0));
   float la = radians(u_lightAngle);
   vec3 light = normalize(vec3(cos(la), sin(la), 0.75));
   float diffuse = max(dot(n, light), 0.0);
   float spec = pow(max(dot(reflect(-light, n), vec3(0.0, 0.0, 1.0)), 0.0), 24.0) * u_specular;
 
   float occlusion = 0.0;
-  vec2 lightStep = light.xy * px * max(1.0, u_depth * 0.35);
-  float rayHeight = heightAt(hitUv);
-  vec2 shadowUv = hitUv;
-  for (int i = 1; i <= 16; i++) {
-    shadowUv += lightStep;
-    rayHeight += light.z * 0.025;
-    if (heightAt(shadowUv) > rayHeight) { occlusion = 1.0; break; }
+  // Toward the light, up to where nothing is high enough to be in the way.
+  float hitHeight = heightAt(hitUv);
+  vec2 reach = vec2(cos(la), sin(la)) * px * (1.0 - hitHeight) * u_depth / 0.75;
+  for (int i = 1; i <= 24; i++) {
+    float along = float(i) / 24.0;
+    if (heightAt(hitUv + reach * along) > mix(hitHeight, 1.0, along) + 0.01) { occlusion = 1.0; break; }
   }
 
   vec4 src = texture(u_source, clamp(hitUv, 0.0, 1.0));
@@ -86,14 +86,14 @@ export const optionTypes = {
     range: [0, 360],
     step: 1,
     default: 225,
-    desc: "Direction from which the height field is viewed",
+    desc: "Direction from which the height field is viewed. Drag over the picture with the right mouse button",
   },
   viewTilt: {
     type: RANGE,
     range: [0, 1],
     step: 0.05,
     default: 0.65,
-    desc: "Grazing angle of the virtual camera",
+    desc: "Grazing angle of the virtual camera. Drag over the picture with the right mouse button",
   },
   lightAngle: {
     type: RANGE,
@@ -157,6 +157,7 @@ export default defineFilter({
   optionTypes,
   options: defaults,
   defaults,
+  camera: { across: ["viewAngle", -1], down: ["viewTilt", 1] },
   description: "Ray-march image luminance as a deep, self-shadowing 2.5D relief",
   requiresGL: true,
 });

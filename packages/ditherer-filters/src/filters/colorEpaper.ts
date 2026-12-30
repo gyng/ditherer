@@ -37,7 +37,8 @@ vec3 shade(vec2 p) {
 
 const filter = shaderFilter({
   name: "Color E-Paper",
-  description: "Gray ink under a printed color filter, as in readers with color e-paper",
+  description:
+    "Color e-paper seen from close by, with the dots of gray ink under a printed color filter",
   shader,
   optionTypes: {
     dot: {

@@ -112,12 +112,17 @@ fn view(q:vec2f)->vec3f{
   return sampleAt(vec2i(at.x,dims().y-1-at.y)).rgb;
 }`,
       body: `
-    let point=vec2f(p);
     let dir=vec2f(arg(1),arg(2));
-    let phase=fract(dot(point,dir)/arg(0));
+    let projection=dot(vec2f(p),dir);
+    let index=floor((projection+0.001)/arg(0));
+    let phase=(projection+0.5)/arg(0)-index;
+    let center=(index+0.5)*arg(0)-0.5;
     let views=arg(4);
-    let slot=min(views-1.0,floor(fract(phase+arg(3)*0.5)*views));
-    let depth=0.2126*c.r+0.7152*c.g+0.0722*c.b;
+    let angle=fract(0.5+arg(3)*0.5+0.39*(center-dot(res*0.5,dir))/dot(res,abs(dir)));
+    let slot=min(views-1.0,floor(angle*views));
+    let point=vec2f(p)+dir*(center-projection);
+    let near=view(point);
+    let depth=0.2126*near.r+0.7152*near.g+0.0722*near.b;
     let scale=0.25+depth*0.75;
     let selected=view(point+dir*(viewPosition(slot)*arg(5)*scale));
     let prev=view(point+dir*viewPosition(max(0.0,slot-1.0))*arg(5)*scale);
@@ -360,8 +365,7 @@ export const warpEffects: Record<string, Warp> = {
       let offset=(vec2f(map[u32(arg(1))],map[u32(arg(2))])-0.5)*arg(0)*2.0;
       c=interpolateAt(vec2f(p)+offset).rgb;`;
     if (!radius) return [{ body: "let map=c;" + warp, args }];
-    // The WebGL map uses a pair of RGBA8 passes. Quantize after each axis
-    // and read the intermediate in framebuffer coordinates.
+    // The WebGL map uses a pair of RGBA8 passes. Quantize after each axis.
     const scratch = w * h * 4;
     return [
       {
@@ -380,7 +384,7 @@ export const warpEffects: Record<string, Warp> = {
           `
         let r=i32(arg(3));var sum=vec3f(0);
         for(var j=-r;j<=r;j++){
-          sum+=unpack4x8unorm(tmp[indexAt(vec2i(p.x,size.y-1-p.y+j))]).rgb;
+          sum+=unpack4x8unorm(tmp[indexAt(vec2i(p.x,p.y+j))]).rgb;
         }
         let map=rounded(sum/f32(2*r+1));` + warp,
       },
@@ -419,12 +423,17 @@ export const warpEffects: Record<string, Warp> = {
       let along=d.x*arg(0)+d.y*arg(1);
       let spacing=arg(2);let amplitude=arg(3);let period=2.0*spacing;
       let saw=1.0-abs(fract(along/period)*2.0-1.0);
-      let offset=normal-floor(normal/spacing+0.5)*spacing;
-      let dist=abs(offset+saw*amplitude-amplitude*0.5);
-      let thickness=(1.0-lum(c))*spacing*0.8;
+      let bent=normal+saw*amplitude-amplitude*0.5;
+      let offset=bent-floor(bent/spacing+0.5)*spacing;
+      let reach=(1.0-lum(c))*spacing*0.4;
       let slope=amplitude/spacing;
-      let ink=clamp((thickness*0.5-dist)/sqrt(1.0+slope*slope)+0.5,0.0,1.0)*min(1.0,thickness);
-      c=vec3f(1.0-ink);`,
+      let span=sqrt(1.0+slope*slope);
+      var ink=0.0;
+      for(var line=-3;line<=3;line++){
+        let d=offset+f32(line)*spacing;
+        ink+=max(0.0,min(reach,d+span*0.5)-max(-reach,d-span*0.5));
+      }
+      c=vec3f(1.0-min(1.0,ink/span));`,
       Math.cos(angle),
       Math.sin(angle),
       Number(o.lineSpacing),

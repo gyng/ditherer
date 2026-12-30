@@ -79,7 +79,7 @@ export function vhs(req: WorkerFilterRequest, o: FilterOptionValues, have: boole
   if (Number(o.headSwitchingHeight) > 80 || Number(o.dropout) > 1 || Number(o.tapeNoise) > 1)
     return null;
   const { params: s } = vhsRows(req.width, req.height, { ...o, _frameIndex: req.frameIndex });
-  if (s.chromaBandwidth < 0 || s.chromaBandwidth > 16 || !Number.isInteger(s.chromaBandwidth))
+  if (s.chromaBandwidth < 0 || s.chromaBandwidth > 32 || !Number.isInteger(s.chromaBandwidth))
     return null;
   const args = [
     s.vJitter,

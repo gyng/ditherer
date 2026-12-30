@@ -1,5 +1,6 @@
 import {
   drawPass,
+  ensureFloatTexture,
   ensureTexture,
   getGLCtx,
   getQuadVAO,
@@ -10,7 +11,6 @@ import {
   uploadSourceTexture,
   type Program,
 } from "../gl/index";
-import { drawGaussianBlur } from "../utils/gaussianBlurPass";
 import { SRGB_GLSL } from "./opticalConvolutionContracts";
 
 export const BOKEH_FS = `#version 300 es
@@ -18,7 +18,7 @@ precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;
 
-uniform sampler2D u_input;   // Blurred image
+uniform sampler2D u_input;   // Linear light, softened a little, and in alpha the brightness around
 uniform sampler2D u_source;  // Original image
 uniform vec2  u_res;
 uniform float u_radius;
@@ -67,7 +67,8 @@ float getInShape(float d, float r, float s, int sh, vec2 delta) {
 }
 
 void main() {
-    vec4 baseColor = texture(u_input, v_uv);
+    vec3 baseAcc = vec3(0.0);
+    float baseWeight = 0.0;
     vec3 highlightAcc = vec3(0.0);
 
     // Sample the circle of confusion densely enough to avoid lattice gaps and
@@ -98,81 +99,85 @@ void main() {
             if (gridPos.x < 0.0 || gridPos.x >= u_res.x || gridPos.y < 0.0 || gridPos.y >= u_res.y) continue;
 
             vec2 gridUV = (gridPos + vec2(0.5)) / u_res;
+            vec2 delta = pixelPos - gridPos;
+            if (dot(delta, delta) > 2.25 * u_radius * u_radius) continue;
+            // Rotation
+            delta = rotMat * delta;
+
+            float dist = length(delta);
+            float inShapeVal = getInShape(dist, u_radius, u_softness, u_shape, delta);
+
+            // Cat's eye: two-disc intersection produces crescent shapes near frame edges.
+            // The second disc is offset toward the frame center, so shapes near corners
+            // are clipped into almond/crescent forms — matching real mechanical vignetting.
+            if (u_catsEye > 0.0) {
+                vec2 toCenter = center - gridPos;
+                float distToCenter = length(toCenter);
+                float normDist = clamp(distToCenter / (length(center) + 0.001), 0.0, 1.0);
+                vec2 radialDir = toCenter / max(distToCenter, 0.001);
+                // Rotate the radial direction to match the shape's rotated frame.
+                vec2 radialRot = rotMat * radialDir;
+                vec2 catsOffset = radialRot * u_catsEye * normDist * u_radius * 0.6;
+                vec2 delta2 = delta - catsOffset;
+                float inShape2 = getInShape(length(delta2), u_radius, u_softness, u_shape, delta2);
+                inShapeVal = min(inShapeVal, inShape2);
+            }
+            if (inShapeVal <= 0.0) continue;
+
+            vec4 around = texture(u_input, gridUV);
             vec4 sourceColor = texture(u_source, gridUV);
             float lum = getLuminance(sourceColor.rgb) * 255.0;
 
             // Local-contrast detection: blend between global threshold and local excess
             // over the blurred neighbourhood. At localDetect=1 only real light sources
             // (specular highlights, lamps) produce bokeh — a large uniform bright area won't.
-            float blurLumG = getLuminance(texture(u_input, gridUV).rgb) * 255.0;
+            float blurLumG = around.a * 255.0;
             float baseline = blurLumG * u_localDetect;
             float adjThreshold = u_threshold * (1.0 - u_localDetect * 0.85);
             float bokehStrength = max(0.0, (lum - baseline - adjThreshold) / max(1.0, 255.0 - baseline - adjThreshold));
 
+            // Out of focus, every point of the scene becomes the opening of the lens.
+            baseAcc += around.rgb * inShapeVal;
+            baseWeight += inShapeVal;
+
             if (bokehStrength > 0.0) {
-                vec2 delta = pixelPos - gridPos;
-
-                // Rotation
-                delta = rotMat * delta;
-
-                float dist = length(delta);
-                float inShapeVal = getInShape(dist, u_radius, u_softness, u_shape, delta);
-
-                // Cat's eye: two-disc intersection produces crescent shapes near frame edges.
-                // The second disc is offset toward the frame center, so shapes near corners
-                // are clipped into almond/crescent forms — matching real mechanical vignetting.
-                if (u_catsEye > 0.0) {
-                    vec2 toCenter = center - gridPos;
-                    float distToCenter = length(toCenter);
-                    float normDist = clamp(distToCenter / (length(center) + 0.001), 0.0, 1.0);
-                    vec2 radialDir = toCenter / max(distToCenter, 0.001);
-                    // Rotate the radial direction to match the shape's rotated frame.
-                    vec2 radialRot = rotMat * radialDir;
-                    vec2 catsOffset = radialRot * u_catsEye * normDist * u_radius * 0.6;
-                    vec2 delta2 = delta - catsOffset;
-                    float inShape2 = getInShape(length(delta2), u_radius, u_softness, u_shape, delta2);
-                    inShapeVal = min(inShapeVal, inShape2);
+                // Bubble: hollow out the disc interior so only the rim glows.
+                if (u_bubble > 0.0) {
+                    float innerFade = smoothstep(0.0, u_radius * 0.75, dist);
+                    inShapeVal *= mix(1.0, innerFade, u_bubble);
                 }
 
-                if (inShapeVal > 0.0) {
-                    // Bubble: hollow out the disc interior so only the rim glows.
-                    if (u_bubble > 0.0) {
-                        float innerFade = smoothstep(0.0, u_radius * 0.75, dist);
-                        inShapeVal *= mix(1.0, innerFade, u_bubble);
-                    }
-
-                    float ringFade = inShapeVal;
-                    if (u_edgeRing > 0.0 && dist > u_radius * 0.7) {
-                        float ringT = clamp((dist - u_radius * 0.7) / (u_radius * 0.3), 0.0, 1.0);
-                        ringFade = 1.0 + u_edgeRing * ringT * 2.0;
-                    }
-
-                    float bokehIntensity = bokehStrength * u_intensity;
-                    // Energy gather is in linear light; the 20.0 scale offsets
-                    // the 4x denser sampling so brightness is unchanged.
-                    float addBase = bokehIntensity * ringFade * 20.0;
-                    vec3 srcLin = oc_srgbToLinear(sourceColor.rgb);
-
-                    vec3 colorAdd;
-                    if (u_edgeFringe != 0.0) {
-                        // Shape-size fringe: R disc slightly smaller, B disc slightly larger.
-                        float scaleFringe = u_edgeFringe * 0.05;
-                        float rDist = dist / (1.0 + scaleFringe);
-                        float bDist = dist / (1.0 - scaleFringe);
-                        float rFringe = getInShape(rDist, u_radius, u_softness, u_shape, delta / (1.0 + scaleFringe));
-                        float bFringe = getInShape(bDist, u_radius, u_softness, u_shape, delta / (1.0 - scaleFringe));
-                        // Lateral UV shift: R and B source samples displaced radially from centre,
-                        // producing visible color fringing on high-contrast edges.
-                        vec2 fringeShift = (gridUV - vec2(0.5)) * u_edgeFringe * 0.012;
-                        vec3 rSample = oc_srgbToLinear(texture(u_source, clamp(gridUV + fringeShift, vec2(0.0), vec2(1.0))).rgb);
-                        vec3 bSample = oc_srgbToLinear(texture(u_source, clamp(gridUV - fringeShift, vec2(0.0), vec2(1.0))).rgb);
-                        colorAdd = vec3(rFringe * rSample.r, inShapeVal * srcLin.g, bFringe * bSample.b) * addBase / 255.0;
-                    } else {
-                        colorAdd = vec3(inShapeVal) * addBase * srcLin / 255.0;
-                    }
-
-                    highlightAcc += colorAdd;
+                float ringFade = inShapeVal;
+                if (u_edgeRing > 0.0 && dist > u_radius * 0.7) {
+                    float ringT = clamp((dist - u_radius * 0.7) / (u_radius * 0.3), 0.0, 1.0);
+                    ringFade = 1.0 + u_edgeRing * ringT * 2.0;
                 }
+
+                float bokehIntensity = bokehStrength * u_intensity;
+                // Energy gather is in linear light; the 20.0 scale offsets
+                // the 4x denser sampling so brightness is unchanged.
+                float addBase = bokehIntensity * ringFade * 20.0;
+                vec3 srcLin = oc_srgbToLinear(sourceColor.rgb);
+
+                vec3 colorAdd;
+                if (u_edgeFringe != 0.0) {
+                    // Shape-size fringe: R disc slightly smaller, B disc slightly larger.
+                    float scaleFringe = u_edgeFringe * 0.05;
+                    float rDist = dist / (1.0 + scaleFringe);
+                    float bDist = dist / (1.0 - scaleFringe);
+                    float rFringe = getInShape(rDist, u_radius, u_softness, u_shape, delta / (1.0 + scaleFringe));
+                    float bFringe = getInShape(bDist, u_radius, u_softness, u_shape, delta / (1.0 - scaleFringe));
+                    // Lateral UV shift: R and B source samples displaced radially from centre,
+                    // producing visible color fringing on high-contrast edges.
+                    vec2 fringeShift = (gridUV - vec2(0.5)) * u_edgeFringe * 0.012;
+                    vec3 rSample = oc_srgbToLinear(texture(u_source, clamp(gridUV + fringeShift, vec2(0.0), vec2(1.0))).rgb);
+                    vec3 bSample = oc_srgbToLinear(texture(u_source, clamp(gridUV - fringeShift, vec2(0.0), vec2(1.0))).rgb);
+                    colorAdd = vec3(rFringe * rSample.r, inShapeVal * srcLin.g, bFringe * bSample.b) * addBase / 255.0;
+                } else {
+                    colorAdd = vec3(inShapeVal) * addBase * srcLin / 255.0;
+                }
+
+                highlightAcc += colorAdd;
             }
         }
     }
@@ -180,13 +185,48 @@ void main() {
     // Composite the accumulated highlight energy onto the defocused base in
     // linear light, then re-encode to sRGB. Alpha comes from the source, not
     // the blurred base, to match the other filters' passthrough contract.
-    vec3 outLin = oc_srgbToLinear(baseColor.rgb) + highlightAcc;
+    vec3 base = baseWeight > 0.0 ? baseAcc / baseWeight : texture(u_input, v_uv).rgb;
+    vec3 outLin = base + highlightAcc;
     float srcAlpha = texture(u_source, v_uv).a;
     fragColor = vec4(clamp(oc_linearToSrgb(outLin), 0.0, 1.0), srcAlpha);
 }
 `;
 
+// A separable pass, run once for each axis. The color is softened just enough to hide the gaps
+// between the samples of the disc, and the brightness of the surroundings over a wide area.
+export const BOKEH_BLUR_FS = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 fragColor;
+uniform sampler2D u_input;
+uniform vec2 u_res;
+uniform vec2 u_axis;
+uniform float u_radius;
+uniform int u_first;
+${SRGB_GLSL}
+void main() {
+  float reach = ceil(1.5 * u_radius);
+  float wide = 2.0 / (u_radius * u_radius);
+  float gap = max(1.0, floor(u_radius / 4.0));
+  float narrow = 2.0 / (gap * gap);
+  vec4 sum = vec4(0.0);
+  vec2 total = vec2(0.0);
+  for (int k = -45; k <= 45; k++) {
+    float at = float(k);
+    // The wide blur is smooth enough to leave out every second sample.
+    if (abs(at) > reach || (abs(at) > 1.5 * gap && (k & 1) == 1)) continue;
+    vec4 c = texture(u_input, clamp(v_uv + u_axis * at / u_res, 0.5 / u_res, 1.0 - 0.5 / u_res));
+    if (u_first == 1) c = vec4(oc_srgbToLinear(c.rgb), dot(c.rgb, vec3(0.2126, 0.7152, 0.0722)));
+    vec2 weight = exp(-at * at * vec2(narrow, wide));
+    sum += c * weight.xxxy;
+    total += weight;
+  }
+  fragColor = sum / total.xxxy;
+}
+`;
+
 type Cache = {
+  blur: Program;
   bokehProg: Program;
 };
 let _cache: Cache | null = null;
@@ -194,6 +234,13 @@ let _cache: Cache | null = null;
 const initCache = (gl: WebGL2RenderingContext): Cache => {
   if (_cache) return _cache;
   _cache = {
+    blur: linkProgram(gl, BOKEH_BLUR_FS, [
+      "u_input",
+      "u_res",
+      "u_axis",
+      "u_radius",
+      "u_first",
+    ] as const),
     bokehProg: linkProgram(gl, BOKEH_FS, [
       "u_input",
       "u_source",
@@ -238,17 +285,32 @@ export const renderBokehGL = (
   const cache = initCache(gl);
   const vao = getQuadVAO(gl);
 
-  const sigma = radius / 2.0;
-
   resizeGLCanvas(canvas, width, height);
 
   const sourceTex = ensureTexture(gl, "bokeh:source", width, height);
   uploadSourceTexture(gl, sourceTex, source);
 
-  // 1. Gaussian blur base
-  const temp1 = ensureTexture(gl, "bokeh:temp1", width, height);
-  const temp2 = ensureTexture(gl, "bokeh:temp2", width, height);
-  drawGaussianBlur(gl, vao, sourceTex, temp1, temp2, width, height, sigma);
+  // 1. Linear light and the brightness around
+  const scratch = (name: string) =>
+    ensureFloatTexture(gl, name, width, height) ?? ensureTexture(gl, `${name}8`, width, height);
+  const temp1 = scratch("bokeh:temp1");
+  const temp2 = scratch("bokeh:temp2");
+  for (const [from, to, x] of [
+    [sourceTex, temp1, 1],
+    [temp1, temp2, 0],
+  ] as const) {
+    const setUniforms = () => {
+      const { uniforms } = cache.blur;
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, from.tex);
+      gl.uniform1i(uniforms.u_input, 0);
+      gl.uniform2f(uniforms.u_res, width, height);
+      gl.uniform2f(uniforms.u_axis, x, 1 - x);
+      gl.uniform1f(uniforms.u_radius, radius);
+      gl.uniform1i(uniforms.u_first, x);
+    };
+    drawPass(gl, to, width, height, cache.blur, setUniforms, vao);
+  }
 
   // 2. Bokeh highlights pass → gl canvas.
   drawPass(

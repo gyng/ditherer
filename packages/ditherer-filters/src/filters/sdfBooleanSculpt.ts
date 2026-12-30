@@ -46,6 +46,30 @@ float capsule(vec2 p, float halfLength, float radius) {
   return length(p) - radius;
 }
 
+// Closes in on the nearest point of the curve from the center of its curvature.
+float ellipse(vec2 p, vec2 radii) {
+  p = max(abs(p), vec2(0.001)); // Every way out of the very middle is as short.
+  vec2 t = vec2(0.70710678);
+  float focus = radii.x * radii.x - radii.y * radii.y;
+  for (int i = 0; i < 4; i++) {
+    vec2 middle = vec2(focus, -focus) * t * t * t / radii;
+    vec2 out1 = radii * t - middle;
+    vec2 out2 = p - middle;
+    t = clamp((middle + out2 * length(out1) / max(length(out2), 0.0001)) / radii, 0.0, 1.0);
+    t /= max(length(t), 0.0001);
+  }
+  float away = length(p - radii * t);
+  return length(p / radii) < 1.0 ? -away : away;
+}
+
+float diamond(vec2 p, vec2 reach) {
+  p = abs(p);
+  vec2 q = reach - 2.0 * p;
+  float along = clamp((q.x * reach.x - q.y * reach.y) / dot(reach, reach), -1.0, 1.0);
+  float away = length(p - 0.5 * reach * vec2(1.0 - along, 1.0 + along));
+  return p.x / reach.x + p.y / reach.y < 1.0 ? -away : away;
+}
+
 float primitiveDistance(vec2 pixel) {
   float scale = min(u_res.x, u_res.y);
   vec2 p = pixel - u_center * u_res;
@@ -53,12 +77,12 @@ float primitiveDistance(vec2 pixel) {
   p = mat2(c, -s, s, c) * p;
   float sizePx = max(1.0, u_size * scale);
   float aspect = max(0.2, u_aspect);
-  if (u_shape == 0) return length(p / vec2(aspect, 1.0)) - sizePx;
+  if (u_shape == 0) return ellipse(p, vec2(aspect, 1.0) * sizePx);
   if (u_shape == 1) {
     vec2 halfSize = vec2(sizePx * aspect, sizePx);
     return roundedBox(p, halfSize, min(halfSize.x, halfSize.y) * u_rounding);
   }
-  if (u_shape == 2) return (abs(p.x) / aspect + abs(p.y)) * 0.70710678 - sizePx;
+  if (u_shape == 2) return diamond(p, vec2(aspect, 1.0) * sizePx * 1.41421356);
   return capsule(p, sizePx * aspect, max(1.0, sizePx * (0.18 + 0.32 * u_rounding)));
 }
 

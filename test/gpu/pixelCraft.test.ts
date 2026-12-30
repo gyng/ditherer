@@ -18,7 +18,7 @@ it("lets locked inks exceed the requested palette size and still compete by cost
   expect([...a]).toEqual([0xff0000, 0, 0xff0000, 0xff0000, 0xffffff]);
 });
 
-it("keeps rare early colors exact and merges later colors in first-seen histogram order", () => {
+it("keeps rare early colors exact and merges later colors into the mean of their cell", () => {
   const keys = Array.from({ length: 4097 }, (_, i) => i);
   const pixels = Uint8Array.from(
     [
@@ -30,7 +30,18 @@ it("keeps rare early colors exact and merges later colors in first-seen histogra
       ...Array(17).fill(0x605960),
     ].flatMap((c) => [c >> 16, (c >> 8) & 255, c & 255, 255]),
   );
-  expect(framePalette(pixels, 5, [])).toEqual([0x000fff, 0xf8f8f8, 0, 0x605860, 0x000181]);
+  expect(framePalette(pixels, 5, [])).toEqual([0x000fff, 0xfafefe, 0x615a63, 0x010101, 0x000082]);
+});
+
+it("counts a locked color that first appears after the exact histogram is full", () => {
+  const colors = [...Array.from({ length: 4200 }, (_, i) => i * 3989), 0xfb1103, 0xfb1103];
+  const pixels = Uint8Array.from(colors.flatMap((c) => [c >> 16, (c >> 8) & 255, c & 255, 255]));
+  const palette = framePalette(pixels, 4, [0xffffff, 0xfb1103]);
+  expect(palette).toHaveLength(4);
+  expect(palette[0]).toBe(0xfb1103);
+  const a = Int32Array.from(colors);
+  optimize(a, 58, { locked: "fb1103", colors: 4 });
+  expect(new Set(a)).toEqual(new Set(palette));
 });
 
 it.each([

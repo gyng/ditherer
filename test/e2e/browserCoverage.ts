@@ -21,7 +21,8 @@ export const browserCoverageEnabled = (): boolean => process.env.COLLECT_BROWSER
 export const isBrowserCoverageSourcePath = (relativePath: string, coverageName: string): boolean =>
   relativePath.startsWith("src/") ||
   sharedFilterPackageSources.has(relativePath) ||
-  (coverageName === "gl-smoke" && relativePath.startsWith("packages/ditherer-filters/src/"));
+  (coverageName.startsWith("gl-smoke") &&
+    relativePath.startsWith("packages/ditherer-filters/src/"));
 
 type CoverageFunction = {
   ranges: ReadonlyArray<{ count: number }>;

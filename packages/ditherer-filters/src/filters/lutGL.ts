@@ -10,6 +10,7 @@ import {
   uploadSourceTexture,
   type Program,
 } from "../gl/index";
+import { SRGB_GLSL } from "./opticalConvolutionContracts";
 
 // Preset IDs — must match the JS side.
 export const LUT_PRESET = {
@@ -72,6 +73,7 @@ uniform int   u_preset;
 uniform float u_strength;
 uniform float u_exposure;   // stops
 
+${SRGB_GLSL}
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 
 // ACES filmic, Narkowicz 2015 approximation — widely used real-time tonemap.
@@ -495,7 +497,10 @@ vec3 joker2019(vec3 x) {
 
 void main() {
   vec4 s = texture(u_source, v_uv);
-  vec3 rgb = s.rgb * exp2(u_exposure);
+  float gain = exp2(u_exposure);
+  vec3 rgb = s.rgb * gain;
+  // The published tone maps take and give linear light. The film looks are made for sRGB values.
+  if (u_preset <= 2) rgb = oc_srgbToLinear(s.rgb) * gain;
   vec3 g;
   if      (u_preset == 0)  g = aces(rgb);
   else if (u_preset == 1)  g = reinhard(rgb);
@@ -542,6 +547,7 @@ void main() {
   else if (u_preset == 42) g = strangerThings(rgb);
   else                     g = joker2019(rgb);
 
+  if (u_preset <= 2) g = oc_linearToSrgb(clamp(g, 0.0, 1.0));
   vec3 o = mix(s.rgb, g, u_strength);
   fragColor = vec4(clamp(o, 0.0, 1.0), s.a);
 }

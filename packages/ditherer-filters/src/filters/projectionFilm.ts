@@ -4,6 +4,7 @@ import { defineFilter } from "./types";
 import { cloneCanvas, fillBufferPixel, getBufferIndex, logFilterBackend } from "../utils/index";
 import { applyPalettePassToCanvas, applyPaletteToBuffer } from "../palettes/backend";
 import {
+  BLOOM_FROM,
   projectionFilmGLAvailable,
   renderProjectionFilmGL,
   type DustSpec,
@@ -11,7 +12,7 @@ import {
 } from "./projectionFilmGL";
 import {
   filmDensityNoise,
-  filmGrainAmplitude,
+  filmGrainFactor,
   projectionArtifactCounts,
 } from "./analogFilmQualityContracts";
 
@@ -42,7 +43,7 @@ export const optionTypes = {
     range: [0, 1],
     step: 0.01,
     default: 0.15,
-    desc: "Vertical emulsion-scratch density — nonzero settings retain at least one line",
+    desc: "How many upright scratches the film has. Each stays for a few seconds",
   },
   flicker: {
     type: RANGE,
@@ -138,7 +139,9 @@ export function projectionFrame(
   const flickerMul = 1 + (rng() - 0.5) * flicker * 2;
 
   // --- Scratches: pre-compute vertical scratch positions ---
-  const scratchRng = mulberry32(frameIndex * 4391 + 17);
+  // A grain of dirt in the camera or projector scratches meters of film, so a scratch stays
+  // for seconds at almost the same place, while dust changes with each frame.
+  const slowRng = mulberry32(Math.floor(frameIndex / 480) * 4391 + 17);
   const dustRng = mulberry32(frameIndex * 1013 + 7);
   const artifactCounts = projectionArtifactCounts(
     W,
@@ -146,7 +149,7 @@ export function projectionFrame(
     dustAmount,
     scratchAmount,
     dustRng(),
-    scratchRng(),
+    slowRng(),
   );
   const scratches: ScratchSpec[] = [];
   if (artifactCounts.scratches > 0) {
@@ -156,6 +159,10 @@ export function projectionFrame(
     );
     const severity = 0.45 + 0.55 * Math.sqrt(boundedScratchAmount);
     for (let s = 0; s < artifactCounts.scratches; s++) {
+      const life = 48 + ((s * 37) % 97);
+      const age = frameIndex + s * 53;
+      const scratchRng = mulberry32(Math.floor(age / life) * 4391 + s * 7759 + 17);
+      const drift = (age % life) / life;
       const fullHeight = scratchRng() < 0.55;
       const yStart = fullHeight ? 0 : Math.floor(scratchRng() * H * 0.25);
       const yEnd = fullHeight
@@ -163,7 +170,7 @@ export function projectionFrame(
         : Math.min(H - 1, Math.floor(yStart + H * (0.55 + scratchRng() * 0.35)));
       const darkBaseScratch = scratchRng() < 0.45;
       scratches.push({
-        x: Math.floor(scratchRng() * W),
+        x: Math.floor(scratchRng() * W + (scratchRng() - 0.5) * 0.02 * W * drift),
         opacity: (0.28 + scratchRng() * 0.45) * severity,
         polarity: darkBaseScratch ? -(0.45 + scratchRng() * 0.55) : 0.2 + scratchRng() * 0.8,
         width: (0.45 + scratchRng() * 0.9) * (0.55 + 0.45 * Math.sqrt(boundedScratchAmount)),
@@ -304,29 +311,13 @@ const projectionFilm = (input: any, options: ProjectionFilmOptions = defaults) =
         b = b * (1 - warmth * 0.08);
       }
 
-      // --- Light flicker ---
-      r *= flickerMul;
-      g *= flickerMul;
-      b *= flickerMul;
-
       // --- Film grain ---
       if (grain > 0) {
         const luma = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
-        const noiseVal = filmDensityNoise(x, y, grainSeed) * filmGrainAmplitude(luma, grain) * 255;
-        r += noiseVal;
-        g += noiseVal;
-        b += noiseVal;
-      }
-
-      // --- Vignette ---
-      if (vignette > 0) {
-        const dx = x - cx;
-        const dy = y - cy;
-        const dist = Math.sqrt(dx * dx + dy * dy) / maxDist;
-        const vigFactor = 1 - dist * dist * vignette;
-        r *= vigFactor;
-        g *= vigFactor;
-        b *= vigFactor;
+        const factor = filmGrainFactor(luma, grain, filmDensityNoise(x, y, grainSeed));
+        r *= factor;
+        g *= factor;
+        b *= factor;
       }
 
       r = Math.max(0, Math.min(255, r));
@@ -391,20 +382,34 @@ const projectionFilm = (input: any, options: ProjectionFilmOptions = defaults) =
     }
   }
 
+  // --- Lamp and lens: they shine through the film with all that is on it ---
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = getBufferIndex(x, y, W);
+      const dist = Math.hypot(x - cx, y - cy) / maxDist;
+      const lamp = flickerMul * (1 - dist * dist * vignette);
+      for (let k = 0; k < 3; k++) outBuf[i + k] = Math.round(outBuf[i + k] * lamp);
+    }
+  }
+
   // --- Projector light bloom: bright areas scatter through the lens ---
   if (bloom > 0) {
     const r = Math.round(bloomRadius);
-    const threshold = 160;
+    const linear = Float32Array.from({ length: 256 }, (_, v) =>
+      v <= 10.31475 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4,
+    );
 
     // Extract bright pixels
     const bright = new Float32Array(outBuf.length);
     for (let j = 0; j < outBuf.length; j += 4) {
-      bright[j] = Math.max(0, outBuf[j] - threshold);
-      bright[j + 1] = Math.max(0, outBuf[j + 1] - threshold);
-      bright[j + 2] = Math.max(0, outBuf[j + 2] - threshold);
+      bright[j] = Math.max(0, linear[outBuf[j]] - BLOOM_FROM);
+      bright[j + 1] = Math.max(0, linear[outBuf[j + 1]] - BLOOM_FROM);
+      bright[j + 2] = Math.max(0, linear[outBuf[j + 2]] - BLOOM_FROM);
     }
 
-    // Separable box blur — horizontal
+    // A square kernel would leave square halos around lights.
+    const fall = (k: number) => Math.exp((-2 * k * k) / Math.max(1, r * r));
+    // Horizontal
     const blurH = new Float32Array(outBuf.length);
     for (let by = 0; by < H; by++) {
       for (let bx = 0; bx < W; bx++) {
@@ -415,10 +420,11 @@ const projectionFilm = (input: any, options: ProjectionFilmOptions = defaults) =
         for (let kx = -r; kx <= r; kx++) {
           const nx = Math.max(0, Math.min(W - 1, bx + kx));
           const ki = getBufferIndex(nx, by, W);
-          sr += bright[ki];
-          sg += bright[ki + 1];
-          sb += bright[ki + 2];
-          count++;
+          const weight = fall(kx);
+          sr += bright[ki] * weight;
+          sg += bright[ki + 1] * weight;
+          sb += bright[ki + 2] * weight;
+          count += weight;
         }
         const bi = getBufferIndex(bx, by, W);
         blurH[bi] = sr / count;
@@ -438,10 +444,11 @@ const projectionFilm = (input: any, options: ProjectionFilmOptions = defaults) =
         for (let ky = -r; ky <= r; ky++) {
           const ny = Math.max(0, Math.min(H - 1, by + ky));
           const ki = getBufferIndex(bx, ny, W);
-          sr += blurH[ki];
-          sg += blurH[ki + 1];
-          sb += blurH[ki + 2];
-          count++;
+          const weight = fall(ky);
+          sr += blurH[ki] * weight;
+          sg += blurH[ki + 1] * weight;
+          sb += blurH[ki + 2] * weight;
+          count += weight;
         }
         const bi = getBufferIndex(bx, by, W);
         blurHV[bi] = sr / count;
@@ -452,9 +459,12 @@ const projectionFilm = (input: any, options: ProjectionFilmOptions = defaults) =
 
     // Additive composite
     for (let j = 0; j < outBuf.length; j += 4) {
-      outBuf[j] = Math.min(255, outBuf[j] + blurHV[j] * bloom);
-      outBuf[j + 1] = Math.min(255, outBuf[j + 1] + blurHV[j + 1] * bloom);
-      outBuf[j + 2] = Math.min(255, outBuf[j + 2] + blurHV[j + 2] * bloom);
+      for (let k = 0; k < 3; k++) {
+        const sum = Math.min(1, linear[outBuf[j + k]] + blurHV[j + k] * bloom);
+        outBuf[j + k] = Math.round(
+          255 * (sum <= 0.0031308 ? sum * 12.92 : 1.055 * sum ** (1 / 2.4) - 0.055),
+        );
+      }
     }
   }
 

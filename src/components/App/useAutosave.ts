@@ -1,3 +1,4 @@
+import { isSameProject } from "utils/filterIds";
 import { useMixerSettings } from "utils/mixerSettings";
 import {
   useCallback,
@@ -103,8 +104,6 @@ type AutosaveInputs = {
   openingRef: RefObject<Opening>;
 };
 
-const isSameProject = (one: string, other: string) =>
-  one === other || JSON.stringify(JSON.parse(one)) === JSON.stringify(JSON.parse(other));
 /** Whether two of them would open as the same. */
 const isSamePicture = (one: Drawing, other: Drawing) =>
   one.scale === other.scale &&

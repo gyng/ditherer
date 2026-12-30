@@ -14,7 +14,8 @@ import {
 // "Decode the image as if it were a JPEG with the wrong metadata":
 // encode RGB→YCbCr (Rec.601 encode matrix), then decode back with a
 // caller-chosen matrix / range / gamma / chroma-placement policy.
-// One-tap chroma left-shift lookup matches the JS reference.
+// Chroma that lies between two pixels but is placed on the left one moves half a
+// pixel to the left.
 const FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
@@ -23,6 +24,7 @@ uniform sampler2D u_source;
 uniform vec2  u_res;
 uniform int   u_matrix;      // 0 REC601, 1 REC709, 2 REC2020
 uniform int   u_range;       // 0 FULL, 1 LIMITED
+uniform int   u_encodedRange;
 uniform int   u_chroma;      // 0 CENTER, 1 LEFT
 uniform float u_gamma;
 uniform float u_recoveryMix;
@@ -71,10 +73,16 @@ void main() {
   float cb = ycc.g;
   float cr = ycc.b;
 
-  if (u_chroma == 1 && jsX > 0.0) {
-    vec3 leftYcc = ycbcrAt(jsX - 1.0, jsY);
-    cb = leftYcc.g;
-    cr = leftYcc.b;
+  if (u_chroma == 1) {
+    vec3 next = ycbcrAt(jsX + 1.0, jsY);
+    cb = (cb + next.g) * 0.5;
+    cr = (cr + next.b) * 0.5;
+  }
+
+  if (u_encodedRange == 1) {
+    yy = 16.0 + yy * (219.0 / 255.0);
+    cb = 128.0 + (cb - 128.0) * (224.0 / 255.0);
+    cr = 128.0 + (cr - 128.0) * (224.0 / 255.0);
   }
 
   if (u_range == 1) {  // LIMITED
@@ -107,6 +115,7 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
       "u_res",
       "u_matrix",
       "u_range",
+      "u_encodedRange",
       "u_chroma",
       "u_gamma",
       "u_recoveryMix",
@@ -123,6 +132,7 @@ export const renderMetadataMismatchDecodeGL = (
   height: number,
   matrixInt: number,
   rangeInt: number,
+  encodedRangeInt: number,
   chromaInt: number,
   gamma: number,
   recoveryMix: number,
@@ -148,6 +158,7 @@ export const renderMetadataMismatchDecodeGL = (
       gl.uniform2f(cache.prog.uniforms.u_res, width, height);
       gl.uniform1i(cache.prog.uniforms.u_matrix, matrixInt);
       gl.uniform1i(cache.prog.uniforms.u_range, rangeInt);
+      gl.uniform1i(cache.prog.uniforms.u_encodedRange, encodedRangeInt);
       gl.uniform1i(cache.prog.uniforms.u_chroma, chromaInt);
       gl.uniform1f(cache.prog.uniforms.u_gamma, gamma);
       gl.uniform1f(cache.prog.uniforms.u_recoveryMix, recoveryMix);

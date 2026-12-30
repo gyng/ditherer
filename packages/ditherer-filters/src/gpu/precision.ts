@@ -208,16 +208,14 @@ export function compatibleOutput(
   if (compatible(a, b, tolerance)) return true;
   if (independentInk(chain)) return similarTexture(a, b, 16);
   if (tolerance > 0 && sharedRefraction(chain)) return similarTexture(a, b, 48);
-  // A CMYK dot has 16 coverage samples. A Newspaper dot starts at
-  // 30% ink on paper up to 220 levels lighter. Limit such boundary
-  // changes to one in 10,000 pixels and never carry them into a palette.
+  // A CMYK dot has 16 coverage samples. Limit such boundary changes to
+  // one in 10,000 pixels and never carry them into a palette.
   const background =
     end.filterName === "Picture in Picture" && end.branch?.from === "source" && !end.branch.blend
       ? chain[chain.length - 2]
       : end;
   if (tolerance > 0 && background && !matchesPalette(background)) {
     if (background.filterName === "CMYK Halftone") return similarTexture(a, b, 16, 0.0001);
-    if (background.filterName === "Newspaper") return similarTexture(a, b, 66, 0.0001);
   }
   // An isolated coefficient tie affects a block of up to 64 pixels. A held
   // JPEG block is copied without accumulation. Require both low error energy

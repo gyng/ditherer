@@ -7,11 +7,11 @@ export const FILTER_ATLAS: typeof ATLAS = {
   url: `${import.meta.env.BASE_URL}looks/filters.webp?${atlas.version}`,
 };
 
-const places = new Map(atlas.filters.map((name, index) => [name, index]));
+const places = new Map(atlas.filters.map((id, index) => [id, index]));
 
 /** The ready-made picture of a filter with its default settings, from `npm run looks`. */
-export const filterTile = (name: string): AtlasTile | null => {
-  const place = places.get(name);
+export const filterTile = (id: string): AtlasTile | null => {
+  const place = places.get(id);
   return place === undefined
     ? null
     : { column: place % atlas.columns, row: Math.floor(place / atlas.columns), frames: 1 };

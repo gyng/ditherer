@@ -62,8 +62,8 @@ export const optionTypes = {
     type: RANGE,
     range: [0, 2],
     step: 0.05,
-    default: 0.8,
-    desc: "M64282FP E edge-output ratio",
+    default: 2,
+    desc: "How much edges are sharpened. 2 is the lowest ratio of the sensor, 50%, with the usual kernel",
   },
   kernelP: {
     type: RANGE,
@@ -104,8 +104,8 @@ export const optionTypes = {
     type: RANGE,
     range: [0, 1],
     step: 0.01,
-    default: 0.7,
-    desc: "Strength of the cartridge controller's 4x4, three-threshold matrix",
+    default: 1,
+    desc: "Strength of the 4x4 dither pattern of the cartridge. 1 is what the camera uses",
   },
   animSpeed: {
     type: RANGE,

@@ -1,3 +1,4 @@
+import { filterById, filterIdOf } from "utils/filterIds";
 import { portableMixerSettings, restoreMixerSettings } from "utils/mixerSettings";
 import { sameTrack } from "@gyng/ditherer-filters";
 import { deriveSelected, initialState, type ChainEntry } from "reducers/filters";
@@ -85,7 +86,7 @@ const serializeState = (
     !screensaverGlobal
   ) {
     const v1State: ShareStateV1 = {
-      selected: deriveSelected(chain, 0),
+      selected: { ...deriveSelected(chain, 0), id: filterIdOf(chain[0].displayName) },
       convertGrayscale: state.convertGrayscale,
       linearize: state.linearize,
       wasmAcceleration: state.wasmAcceleration,
@@ -96,9 +97,9 @@ const serializeState = (
 
   const serializedChain: SerializedChainEntry[] = chain.map((entry: ChainEntry, index) => {
     const result: SerializedChainEntry = { n: entry.filter.name, i: entry.id };
-    if (entry.displayName !== entry.filter.name) {
-      result.d = entry.displayName;
-    }
+    const catalogId = filterIdOf(entry.displayName);
+    if (filterById.has(catalogId)) result.f = catalogId;
+    else if (entry.displayName !== entry.filter.name) result.d = entry.displayName;
     // Only what differs from the options that loading starts from. Those belong to
     // the filter's name, which several entries can share with other defaults.
     const opts = entry.filter.options;

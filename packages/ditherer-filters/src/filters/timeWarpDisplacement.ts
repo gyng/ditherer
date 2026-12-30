@@ -46,12 +46,14 @@ export const optionTypes = {
   },
   direction: {
     type: ENUM,
+    // The values say the opposite of what they do. Saved looks hold them, so only the names
+    // tell what is shown.
     options: [
-      { name: "Bright = recent", value: DIRECTION.BRIGHT_RECENT },
-      { name: "Bright = oldest", value: DIRECTION.BRIGHT_OLDEST },
+      { name: "Bright = oldest", value: DIRECTION.BRIGHT_RECENT },
+      { name: "Bright = recent", value: DIRECTION.BRIGHT_OLDEST },
     ],
     default: DIRECTION.BRIGHT_RECENT,
-    desc: "How the driver maps into older or newer history",
+    desc: "Which end of the history bright pixels show, or the right or bottom edge by position",
   },
 };
 
@@ -73,7 +75,7 @@ uniform int   u_filled;
 uniform int   u_head;       // ringHead (next write slot)
 uniform int   u_depth;
 uniform int   u_source;     // 0 LUMINANCE, 1 X, 2 Y
-uniform int   u_invert;     // 1 = bright→oldest
+uniform int   u_invert;     // 1 = bright→recent
 
 void main() {
   vec2 px = v_uv * u_res;

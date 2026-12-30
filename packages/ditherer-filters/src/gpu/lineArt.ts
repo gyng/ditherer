@@ -1,4 +1,4 @@
-import { buildKernel } from "../filters/lineArt";
+import { buildKernel, MAX_KERNEL } from "../filters/lineArt";
 import type { FilterOptionValues } from "../filters/types";
 import { postPalette } from "./palette";
 import type { Pass } from "./device";
@@ -20,10 +20,14 @@ fn blur(q:vec2i,base:u32,axis:vec2i,offset:u32,channel:u32)->f32{
  var value=0.0;
  for(var k=-r;k<=r;k++){
    let data=tmp[offset+indexAt(q+axis*k)];
-   value+=unpack4x8unorm(data)[channel]*arg(base+31u+u32(k));
+   value+=unpack4x8unorm(data)[channel]*arg(base+${MAX_KERNEL + 1}u+u32(k));
  }
  return value;
 }`;
+
+// Threshold and two more come first, then a radius and its weights for each blur.
+const FINE = 3;
+const WIDE = FINE + 2 * MAX_KERNEL + 2;
 
 export function lineArt(o: FilterOptionValues, w: number, h: number): Pass[] | null {
   const sigma = Number(o.sigma),
@@ -82,8 +86,8 @@ export function lineArt(o: FilterOptionValues, w: number, h: number): Pass[] | n
         args,
         extra: convolution,
         body: `
-    let a=blur(p,3u,vec2i(1,0),0u,0u);
-    let b=blur(p,65u,vec2i(1,0),0u,0u);
+    let a=blur(p,${FINE}u,vec2i(1,0),0u,0u);
+    let b=blur(p,${WIDE}u,vec2i(1,0),0u,0u);
     tmp[u32(arg(0))+i]=pack4x8unorm(vec4f(a,b,0,1));`,
       },
       {
@@ -91,8 +95,8 @@ export function lineArt(o: FilterOptionValues, w: number, h: number): Pass[] | n
         args,
         extra: convolution,
         body: `
-    let a=blur(p,3u,vec2i(0,-1),u32(arg(0)),0u);
-    let b=blur(p,65u,vec2i(0,-1),u32(arg(0)),1u);
+    let a=blur(p,${FINE}u,vec2i(0,-1),u32(arg(0)),0u);
+    let b=blur(p,${WIDE}u,vec2i(0,-1),u32(arg(0)),1u);
     let levels=unpack4x8unorm(pack4x8unorm(vec4f(a,b,0,1)));
     let d=levels.x-levels.y;
     tmp[i]=select(0u,1u,d<0.0 && tanh(arg(2)*(d+arg(1))) < -0.5);`,
@@ -209,7 +213,7 @@ function flow(o: FilterOptionValues, n: number): Pass[] {
     let normal=normalize(vec2f(-t.y,t.x));
     let start=vec2f(f32(p.x),f32(size.y-1-p.y));
     let widths=vec2f(arg(2),arg(2)*arg(3));
-    let radius=i32(min(30.0,ceil(3.0*widths.y)));
+    let radius=i32(min(${MAX_KERNEL}.0,ceil(3.0*widths.y)));
     var total=vec2f(0);
     var weights=vec2f(0);
     for(var j=-radius;j<=radius;j++){

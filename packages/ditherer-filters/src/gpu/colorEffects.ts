@@ -74,9 +74,14 @@ export const colorEffects: Record<
       `
  let rgb=c*255.0;
  var yy=0.299*rgb.r+0.587*rgb.g+0.114*rgb.b;
- let uv=sampleAt(p-vec2i(i32(arg(4)),0)).rgb*255.0;
+ let uv=(sampleAt(p).rgb+sampleAt(p+vec2i(i32(arg(4)),0)).rgb)*127.5;
  var cb=128.0-0.168736*uv.r-0.331264*uv.g+0.5*uv.b;
  var cr=128.0+0.5*uv.r-0.418688*uv.g-0.081312*uv.b;
+ if(arg(8)>0.0){
+   yy=16.0+yy*(219.0/255.0);
+   cb=128.0+(cb-128.0)*(224.0/255.0);
+   cr=128.0+(cr-128.0)*(224.0/255.0);
+ }
  if(arg(5)>0.0){
    yy=(yy-16.0)*(255.0/219.0);
    cb=128.0+(cb-128.0)*(255.0/224.0);
@@ -91,6 +96,7 @@ export const colorEffects: Record<
       +(o.rangeAssumption === "LIMITED"),
       Math.max(0.05, Number(o.gammaAssumption)),
       Number(o.recoveryMix),
+      +(o.encodedRange === "LIMITED"),
     );
   },
   Blend(o) {
@@ -314,8 +320,8 @@ export const colorEffects: Record<
  var mask=smoothstep(arg(0),arg(1),l);
  if(arg(2)>0.0){mask=1.0-mask;}
  c=mix(vec3f(arg(3)),c,mask);`,
-      Math.max(0, t - f),
-      Math.min(255, t + f),
+      t - f,
+      t + f,
       +!!o.invert,
       +(o.backgroundMode === "WHITE"),
     );

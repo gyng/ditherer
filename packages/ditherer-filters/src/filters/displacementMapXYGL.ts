@@ -47,7 +47,6 @@ uniform vec2  u_res;
 uniform float u_strength;
 uniform int   u_channelX;
 uniform int   u_channelY;
-uniform int   u_mapOrientation;  // 0 = source-flip (upload FLIP_Y), 1 = FBO (no flip)
 
 float pickChannel(vec4 c, int ch) {
   return ch == 0 ? c.r : ch == 1 ? c.g : c.b;
@@ -76,10 +75,8 @@ void main() {
   float jsX = floor(px.x);
   float jsY = u_res.y - 1.0 - floor(px.y);
 
-  vec2 mapUV = u_mapOrientation == 1
-    ? vec2((jsX + 0.5) / u_res.x, (jsY + 0.5) / u_res.y)          // FBO — no flip
-    : vec2((jsX + 0.5) / u_res.x, 1.0 - (jsY + 0.5) / u_res.y);   // source — FLIP_Y
-  vec4 m = texture(u_map, mapUV);
+  // The blur keeps the row order of the source, so both kinds of map are read alike.
+  vec4 m = texture(u_map, vec2((jsX + 0.5) / u_res.x, 1.0 - (jsY + 0.5) / u_res.y));
   float dx = (pickChannel(m, u_channelX) - 0.5) * u_strength * 2.0;
   float dy = (pickChannel(m, u_channelY) - 0.5) * u_strength * 2.0;
 
@@ -100,7 +97,6 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
       "u_strength",
       "u_channelX",
       "u_channelY",
-      "u_mapOrientation",
     ] as const),
   };
   return _cache;
@@ -130,7 +126,6 @@ export const renderDisplacementMapXYGL = (
   const clampedR = Math.min(20, Math.max(0, Math.floor(blurRadius)));
 
   let mapTexId: WebGLTexture;
-  let mapOrientation: 0 | 1;
   if (clampedR > 0) {
     const tempH = ensureTexture(gl, "displacementMapXY:tempH", width, height);
     const tempV = ensureTexture(gl, "displacementMapXY:tempV", width, height);
@@ -170,10 +165,8 @@ export const renderDisplacementMapXYGL = (
     );
 
     mapTexId = tempV.tex;
-    mapOrientation = 1;
   } else {
     mapTexId = sourceTex.tex;
-    mapOrientation = 0;
   }
 
   drawPass(
@@ -193,7 +186,6 @@ export const renderDisplacementMapXYGL = (
       gl.uniform1f(cache.disp.uniforms.u_strength, strength);
       gl.uniform1i(cache.disp.uniforms.u_channelX, channelX);
       gl.uniform1i(cache.disp.uniforms.u_channelY, channelY);
-      gl.uniform1i(cache.disp.uniforms.u_mapOrientation, mapOrientation);
     },
     vao,
   );

@@ -28,7 +28,7 @@ import { glUnavailableStub } from "../gl/index";
 //   yield blows up. Real detectors and video amplifiers saturate long before
 //   infinity, so the raw secant is soft-knee limited (see softSaturateYield).
 //
-// - δ₀ is material dependent, so the source's linear luminance also modulates
+// - δ₀ is material dependent, so the source's lightness also modulates
 //   δ₀ itself — the stand-in for composition contrast between flat regions.
 //
 // - Everhart–Thornley detector directionality. The E-T scintillator sits off to
@@ -52,9 +52,8 @@ import { glUnavailableStub } from "../gl/index";
 // - Output is monochrome: an SEM counts electrons, not photons, so there is no
 //   colour to record. The tint control only stains the display.
 //
-// All yield/signal maths runs in LINEAR light: the source is linearised once,
-// luminance/height and every downstream term live in linear, and the result is
-// re-encoded to sRGB exactly once at output.
+// All yield/signal maths runs in LINEAR light and is encoded to sRGB once at
+// output. Only the invented height is taken from lightness.
 // ---------------------------------------------------------------------------
 
 /** Below this the secant law is treated as saturated; keeps yield finite. */
@@ -64,8 +63,13 @@ export const SEM_COS_EPSILON = 0.02;
  * Fraction of δ₀ that survives on a black pixel. Source luminance stands in for
  * composition contrast (δ₀ really is material dependent), but a pixel of zero
  * luminance is not a material with zero yield, so the modulation has a floor.
+ * Secondary electrons show shape far more than composition, so the floor
+ * is high enough for a dark slope to outshine a bright level place.
  */
-export const SEM_MATERIAL_FLOOR = 0.06;
+export const SEM_MATERIAL_FLOOR = 0.35;
+
+/** Puts a level face in the lower midtones, which leaves room for bright edges. */
+export const SEM_EXPOSURE = 0.32;
 
 const finite = (value: number, fallback: number): number =>
   Number.isFinite(value) ? value : fallback;
@@ -97,7 +101,7 @@ export const softSaturateYield = (yieldValue: number, ceiling: number): number =
 
 /**
  * Local δ₀ for a pixel: the material-dependent normal-incidence yield, with the
- * source's linear luminance standing in for composition contrast.
+ * source's lightness standing in for composition contrast.
  */
 export const semLocalBaseYield = (height: number, baseYield: number): number => {
   const h = Math.min(1, Math.max(0, finite(height, 0)));
@@ -110,11 +114,11 @@ export const semLocalBaseYield = (height: number, baseYield: number): number => 
  * 1/heightScale). `dhdx`/`dhdy` are luminance-per-texel gradients; a larger
  * heightScale exaggerates relief and drives cos θ toward 0 at edges.
  *
- * Note the units: a per-texel central difference of LINEAR luminance is tiny on
+ * Note the units: a per-texel central difference of lightness is small on
  * ordinary imagery (|∇h| ≈ 0.01–0.05, only ~0.4 across a hard sRGB step), so
  * heightScale has to be well above 1 for the surface to tilt at all — at
  * heightScale 1 the steepest ordinary pixel still has cos θ ≈ 0.99 and the
- * secant law is inert. The `relief` control IS this scale (default 24), tuned so
+ * secant law is inert. The `relief` control IS this scale (default 40), tuned so
  * stock settings put the steepest 5% of an ordinary frame at sec θ ≈ 2.7.
  */
 export const surfaceNormalFromHeightGradient = (
@@ -155,7 +159,7 @@ export const optionTypes = {
     type: RANGE,
     range: [1, 80],
     step: 0.5,
-    default: 24,
+    default: 40,
     desc: "How strongly source luminance is read as surface height",
   },
   baseYield: {
@@ -270,6 +274,7 @@ uniform float u_seed;
 
 const float SEM_COS_EPSILON = ${SEM_COS_EPSILON.toFixed(4)};
 const float SEM_MATERIAL_FLOOR = ${SEM_MATERIAL_FLOOR.toFixed(4)};
+const float SEM_EXPOSURE = ${SEM_EXPOSURE.toFixed(4)};
 
 ${SRGB_GLSL}
 
@@ -283,10 +288,11 @@ float sem_hash12(vec2 p) {
 // multiply-add can send a whole scan line to another random value.
 float sem_hash11(float x) { return sem_hash12(vec2(x, max(0.0, x * 0.7331) + 11.7)); }
 
-// Linear-light luminance of the source, used as the invented heightfield.
+// Lightness of the source, used as the invented heightfield. Steps in the light
+// itself would leave the dark half of a picture almost level.
 float sem_height(vec2 uv) {
   vec3 lin = oc_srgbToLinear(clamp(texture(u_source, clamp(uv, 0.0, 1.0)).rgb, 0.0, 1.0));
-  return dot(lin, vec3(0.2126, 0.7152, 0.0722));
+  return oc_linearToSrgb(vec3(dot(lin, vec3(0.2126, 0.7152, 0.0722)))).x;
 }
 
 // N = normalize(-dh/dx, -dh/dy, 1/heightScale) from central differences.
@@ -372,7 +378,7 @@ void main() {
 
   // Video amplifier is LAST in the chain: it amplifies everything the detector
   // collected, artifacts included, so gain 0 really is a black frame.
-  signal *= u_gain;
+  signal *= u_gain * SEM_EXPOSURE;
 
   // Monochrome: an SEM counts electrons, not photons. Tint only stains the
   // display, so it is normalised by its BRIGHTEST channel, not by its

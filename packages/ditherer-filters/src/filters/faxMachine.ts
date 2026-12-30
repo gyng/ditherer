@@ -179,30 +179,23 @@ const faxMachine = (input: HTMLCanvasElement, options: FaxOptions = defaults) =>
   const palette = options.palette ?? defaults.palette;
   const sampling = resolveFaxSampling(width, options);
   const source = inputCtx.getImageData(0, 0, width, height).data;
+  // The machine scans and sends lines of the page, each of which can cover several pixels.
+  const columns = Math.ceil(width / sampling.scaleX);
+  const lines = Math.ceil(height / sampling.scaleY);
   const scannedRows: Uint8Array[] = [];
-  const sampledX = Int32Array.from(
-    { length: width },
-    (_, x) => Math.floor(x / sampling.scaleX) * sampling.scaleX,
-  );
-  // The brightness of the source row under the scanner, which several rows can share.
   const luma = new Float64Array(width);
-  let lumaRow = -1;
 
-  for (let y = 0; y < height; y++) {
-    const row = new Uint8Array(width);
-    const rowFault = seededUnit(seed, y, 1) < scanNoise * 0.08;
-    const shift = rowFault ? Math.round((seededUnit(seed, y, 2) - 0.5) * 10) : 0;
-    const sy = Math.min(height - 1, Math.floor(y / sampling.scaleY) * sampling.scaleY);
-    if (sy !== lumaRow) {
-      lumaRow = sy;
-      for (let x = 0; x < width; x++) {
-        const index = getBufferIndex(x, sy, width);
-        luma[x] = source[index] * 0.2126 + source[index + 1] * 0.7152 + source[index + 2] * 0.0722;
-      }
-    }
+  for (let line = 0; line < lines; line++) {
+    const row = new Uint8Array(columns);
+    const rowFault = seededUnit(seed, line, 1) < scanNoise * 0.08;
+    const shift = rowFault ? Math.round((seededUnit(seed, line, 2) - 0.5) * 10) : 0;
     for (let x = 0; x < width; x++) {
-      const sx = Math.max(0, Math.min(width - 1, sampledX[x] + shift));
-      const scannerNoise = (seededUnit(seed, x, y + 17) - 0.5) * scanNoise * 48;
+      const index = getBufferIndex(x, line * sampling.scaleY, width);
+      luma[x] = source[index] * 0.2126 + source[index + 1] * 0.7152 + source[index + 2] * 0.0722;
+    }
+    for (let x = 0; x < columns; x++) {
+      const sx = Math.max(0, Math.min(width - 1, x * sampling.scaleX + shift));
+      const scannerNoise = (seededUnit(seed, x, line + 17) - 0.5) * scanNoise * 48;
       row[x] = luma[sx] + scannerNoise < threshold ? 1 : 0;
     }
     scannedRows.push(row);
@@ -235,9 +228,9 @@ const faxMachine = (input: HTMLCanvasElement, options: FaxOptions = defaults) =>
   const inks = new Uint32Array(32 * 32);
   printed.fill(printedPaper);
   for (let y = 0; y < height; y++) {
-    const row = channel.rows[y];
+    const row = channel.rows[Math.floor(y / sampling.scaleY)];
     for (let x = 0; x < width; x++) {
-      if (row[x] !== 1) continue;
+      if (row[Math.floor(x / sampling.scaleX)] !== 1) continue;
       const inkVariation = 0.86 + seededUnit(seed, x + 101, y + 211) * 0.14;
       const grey = Math.round(20 * inkVariation);
       const blue = Math.round(25 * inkVariation);

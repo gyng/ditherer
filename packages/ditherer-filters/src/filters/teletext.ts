@@ -17,14 +17,14 @@ export const optionTypes = {
     range: [0, 255],
     step: 1,
     default: 128,
-    desc: "Luminance threshold per block cell",
+    desc: "How strong the strongest channel must be for a block to light up",
   },
   blockGap: {
     type: RANGE,
     range: [0, 3],
     step: 1,
-    default: 1,
-    desc: "Pixel gap between character blocks",
+    default: 0,
+    desc: "Gap around each block in pixels. Pages could choose such separated blocks, but rows start without",
   },
   bitErrorRate: {
     type: RANGE,
@@ -178,6 +178,6 @@ export default defineFilter({
   optionTypes,
   defaults,
   description:
-    "ETSI System B alphamosaics with 45-byte packet, Hamming-address and odd-parity channel faults",
+    "Teletext page of colored blocks on black, where each change of color costs a character, with reception faults",
   requiresGL: true,
 });

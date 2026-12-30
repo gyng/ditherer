@@ -12,6 +12,7 @@ import {
   withArchives,
   allFilters,
   canRun,
+  categoryWords,
   filterByName,
   type FilterEntry,
 } from "components/filterCatalog";
@@ -79,6 +80,7 @@ const matchesFilterQuery = (entry: FilterEntry, query: string) => {
     !needle ||
     includesNeedle(entry.displayName, needle) ||
     includesNeedle(entry.category, needle) ||
+    includesNeedle(categoryWords(entry.category), needle) ||
     includesNeedle(entry.description || "", needle) ||
     includesNeedle(
       tagSearchText({ anim: hasAnimatedOption(entry), temp: hasTemporalBehavior(entry) }),
@@ -124,14 +126,14 @@ const lookItem = (kind: LookItem["kind"], preset: ChainPreset, id: string): Look
 });
 
 const PRESET_ITEMS = CHAIN_PRESETS.map((preset) =>
-  lookItem("preset", preset, `preset:${preset.name}`),
+  lookItem("preset", preset, `preset:${preset.id}`),
 );
 
 const FILTER_CATEGORIES = [...new Set(allFilters.map((entry) => entry.category))];
 
 const FILTER_ITEMS = withArchives.map((entry): FilterItem => ({
   kind: "filter",
-  id: `filter:${entry.displayName}`,
+  id: `filter:${entry.id}`,
   name: entry.displayName,
   description: entry.description || "",
   thumbnail: [{ name: entry.displayName }],
@@ -176,7 +178,7 @@ export const savedLookItems = (saved: readonly SavedLook[]) =>
     return {
       ...lookItem(
         "saved",
-        { name: look.name, desc: look.desc ?? "", category: SAVED, filters },
+        { id: look.name, name: look.name, desc: look.desc ?? "", category: SAVED, filters },
         `saved:${look.name}:${look.stateJson ?? ""}`,
       ),
       colors,
@@ -184,7 +186,7 @@ export const savedLookItems = (saved: readonly SavedLook[]) =>
   });
 
 export const favoriteKey = (item: Item) =>
-  item.kind === "filter" ? item.name : `${item.kind}:${item.name}`;
+  item.kind === "filter" ? item.entry.id : `${item.kind}:${item.preset.id}`;
 
 export const lookCategories = (hasSaved: boolean) => [
   ALL,
@@ -227,8 +229,8 @@ export const findFilters = (
     if (!archived && entry.category === "Archived") return false;
     if (capability !== ALL && !hasCapability(entry, capability)) return false;
     if (query.trim()) return matchesFilterQuery(entry, query);
-    if (category === FAVORITES) return favorites.has(entry.displayName);
-    if (category === RECENT) return recents.includes(entry.displayName);
+    if (category === FAVORITES) return favorites.has(entry.id);
+    if (category === RECENT) return recents.includes(entry.id);
     return category === ALL || entry.category === category;
   });
 

@@ -8,7 +8,7 @@ const chain = (...ids: string[]) =>
   ids.map((id) => ({ id, displayName: id.startsWith("b") ? "Bloom" : "Invert" }) as ChainEntry);
 const link = (occurrence: number) => ({
   control: "cc:0:1",
-  filter: "Bloom",
+  filter: "bloom",
   occurrence,
   option: "threshold",
 });

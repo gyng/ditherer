@@ -19,7 +19,7 @@ vec3 shade(vec2 p) {
     vec2 base = floor(q / grid);
     for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
       vec2 cell = base + vec2(x, y), chance = hash2(cell + k * 19.0);
-      if (chance.x > u_amount) continue;
+      if (chance.x >= u_amount) continue;
       vec2 at = (cell + 0.15 + 0.7 * hash2(cell + 7.0 + k)) * grid;
       vec2 away = abs(q - at);
       if (max(away.x, away.y) > size) continue;
@@ -85,7 +85,7 @@ const filter = shaderFilter({
       range: [0, 3],
       step: 0.1,
       default: 1,
-      desc: "How fast they twinkle",
+      desc: "How fast they twinkle and float. At 0 they stand still",
       rate: true,
     },
   },

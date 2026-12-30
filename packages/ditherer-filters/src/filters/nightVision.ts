@@ -27,6 +27,7 @@ import {
   nightVisionIntensifierResponse,
   nightVisionNoiseAmplitude,
 } from "./imagingSimulationContracts";
+import { SRGB_GLSL } from "./opticalConvolutionContracts";
 import { normalizePaletteOption, normalizeRangeOption } from "../utils/filterOptions";
 
 export const optionTypes = {
@@ -35,7 +36,7 @@ export const optionTypes = {
     range: [1, 8],
     step: 0.1,
     default: 4,
-    desc: "Visible-luminance exposure multiplier before phosphor display",
+    desc: "How much the light is amplified",
   },
   grain: {
     type: RANGE,
@@ -108,6 +109,9 @@ type NightVisionOptions = Partial<typeof defaults> & {
   _webglAcceleration?: boolean;
 };
 
+/** The yellowish green of P43, the usual screen of a tube: x 0.334, y 0.561. */
+export const P43 = [131, 255, 39];
+
 // Amplified luminance + separable box bloom + vignette + green phosphor
 // tint. The bloom is computed in two passes (H then V) into float textures.
 const NV_AMPLIFY_FS = `#version 300 es
@@ -117,14 +121,15 @@ out vec4 fragColor;
 
 uniform sampler2D u_source;
 uniform float u_gain;
-
+${SRGB_GLSL}
 void main() {
   vec4 c = texture(u_source, v_uv);
+  c.rgb = oc_srgbToLinear(c.rgb);
   float lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
   float amplified = c.a > 0.0 ? clamp(1.0 - exp(-lum * u_gain), 0.0, 1.0) : 0.0;
-  // R remains straight intensity for the source pixel; G carries coverage so
-  // only the energy scattered into neighbouring pixels is alpha weighted.
-  fragColor = vec4(amplified, c.a, 0.0, 1.0);
+  // R holds the root of the light, as 8 bits are too few for linear light. G carries coverage
+  // so only the energy scattered into neighbouring pixels is alpha weighted.
+  fragColor = vec4(sqrt(amplified), c.a, 0.0, 1.0);
 }
 `;
 
@@ -146,18 +151,21 @@ void main() {
 
   float sum = 0.0;
   float count = 0.0;
+  // A square kernel would leave square halos.
+  float fall = 2.0 / float(max(1, u_radius * u_radius));
   for (int k = -8; k <= 8; k++) {
     if (k < -u_radius || k > u_radius) continue;
     float nx = clamp(x + float(k) * u_axis.x, 0.0, u_res.x - 1.0);
     float ny = clamp(y + float(k) * u_axis.y, 0.0, u_res.y - 1.0);
     vec2 uv = vec2((nx + 0.5) / u_res.x, 1.0 - (ny + 0.5) / u_res.y);
     vec2 inputValue = texture(u_input, uv).rg;
-    float v = inputValue.r;
+    float v = inputValue.r * inputValue.r;
     if (u_threshold > 0.0) v = max(0.0, v - u_threshold) * inputValue.g;
-    sum += v;
-    count += 1.0;
+    float weight = exp(-float(k * k) * fall);
+    sum += v * weight;
+    count += weight;
   }
-  fragColor = vec4(sum / count, 1.0, 0.0, 1.0);
+  fragColor = vec4(sqrt(sum / count), 1.0, 0.0, 1.0);
 }
 `;
 
@@ -174,7 +182,7 @@ uniform float u_bloomStrength;
 uniform float u_grain;
 uniform float u_vignette;
 uniform float u_seed;
-
+${SRGB_GLSL}
 float hash(vec2 p, float s) {
   p = fract(p * vec2(443.897, 441.423) + s);
   p += dot(p, p.yx + 19.19);
@@ -188,7 +196,7 @@ void main() {
   vec2 uv = vec2((x + 0.5) / u_res.x, 1.0 - (y + 0.5) / u_res.y);
   float L = texture(u_lum, uv).r;
   float B = texture(u_bloom, uv).r;
-  float intensity = clamp(L + B * u_bloomStrength, 0.0, 1.0);
+  float intensity = clamp(L * L + B * B * u_bloomStrength, 0.0, 1.0);
 
   if (u_grain > 0.0) {
     float noiseAmplitude = u_grain * (0.018 + 0.19 * sqrt(max(intensity, 0.0)));
@@ -213,7 +221,7 @@ void main() {
   }
 
   intensity = clamp(intensity, 0.0, 1.0);
-  vec3 rgb = vec3(20.0, 255.0, 20.0) * intensity / 255.0;
+  vec3 rgb = vec3(${P43.join(".0, ")}.0) * oc_linearToSrgb(vec3(intensity)).r / 255.0;
   fragColor = vec4(rgb, texture(u_source, uv).a);
 }
 `;
@@ -483,13 +491,19 @@ const nightVision = (input: any, options: NightVisionOptions = defaults) => {
   const len = buf.length;
   const rng = mulberry32(frameIndex * 7919 + 31337);
 
+  const toLinear = (v: number) =>
+    v <= 10.31475 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4;
   const lum = new Float32Array(W * H);
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const i = getBufferIndex(x, y, W);
       const alpha = buf[i + 3] / 255;
-      const L = alpha > 0 ? buf[i] * 0.2126 + buf[i + 1] * 0.7152 + buf[i + 2] * 0.0722 : 0;
-      const norm = L / 255;
+      const norm =
+        alpha > 0
+          ? toLinear(buf[i]) * 0.2126 +
+            toLinear(buf[i + 1]) * 0.7152 +
+            toLinear(buf[i + 2]) * 0.0722
+          : 0;
       const amplified = nightVisionIntensifierResponse(norm, gain);
       lum[y * W + x] = amplified;
     }
@@ -512,8 +526,9 @@ const nightVision = (input: any, options: NightVisionOptions = defaults) => {
         let count = 0;
         for (let kx = -r; kx <= r; kx++) {
           const nx = Math.max(0, Math.min(W - 1, x + kx));
-          sum += bright[y * W + nx];
-          count++;
+          const weight = Math.exp((-2 * kx * kx) / (r * r));
+          sum += bright[y * W + nx] * weight;
+          count += weight;
         }
         blurH[y * W + x] = sum / count;
       }
@@ -526,8 +541,9 @@ const nightVision = (input: any, options: NightVisionOptions = defaults) => {
         let count = 0;
         for (let ky = -r; ky <= r; ky++) {
           const ny = Math.max(0, Math.min(H - 1, y + ky));
-          sum += blurH[ny * W + x];
-          count++;
+          const weight = Math.exp((-2 * ky * ky) / (r * r));
+          sum += blurH[ny * W + x] * weight;
+          count += weight;
         }
         blurHV[y * W + x] = sum / count;
       }
@@ -544,9 +560,7 @@ const nightVision = (input: any, options: NightVisionOptions = defaults) => {
   const maxR = Math.min(cx, cy);
 
   const outBuf = new Uint8ClampedArray(len);
-  const pR = 20;
-  const pG = 255;
-  const pB = 20;
+  const [pR, pG, pB] = P43;
 
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
@@ -575,6 +589,8 @@ const nightVision = (input: any, options: NightVisionOptions = defaults) => {
       }
 
       intensity = Math.max(0, Math.min(1, intensity));
+      intensity =
+        intensity <= 0.0031308 ? intensity * 12.92 : 1.055 * intensity ** (1 / 2.4) - 0.055;
 
       const rr = Math.round(pR * intensity);
       const gg = Math.round(pG * intensity);

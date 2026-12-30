@@ -1,3 +1,4 @@
+import { filterById } from "utils/filterIds";
 import {
   startTransition,
   useEffect,
@@ -17,8 +18,8 @@ import type { FilterChoice } from "components/ChainList/useChainEditor";
 import {
   useFilterCatalog,
   randomFilter,
-  readRecentNames,
-  rememberRecentName,
+  readRecentIds,
+  rememberRecentId,
   type FilterEntry,
 } from "components/filterCatalog";
 import { normalizeFilterSearchText, searchFilterIndex } from "components/filterSearch";
@@ -80,8 +81,8 @@ const PickerList = ({
   const [isWhole, setIsWhole] = useState(false);
   useEffect(() => startTransition(() => setIsWhole(true)), []);
   const [recents] = useState(() =>
-    readRecentNames()
-      .flatMap((name) => filterByName.get(name) ?? [])
+    readRecentIds()
+      .flatMap((id) => filterById.get(id) ?? [])
       .slice(0, RECENTS),
   );
   const favorites = favoriteFilters.use();
@@ -99,14 +100,14 @@ const PickerList = ({
   }, [value, filterByName, hasGL]);
   // As of opening, so that a star does not move the rows under the pointer.
   const [listed] = useState(() =>
-    [...favorites].flatMap((name) => filterByName.get(name) ?? []).reverse(),
+    [...favorites].flatMap((id) => filterById.get(id) ?? []).reverse(),
   );
   const [announcement, setAnnouncement] = useState("");
-  const toggleFavorite = (name: string) => {
+  const toggleFavorite = ({ id, displayName }: FilterEntry) => {
     setAnnouncement(
-      `${name} ${favorites.has(name) ? "is no longer a favorite" : "is a favorite"}.`,
+      `${displayName} ${favorites.has(id) ? "is no longer a favorite" : "is a favorite"}.`,
     );
-    favoriteFilters.toggle(name);
+    favoriteFilters.toggle(id);
   };
   const normalizedQuery = normalizeFilterSearchText(query);
   const matches = useMemo(
@@ -142,7 +143,7 @@ const PickerList = ({
   const renderEntry = (entry: FilterEntry, group: string) => {
     const unavailable = needsMissingGL(entry, hasGL);
     const isCurrent = entry.displayName === currentValue;
-    const tile = filterTile(entry.displayName);
+    const tile = filterTile(entry.id);
     // A category's own rows sit under its heading, so they don't repeat it.
     const note = group === "all" && !normalizedQuery ? null : entry.category;
     return (
@@ -157,7 +158,7 @@ const PickerList = ({
         data-tip-side="left"
         disabled={unavailable}
         onSelect={() => {
-          rememberRecentName(entry.displayName, readRecentNames());
+          rememberRecentId(entry.id, readRecentIds());
           onSelect({ displayName: entry.displayName, filter: entry.filter });
         }}
       >
@@ -168,10 +169,7 @@ const PickerList = ({
         <span className={s.note}>
           {unavailable ? "Needs WebGL2" : isCurrent ? "Current" : note}
         </span>
-        <FavoriteStar
-          isOn={favorites.has(entry.displayName)}
-          onToggle={() => toggleFavorite(entry.displayName)}
-        />
+        <FavoriteStar isOn={favorites.has(entry.id)} onToggle={() => toggleFavorite(entry)} />
       </Command.Item>
     );
   };
@@ -187,8 +185,8 @@ const PickerList = ({
       onKeyDown={(event) => {
         if (event.key !== "Enter" || !event.shiftKey || event.nativeEvent.isComposing) return;
         event.preventDefault();
-        const name = value.slice(value.indexOf(":") + 1);
-        if (filterByName.has(name)) toggleFavorite(name);
+        const entry = filterByName.get(value.slice(value.indexOf(":") + 1));
+        if (entry) toggleFavorite(entry);
       }}
     >
       <p id={hintId} hidden>

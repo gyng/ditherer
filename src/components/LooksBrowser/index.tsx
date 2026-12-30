@@ -1,14 +1,15 @@
+import { filterById, filterIdOf } from "utils/filterIds";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import type { FilterOptionValues } from "@gyng/ditherer-filters";
 import { Button, Dialog, IconButton, Select, TextField } from "@src/ui";
 import type { ChainPreset } from "components/ChainList/presets";
-import { VIDEO_GLITCH } from "components/ChainList/pickerDefaults";
+import { pickedOptions, VIDEO_GLITCH } from "components/ChainList/pickerDefaults";
 import { favoriteFilters, favoriteLooks } from "components/favorites";
 import {
   useFilterCatalog,
-  readRecentNames,
-  rememberRecentName,
+  readRecentIds,
+  rememberRecentId,
   type FilterEntry,
 } from "components/filterCatalog";
 import useMediaQuery from "@src/hooks/useMediaQuery";
@@ -82,11 +83,12 @@ const LooksBrowser = (props: LooksBrowserProps) => {
   const lookFavorites = favoriteLooks.use();
   const favorites = view === "looks" ? lookFavorites : filterFavorites;
   const { filterByName, archived } = useFilterCatalog();
-  const [recents] = useState(readRecentNames);
+  const [recents] = useState(readRecentIds);
   /** Options tried on each filter before adding it. */
-  const [tried, setTried] = useState<Record<string, FilterOptionValues>>(() =>
-    previewVideo ? { Glitch: VIDEO_GLITCH } : {},
-  );
+  const [tried, setTried] = useState<Record<string, FilterOptionValues>>(() => ({
+    ...pickedOptions(filterByName.values()),
+    ...(previewVideo ? { Glitch: VIDEO_GLITCH } : {}),
+  }));
   const [sampleImage, setSampleImage] = useState<HTMLImageElement | null>(null);
   const isPhone = useMediaQuery("(max-width: 960px)");
   const rootRef = useRef<HTMLDivElement>(null);
@@ -99,7 +101,7 @@ const LooksBrowser = (props: LooksBrowserProps) => {
     view === "looks"
       ? lookCategories(savedItems.length > 0)
       : filterCategories(
-          recents.some((name) => filterByName.has(name)),
+          recents.some((id) => filterById.has(id)),
           archived,
         );
   const searching = query.trim() !== "";
@@ -160,7 +162,7 @@ const LooksBrowser = (props: LooksBrowserProps) => {
     if (item.blocked) return;
     if (item.kind === "filter") {
       const options: FilterOptionValues = resolveFilterOptions(item.entry.filter, tried[item.name]);
-      rememberRecentName(item.name, recents);
+      rememberRecentId(item.entry.id, recents);
       props.onAddFilter({ ...item.entry, filter: { ...item.entry.filter, options } }, options);
     } else if (item.kind === "saved") props.onLoadSaved(item.name);
     else props.onLoadPreset(item.preset);
@@ -211,7 +213,7 @@ const LooksBrowser = (props: LooksBrowserProps) => {
   const findFilter = (filterName: string) => {
     changeView("filters");
     setQuery(filterName);
-    setSelectedIds((current) => ({ ...current, filters: `filter:${filterName}` }));
+    setSelectedIds((current) => ({ ...current, filters: `filter:${filterIdOf(filterName)}` }));
     searchRef.current?.focus();
   };
 

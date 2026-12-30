@@ -92,7 +92,7 @@ export const optionTypes = {
     range: [-10, 89],
     step: 1,
     default: 22,
-    desc: "Pitch the camera down toward or up away from the floor",
+    desc: "Pitch the camera down toward or up away from the floor. Drag over the picture with the right mouse button",
   },
   yaw: {
     type: RANGE,
@@ -100,7 +100,7 @@ export const optionTypes = {
     range: [-45, 45],
     step: 1,
     default: 0,
-    desc: "Rotate the camera left or right across the floor plane",
+    desc: "Rotate the camera left or right across the floor plane. Drag over the picture with the right mouse button",
   },
   roll: {
     type: RANGE,
@@ -558,5 +558,6 @@ export default defineFilter({
   optionTypes,
   options: defaults,
   defaults,
+  camera: { across: ["yaw", -1], down: ["pitch", -1] },
   temporal: true,
 });

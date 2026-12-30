@@ -5,14 +5,13 @@ import { gameboySensor } from "../filters/gameboyCamera";
 import { FS as GAMEBOY } from "../filters/gameboyCameraGL";
 import { FS as NOKIA } from "../filters/nokiaLcdGL";
 import { SHAPE_TO_ID } from "../filters/bokeh";
-import { BOKEH_FS } from "../filters/bokehGL";
+import { BOKEH_BLUR_FS, BOKEH_FS } from "../filters/bokehGL";
 import {
   XRAY_ATTENUATE_FS,
   XRAY_BLUR_FS,
   XRAY_DEVELOP_FS,
   resolveRadiograph,
 } from "../filters/xray";
-import { gaussianPairs } from "../utils/gaussianBlurPass";
 import type { FilterOptionValues } from "../filters/types";
 import { screenMaterial } from "./fixedMaterials";
 import { textureShader } from "./texturePass";
@@ -113,26 +112,6 @@ function xray(o: FilterOptionValues, w: number, h: number, frame: number) {
   return [{ args, body: "", render: xrayShader(w, h, false) }];
 }
 
-// Use the WebGL kernel's paired linear taps and the same RGBA8 targets.
-// The weights are computed once per radius rather than once per pixel.
-function blur(horizontal: boolean) {
-  const input = horizontal ? "source" : "state";
-  const axis = horizontal ? "vec2f(1,0)" : "vec2f(0,1)";
-  return `
-fn hasDepth()->bool{return false;}
-@fragment fn effect(in:Quad)->@location(0) vec4f{
-  let step=${axis}/vec2f(dims());
-  var sum=textureSampleLevel(${input},filtering,in.uv,0.0)*arg(11);
-  let count=u32(arg(12));
-  for(var i=0u;i<count;i++){
-    let delta=step*arg(13u+2u*i);
-    let weight=arg(14u+2u*i);
-    sum+=(textureSampleLevel(${input},filtering,in.uv+delta,0.0)
-         +textureSampleLevel(${input},filtering,in.uv-delta,0.0))*weight;
-  }
-  return sum;
-}`;
-}
 function bokehProgram() {
   const source = emitFragment(
     BOKEH_FS,
@@ -153,22 +132,31 @@ function bokehProgram() {
       ["u_localDetect", { text: "arg(10)", width: 1 }],
     ]),
   );
-  return source
+  const blur = (input: string, axis: string, first: number) =>
+    emitFragment(
+      BOKEH_BLUR_FS,
+      new Map([
+        ["u_input", { text: input, width: 4 }],
+        ["u_res", { text: "vec2f(dims())", width: 2 }],
+        ["u_axis", { text: axis, width: 2 }],
+        ["u_radius", { text: "arg(0)", width: 1 }],
+        ["u_first", { text: `${first}`, width: 1 }],
+      ]),
+    );
+  const across = blur("source", "vec2f(1,0)", 1);
+  const down = blur("state", "vec2f(0,1)", 0);
+  return source && across && down
     ? textureShader(source, {
-        field: { source: blur(true), scale: 1, format: "rgba8unorm", blur: [blur(false)] },
+        smooth: false,
+        field: { source: across, scale: 1, format: "rgba16float", blur: [down] },
       })
     : null;
 }
 let bokehShader: ReturnType<typeof bokehProgram> | undefined;
-let kernel: { radius: number; taps: number[] } | undefined;
 function bokeh(o: FilterOptionValues, w: number, h: number) {
   if (bokehShader === undefined) bokehShader = bokehProgram();
   const r = Number(o.radius);
   if (!bokehShader || !Number.isFinite(r) || r < 2 || r > 30) return null;
-  if (kernel?.radius !== r) {
-    const { center, pairs } = gaussianPairs(r / 2, Math.ceil(1.5 * r));
-    kernel = { radius: r, taps: [center, pairs.length, ...pairs.flat()] };
-  }
   const args = [
     r,
     Number(o.threshold),
@@ -181,7 +169,6 @@ function bokeh(o: FilterOptionValues, w: number, h: number) {
     Number(o.edgeRing),
     Number(o.bubble),
     Number(o.localDetect),
-    ...kernel.taps,
   ];
   if (!args.every(Number.isFinite)) return null;
   return [{ args, body: "", render: bokehShader(w, h, false) }];

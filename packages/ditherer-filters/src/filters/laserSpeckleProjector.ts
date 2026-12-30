@@ -42,7 +42,8 @@ float coherentIntensity(vec2 p, float seed) {
     float fi = float(i);
     float angle = 6.2831853 * hash(seed * 17.13 + fi * 9.71);
     vec2 direction = vec2(cos(angle), sin(angle));
-    float frequency = mix(0.45, 1.45, hash(seed * 5.91 + fi * 3.17));
+    // Waves through a round pupil. Half the peak of their correlation is 3.23 / radius wide.
+    float frequency = 3.23 * sqrt(hash(seed * 5.91 + fi * 3.17));
     float phase = dot(p, direction) * frequency
       + hash(seed * 31.7 + fi * 11.9) * 6.2831853
       + u_time * (hash(seed * 7.3 + fi * 5.3) - 0.5) * 40.0;
@@ -81,10 +82,12 @@ void main() {
   vec2 pixel = vec2(v_uv.x * u_res.x, (1.0 - v_uv.y) * u_res.y);
   vec2 speckleCoord = pixel / max(u_grain, 0.5);
   vec3 intensity = vec3(
-    averagedSpeckle(speckleCoord, 3.1),
-    averagedSpeckle(speckleCoord * 1.013, 11.7),
-    averagedSpeckle(speckleCoord * 1.027, 23.9)
+    averagedSpeckle(speckleCoord * 520.0 / 638.0, 3.1),
+    averagedSpeckle(speckleCoord, 11.7),
+    averagedSpeckle(speckleCoord * 520.0 / 450.0, 23.9)
   );
+  // The size of a grain follows the wavelength, and one laser makes one pattern.
+  if (u_laser > 0) intensity = vec3(u_laser == 1 ? intensity.r : u_laser == 2 ? intensity.g : intensity.b);
   intensity = clamp(intensity, vec3(0.0), vec3(4.0));
   vec3 granular = projected * mix(vec3(1.0), intensity, u_coherence);
   float scan = sin(pixel.y / max(u_scanPitch, 1.0) * 6.2831853 + u_time * 2.0);
@@ -109,7 +112,7 @@ export const optionTypes = {
     range: [0.5, 16],
     step: 0.5,
     default: 4.5,
-    desc: "Apparent coherent speckle grain diameter in pixels",
+    desc: "Width of a green speckle grain in pixels. Red ones are larger and blue ones smaller",
   },
   coherence: {
     type: RANGE,

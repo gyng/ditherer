@@ -102,8 +102,12 @@ float worleyNoise(float px, float py, int seed) {
   int ix = int(floor(px));
   int iy = int(floor(py));
   float minDist = 1e9;
-  for (int dy = -1; dy <= 1; dy++) {
-    for (int dx = -1; dx <= 1; dx++) {
+  // While the field evolves, a point strays up to half a cell from its own, so
+  // the nearest can come from two cells away.
+  int reach = u_turn != 0.0 ? 2 : 1;
+  for (int dy = -2; dy <= 2; dy++) {
+    for (int dx = -2; dx <= 2; dx++) {
+      if (abs(dx) > reach || abs(dy) > reach) continue;
       int cx = ix + dx;
       int cy = iy + dy;
       uint h = hashU(cx, cy, seed);

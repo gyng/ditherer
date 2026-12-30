@@ -350,8 +350,9 @@ void main() {
     ));
   }
   float opacity = c.a / 255.0 * u_mix;
-  vec3 under = floor(texelFetch(u_source, ivec2(gl_FragCoord.xy), 0).rgb * 255.0 + 0.5);
-  fragColor = vec4(toByte(under * (1.0 - opacity) + c.rgb * opacity) / 255.0, 1.0);
+  vec4 under = floor(texelFetch(u_source, ivec2(gl_FragCoord.xy), 0) * 255.0 + 0.5);
+  float seen = under.a / 255.0 * (1.0 - opacity), alpha = seen + opacity;
+  fragColor = vec4(toByte((under.rgb * seen + c.rgb * opacity) / max(alpha, 0.001)) / 255.0, alpha);
 }
 `;
 
@@ -655,11 +656,13 @@ const infiniteCallWindows = (input: any, options: InfiniteCallWindowsOptions = d
 
     for (let i = 0; i < buf.length; i += 4) {
       const oa = (overlayBuf[i + 3] / 255) * mixAmount;
-      const inv = 1 - oa;
-      outBuf[i] = clamp255(buf[i] * inv + overlayBuf[i] * oa);
-      outBuf[i + 1] = clamp255(buf[i + 1] * inv + overlayBuf[i + 1] * oa);
-      outBuf[i + 2] = clamp255(buf[i + 2] * inv + overlayBuf[i + 2] * oa);
-      outBuf[i + 3] = 255;
+      const seen = (buf[i + 3]! / 255) * (1 - oa);
+      const alpha = seen + oa;
+      for (let k = 0; k < 3; k++)
+        outBuf[i + k] = clamp255(
+          (buf[i + k]! * seen + overlayBuf[i + k]! * oa) / Math.max(alpha, 0.001),
+        );
+      outBuf[i + 3] = clamp255(alpha * 255);
     }
 
     logFilterBackend("Infinite Call Windows", "JS", `depth=${depthCount}`);

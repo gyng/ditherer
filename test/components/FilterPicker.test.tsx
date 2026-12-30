@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
     ["Beta Motion", "Glitch", "Moving trails", { temporal: true }],
     ["Gamma", "Color", "Tone curve", {}],
   ].map(([displayName, category, description, flags]) => ({
+    id: String(displayName).toLowerCase().replace(" ", "-"),
     displayName,
     category,
     description,
@@ -88,7 +89,7 @@ describe("FilterPicker", () => {
       filter: mocks.filterList[0].filter,
     });
     expect(picker()).toBeNull();
-    expect(JSON.parse(localStorage.getItem(RECENTS_KEY)!)).toEqual(["Alpha Glow"]);
+    expect(JSON.parse(localStorage.getItem(RECENTS_KEY)!)).toEqual(["alpha-glow"]);
   });
 
   it("lists favorites first, and a star adds one without choosing it", () => {
@@ -99,9 +100,9 @@ describe("FilterPicker", () => {
     expect(onSelect).not.toHaveBeenCalled();
     expect(picker()).not.toBeNull();
     expect(JSON.parse(localStorage.getItem("ditherer-filter-favorites")!)).toEqual([
-      "Gamma",
+      "gamma",
       "Gone",
-      "Beta Motion",
+      "beta-motion",
     ]);
     // The rows stay where they are until it opens again.
     expect(group("Favorites")?.querySelectorAll("[cmdk-item]")).toHaveLength(1);
@@ -155,7 +156,7 @@ describe("FilterPicker", () => {
     expect(group("Recent")).toBeUndefined();
     act(() => container.querySelector("button")!.click());
     // Another picker may have written these since this one was mounted.
-    localStorage.setItem(RECENTS_KEY, JSON.stringify(["Gamma", "Gamma", 4, "gone", "Beta Motion"]));
+    localStorage.setItem(RECENTS_KEY, JSON.stringify(["gamma", "Gamma", 4, "gone", "Beta Motion"]));
     open();
     expect(
       [...group("Recent")!.querySelectorAll("[cmdk-item]")].map((element) => element.textContent),

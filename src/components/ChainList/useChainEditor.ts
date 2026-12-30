@@ -1,3 +1,4 @@
+import { filterIdOf } from "utils/filterIds";
 import { useMixerSettings } from "utils/mixerSettings";
 import { freshFilter } from "./pickerDefaults";
 import { filterClipboard, type CopiedFilters } from "./filterClipboard";
@@ -253,11 +254,10 @@ export const useChainEditor = (showing = false): ChainEditor => {
   const saveChain = (rawName: string) => {
     const name = rawName.trim();
     if (!name) return false;
-    const filters = chain.map((entry) => entry.displayName);
     const saved: SavedChain = {
       name,
-      desc: filters.join(" -> "),
-      filters,
+      desc: "",
+      filters: chain.map((entry) => filterIdOf(entry.displayName)),
       stateJson: exportLook(),
     };
     try {

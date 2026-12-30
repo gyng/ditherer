@@ -106,11 +106,11 @@ export const multiLayer: DisplayEffect = (o) => {
    if(any(q<vec2i(0)) || any(q>=size)){continue;}
    let v=sampleAt(q).rgb;
    let value=0.2126*v.r+0.7152*v.g+0.0722*v.b;
-   let distance=abs(value-(f32(layer)+1.0)/(arg(0)+1.0));
-   if(distance>0.3){continue;}
-   let intensity=max(0.0,(0.3-distance)/0.3)*0.7;
-   let ink=clamp(intensity+stencil(vec2f(p),f32(layer))*arg(1)*0.3,0.0,1.0);
-   c=c*(1.0-ink)+triple(start+2u)*ink;
+   let tone=1.0/(arg(0)+1.0);
+   let cover=clamp(((f32(layer)+2.0)*tone-value)/(2.0*tone),0.0,1.0);
+   let hole=clamp((cover-0.0625-0.875*grain(vec2f(p),f32(layer)))*8.0+0.5,0.0,1.0);
+   let ink=mix(cover,hole,arg(1))*(1.0+stencil(vec2f(p),f32(layer))*arg(1)*0.6);
+   c*=mix(vec3f(1),triple(start+2u),clamp(ink,0.0,1.0));
   }`,
     },
   ];

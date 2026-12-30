@@ -19,7 +19,7 @@ import {
   thermalProxyLevelSpan,
 } from "filters/physicalImagingQualityContracts";
 import {
-  filmGrainAmplitude,
+  filmGrainFactor,
   linearLightLeakChannel,
   projectionArtifactCounts,
 } from "filters/analogFilmQualityContracts";
@@ -38,16 +38,13 @@ import {
 import {
   nightVisionIntensifierResponse,
   nightVisionNoiseAmplitude,
-  ultrasoundBackscatter,
-  ultrasoundDepthTransmission,
-  ultrasoundRayleighEnvelope,
+  ultrasoundBoundaryEcho,
+  ultrasoundDepthLoss,
+  ultrasoundDisplayLevel,
+  ultrasoundTissueEcho,
 } from "filters/imagingSimulationContracts";
 import {
   hannWindow,
-  lcdBlackMatrixLevel,
-  lcdSubpixelChannel,
-  lenticularParallaxOffset,
-  lenticularViewPosition,
   spectrogramBinForRow,
   spectrogramMagnitudeLevel,
   spectrogramNyquistBinCount,
@@ -70,8 +67,6 @@ import {
 import {
   einkReflectanceLevel,
   flashLinearChannel,
-  kaleidoChannelLevel,
-  kaleidoColorCell,
   mavicaFrameJitterOffset,
   vintageTvRasterGain,
 } from "filters/consumerImagingQualityContracts";
@@ -133,17 +128,6 @@ describe("reflective display and consumer-imaging contracts", () => {
       levels.add(Number(value.toFixed(8)));
     }
     expect(levels.size).toBe(16);
-  });
-
-  it("maps Kaleido channels to four bits and shares one color sample per 3×3 cell", () => {
-    const levels = new Set(
-      Array.from({ length: 256 }, (_, value) => kaleidoChannelLevel(value / 255)),
-    );
-    expect(levels.size).toBe(16);
-    expect(kaleidoChannelLevel(0)).toBe(0);
-    expect(kaleidoChannelLevel(1)).toBe(1);
-    expect([0, 1, 2].map((pixel) => kaleidoColorCell(pixel))).toEqual([1, 1, 1]);
-    expect([3, 4, 5].map((pixel) => kaleidoColorCell(pixel))).toEqual([4, 4, 4]);
   });
 
   it("keeps analogue raster gain bounded and resolution-normalized", () => {
@@ -347,15 +331,15 @@ describe("visible-proxy thermal display", () => {
 });
 
 describe("analog film quality model", () => {
-  it("keeps grain bounded and makes middle densities most visible", () => {
-    const black = filmGrainAmplitude(0, 0.5);
-    const middle = filmGrainAmplitude(0.5, 0.5);
-    const white = filmGrainAmplitude(1, 0.5);
-    expect(middle).toBeGreaterThan(black);
-    expect(middle).toBeGreaterThan(white);
-    expect(black).toBeCloseTo(white);
-    expect(filmGrainAmplitude(0.5, 1)).toBeLessThanOrEqual(0.25);
-    expect(Number.isFinite(filmGrainAmplitude(Number.NaN, Number.POSITIVE_INFINITY))).toBe(true);
+  it("varies density, so black has no grain and light middle tones show the most", () => {
+    const spread = (value: number) =>
+      value * (filmGrainFactor(value, 0.5, 0.3) - filmGrainFactor(value, 0.5, -0.3));
+    expect(spread(0)).toBe(0);
+    expect(spread(0.65)).toBeGreaterThan(spread(0.2));
+    expect(spread(0.65)).toBeGreaterThan(spread(0.95));
+    // In density itself, dark film varies more than thin film.
+    expect(filmGrainFactor(0.1, 0.5, 0.3)).toBeGreaterThan(filmGrainFactor(0.8, 0.5, 0.3));
+    expect(filmGrainFactor(0.5, 0, 0.3)).toBe(1);
   });
 
   it("scales dust with frame area while keeping enabled default scratches live", () => {
@@ -576,46 +560,6 @@ describe("legacy quality filter surface", () => {
     expect(catalogFilter("Moiré / Aliasing")?.description).toMatch(/lattice/i);
   });
 
-  it("selects periodic, centered synthetic lenticular views", () => {
-    expect(lenticularViewPosition(0.01, 0, 5)).toBe(-1);
-    expect(lenticularViewPosition(0.99, 0, 5)).toBe(1);
-    expect(lenticularViewPosition(0.37, 0, 7)).toBe(lenticularViewPosition(1.37, 0, 7));
-    expect(lenticularViewPosition(0.37, -0.5, 7)).not.toBe(lenticularViewPosition(0.37, 0.5, 7));
-    expect(lenticularViewPosition(0.9, 0, 99)).toBe(lenticularViewPosition(0.9, 0, 12));
-    expect(lenticularParallaxOffset(-1, 0.6, 8)).toBeCloseTo(-lenticularParallaxOffset(1, 0.6, 8));
-  });
-
-  it("models RGB stripe and RGBG/Diamond emitter topology", () => {
-    expect(lcdSubpixelChannel("STRIPE", 0.1, 0.5, 0, 0)).toBe(0);
-    expect(lcdSubpixelChannel("STRIPE", 0.5, 0.5, 0, 0)).toBe(1);
-    expect(lcdSubpixelChannel("STRIPE", 0.9, 0.5, 0, 0)).toBe(2);
-    expect(lcdSubpixelChannel("STRIPE", 0, 0.5, 0, 0)).toBe(-1);
-
-    const pentile = [0, 1].flatMap((cellX) => [
-      lcdSubpixelChannel("PENTILE", 0.25, 0.5, cellX, 0),
-      lcdSubpixelChannel("PENTILE", 0.75, 0.5, cellX, 0),
-    ]);
-    expect(pentile.filter((channel) => channel === 0)).toHaveLength(1);
-    expect(pentile.filter((channel) => channel === 1)).toHaveLength(2);
-    expect(pentile.filter((channel) => channel === 2)).toHaveLength(1);
-    expect(lcdSubpixelChannel("PENTILE", 0.5, 0.5, 0, 0)).toBe(-1);
-
-    const diamondCenters = [
-      lcdSubpixelChannel("DIAMOND", 0.5, 0.25, 0, 0),
-      lcdSubpixelChannel("DIAMOND", 0.5, 0.75, 0, 0),
-      lcdSubpixelChannel("DIAMOND", 0.25, 0.5, 0, 0),
-      lcdSubpixelChannel("DIAMOND", 0.75, 0.5, 0, 0),
-    ];
-    expect(diamondCenters).toEqual([1, 1, 0, 2]);
-    expect(lcdSubpixelChannel("DIAMOND", 0, 0, 0, 0)).toBe(-1);
-  });
-
-  it("makes the LCD black matrix meaningfully and monotonically darker", () => {
-    expect(lcdBlackMatrixLevel(0)).toBeGreaterThan(lcdBlackMatrixLevel(0.5));
-    expect(lcdBlackMatrixLevel(0.5)).toBeGreaterThan(lcdBlackMatrixLevel(1));
-    expect(lcdBlackMatrixLevel(1)).toBe(0);
-  });
-
   it("uses a Hann-windowed, fixed-reference spatial spectrogram scale", () => {
     expect(hannWindow(0, 1)).toBe(1);
     expect(hannWindow(0, 2)).toBe(1);
@@ -691,25 +635,24 @@ describe("legacy quality filter surface", () => {
   });
 
   it("derives B-mode echoes from impedance boundaries and depth", () => {
-    const uniform = ultrasoundBackscatter(0.5, 0.5, 0.5, 0.5, 0.5);
-    const boundary = ultrasoundBackscatter(0.2, 0.8, 0.2, 0.8, 0.2);
-    expect(uniform).toBeGreaterThan(0);
-    expect(uniform).toBeLessThan(0.08);
-    expect(boundary).toBeGreaterThan(uniform * 4);
-    expect(ultrasoundDepthTransmission(0.8)).toBeLessThan(ultrasoundDepthTransmission(0.2));
+    // An edge across the beam reflects, one along it returns nothing.
+    expect(ultrasoundBoundaryEcho(0, 0.6, 0, 1)).toBeCloseTo(0.585);
+    expect(ultrasoundBoundaryEcho(0.6, 0, 0, 1)).toBe(0);
+    expect(ultrasoundBoundaryEcho(0, 0.01, 0, 1)).toBe(0);
+    expect(ultrasoundTissueEcho(1)).toBeLessThan(ultrasoundBoundaryEcho(0, 0.6, 0, 1));
+    const deep = ultrasoundTissueEcho(0.5, ultrasoundDepthLoss(0.8));
+    expect(deep).toBeLessThan(ultrasoundTissueEcho(0.5, ultrasoundDepthLoss(0.2)));
   });
 
-  it("uses a finite non-negative Rayleigh envelope for ultrasound speckle", () => {
-    for (const value of [
-      ultrasoundRayleighEnvelope(0.01, 0.4),
-      ultrasoundRayleighEnvelope(0.5, 0.8),
-      ultrasoundRayleighEnvelope(0.99, 0.2),
-      ultrasoundRayleighEnvelope(Number.NaN, Number.POSITIVE_INFINITY),
-    ]) {
-      expect(Number.isFinite(value)).toBe(true);
-      expect(value).toBeGreaterThanOrEqual(0);
-      expect(value).toBeLessThanOrEqual(3);
-    }
+  it("shows ultrasound echoes over 60 dB in equal steps of loudness", () => {
+    expect(ultrasoundDisplayLevel(1)).toBe(1);
+    expect(ultrasoundDisplayLevel(0.001)).toBeCloseTo(0);
+    expect(ultrasoundDisplayLevel(10 ** -1.5)).toBeCloseTo(0.5);
+    // 30 dB between black and white tissue is half of the display.
+    const [dark, bright] = [0, 1].map((v) => ultrasoundDisplayLevel(ultrasoundTissueEcho(v)));
+    expect(bright - dark).toBeCloseTo(0.5);
+    for (const value of [Number.NaN, Number.POSITIVE_INFINITY, -1])
+      expect(Number.isFinite(ultrasoundDisplayLevel(value))).toBe(true);
   });
 
   it.each(["Night vision", "Ultrasound", "Mavica FD7"])(
@@ -733,20 +676,18 @@ describe("legacy quality filter surface", () => {
     expect(catalogFilter("Mavica FD7")?.requiresGL).toBe(true);
   });
 
-  it.each([
-    "Risograph",
-    "Risograph (multi-layer)",
-    "Screen Print / Misregistration",
-    "Duplex / Offset Print",
-  ])("%s exposes described controls and honest fixed-print copy", (displayName) => {
-    const filter = catalogFilter(displayName);
-    expect(filter).toBeDefined();
-    for (const [name, option] of Object.entries(filter?.optionTypes ?? {})) {
-      expect(option.desc, `${displayName}.${name}`).toBeTruthy();
-    }
-    expect(filter?.description, `${displayName}.description`).toBeTruthy();
-    expect(filter?.temporal, `${displayName}.temporal`).not.toBe(true);
-  });
+  it.each(["Risograph", "Screen Print / Misregistration", "Duplex / Offset Print"])(
+    "%s exposes described controls and honest fixed-print copy",
+    (displayName) => {
+      const filter = catalogFilter(displayName);
+      expect(filter).toBeDefined();
+      for (const [name, option] of Object.entries(filter?.optionTypes ?? {})) {
+        expect(option.desc, `${displayName}.${name}`).toBeTruthy();
+      }
+      expect(filter?.description, `${displayName}.description`).toBeTruthy();
+      expect(filter?.temporal, `${displayName}.temporal`).not.toBe(true);
+    },
+  );
 
   it.each(["Photocopier", "Paper Texture", "Sumi-e"])(
     "%s exposes described controls and honest substrate copy",

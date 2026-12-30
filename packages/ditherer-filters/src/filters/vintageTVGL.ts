@@ -72,7 +72,10 @@ void main() {
   chroma /= max(1.0, weightSum);
   float cosine = cos(u_tuningRadians);
   float sine = sin(u_tuningRadians);
-  chroma = mat2(cosine, -sine, sine, cosine) * chroma;
+  // PAL turns the phase over on every other line and averages two, so an error
+  // only takes color away. NTSC, at 59.94 fields, turns the hue.
+  if (u_fieldRate < 55.0) chroma *= cosine;
+  else chroma = mat2(cosine, -sine, sine, cosine) * chroma;
   float humPhase = (yJs / max(1.0, u_res.y)) * 12.5663706
     + u_frame * (50.0 / max(1.0, u_fieldRate)) * 0.055;
   ySignal += sin(humPhase) * u_banding * 0.08;
@@ -141,7 +144,9 @@ void main() {
   float phase = fract((v_uv.y * u_res.y + 0.5) / max(1.0, u_res.y) * u_fieldLines);
   float distance = abs(phase - 0.5);
   float beam = exp(-0.5 * pow(distance / 0.22, 2.0));
-  float rasterGain = 1.0 - u_scanlineStrength * resolvable * (1.0 - beam);
+  // The gaps are dark, but the lines are brighter for it. 0.539 is the mean of the beam.
+  float lineDepth = u_scanlineStrength * resolvable;
+  float rasterGain = (1.0 - lineDepth * (1.0 - beam)) / (1.0 - lineDepth * 0.461);
   linear *= rasterGain;
   fragColor = vec4(clamp(linearToSrgb(linear), 0.0, 1.0), decoded.a);
 }

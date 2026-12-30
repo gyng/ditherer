@@ -29,7 +29,7 @@ void main() {
   vec2 px = 1.0 / max(u_res, vec2(1.0));
   float hit = -1.0;
   vec2 hitUv = v_uv;
-  for (int i = 0; i < 64; i++) {
+  for (int i = 0; i <= 64; i++) {
     if (float(i) > u_depth) break;
     vec2 uv = v_uv - dir * px * float(i);
     if (maskAt(uv) > 0.5) { hit = float(i) / u_depth; hitUv = uv; break; }

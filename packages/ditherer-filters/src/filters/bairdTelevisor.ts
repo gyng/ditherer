@@ -28,21 +28,21 @@ export const optionTypes = {
     range: [0.25, 1.5],
     step: 0.05,
     default: 0.82,
-    desc: "Diameter of the scanning aperture relative to one raster cell",
+    desc: "Width of the holes in the disc. Below 1 there are dark gaps between the lines, above it bright seams",
   },
   bandwidth: {
     type: RANGE,
     range: [0.15, 1],
     step: 0.05,
     default: 0.55,
-    desc: "Audio-channel video bandwidth; lower values smear detail along each vertical scan",
+    desc: "How much detail the radio channel carries along each line. 1 is 18 kHz, and the default is about 10 kHz",
   },
   discWobble: {
     type: RANGE,
     range: [0, 1.5],
     step: 0.05,
     default: 0.28,
-    desc: "Nipkow-disc eccentricity measured in scan-column widths",
+    desc: "How far the disc is off its center, in line widths. The lines crowd on one side and spread on the other",
   },
   syncDrift: {
     type: RANGE,
@@ -127,22 +127,35 @@ void main() {
 
   float verticalSlip = sin(u_frame * 0.71) * u_syncDrift / 70.0;
   float scanY = fract(p.y + verticalSlip);
-  float line = floor(p.x * 30.0);
-  float row = floor(scanY * 70.0);
-  float eccentricity = sin(row * 0.31 + u_frame * 0.83) * u_wobble;
-  float sourceX = (line + 0.5 + eccentricity) / 30.0;
-  float sourceY = (row + 0.5) / 70.0;
-  float blur = mix(2.8, 0.35, u_bandwidth) / 70.0;
-  float level = sourceLuma(vec2(sourceX, sourceY)) * 0.42
-    + (sourceLuma(vec2(sourceX, sourceY - blur)) + sourceLuma(vec2(sourceX, sourceY + blur))) * 0.22
-    + (sourceLuma(vec2(sourceX, sourceY - blur * 2.0)) + sourceLuma(vec2(sourceX, sourceY + blur * 2.0))) * 0.07;
+  // Each hole of the disc draws one line from bottom to top, 375 of them in a second. Detail along
+  // a line is only limited by the channel. Across the lines there are just the 30 of them.
+  float sigma = 0.1325 / (u_bandwidth * 18000.0) * 375.0;
+  float along = p.x * 30.0;
+  float level = 0.0;
+  for (int k = -2; k <= 2; k++) {
+    float line = floor(along) + float(k);
+    if (line < 0.0 || line > 29.0) continue;
+    // A hole drilled a little off leaves a dark or a bright seam that stays where it is. A disc off
+    // its center moves the lines to and fro once in a turn.
+    float hole = (fract(sin(line * 91.7 + 3.1) * 43758.5453) - 0.5) * 0.16;
+    float offset = hole + sin((line / 30.0) * 6.2831853 + 0.9) * u_wobble;
+    float away = abs(along - line - 0.5 - offset);
+    float spot = 1.0 - smoothstep(u_spotSize * 0.5 - 0.08, u_spotSize * 0.5 + 0.08, away);
+    if (spot <= 0.0) continue;
+    float signal = 0.0;
+    float weight = 0.0;
+    for (int t = -4; t <= 4; t++) {
+      float w = exp(-0.18 * float(t * t));
+      signal += sourceLuma(vec2((line + 0.5) / 30.0, scanY + float(t) * 0.6 * sigma)) * w;
+      weight += w;
+    }
+    level += signal / weight * spot;
+  }
 
-  vec2 within = vec2(fract(p.x * 30.0), fract(scanY * 70.0)) - 0.5;
-  float aperture = exp(-dot(within, within) * 7.5 / max(0.08, u_spotSize * u_spotSize));
   float edge = pow(max(0.0, 1.0 - length((p - 0.5) * vec2(1.15, 0.72))), 0.32);
   float lamp = fract(sin(mod(u_frame, 1024.0) * 12.9898) * 43758.5453);
   float flicker = 1.0 - u_flicker * (0.35 + 0.65 * lamp);
-  float glow = clamp(level * (0.34 + aperture * 1.35) * edge * flicker, 0.0, 1.0);
+  float glow = clamp(level * edge * flicker, 0.0, 1.0);
   vec3 tint = u_tint == 1 ? vec3(1.0, 0.16, 0.045)
     : u_tint == 2 ? vec3(1.0)
     : vec3(1.0, 0.43, 0.075);
@@ -158,7 +171,7 @@ const clamp = (value: unknown, fallback: number, low: number, high: number): num
 
 const bairdTelevisor = fragmentFilter<BairdOptions>({
   name: "Baird Televisor",
-  key: "baird-televisor:v2",
+  key: "baird-televisor:v3",
   source: FS,
   defaults,
   uniforms: (options, time) => {
@@ -177,7 +190,7 @@ const bairdTelevisor = fragmentFilter<BairdOptions>({
       u_tint: tint,
     };
   },
-  details: () => "30 vertical lines at 12.5 pictures/s + neon Nipkow aperture",
+  details: () => "30 vertical lines at 12.5 pictures/s",
 });
 
 export default defineFilter({

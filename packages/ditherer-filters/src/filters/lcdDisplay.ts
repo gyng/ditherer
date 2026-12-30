@@ -28,7 +28,7 @@ export const optionTypes = {
       { name: "Diamond", value: LAYOUT.DIAMOND },
     ],
     default: LAYOUT.STRIPE,
-    desc: "Emitter topology: equal RGB stripes, shared-chroma RGBG, or diamond-shaped RGBG",
+    desc: "How the colors lie on the panel. PenTile and diamond have half as many reds and blues, which are twice the size",
   },
   brightness: {
     type: RANGE,
@@ -42,7 +42,7 @@ export const optionTypes = {
     range: [0, 1],
     step: 0.05,
     default: 0.65,
-    desc: "Black-matrix darkness between emitting subpixels",
+    desc: "How little light leaks between the colors",
   },
   palette: {
     type: PALETTE,
@@ -108,6 +108,6 @@ export default defineFilter({
   options: defaults,
   defaults,
   description:
-    "Magnified display-emitter proxy with equal RGB stripe, shared-chroma PenTile RGBG, and diamond-shaped RGBG layouts",
+    "A panel seen from close by: red, green and blue in stripes, PenTile or diamonds, where white stays white",
   requiresGL: true,
 });

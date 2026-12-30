@@ -28,7 +28,7 @@ test("adding a filter: search ranks, bounds and explains, and remembers recents"
   // Words that are not in the name still find it.
   await filterSearch(page).fill("raymarching");
   await expect(options.first()).toContainText("Heightfield Raymarch");
-  await expect(options.first()).toContainText("Advanced");
+  await expect(options.first()).toContainText("3D & Light");
   await filterSearch(page).fill("black hole");
   await expect(options.first()).toContainText("Black Hole Lens");
 

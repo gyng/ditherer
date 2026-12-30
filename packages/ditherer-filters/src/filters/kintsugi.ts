@@ -56,7 +56,7 @@ const filter = shaderFilter({
       range: [0.5, 12],
       step: 0.5,
       default: 3.5,
-      desc: "Width of the gold seams in pixels",
+      desc: "How far the gold reaches to each side of a crack, in pixels",
     },
     jag: {
       type: RANGE,

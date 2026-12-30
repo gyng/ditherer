@@ -77,7 +77,7 @@ export const optionTypes = {
   interlace: {
     type: BOOL,
     default: true,
-    desc: "Render the alternating 50-field 625-line scan structure",
+    desc: "Send odd and even lines in turn, so color errors span pairs of lines",
   },
   randomSeed: {
     type: RANGE,
@@ -130,8 +130,10 @@ out vec4 fragColor;
 uniform sampler2D u_source;
 uniform vec2 u_res;
 uniform int u_system;
-uniform float u_chromaRadius;
-uniform float u_lumaRadius;
+uniform float u_chromaSigma;
+uniform float u_lumaSigma;
+uniform float u_carrier;
+uniform float u_lines;
 uniform float u_phaseError;
 uniform float u_tuningError;
 uniform float u_delayLine;
@@ -161,76 +163,103 @@ vec3 toRgb(vec3 yuv) {
 float hash(vec2 p) {
   return fract(sin(dot(p + u_seed, vec2(12.9898, 78.233))) * 43758.5453);
 }
-vec3 filteredYuv(float x, float y) {
-  float lum = 0.0, lw = 0.0;
-  vec2 chr = vec2(0.0); float cw = 0.0;
-  for (int k = -8; k <= 8; k++) {
-    float fk = float(k);
-    vec3 s = toYuv(sampleRgb(vec2(x + fk, y)));
-    float wl = exp(-abs(fk) / max(0.35, u_lumaRadius));
-    float wc = exp(-abs(fk) / max(0.35, u_chromaRadius));
-    lum += s.x * wl; lw += wl; chr += s.yz * wc; cw += wc;
+float hashLine(float x, float line) { return hash(vec2(x + u_frame * 17.0, line * 1.7)) - 0.5; }
+// The row of the picture where a scan line is.
+float rowOf(float line) { return floor((clamp(line, 0.0, u_lines - 1.0) + 0.5) * u_res.y / u_lines); }
+// Cycles of the color carrier up to a pixel. A line is 283.75 cycles long in PAL.
+float carrierPhase(float x, float line, bool sendsU) {
+  if (u_system == 0) return x * u_carrier + fract(line * 0.75);
+  return x * u_carrier * (sendsU ? 4.25 : 4.40625) / 4.43361875;
+}
+// The color a set recovers from one line of the composite signal: the band-limited color, and
+// what the luma and the noise hold near the carrier.
+vec2 lineChroma(float x, float line, float signV, bool sendsU) {
+  float row = rowOf(line);
+  float reach = max(1.0, u_chromaSigma * 0.21);
+  vec2 color = vec2(0.0);
+  vec2 leak = vec2(0.0);
+  float mean = 0.0;
+  float colorWeight = 0.0;
+  float leakWeight = 0.0;
+  for (int k = -2; k <= 2; k++) mean += toYuv(sampleRgb(vec2(x + float(k), row))).x * 0.2;
+  for (int k = -12; k <= 12; k++) {
+    float spread = float(k) * reach / u_chromaSigma;
+    float w = exp(-0.5 * spread * spread);
+    color += toYuv(sampleRgb(vec2(x + float(k) * reach, row))).yz * w;
+    colorWeight += w;
+    float close = float(k) / u_chromaSigma;
+    float v = exp(-0.5 * close * close);
+    float signal = (toYuv(sampleRgb(vec2(x + float(k), row))).x - mean) * u_crossColor
+      + hashLine(x + float(k), line) * u_noise * 0.16;
+    float angle = carrierPhase(x + float(k), line, sendsU) * 2.0 * PI;
+    leak += signal * 2.0 * vec2(sin(angle), cos(angle) * signV) * v;
+    leakWeight += v;
   }
-  return vec3(lum / lw, chr / cw);
+  return color / colorWeight + leak / leakWeight;
 }
 vec2 rotateChroma(vec2 c, float angle) {
   float cs = cos(angle), sn = sin(angle);
   return mat2(cs, -sn, sn, cs) * c;
 }
-vec2 palDecoded(vec3 yuv, float signV) {
-  vec2 encoded = vec2(yuv.y, yuv.z * signV);
-  // The channel/burst phase error has the same sign on adjacent lines. PAL's
-  // alternating transmitted V sign makes its decoded crosstalk alternate;
-  // averaging those decoded lines is what cancels the error.
-  encoded = rotateChroma(encoded, u_phaseError + u_tuningError * 0.22);
-  encoded.y *= signV;
-  return encoded;
+vec2 palDecoded(vec2 c, float signV) {
+  // The error of the phase has the same sign on all lines. As the sender turns V over on every
+  // second line, the hue error turns over too, and averaging two lines cancels it.
+  vec2 encoded = rotateChroma(vec2(c.x, c.y * signV), u_phaseError + u_tuningError * 0.22);
+  return vec2(encoded.x, encoded.y * signV);
 }
 
 void main() {
   vec2 p = vec2(floor(v_uv.x * u_res.x), floor((1.0 - v_uv.y) * u_res.y));
-  float line = floor(p.y);
-  float parity = mod(line + (u_interlace > 0.5 ? floor(u_frame) : 0.0), 2.0);
-  vec3 current = filteredYuv(p.x, p.y);
-  vec3 previous = filteredYuv(p.x, max(0.0, p.y - 1.0));
+  float line = floor((p.y + 0.5) * u_lines / u_res.y);
+  // The line sent before this one is two rows up when the fields interlace.
+  float skip = u_interlace > 0.5 ? 2.0 : 1.0;
+  float sent = floor(line / skip);
+  float parity = mod(sent + (u_interlace > 0.5 ? floor(u_frame) : 0.0), 2.0);
+  float signV = parity < 0.5 ? 1.0 : -1.0;
+  bool sendsU = parity < 0.5;
+  vec2 own = lineChroma(p.x, line, signV, sendsU);
+  vec2 before = lineChroma(p.x, line - skip, -signV, !sendsU);
   vec2 chroma;
 
   if (u_system == 0) {
-    // PAL alternates V by 180 degrees. A one-line delay averages opposite
-    // phase errors, turning uncancelled error into Hanover bars.
-    float signV = parity < 0.5 ? 1.0 : -1.0;
-    vec2 decoded = palDecoded(current, signV);
-    vec2 delayed = palDecoded(previous, -signV);
-    chroma = mix(decoded, (decoded + delayed) * 0.5, u_delayLine);
+    vec2 decoded = palDecoded(own, signV);
+    chroma = mix(decoded, (decoded + palDecoded(before, -signV)) * 0.5, u_delayLine);
   } else {
-    // SECAM sends Dr and Db on alternate lines with FM. The missing component
-    // is recovered from a one-line delay; discriminator mistuning changes the
-    // recovered component's gain instead of hue phase.
-    bool sendsU = parity < 0.5;
-    vec2 delayed = previous.yz;
-    float uGain = 1.0 + u_tuningError * 0.22;
-    float vGain = 1.0 - u_tuningError * 0.18;
-    vec2 transmitted = sendsU
-      ? vec2(current.y * uGain, 0.0)
-      : vec2(0.0, current.z * vGain);
-    vec2 recovered = sendsU
-      ? vec2(current.y * uGain, delayed.y * vGain)
-      : vec2(delayed.x * uGain, current.z * vGain);
-    chroma = mix(transmitted, recovered, u_delayLine);
+    // A line of SECAM has only one of the two color signals. The other comes from the line before.
+    vec2 gain = vec2(1.0 + u_tuningError * 0.22, 1.0 - u_tuningError * 0.18);
+    own *= gain;
+    before *= gain;
+    chroma = sendsU
+      ? vec2(own.x, before.y * u_delayLine)
+      : vec2(before.x * u_delayLine, own.y);
   }
 
-  float carrier = sin(p.x * PI * 0.5 + line * PI * 0.5);
-  float edge = toYuv(sampleRgb(p + vec2(1.0, 0.0))).x - toYuv(sampleRgb(p - vec2(1.0, 0.0))).x;
-  chroma += vec2(edge * carrier, edge * cos(p.x * PI * 0.5)) * u_crossColor * 0.28;
-  float luma = current.x + carrier * length(chroma) * u_crossLuma * 0.10;
-  float n = (hash(p + vec2(u_frame * 17.0, line)) - 0.5) * u_noise * 0.16;
-  vec3 rgb = toRgb(vec3(luma + n, chroma + n * vec2(0.35, -0.25)));
-  if (u_interlace > 0.5 && parity > 0.5) rgb *= 0.985;
+  float row = rowOf(line);
+  float luma = 0.0;
+  float lumaWeight = 0.0;
+  for (int k = -6; k <= 6; k++) {
+    float w = exp(-0.5 * float(k * k) / (u_lumaSigma * u_lumaSigma));
+    luma += (toYuv(sampleRgb(vec2(p.x + float(k), row))).x
+      + hashLine(p.x + float(k), line) * u_noise * 0.16) * w;
+    lumaWeight += w;
+  }
+  luma /= lumaWeight;
+  // PAL sends the color as the strength of its carrier, SECAM as the frequency of one that is always on.
+  vec2 fine = toYuv(sampleRgb(vec2(p.x, row))).yz;
+  float angle = carrierPhase(p.x, line, sendsU) * 2.0 * PI;
+  float carrier = u_system == 0
+    ? fine.x * sin(angle) + fine.y * cos(angle) * signV
+    : 0.115 * sin(angle);
+  vec3 rgb = toRgb(vec3(luma + carrier * u_crossLuma, chroma));
+  if (u_interlace > 0.5 && mod(line + floor(u_frame), 2.0) > 0.5) rgb *= 0.985;
   fragColor = vec4(clamp(rgb, 0.0, 1.0), 1.0);
 }
 `;
 
 type Options = FilterOptionValues & Partial<typeof defaults> & { _frameIndex?: number };
+
+/** The visible part of a line, in microseconds. */
+const LINE_US = 52;
 
 const finiteClamp = (value: unknown, fallback: number, low: number, high: number): number => {
   const numeric = Number(value);
@@ -242,7 +271,7 @@ const palSecam = fragmentFilter<Options>({
   key: "pal-secam-bt1700",
   source: FS,
   defaults,
-  uniforms: (options, time) => {
+  uniforms: (options, time, width, height) => {
     const system = String(options.system) === SYSTEM.SECAM ? 1 : 0;
     const chromaBandwidth = finiteClamp(
       options.chromaBandwidth,
@@ -251,8 +280,9 @@ const palSecam = fragmentFilter<Options>({
       1.3,
     );
     const lumaBandwidth = finiteClamp(options.lumaBandwidth, defaults.lumaBandwidth, 2, 6);
-    const chromaRadius = Math.max(0.35, 1.3 / chromaBandwidth);
-    const lumaRadius = Math.max(0.35, 3.8 / lumaBandwidth);
+    // The width of the picture is the 52 µs of an active line. A bell curve this wide lets through
+    // 71% of the signal at the given frequency.
+    const sigma = (megahertz: number) => Math.max(0.2, ((0.1325 / megahertz) * width) / LINE_US);
     const phaseError = finiteClamp(options.phaseError, defaults.phaseError, -45, 45);
     const tuningError = finiteClamp(options.tuningError, defaults.tuningError, -1, 1);
     const crossColor = finiteClamp(options.crossColor, defaults.crossColor, 0, 1);
@@ -263,8 +293,11 @@ const palSecam = fragmentFilter<Options>({
 
     return {
       u_system: system,
-      u_chromaRadius: chromaRadius,
-      u_lumaRadius: lumaRadius,
+      u_chromaSigma: sigma(chromaBandwidth),
+      u_lumaSigma: sigma(lumaBandwidth),
+      // A small picture has too few pixels for the real carrier.
+      u_carrier: Math.min(0.4, (4.43361875 * LINE_US) / Math.max(1, width)),
+      u_lines: Math.min(576, height),
       u_phaseError: (phaseError * Math.PI) / 180,
       u_tuningError: tuningError,
       u_delayLine: options.delayLine === false ? 0 : 1,

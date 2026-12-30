@@ -11,7 +11,8 @@ export function gradientProjection(angle: number, w: number, h: number) {
   const rad = (angle * Math.PI) / 180;
   const cosA = Math.cos(rad),
     sinA = Math.sin(rad);
-  const minProj = Math.min(0, w * cosA) + Math.min(0, h * sinA);
+  // Measured from the centers of the pixels, so opposite angles mirror each other.
+  const minProj = Math.min(0, w * cosA) + Math.min(0, h * sinA) - (cosA + sinA) / 2;
   const range = Math.abs(w * cosA) + Math.abs(h * sinA) || 1;
   return { cosA, sinA, minProj, range };
 }

@@ -60,8 +60,12 @@ void main() {
   vec2 cell = clamp(floor((ro.xz + rd.xz * t) / size), vec2(0.0), cells - 1.0);
   bool found = false;
   float height = 0.0;
-  if (t < tEnd) {
+  bool going = t < tEnd;
+  // In two loops, as a landscape may be thousands of small columns across.
+  for (int far = 0; far < 8; far++) {
+    if (!going) break;
     for (int i = 0; i < 1024; i++) {
+      going = false;
       height = heightAt(cell);
       if (ro.y + rd.y * t <= height) { found = true; break; }
       vec2 next = ((cell + step(0.0, rd.xz)) * size - ro.xz) / rd.xz;
@@ -75,6 +79,7 @@ void main() {
       if (next.x < next.y) { cell.x += sign(rd.x); normal = vec3(-sign(rd.x), 0.0, 0.0); }
       else { cell.y += sign(rd.z); normal = vec3(0.0, 0.0, -sign(rd.z)); }
       if (any(lessThan(cell, vec2(0.0))) || any(greaterThanEqual(cell, cells))) break;
+      going = true;
     }
   }
   if (!found) {
@@ -118,13 +123,19 @@ export const optionTypes = {
     default: 0.55,
     desc: "Maximum luminance-derived column height",
   },
-  pitch: { type: RANGE, range: [10, 80], step: 1, default: 35, desc: "Virtual camera elevation" },
+  pitch: {
+    type: RANGE,
+    range: [10, 80],
+    step: 1,
+    default: 35,
+    desc: "Virtual camera elevation. Drag over the picture with the right mouse button",
+  },
   yaw: {
     type: RANGE,
     range: [-180, 180],
     step: 1,
     default: 28,
-    desc: "Virtual camera orbit around the landscape",
+    desc: "Virtual camera orbit around the landscape. Drag over the picture with the right mouse button",
   },
   fog: { type: RANGE, range: [0, 2], step: 0.05, default: 0.35, desc: "Distance fog density" },
   sunAngle: {
@@ -183,6 +194,7 @@ export default defineFilter({
   optionTypes,
   options: defaults,
   defaults,
+  camera: { across: ["yaw", -1], down: ["pitch", 1] },
   description: "Raycast source-colored voxel columns into a tiny image-derived landscape",
   requiresGL: true,
 });

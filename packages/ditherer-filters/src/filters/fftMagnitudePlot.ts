@@ -15,7 +15,7 @@ import {
   uploadSourceTexture,
   type Program,
 } from "../gl/index";
-import { fft2dAvailable, forwardFFT2D } from "../gl/fft2d";
+import { FFT_BINS_GLSL, fft2dAvailable, forwardFFT2D } from "../gl/fft2d";
 
 // Visualisation: render the 2D FFT log-magnitude as a false-colour image.
 // Standard convention is "fftshift'd" so DC is at the centre and the
@@ -80,25 +80,21 @@ vec3 sampleCmap(float t) {
   return u_stops[idx] + (u_stops[idx + 1] - u_stops[idx]) * frac;
 }
 
+${FFT_BINS_GLSL}
 void main() {
   vec2 px = v_uv * u_outRes;
   float ox = floor(px.x);
   float oy = u_outRes.y - 1.0 - floor(px.y);
 
-  // Map output (ox, oy) → padded FFT coords (fx, fy), optionally shifted.
-  float u = ox / u_outRes.x;
-  float v = oy / u_outRes.y;
-  float fx = floor(u * u_padRes.x);
-  float fy = floor(v * u_padRes.y);
-  if (u_shift == 1) {
-    fx = mod(fx + u_padRes.x * 0.5, u_padRes.x);
-    fy = mod(fy + u_padRes.y * 0.5, u_padRes.y);
-  }
+  ivec2 pixel = ivec2(ox, oy);
+  ivec2 size = ivec2(u_outRes);
+  ivec2 pad = ivec2(u_padRes);
+  ivec2 shift = u_shift == 1 ? pad / 2 : ivec2(0);
 
-  vec4 c = texelFetch(u_fft, ivec2(fx, fy), 0);
+  vec2 c = strongestBin(u_fft, pixel, size, pad, shift, vec2(1.0));
   // Log-scale for readability — magnitudes span many decades.
   // Per pixel of the picture, so that the plot is the same at every size.
-  float mag = length(c.rg) / (u_padRes.x * u_padRes.y);
+  float mag = length(c) / (u_padRes.x * u_padRes.y);
   float range = u_scale * 1000.0;
   float t = log(1.0 + mag * range) / log(1.0 + range);
   vec3 rgb = sampleCmap(t) / 255.0;

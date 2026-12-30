@@ -49,8 +49,9 @@ const lumaMatte = (input: any, options: typeof defaults = defaults) => {
   const W = input.width;
   const H = input.height;
 
-  const low = Math.max(0, threshold - feather);
-  const high = Math.min(255, threshold + feather);
+  // Not cut off at black and white, so that the threshold is always the middle of the feather.
+  const low = threshold - feather;
+  const high = threshold + feather;
   const bgModeInt =
     backgroundMode === BG_MODE.TRANSPARENT ? 0 : backgroundMode === BG_MODE.BLACK ? 1 : 2;
 

@@ -97,7 +97,7 @@ export const optionTypes = {
     range: [0, 1],
     step: 0.01,
     default: 0.42,
-    desc: "Fraction of the focused source intercepted by the knife edge",
+    desc: "How much light passes the knife where nothing bends it. Lower values darken the field.",
   },
   sourceMix: {
     type: RANGE,

@@ -25,6 +25,8 @@ float noise(vec2 p) {
   vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash(i), hash(i + vec2(1,0)), f.x), mix(hash(i + vec2(0,1)), hash(i + vec2(1,1)), f.x), f.y);
 }
+// Where in the picture what has run down to a place comes from.
+vec2 above(vec2 at) { return at + vec2(0.0, u_melt * noise(vec2(at.x * 9.0, u_time)) * 0.04); }
 `;
 
 // The melted silhouette in white, for the distance field.
@@ -37,7 +39,7 @@ uniform float u_threshold;
 uniform float u_noiseScale;
 ${MELT_GLSL}
 void main() {
-  vec3 c = texture(u_source, v_uv).rgb;
+  vec3 c = texture(u_source, above(v_uv)).rgb;
   float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
   float wobble = (noise(v_uv * u_noiseScale + vec2(0.0, u_time)) - 0.5) * 0.22;
   float drip = sin((v_uv.x * u_noiseScale + noise(vec2(v_uv.x * 8.0, u_time))) * 3.14159) * u_melt * 0.08;
@@ -77,8 +79,7 @@ void main() {
   vec3 light = normalize(vec3(-0.45, 0.65, 0.8));
   float diffuse = 0.28 + 0.85 * max(dot(normal, light), 0.0);
   float spec = pow(max(dot(reflect(-light, normal), vec3(0,0,1)), 0.0), mix(10.0, 72.0, u_metallic)) * u_metallic;
-  vec2 above = v_uv + vec2(0.0, u_melt * noise(vec2(v_uv.x * 9.0, u_time)) * 0.04);
-  vec3 material = texture(u_source, above).rgb;
+  vec3 material = texture(u_source, above(v_uv)).rgb;
   fragColor = vec4(mix(background, clamp(material * diffuse + spec, 0.0, 1.0), inside), 1.0);
 }`;
 

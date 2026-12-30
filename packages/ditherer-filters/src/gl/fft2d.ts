@@ -52,6 +52,32 @@ void paddedSource(float x, float size, float padded, out float near, out float f
 }
 `;
 
+// A plot shrinks the padded spectrum to the size of the picture, so a pixel covers
+// up to two bins along a side that was padded. `strongestBin` returns the value of the
+// covered bin whose real and imaginary parts, times `weight`, are the largest. The
+// margin settles ties the same way everywhere. `pixel` counts from the top left.
+export const FFT_BINS_GLSL = `
+vec2 strongestBin(sampler2D fft, ivec2 pixel, ivec2 size, ivec2 pad, ivec2 shift, vec2 weight) {
+  ivec2 from = pixel * pad / size;
+  ivec2 to = (pixel + 1) * pad / size;
+  vec2 best = vec2(0.0);
+  float most = -1.0;
+  for (int y = 0; y < 2; y++) {
+    for (int x = 0; x < 2; x++) {
+      ivec2 k = from + ivec2(x, y);
+      if (k.x >= to.x || k.y >= to.y) continue;
+      vec2 value = texelFetch(fft, (k + shift) % pad, 0).rg;
+      float strength = length(value * weight);
+      if (strength > most * 1.00001) {
+        most = strength;
+        best = value;
+      }
+    }
+  }
+  return best;
+}
+`;
+
 // `recolour(src, lum)`: the source colour at a new luminance. Brightening more
 // than 4x adds grey instead, or dark pixels would turn into noise of pure hues,
 // and what leaves the gamut is desaturated at the same luminance.

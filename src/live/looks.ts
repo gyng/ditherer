@@ -1,3 +1,5 @@
+import { findPreset } from "components/ChainList/presets";
+import { askedFilter } from "utils/filterIds";
 import { validateEffect, type Effect, type Deck } from "./fader";
 import type { Mapping, MixEdit } from "./mappings";
 import { getGlobalAudioVizModulation, getActiveAudioVizChannel } from "utils/audioVizBridge";
@@ -89,7 +91,7 @@ export function cueLook(spec: LookSpec): Look {
   return {
     global: null,
     steps: readSteps(filterList, spec).map((step, index) => ({ ...step, id: "show-" + index })),
-    name: spec.preset ?? "Custom",
+    name: spec.preset === undefined ? "Custom" : presetName(spec.preset),
     ramps: [],
   };
 }
@@ -130,6 +132,7 @@ export function readPad(raw: unknown, restoring = false): Pad {
       )
         throw new Error("Invalid saved look");
     } else cueLook(pad);
+    return withIds(pad);
   } else if (pad.action === "media") {
     if (typeof pad.media !== "string" || !pad.media || pad.media.length > 256)
       throw new Error("Expected media id");
@@ -137,8 +140,24 @@ export function readPad(raw: unknown, restoring = false): Pad {
   } else throw new Error("Choose look or media");
   return pad;
 }
+const presetName = (asked: string) => findPreset(asked)?.name ?? asked;
+/** A pad keeps ids, whatever it was set with, so that a new name for a look or filter leaves it. */
+export const withIds = (pad: Extract<Pad, { action: "look" }>) => ({
+  ...pad,
+  ...(pad.preset !== undefined && { preset: findPreset(pad.preset.trim())?.id ?? pad.preset }),
+  ...(pad.filters && {
+    filters: pad.filters.map((raw) => {
+      const step = raw as { name: string };
+      return { ...step, name: askedFilter(step.name)?.id ?? step.name };
+    }),
+  }),
+});
 export const padName = (p: Pad) =>
-  p.action === "media" ? p.media : (p.preset ?? p.saved ?? "Custom");
+  p.action === "media"
+    ? p.media
+    : p.preset === undefined
+      ? (p.saved ?? "Custom")
+      : presetName(p.preset);
 
 function setOption(step: Look["steps"][number], option: string, value: unknown) {
   if (option === STRENGTH)

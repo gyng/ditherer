@@ -189,7 +189,7 @@ export const useCommands = (shell: Shell): Command[] => {
   const filters = useMemo<Command[]>(
     () =>
       (archived ? [...filterList, ...archivedFilters] : filterList).map((filter) => ({
-        id: `filter:${filter.displayName}`,
+        id: `filter:${filter.id}`,
         group: "Filter",
         label: filter.displayName,
         disabled: editor.isFull || Boolean(filter.filter.requiresGL && !hasGL),

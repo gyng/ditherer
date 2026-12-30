@@ -1,3 +1,4 @@
+import { askedFilter } from "utils/filterIds";
 import {
   archivedFilters,
   BRANCH_BLENDS,
@@ -10,7 +11,7 @@ import {
   type FilterListEntry,
   type FilterMix,
 } from "@gyng/ditherer-filters";
-import { CHAIN_PRESETS } from "components/ChainList/presets";
+import { findPreset } from "components/ChainList/presets";
 import type { BranchChange } from "reducers/branches";
 import { MAX_CHAIN_LENGTH } from "reducers/filters";
 import { readOptionValue } from "./options";
@@ -45,7 +46,7 @@ export const STEPS_SCHEMA = {
     type: "object",
     required: ["name"],
     properties: {
-      name: { type: "string", description: "Filter name from listFilters." },
+      name: { type: "string", description: "Filter id or name from listFilters." },
       options: {
         type: "object",
         description: "Only what differs from the defaults. See describeFilter.",
@@ -77,7 +78,7 @@ export const STEPS_SCHEMA = {
     },
   },
 };
-export const PRESET_SCHEMA = { type: "string", description: "Preset name from listPresets." };
+export const PRESET_SCHEMA = { type: "string", description: "Preset id or name from listPresets." };
 
 export const byWords = <T>(list: T[], query: string | undefined, text: (item: T) => string) => {
   const words = (query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
@@ -106,11 +107,8 @@ export const readStrength = (value: unknown) => {
 };
 
 export const findFilter = (list: FilterListEntry[], name: unknown) => {
-  const wanted = String(name ?? "")
-    .trim()
-    .toLowerCase();
-  const matches = (entry: FilterListEntry) => entry.displayName.toLowerCase() === wanted;
-  const found = list.find(matches) ?? archivedFilters.find(matches);
+  const wanted = String(name ?? "").trim();
+  const found = askedFilter(wanted, [...list, ...archivedFilters]);
   if (found) return found;
   const near = byWords(list, wanted, (entry) => entry.displayName).slice(0, 5);
   const hint = near.length
@@ -150,7 +148,7 @@ export const readSteps = (list: FilterListEntry[], { preset, filters }: ChainArg
   let wanted: unknown = filters;
   if (preset !== undefined) {
     const name = String(preset).trim();
-    const found = CHAIN_PRESETS.find((candidate) => candidate.name === name);
+    const found = findPreset(name);
     if (!found) throw new Error(`Preset not found: ${name}. Use listPresets to find names.`);
     wanted = found.filters;
   }

@@ -18,6 +18,9 @@ function ultrasoundProgram() {
       ["u_minRadius", { text: "arg(5)", width: 1 }],
       ["u_maxRadius", { text: "arg(6)", width: 1 }],
       ["u_seed", { text: "arg(7)", width: 1 }],
+      ["u_apexY", { text: "arg(16)", width: 1 }],
+      ["u_shadow", { text: "arg(17)", width: 1 }],
+      ["u_amber", { text: "i32(arg(18))", width: 1 }],
       ["u_markerSize", { text: "arg(8)", width: 1 }],
       ["u_showMarkers", { text: "i32(arg(9))", width: 1 }],
       [
@@ -49,6 +52,9 @@ function ultrasound(o: FilterOptionValues, w: number, h: number, frame: number) 
     p.markerSize,
     +p.showMarkers,
     ...p.markers.flat(),
+    p.apexY,
+    p.shadow,
+    +p.amber,
   ];
   return [{ args, body: "", render: us(w, h, false) }];
 }

@@ -130,23 +130,22 @@ function monitor(o: FilterOptionValues): Pass[] | null {
       ],
       native: true,
       extra: `
- fn falseColor(y:f32)->vec3f{
-   let a=vec3f(0.0,0.75,1.0);
-   let b=vec3f(0.1,0.85,0.15);
-   let g=vec3f(0.55);
-   let e=vec3f(1.0,0.75,0.0);
-   if(y<0.05){return vec3f(0.35,0.0,0.55);}
-   if(y<0.18){return mix(vec3f(0.0,0.1,0.8),a,(y-0.05)/0.13);}
-   if(y<0.42){return mix(a,b,(y-0.18)/0.24);}
-   if(y<0.62){return mix(b,g,(y-0.42)/0.20);}
-   if(y<0.78){return mix(g,e,(y-0.62)/0.16);}
-   return mix(e,vec3f(1.0,0.0,0.1),(y-0.78)/0.22);
+ fn falseColor(y:f32)->vec4f{
+   if(y<0.025){return vec4f(0.42,0.0,0.62,1.0);}
+   if(y<0.04){return vec4f(0.0,0.25,0.9,1.0);}
+   let v=light(vec3f(y)).x;
+   let stops=log2(v/0.18);
+   if(abs(stops)<0.1666667){return vec4f(0.2,0.75,0.2,1.0);}
+   if(abs(stops-1.0)<0.1666667){return vec4f(1.0,0.55,0.65,1.0);}
+   if(v>0.7937005){return vec4f(1.0,0.0,0.0,1.0);}
+   if(v>0.6299605){return vec4f(1.0,0.9,0.0,1.0);}
+   return vec4f(vec3f(y),0.0);
  }`,
       body: `
  let mode=i32(arg(0));
  let y=lum(c);
  let opacity=arg(5);
- if(mode==2||mode==4){c=mix(c,falseColor(y),opacity*select(1.0,0.28,mode==4));}
+ if(mode==2||mode==4){let zone=falseColor(y);c=mix(c,zone.rgb,opacity*select(1.0,0.28*zone.a,mode==4));}
  if(mode==0||mode==4){
    let dx=vec2i(1,0);
    let dy=vec2i(0,1);
@@ -164,6 +163,30 @@ function monitor(o: FilterOptionValues): Pass[] | null {
     },
   ];
 }
+
+/** Matches utils/columnSmear.ts: every charge packet passes through all of its column. */
+export const columnSums = (threshold: number, w: number): Pass => ({
+  args: [threshold],
+  prepare: true,
+  count: w,
+  scratch: 12 * w,
+  body: `
+   let t=light(vec3f(arg(0))).x;
+   var sum=vec3f(0);
+   if(i32(i)<size.x){
+     for(var y=0;y<size.y;y++){
+       let v=light(sampleAt(vec2i(i32(i),y)).rgb);
+       sum+=v/max(0.001,max(v.x,max(v.y,v.z)))*max(0.0,lum(v)-t);
+     }
+     let v=bitcast<vec3u>(sum/max(0.001,1.0-t)/f32(size.y));
+     tmp[3u*i]=v.x;tmp[3u*i+1u]=v.y;tmp[3u*i+2u]=v.z;
+   }`,
+});
+export const smearLight = `
+ fn smearLight(x:i32)->vec3f{
+   let m=3u*u32(clamp(x,0,dims().x-1));
+   return 0.35*(1.0-exp(-12.0*bitcast<vec3f>(vec3u(tmp[m],tmp[m+1u],tmp[m+2u]))));
+ }`;
 
 function smear(o: FilterOptionValues, w: number, h: number): Pass[] | null {
   const threshold = Number(o.threshold),
@@ -184,7 +207,19 @@ function smear(o: FilterOptionValues, w: number, h: number): Pass[] | null {
     anti <= 1
   ))
     return null;
-  if (!strength || anti === 1) return [{ args: [], prepare: true, body: "dst[i]=src[i];" }];
+  if (!strength || (anti === 1 && o.kind === "BLOOMING"))
+    return [{ args: [], prepare: true, body: "dst[i]=src[i];" }];
+  if (o.kind !== "BLOOMING")
+    return [
+      columnSums(threshold, w),
+      {
+        args: [strength],
+        native: true,
+        extra: smearLight,
+        body: `
+   c=screen(clamp(light(c)+smearLight(p.x)*arg(0),vec3f(0),vec3f(1)));`,
+      },
+    ];
   // Each photosite computes its excess charge once. A gather along the
   // column then applies the exponential decay, omitting out-of-frame taps.
   return [
@@ -206,7 +241,7 @@ function smear(o: FilterOptionValues, w: number, h: number): Pass[] | null {
         anti,
         length,
         +(o.direction !== "UP"),
-        +(o.direction === "UP" || o.direction === "BOTH"),
+        +(o.direction !== "DOWN"),
         ...Array.from({ length }, (_, k) => Math.pow(Math.fround(decay), k + 1)),
       ],
       native: true,

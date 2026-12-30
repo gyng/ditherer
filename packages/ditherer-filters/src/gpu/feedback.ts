@@ -56,25 +56,37 @@ function feedback(
       0.5 + Number(o.offsetX),
       0.5 + Number(o.offsetY),
       Number(o.mix),
-      Number(o.colorShift) / 120,
+      Number(o.colorShift) / 60,
     ],
     native: true,
     extra: `
     fn prior(point:vec2i)->vec3f{return unpack4x8unorm(tmp[indexAt(point)]).rgb;}
+    // The largest and smallest channel stay, as in videoFeedback.ts.
+    fn turnHue(v:vec3f,by:f32)->vec3f{
+      let hi=max(max(v.r,v.g),v.b);
+      let lo=min(min(v.r,v.g),v.b);
+      let spread=hi-lo;
+      if(by<=0.0||spread<=0.0){return v;}
+      var hue=0.0;
+      if(hi==v.r){hue=(v.g-v.b)/spread;}
+      else if(hi==v.g){hue=(v.b-v.r)/spread+2.0;}
+      else{hue=(v.r-v.g)/spread+4.0;}
+      let turned=fract((hue-by+vec3f(0,4,2))/6.0)*6.0;
+      return lo+spread*clamp(abs(turned-3.0)-1.0,vec3f(0),vec3f(1));
+    }
     fn feedbackAt(q:vec2f)->vec3f{
       let origin=vec2i(floor(q));
-      let f=round(fract(q)*256.0)/256.0;
+      let f=fract(q);
       let row0=mix(prior(origin),prior(origin+vec2i(1,0)),f.x);
       let row1=mix(prior(origin+vec2i(0,1)),prior(origin+vec2i(1,1)),f.x);
-      return filtered(vec4f(mix(row0,row1,f.y),1.0)).rgb;
+      return mix(row0,row1,f.y);
     }`,
     body: `
     if(arg(0)>0.0){
       let uv=vec2f(pos.x/res.x,1.0-pos.y/res.y)-vec2f(arg(4),arg(5));
       let q=mat2x2f(arg(1),arg(3),arg(2),arg(1))*uv+0.5;
       let prev=feedbackAt(vec2f(q.x,1.0-q.y)*res-0.5);
-      let shifted=mix(prev,prev.gbr,max(arg(7),0.0));
-      c=mix(c,clamp(shifted,vec3f(0),vec3f(1)),arg(6));
+      c=mix(c,turnHue(prev,arg(7)),arg(6))+2e-5;
     }`,
   };
 }

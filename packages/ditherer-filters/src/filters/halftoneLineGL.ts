@@ -25,6 +25,7 @@ uniform int   u_angleMode;   // 0 = constant, 1 = luminance, 2 = gradient
 uniform float u_baseAngle;   // radians
 uniform vec3  u_inkColor;    // 0..255
 uniform vec3  u_paperColor;  // 0..255
+uniform bool  u_sharp;       // tone around each pixel, not for each cell
 
 float lumaAt(float jsX, float jsY) {
   float sx = clamp(jsX, 0.0, u_res.x - 1.0);
@@ -47,6 +48,19 @@ vec2 sobelAt(float jsX, float jsY) {
   float gx = (l20 + 2.0 * l21 + l22) - (l00 + 2.0 * l01 + l02);
   float gy = (l02 + 2.0 * l12 + l22) - (l00 + 2.0 * l10 + l20);
   return vec2(atan(gy, gx), length(vec2(gx, gy)));
+}
+
+/** The tone in a small square around a pixel, which is narrow enough to keep the edges. */
+float nearLuma(float x, float y) {
+  float weighted = 0.0;
+  float weight = 0.0;
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    vec2 at = clamp(vec2(x, y) + floor(vec2(i, j) * u_cellSize * 0.2 + 0.5), vec2(0.0), u_res - 1.0);
+    vec4 tap = texelFetch(u_source, ivec2(int(at.x), int(u_res.y) - 1 - int(at.y)), 0);
+    weighted += dot(tap.rgb, vec3(0.2126, 0.7152, 0.0722)) * 255.0 * tap.a;
+    weight += tap.a;
+  }
+  return weight > 0.0 ? weighted / weight : 255.0;
 }
 
 float cellMeanLuma(float cellX, float cellY) {
@@ -83,7 +97,8 @@ void main() {
     if (gradient.y > 0.01) angle += gradient.x + 1.57079632679;
   }
 
-  float darkness = clamp(1.0 - avgLum / 255.0, 0.0, 1.0);
+  float tone = u_sharp ? nearLuma(jsX, jsY) : avgLum;
+  float darkness = clamp(1.0 - tone / 255.0, 0.0, 1.0);
   vec2 normal = vec2(-sin(angle), cos(angle));
   // Lines with one angle run through the picture. Others go through the middle
   // of their cell, or the corner of the picture would shift them at random.
@@ -111,6 +126,7 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
       "u_baseAngle",
       "u_inkColor",
       "u_paperColor",
+      "u_sharp",
     ] as const),
   };
   return _cache;
@@ -127,6 +143,7 @@ export const renderHalftoneLineGL = (
   baseAngleRad: number,
   inkColor: [number, number, number],
   paperColor: [number, number, number],
+  sharp: boolean,
 ): HTMLCanvasElement | OffscreenCanvas | null => {
   const ctx = getGLCtx();
   if (!ctx) return null;
@@ -152,6 +169,7 @@ export const renderHalftoneLineGL = (
       gl.uniform1f(cache.prog.uniforms.u_baseAngle, baseAngleRad);
       gl.uniform3f(cache.prog.uniforms.u_inkColor, inkColor[0], inkColor[1], inkColor[2]);
       gl.uniform3f(cache.prog.uniforms.u_paperColor, paperColor[0], paperColor[1], paperColor[2]);
+      gl.uniform1i(cache.prog.uniforms.u_sharp, sharp ? 1 : 0);
     },
     vao,
   );

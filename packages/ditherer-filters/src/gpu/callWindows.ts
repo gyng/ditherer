@@ -57,7 +57,10 @@ if(layer.a>0.0){
     rgb=toByte(vec3f(rgb.r*(1.0-arg(7))+red*arg(7),rgb.g,rgb.b*(1.0-arg(7))+blue*arg(7)));
   }
   let opacity=layer.a/255.0*arg(8);
-  c=toByte(round(c*255.0)*(1.0-opacity)+rgb*opacity)/255.0;
+  let seen=alpha*(1.0-opacity);
+  let covered=seen+opacity;
+  c=toByte((round(c*255.0)*seen+rgb*opacity)/max(covered,0.001))/255.0;
+  alpha=covered;
 }`;
 
 export function callWindowsStage(

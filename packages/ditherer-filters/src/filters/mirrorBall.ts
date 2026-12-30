@@ -10,8 +10,10 @@ vec3 shade(vec2 p) {
   float spin = u_time * 0.35;
   if (far < 1.0) {
     vec3 n = vec3(d, sqrt(1.0 - far * far));
-    float row = asin(clamp(n.y, -1.0, 1.0)) / PI * u_tiles;
-    float lat = (floor(row) + 0.5) / u_tiles * PI;
+    // An odd number of rows has one across the middle, not half a row at each pole.
+    float middle = 0.5 * mod(u_tiles, 2.0);
+    float row = asin(clamp(n.y, -1.0, 1.0)) / PI * u_tiles + middle;
+    float lat = (floor(row) + 0.5 - middle) / u_tiles * PI;
     float around = max(3.0, floor(2.0 * u_tiles * cos(lat)));
     float col = (atan(n.x, n.z) + spin) / (2.0 * PI) * around;
     float lon = (floor(col) + 0.5) / around * 2.0 * PI - spin;

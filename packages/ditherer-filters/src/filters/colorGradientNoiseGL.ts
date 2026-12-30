@@ -96,7 +96,8 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
 export const buildPerm = (seed: number): Uint8Array => {
   const p = new Uint8Array(512);
   for (let i = 0; i < 256; i++) p[i] = i;
-  let s = seed;
+  // Zero would stay zero, and give a pattern that repeats.
+  let s = seed || 2147483646;
   for (let i = 255; i > 0; i--) {
     s = (s * 16807 + 0) % 2147483647;
     const j = s % (i + 1);

@@ -23,10 +23,10 @@ uniform sampler2D u_source;
 uniform vec2  u_res;
 uniform int   u_radius;
 
-vec3 fetch(float jsX, float jsY) {
+vec4 fetch(float jsX, float jsY) {
   float sx = clamp(jsX, 0.0, u_res.x - 1.0);
   float sy = clamp(jsY, 0.0, u_res.y - 1.0);
-  return texture(u_source, vec2((sx + 0.5) / u_res.x, 1.0 - (sy + 0.5) / u_res.y)).rgb * 255.0;
+  return texture(u_source, vec2((sx + 0.5) / u_res.x, 1.0 - (sy + 0.5) / u_res.y)) * vec4(vec3(255.0), 1.0);
 }
 
 void main() {
@@ -53,10 +53,11 @@ void main() {
         float sx = jsX + float(qx0 + dx);
         float sy = jsY + float(qy0 + dy);
         if (sx < 0.0 || sx >= u_res.x || sy < 0.0 || sy >= u_res.y) continue;
-        vec3 c = fetch(sx, sy);
-        sum += c;
-        sum2 += c * c;
-        n += 1.0;
+        // Weighted by alpha, or the black of transparent pixels would darken edges.
+        vec4 c = fetch(sx, sy);
+        sum += c.rgb * c.a;
+        sum2 += c.rgb * c.rgb * c.a;
+        n += c.a;
       }
     }
 

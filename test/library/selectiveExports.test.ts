@@ -8,6 +8,7 @@ describe("selective filter exports", () => {
   it("keeps metadata rows aligned with the complete registry", () => {
     expect(filterCatalog).toEqual(
       filterList.map((entry) => ({
+        id: entry.id,
         displayName: entry.displayName,
         filterName: entry.filter.name,
         category: entry.category,

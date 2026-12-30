@@ -62,6 +62,10 @@ float curlAngle(float px, float py) {
   return atan(dndx, -dndy);
 }
 
+// Colors are averaged by their alpha, or the black that a transparent pixel
+// holds would darken the edges of what is opaque.
+vec4 weigh(vec4 c) { return vec4(c.rgb * c.a, c.a); }
+
 vec4 sampleBilinearJS(float px, float py) {
   float clampedX = clamp(px, 0.0, u_res.x - 1.0);
   float clampedY = clamp(py, 0.0, u_res.y - 1.0);
@@ -71,10 +75,10 @@ vec4 sampleBilinearJS(float px, float py) {
   float fy = clampedY - y0;
   float x1 = min(x0 + 1.0, u_res.x - 1.0);
   float y1 = min(y0 + 1.0, u_res.y - 1.0);
-  vec4 a00 = texture(u_source, vec2((x0 + 0.5) / u_res.x, 1.0 - (y0 + 0.5) / u_res.y));
-  vec4 a10 = texture(u_source, vec2((x1 + 0.5) / u_res.x, 1.0 - (y0 + 0.5) / u_res.y));
-  vec4 a01 = texture(u_source, vec2((x0 + 0.5) / u_res.x, 1.0 - (y1 + 0.5) / u_res.y));
-  vec4 a11 = texture(u_source, vec2((x1 + 0.5) / u_res.x, 1.0 - (y1 + 0.5) / u_res.y));
+  vec4 a00 = weigh(texture(u_source, vec2((x0 + 0.5) / u_res.x, 1.0 - (y0 + 0.5) / u_res.y)));
+  vec4 a10 = weigh(texture(u_source, vec2((x1 + 0.5) / u_res.x, 1.0 - (y0 + 0.5) / u_res.y)));
+  vec4 a01 = weigh(texture(u_source, vec2((x0 + 0.5) / u_res.x, 1.0 - (y1 + 0.5) / u_res.y)));
+  vec4 a11 = weigh(texture(u_source, vec2((x1 + 0.5) / u_res.x, 1.0 - (y1 + 0.5) / u_res.y)));
   return (a00 * (1.0 - fx) + a10 * fx) * (1.0 - fy)
        + (a01 * (1.0 - fx) + a11 * fx) *  fy;
 }
@@ -87,7 +91,7 @@ void main() {
   float px = jsX;
   float py = jsY;
 
-  vec4 acc = texture(u_source, vec2((jsX + 0.5) / u_res.x, 1.0 - (jsY + 0.5) / u_res.y));
+  vec4 acc = weigh(texture(u_source, vec2((jsX + 0.5) / u_res.x, 1.0 - (jsY + 0.5) / u_res.y)));
 
   for (int s = 0; s < 20; s++) {
     if (s >= u_steps) break;
@@ -98,7 +102,7 @@ void main() {
   }
 
   float n = float(u_steps) + 1.0;
-  fragColor = acc / n;
+  fragColor = vec4(acc.a > 0.0 ? acc.rgb / acc.a : vec3(0.0), acc.a / n);
 }
 `;
 

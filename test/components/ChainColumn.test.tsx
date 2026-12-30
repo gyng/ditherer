@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { filterIndex, filterList } from "@gyng/ditherer-filters";
 import { useChainEditor, type ChainEditor } from "components/ChainList/useChainEditor";
 import { ChainColumn } from "components/ChainColumn";
-import { CHAIN_PRESETS } from "components/ChainList/presets";
+import { CHAIN_PRESETS, findPreset } from "components/ChainList/presets";
 import { favoriteFilters, favoriteLooks } from "components/favorites";
 import { FilterProvider } from "context/FilterContext";
 import type { StepTime } from "reducers/filters";
@@ -265,9 +265,9 @@ describe("useChainEditor", () => {
     const needsGL = CHAIN_PRESETS.find((preset) => !works(stepsOf(preset.name)!))!.name;
     act(() => {
       favoriteLooks.toggle("saved:Gone");
-      favoriteLooks.toggle(`preset:${look}`);
-      favoriteLooks.toggle(`preset:${needsGL}`);
-      favoriteFilters.toggle("Floyd-Steinberg");
+      favoriteLooks.toggle(`preset:${findPreset(look)!.id}`);
+      favoriteLooks.toggle(`preset:${findPreset(needsGL)!.id}`);
+      favoriteFilters.toggle("floyd-steinberg");
     });
     expect(offered().slice(0, 2)).toEqual([look, "Floyd-Steinberg"]);
     expect(starters()).toHaveLength(12);

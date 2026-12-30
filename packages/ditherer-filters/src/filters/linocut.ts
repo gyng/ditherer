@@ -15,10 +15,10 @@ vec3 shade(vec2 p) {
   float e = 6.0;
   vec2 g = vec2(tone(p + vec2(e, 0.0), 4.0) - tone(p - vec2(e, 0.0), 4.0), tone(p + vec2(0.0, e), 4.0) - tone(p - vec2(0.0, e), 4.0));
   float flat_ = smoothstep(0.08, 0.01, length(g));
-  vec2 along = normalize(mix(vec2(-g.y, g.x) / max(length(g), 1e-4), vec2(0.8, 0.6), flat_));
+  vec2 along = normalize(mix(vec2(-g.y, g.x) / max(length(g), 1e-4), vec2(0.8, -0.6), flat_));
   float bend = atan(along.y, along.x);
   bend = floor(bend / (PI / 8.0) + 0.5) * PI / 8.0;
-  vec2 q = turn(bend) * p / u_gouge;
+  vec2 q = turn(-bend) * p / u_gouge;
   float lane = floor(q.y), run = q.x * 0.16 + hash(vec2(lane, 3.0)) * 9.0;
   float mark = (1.0 - abs(fract(q.y) - 0.5) * 2.0) * (0.35 + 0.65 * fract(run)) * step(0.12, hash(vec2(lane, floor(run))));
   for (int k = 0; k < 3; k++) {
@@ -29,7 +29,7 @@ vec3 shade(vec2 p) {
     float l = tone(p + off, 1.6) + (mark - 0.42) * u_carve * 0.24;
     float print = 1.0 - smoothstep(at - 0.012, at + 0.012, l);
     // Ridges the gouge left standing also catch ink.
-    float ridge = step(0.965, noise(turn(bend) * p * vec2(0.05, 0.42) + float(k) * 40.0)) * smoothstep(0.3, 0.05, l - at) * step(at, l);
+    float ridge = step(0.965, noise(turn(-bend) * p * vec2(0.05, 0.42) + float(k) * 40.0)) * smoothstep(0.3, 0.05, l - at) * step(at, l);
     print = max(print, ridge * u_carve);
     float dry = smoothstep(0.2, 0.42, fbm(p * 0.8 + float(k) * 13.0) + (1.0 - u_dry) * 0.4);
     c = mix(c, ink * mix(vec3(1.0), c, 0.16), print * mix(1.0, dry, 0.85));

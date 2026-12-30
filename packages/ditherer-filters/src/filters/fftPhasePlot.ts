@@ -15,7 +15,7 @@ import {
   uploadSourceTexture,
   type Program,
 } from "../gl/index";
-import { fft2dAvailable, forwardFFT2D } from "../gl/fft2d";
+import { FFT_BINS_GLSL, fft2dAvailable, forwardFFT2D } from "../gl/fft2d";
 
 // Phase-angle visualisation: map atan2(im, re) ∈ [-π, π] to hue via HSV.
 // Darkness = low magnitude (so noise floor bins don't dominate).
@@ -39,27 +39,24 @@ vec3 hsv2rgb(vec3 hsv) {
   return hsv.z * mix(vec3(K.x), clamp(p - vec3(K.x), 0.0, 1.0), hsv.y);
 }
 
+${FFT_BINS_GLSL}
 void main() {
   vec2 px = v_uv * u_outRes;
   float ox = floor(px.x);
   float oy = u_outRes.y - 1.0 - floor(px.y);
 
-  float u = ox / u_outRes.x;
-  float v = oy / u_outRes.y;
-  float fx = floor(u * u_padRes.x);
-  float fy = floor(v * u_padRes.y);
-  if (u_shift == 1) {
-    fx = mod(fx + u_padRes.x * 0.5, u_padRes.x);
-    fy = mod(fy + u_padRes.y * 0.5, u_padRes.y);
-  }
+  ivec2 pixel = ivec2(ox, oy);
+  ivec2 size = ivec2(u_outRes);
+  ivec2 pad = ivec2(u_padRes);
+  ivec2 shift = u_shift == 1 ? pad / 2 : ivec2(0);
 
-  vec4 c = texelFetch(u_fft, ivec2(fx, fy), 0);
+  vec2 c = strongestBin(u_fft, pixel, size, pad, shift, vec2(1.0));
   float phase = atan(c.g, c.r);
   float hue = phase / 6.28318530718 + 0.5;  // [0, 1]
 
   float val = 1.0;
   if (u_weighted == 1) {
-    float mag = length(c.rg) / (u_padRes.x * u_padRes.y);
+    float mag = length(c) / (u_padRes.x * u_padRes.y);
     val = log(1.0 + mag * 1e7) / log(1.0 + 1e7);
   }
 

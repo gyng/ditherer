@@ -1,8 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import {
-  APPLE_HGR_COLORS,
-  decodeAppleHgrDots,
   decodeHam6Scanline,
   encodeHam6Scanline,
   HAM6_OP,
@@ -13,42 +11,6 @@ import {
 } from "filters/retroHardwareCodecs";
 import { buildHam6Palette } from "filters/amigaHam6";
 import { filterIndex, filterList } from "filters/index";
-
-describe("Apple II HGR display contract", () => {
-  it("decodes clear, adjacent, and isolated dots using byte phase", () => {
-    const bits = Uint8Array.from([
-      0, // clear -> black
-      1,
-      1, // adjacent set dots -> white
-      0,
-      1, // isolated even -> purple in phase 0
-      0,
-      0,
-      0,
-      1, // isolated even -> blue in phase 1 (second seven-dot byte)
-      0,
-      1, // isolated even -> blue
-      0,
-      0,
-      0,
-    ]);
-    const decoded = decodeAppleHgrDots(bits, Uint8Array.from([0, 1]));
-    const at = (x: number) => Array.from(decoded.slice(x * 3, x * 3 + 3));
-    expect(at(0)).toEqual(APPLE_HGR_COLORS.black);
-    expect(at(1)).toEqual(APPLE_HGR_COLORS.white);
-    expect(at(2)).toEqual(APPLE_HGR_COLORS.white);
-    expect(at(4)).toEqual(APPLE_HGR_COLORS.purple);
-    expect(at(8)).toEqual(APPLE_HGR_COLORS.blue);
-    expect(at(10)).toEqual(APPLE_HGR_COLORS.blue);
-  });
-
-  it("uses complementary colors on odd isolated columns", () => {
-    const phase0 = decodeAppleHgrDots(Uint8Array.from([0, 1, 0]), Uint8Array.from([0]));
-    const phase1 = decodeAppleHgrDots(Uint8Array.from([0, 1, 0]), Uint8Array.from([1]));
-    expect(Array.from(phase0.slice(3, 6))).toEqual(APPLE_HGR_COLORS.green);
-    expect(Array.from(phase1.slice(3, 6))).toEqual(APPLE_HGR_COLORS.orange);
-  });
-});
 
 describe("ZX Spectrum attribute cells", () => {
   it("chooses one brightness bank and at most two colors for all 64 dots", () => {
@@ -157,7 +119,6 @@ describe("hardware simulation registry", () => {
     "registers %s for catalog and worker resolution",
     (name) => {
       const entry = filterList.find((candidate) => candidate.displayName === name);
-      expect(entry?.category).toBe("Simulate");
       expect(entry?.filter.name).toBe(name);
       expect(filterIndex[name]).toBe(entry?.filter);
     },

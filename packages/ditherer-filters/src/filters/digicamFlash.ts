@@ -125,7 +125,9 @@ void main() {
   vec2 delta = (pixel - u_center) / max(u_res.x, u_res.y);
   float radiusSquared = dot(delta, delta);
   float beam = exp(-max(0.0, u_falloff) * radiusSquared * 4.0);
-  float edgeRadius = clamp(sqrt(radiusSquared) / 0.72, 0.0, 1.0);
+  // The lens darkens around its own axis, wherever the flash points.
+  vec2 fromAxis = (pixel - u_res * 0.5) / max(u_res.x, u_res.y);
+  float edgeRadius = clamp(length(fromAxis) / 0.72, 0.0, 1.0);
   float lensTransmission = 1.0 - clamp(u_edgeBurn, 0.0, 1.0) * edgeRadius * edgeRadius;
 
   vec3 tint = vec3(1.0 + u_warmth * 0.36, 1.0, 1.0 - u_warmth * 0.46);
@@ -277,7 +279,13 @@ const digicamFlash = (input: any, options = defaults) => {
       const dy = (y + 0.5 - centerY) / maximumDimension;
       const radiusSquared = dx * dx + dy * dy;
       const beam = Math.exp(-falloff * radiusSquared * 4);
-      const edgeRadius = Math.max(0, Math.min(1, Math.sqrt(radiusSquared) / 0.72));
+      const edgeRadius = Math.max(
+        0,
+        Math.min(
+          1,
+          Math.hypot(x + 0.5 - width / 2, y + 0.5 - height / 2) / maximumDimension / 0.72,
+        ),
+      );
       const lensTransmission = 1 - edgeBurn * edgeRadius * edgeRadius;
       for (let channel = 0; channel < 3; channel += 1) {
         const reflectance = srgbToLinear(source[index + channel]);

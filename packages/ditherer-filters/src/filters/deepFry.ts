@@ -199,7 +199,8 @@ void main() {
   // Chromatic shift: sample R/G/B from slightly offset positions.
   vec3 src;
   if (u_chromaShift > 0.0) {
-    float off = u_chromaShift;
+    // Whole pixels, or half a pixel would move red further than blue.
+    float off = floor(u_chromaShift + 0.5);
     src.r = samplePx(x - off, y).r;
     src.g = samplePx(x, y).g;
     src.b = samplePx(x + off, y).b;

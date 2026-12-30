@@ -1,6 +1,8 @@
+import { findPreset } from "components/ChainList/presets";
+import { keptFilter } from "utils/filterIds";
 import { useSyncExternalStore } from "react";
 
-const createFavorites = (key: string, renamed: Record<string, string> = {}) => {
+const createFavorites = (key: string, current: (kept: string) => string) => {
   const listeners = new Set<() => void>();
   let raw: string | null = null;
   let names: ReadonlySet<string> = new Set();
@@ -18,9 +20,7 @@ const createFavorites = (key: string, renamed: Record<string, string> = {}) => {
       const list = JSON.parse(stored ?? "[]") as unknown;
       names = new Set(
         Array.isArray(list)
-          ? list
-              .filter((name): name is string => typeof name === "string")
-              .map((name) => renamed[name] ?? name)
+          ? list.filter((name): name is string => typeof name === "string").map(current)
           : [],
       );
     } catch {
@@ -56,9 +56,15 @@ const createFavorites = (key: string, renamed: Record<string, string> = {}) => {
   };
 };
 
-/** Favorites by name, the same everywhere they show. */
-export const favoriteFilters = createFavorites("ditherer-filter-favorites");
-/** By `preset:` or `saved:` and the name, as both can have the same one. */
-export const favoriteLooks = createFavorites("ditherer-look-favorites", {
-  "preset:Fractal Flame (Swirl)": "preset:Fractal Flame",
+/** Favorites by the id of the filter, the same everywhere they show. */
+export const favoriteFilters = createFavorites(
+  "ditherer-filter-favorites",
+  (kept) => keptFilter(kept)?.id ?? kept,
+);
+const FORMER_LOOKS: Record<string, string> = { "Fractal Flame (Swirl)": "fractal-flame" };
+/** By `preset:` and the id, or `saved:` and the name, which is what a saved look goes by. */
+export const favoriteLooks = createFavorites("ditherer-look-favorites", (kept) => {
+  if (!kept.startsWith("preset:")) return kept;
+  const look = kept.slice("preset:".length);
+  return `preset:${FORMER_LOOKS[look] ?? findPreset(look)?.id ?? look}`;
 });

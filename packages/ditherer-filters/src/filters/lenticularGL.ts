@@ -11,9 +11,10 @@ import {
   type Program,
 } from "../gl/index";
 
-// Single-image lenticular proxy: luminance supplies a bounded depth cue for
-// synthetic parallax views, which are interlaced at the lens pitch. Viewing
-// angle selects a view phase; neighbouring views leak according to crosstalk.
+// Under each lens lie strips of several views. The lens spreads the one strip
+// that it aims at the eye over its whole width, so a lens shows one column of
+// one view. The eye sees lenses at the two sides under other angles, so the view
+// changes across the sheet. Brightness stands in for depth.
 const FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
@@ -50,10 +51,18 @@ void main() {
   vec2 sourcePx = vec2(jsX, jsY);
   vec2 lensNormal = vec2(u_cosA, u_sinA);
   float projection = dot(sourcePx, lensNormal);
-  float lensPhase = fract(projection / max(u_stripWidth, 1.0));
-  float viewPhase = fract(lensPhase + u_viewAngle * 0.5);
+  float strip = max(u_stripWidth, 1.0);
+  float lens = floor((projection + 0.001) / strip);
+  float lensPhase = (projection + 0.5) / strip - lens;
+  float lensCenter = (lens + 0.5) * strip - 0.5;
+  float middle = dot(u_res * 0.5, lensNormal);
+  float extent = dot(u_res, abs(lensNormal));
+  // From three sheet widths away the sides are 19 degrees apart, of 49 that a lens covers.
+  float viewPhase = fract(0.5 + u_viewAngle * 0.5 + 0.39 * (lensCenter - middle) / extent);
   float slot = min(float(u_viewCount - 1), floor(viewPhase * float(u_viewCount)));
 
+  float alpha = samplePx(sourcePx).a;
+  sourcePx += lensNormal * (lensCenter - projection);
   vec4 center = samplePx(sourcePx);
   float depth = 0.2126 * center.r + 0.7152 * center.g + 0.0722 * center.b;
   float depthScale = 0.25 + depth * 0.75;
@@ -72,7 +81,7 @@ void main() {
   float centerHighlight = pow(max(0.0, 1.0 - lensX * lensX), 12.0);
   float transmission = 1.0 - u_lensStrength * 0.16 * lensX * lensX
     + u_lensStrength * 0.05 * centerHighlight;
-  fragColor = vec4(clamp(interlaced * transmission, 0.0, 1.0), center.a);
+  fragColor = vec4(clamp(interlaced * transmission, 0.0, 1.0), alpha);
 }
 `;
 

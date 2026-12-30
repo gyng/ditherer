@@ -8,10 +8,10 @@ import { renderLenticularGL } from "./lenticularGL";
 export const optionTypes = {
   stripWidth: {
     type: RANGE,
-    range: [6, 48],
+    range: [2, 48],
     step: 1,
-    default: 18,
-    desc: "Lenticule pitch in output pixels",
+    default: 5,
+    desc: "Width of a lens in pixels. Each shows one column of the picture",
   },
   angle: {
     type: RANGE,
@@ -25,14 +25,14 @@ export const optionTypes = {
     range: [-1, 1],
     step: 0.01,
     default: 0,
-    desc: "Normalized viewing angle through the lens sheet",
+    desc: "Where you look from, from the left to the right end of what a lens covers",
   },
   viewCount: {
     type: RANGE,
     range: [2, 12],
     step: 1,
     default: 6,
-    desc: "Synthetic source views interlaced beneath each lenticule",
+    desc: "How many views lie under each lens",
   },
   parallax: {
     type: RANGE,
@@ -113,6 +113,6 @@ export default defineFilter({
   options: defaults,
   defaults,
   description:
-    "Single-image lenticular-sheet proxy with synthetic interlaced views, viewing-angle selection, cylindrical transmission, and crosstalk",
+    "A lenticular print: each lens shows one column of one of several views, made from a single picture",
   requiresGL: true,
 });

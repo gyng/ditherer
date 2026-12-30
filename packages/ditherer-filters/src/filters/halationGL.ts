@@ -15,12 +15,10 @@ import {
 } from "../gl/index";
 import { drawGaussianBlur } from "../utils/gaussianBlurPass";
 
-// Extract highlights, tint them toward the halation colour. Halation is light
-// physically scattering through the film base and re-exposing the emulsion, so
-// the whole diffusion runs in LINEAR light: source, threshold, and tint are
-// converted from sRGB, and the excess above threshold is measured on linear
-// luma. Keeps the amplitude proportional to the excess so only genuinely bright
-// areas contribute to the glow.
+// Halation is light that passes the emulsion, returns from the back of the film
+// base and exposes the layers again from behind, the red one first. Each layer
+// only answers to its own part of the light, so a blue or green lamp has hardly
+// any red halo and a red one has a strong one. All of it is linear light.
 const EXTRACT_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
@@ -31,13 +29,10 @@ uniform vec3  u_tint;        // sRGB 0..1
 ${SRGB_GLSL}
 void main() {
   vec3 lin = oc_srgbToLinear(texture(u_source, v_uv).rgb);
-  float l = 0.2126 * lin.r + 0.7152 * lin.g + 0.0722 * lin.b;
   float tLin = oc_srgbToLinear(vec3(u_threshold)).r;
-  float excess = max(0.0, l - tLin);
-  // Tint the extracted light so halation appears coloured rather than
-  // white. Retains a bit of the source colour for naturalness. Both are
-  // linear so the mix combines actual radiant energy.
-  vec3 extracted = mix(oc_srgbToLinear(u_tint), lin, 0.3) * excess;
+  // How much of the returning light each layer gets. White gives the tint, a little paler.
+  vec3 share = mix(oc_srgbToLinear(u_tint), vec3(1.0), 0.3);
+  vec3 extracted = max(vec3(0.0), lin - tLin) * share;
   fragColor = vec4(extracted, 1.0);
 }
 `;

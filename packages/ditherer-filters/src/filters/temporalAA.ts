@@ -39,6 +39,7 @@ export const defaults = {
 type TemporalAAOptions = FilterOptionValues & {
   blend?: number;
   slack?: number;
+  _prevInput?: Uint8ClampedArray | null;
   _prevOutput?: Uint8ClampedArray | null;
 };
 
@@ -49,6 +50,8 @@ out vec4 fragColor;
 
 uniform sampler2D u_source;
 uniform sampler2D u_history;
+uniform sampler2D u_previous;
+uniform float u_havePrevious;
 uniform vec2  u_texel;
 uniform float u_blend;
 uniform float u_slack;
@@ -59,10 +62,13 @@ void main() {
 
   // 3x3 neighborhood AABB from the current frame.
   vec3 mn = cur, mx = cur;
+  bool still = u_havePrevious > 0.5 && cur == texture(u_previous, v_uv).rgb;
   for (int dy = -1; dy <= 1; dy++) {
     for (int dx = -1; dx <= 1; dx++) {
       if (dx == 0 && dy == 0) continue;
-      vec3 s = texture(u_source, v_uv + vec2(float(dx), float(dy)) * u_texel).rgb;
+      vec2 at = v_uv + vec2(float(dx), float(dy)) * u_texel;
+      vec3 s = texture(u_source, at).rgb;
+      still = still && s == texture(u_previous, at).rgb;
       mn = min(mn, s);
       mx = max(mx, s);
     }
@@ -71,6 +77,12 @@ void main() {
   vec3 hist = texture(u_history, v_uv).rgb;
   vec3 clipped = clamp(hist, mn - u_slack, mx + u_slack);
   vec3 outRgb = mix(cur, clipped, u_blend);
+  if (still) {
+    // Rounding to bytes would stop short of a still picture. Move the last levels by one.
+    // Where the input changes they stay, or a flicker of one level would come through.
+    vec3 stuck = step(abs(outRgb - hist), vec3(0.5 / 255.0)) * step(vec3(0.75 / 255.0), abs(cur - hist));
+    outRgb = mix(outRgb, hist + sign(cur - hist) / 255.0, stuck);
+  }
   fragColor = vec4(outRgb, curC.a);
 }
 `;
@@ -82,6 +94,8 @@ const getProg = (gl: WebGL2RenderingContext): Program => {
   _prog = linkProgram(gl, TAA_FS, [
     "u_source",
     "u_history",
+    "u_previous",
+    "u_havePrevious",
     "u_texel",
     "u_blend",
     "u_slack",
@@ -115,6 +129,15 @@ const temporalAA = (input: any, options: TemporalAAOptions = defaults) => {
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, prev!);
   }
 
+  const before = options._prevInput ?? null;
+  const beforeTex = ensureTexture(gl, "temporalAA:previous", W, H);
+  const havePrevious = haveHist && before?.length === W * H * 4;
+  if (havePrevious) {
+    gl.bindTexture(gl.TEXTURE_2D, beforeTex.tex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, before!);
+  }
+
   drawPass(
     gl,
     null,
@@ -128,6 +151,10 @@ const temporalAA = (input: any, options: TemporalAAOptions = defaults) => {
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, haveHist ? histEntry.tex : sourceTex.tex);
       gl.uniform1i(prog.uniforms.u_history, 1);
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, havePrevious ? beforeTex.tex : sourceTex.tex);
+      gl.uniform1i(prog.uniforms.u_previous, 2);
+      gl.uniform1f(prog.uniforms.u_havePrevious, havePrevious ? 1 : 0);
       gl.uniform2f(prog.uniforms.u_texel, 1 / W, 1 / H);
       gl.uniform1f(prog.uniforms.u_blend, haveHist ? blend : 0);
       gl.uniform1f(prog.uniforms.u_slack, slack / 255);
@@ -144,7 +171,7 @@ const temporalAA = (input: any, options: TemporalAAOptions = defaults) => {
 };
 
 export default defineFilter({
-  history: { prevOutput: true },
+  history: { prevInput: true, prevOutput: true },
   name: "Temporal AA",
   func: temporalAA,
   optionTypes,

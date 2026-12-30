@@ -14,7 +14,9 @@ uniform float u_height;uniform float u_radius;uniform float u_strength;uniform f
 float h(vec2 uv){if(u_hasShape>0.5)return texture(u_shape,clamp(uv,0.0,1.0)).r*u_height;return dot(texture(u_source,clamp(uv,0.0,1.0)).rgb,vec3(0.2126,0.7152,0.0722))*u_height;}
 void main(){vec2 px=1.0/max(u_res,vec2(1.0));float center=h(v_uv);float occlusion=0.0;
   for(int d=0;d<8;d++){float a=float(d)*0.785398;vec2 dir=vec2(cos(a),sin(a));float horizon=-1e4;
-    for(int i=1;i<=12;i++){float t=float(i)/12.0;float distancePx=t*u_radius;float slope=(h(v_uv+dir*px*distancePx)-center-u_bias)/max(distancePx,0.1);horizon=max(horizon,slope);}
+    for(int i=1;i<=12;i++){float t=float(i)/12.0;
+      // Most steps are close by, where creases are, so a wide search still finds them.
+      float distancePx=min(max(t*t*u_radius,float(i)),u_radius);float slope=(h(v_uv+dir*px*distancePx)-center-u_bias)/max(distancePx,0.1);horizon=max(horizon,slope);}
     occlusion+=max(horizon,0.0);}
   float ao=exp(-occlusion*u_strength/8.0);vec4 src=texture(u_source,v_uv);vec3 base=src.rgb;
   if(u_mode==1)base=(u_stoneColor/255.0)*(0.45+center/max(u_height,0.001)*0.75);if(u_mode==2)base=vec3(1.0);

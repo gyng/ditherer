@@ -1,3 +1,4 @@
+import { padName } from "@src/live/looks";
 import { MacroControls } from "../App/MacroControls";
 import { WarningContext, type InlineWarnings, useLiveWarning } from "./liveWarnings";
 import { PendingCode } from "@src/ui/controls/CodeEditor";
@@ -358,7 +359,7 @@ export const LivePanel = memo(function LivePanel({
                       : "option" in c.request
                         ? c.request.option
                         : c.request.action === "look"
-                          ? (c.request.preset ?? c.request.saved ?? "Custom")
+                          ? padName(c.request)
                           : ""}{" "}
                 · {c.bar ? "bar " + c.bar : "beat " + (Math.floor(c.due) + 1)}
               </span>

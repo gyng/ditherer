@@ -1,4 +1,5 @@
 import { screenPlates } from "../filters/screenPrint";
+import { NEWS_INK } from "../filters/newspaperGL";
 import { screenAxis } from "../utils/screenAxis";
 import { cmykScreens } from "../filters/cmykHalftone";
 import { rgb as rgbBytes } from "./fixedMaterials";
@@ -119,20 +120,30 @@ fn turnPlate(point:vec2f,axis:vec3f,units:f32)->vec2f{
  }`;
 
 const cmyk: DisplayEffect = (o, w, h) => {
-  const { dotSize, angleC, angleM, angleY, angleK, paperColor } = cmykScreens(o);
+  const screens = cmykScreens(o);
+  const { dotSize, angleC, angleM, angleY, angleK, paperColor } = screens;
   return [
     {
       args: [
         dotSize,
         ...[angleC, angleM, angleY, angleK].flatMap((a) => screenAxis(a, w, h)),
         ...rgb(paperColor),
+        screens.shape,
+        screens.mode,
+        screens.gain,
+        screens.black,
+        ...screens.slips,
+        ...screens.solids,
+        ...screens.key,
+        ...screens.curve,
       ],
       native: true,
       extra:
         screenSampling +
         `
  fn plate(ink:vec3f,channel:u32)->f32{
-   let k=1.0-max(ink.r,max(ink.g,ink.b));
+   if(arg(17)==2.0){return select(0.0,1.0-lum(ink),channel==3u);}
+   let k=(1.0-max(ink.r,max(ink.g,ink.b)))*arg(19);
    if(channel==3u){return k;}
    if(k>=0.99999){return 0.0;}
    return clamp((1.0-ink[channel]-k)/(1.0-k),0.0,1.0);
@@ -145,7 +156,17 @@ const cmyk: DisplayEffect = (o, w, h) => {
    let segment=r*r*acos(clamp(0.5/r,0.0,1.0))-0.5*sqrt(max(0.0,r*r-0.25));
    return clamp(area-4.0*segment,0.0,1.0);
  }
- fn coverage(q:vec2f,channel:u32)->f32{
+ fn spot(q:vec2f,pitch:f32)->f32{
+   let d=q/pitch-floor(q/pitch)-0.5;
+   let turn=6.28318530718*d;
+   if(arg(16)==1.0){return 0.5-0.25*cos(turn.x)-0.25*cos(turn.y);}
+   if(arg(16)==2.0){return 0.5-0.27*cos(turn.x)-0.23*cos(turn.y);}
+   if(arg(16)==3.0){return abs(d.x)+abs(d.y);}
+   return 2.0*abs(d.y);
+ }
+ fn solid(i:u32)->vec3f{return triple(28u+3u*i);}
+ fn coverage(at_:vec2f,channel:u32)->f32{
+   let q=at_-vec2f(arg(20u+2u*channel),arg(21u+2u*channel));
    let pitch=arg(0);
    let axis=triple(1u+channel*3u);
    let cell=(floor(turnPlate(q,axis,8.0)/pitch)+0.5)*pitch;
@@ -155,19 +176,34 @@ const cmyk: DisplayEffect = (o, w, h) => {
      let at=center+vec2f(f32(x),f32(y))*pitch/3.0;
      total+=plate(nearestPaper(at),channel);
    }}
-   let value=total/9.0;
+   var value=total/9.0;
+   value+=4.0*arg(18)*value*(1.0-value);
    if(value<=0.0||value>=1.0){return clamp(value,0.0,1.0);}
+   let round_=arg(16)==0.0;
+   let place=value*64.0;
+   let low=min(63u,u32(place));
+   let cut=select(mix(arg(55u+low),arg(56u+low),place-f32(low)),value,round_);
    var dotCount=0.0;
    for(var y=0;y<4;y++){for(var x=0;x<4;x++){
      let sub=q+(vec2f(f32(x),f32(y))+0.5)*0.25-0.5;
-     dotCount+=step(rank(turnPlate(sub,axis,8.0),pitch),value);
+     let turned=turnPlate(sub,axis,8.0);
+     if(round_){dotCount+=step(rank(turned,pitch),cut);}
+     else{dotCount+=step(spot(turned,pitch),cut);}
    }}
    return dotCount/16.0;
  }`,
       body: `
  let q=pos-res*0.5;
  let ink=vec3f(coverage(q,0u),coverage(q,1u),coverage(q,2u));
- let result=triple(13)*(1.0-ink)*(1.0-coverage(q,3u));
+ let key=coverage(q,3u);
+ var result=triple(13)*(1.0-ink)*(1.0-key);
+ if(arg(17)==2.0){result=mix(triple(13),triple(52),key);}
+ else if(arg(17)==1.0){
+   let bare=mix(mix(solid(0u),solid(1u),ink.x),mix(solid(2u),solid(3u),ink.x),ink.y);
+   let yellow=mix(mix(solid(4u),solid(5u),ink.x),mix(solid(6u),solid(7u),ink.x),ink.y);
+   let three=mix(bare,yellow,ink.z);
+   result=triple(13)*mix(three,triple(52)*min(three+0.35,vec3f(1)),key);
+ }
  c=floor(result*255.0+0.5)/255.0;`,
     },
   ];
@@ -197,6 +233,7 @@ const newspaper: DisplayEffect = (o, w, h) => [
  let q=vec2f(p)-res*0.5;
  let grid=turnPlate(q,turn,2.0);
  let cell=floor(grid/pitch)*pitch;
+ var cover=0.0;
  c=floor(vec3f(240,235,220)-arg(1)*vec3f(20,30,60)+0.5);
  for(var y=-1;y<=1;y++){
    for(var x=-1;x<=1;x++){
@@ -204,10 +241,9 @@ const newspaper: DisplayEffect = (o, w, h) => [
      let center=origin+0.5*pitch;
      let seed=vec2i(origin);
      let displacement=vec2f(smear(seed.x*31+seed.y*997+42),smear(seed.x*101+seed.y*211+1337));
-     let delta=(grid-center)-displacement*arg(3)*3.0;
-     let d2=delta.x*delta.x+delta.y*delta.y;
-     // Skip up to eight full sets of source samples outside the ink disk.
-     if(d2>pitch*pitch*0.25){continue;}
+     let d=length((grid-center)-displacement*arg(3)*3.0);
+     // Skip up to eight full sets of source samples outside the largest dot.
+     if(d>0.7072*pitch+0.5){continue;}
      var total=0u;
      for(var sy=-1;sy<=1;sy++){
        for(var sx=-1;sx<=1;sx++){
@@ -217,12 +253,18 @@ const newspaper: DisplayEffect = (o, w, h) => [
          total+=u32(dot(round(color*255.0),vec3f(2126,7152,722)));
        }
      }
-     let r2=pitch*pitch*0.25*max(0.0,1.0-f32(total)/22950000.0);
-     if(r2<0.09||d2>r2){continue;}
-     let radius=sqrt(r2); let d=sqrt(d2);
-     c=mix(c,vec3f(20),min(1.0,(radius-d)/1.5+0.3));
+     let tone=1.0-f32(total)/22950000.0;
+     let ink=tone+tone*(1.0-tone)*(1.056+0.34*(1.0-2.0*tone));
+     if(ink<=0.0){continue;}
+     if(ink>=1.0){cover=1.0;continue;}
+     let hole=1.0-ink;
+     var radius=sqrt(ink/3.1415927);
+     if(ink>=0.7853982){radius=0.7071068-0.5*sqrt(hole)*(1.0-0.49*hole);}
+     let edge=clamp(radius*pitch-d+0.5,0.0,1.0);
+     cover=max(cover,edge*min(1.0,ink*pitch*pitch));
    }
  }
+ c=mix(c,vec3f(${NEWS_INK.join()}),cover);
  let crease=max(0.0,1.0-min(abs(q.x),abs(q.y))/8.0)*(arg(2)*40.0);
  c=floor(c-floor(crease+0.5)+0.5)/255.0;`,
   },
@@ -249,7 +291,11 @@ const screenPrint: DisplayEffect = (o, w, h) => {
    let turn=mat2x2f(vec2f(axis.x,-axis.y),axis.yx);
    let q=turn*vec2f(point)/arg(5);
    let d=fract(q)-0.5;
-   return min(1.0,4.0*dot(d,d));
+   let r=length(d);
+   let area=3.14159265*r*r;
+   if(r<=0.5){return area;}
+   let beyond=r*r*acos(min(1.0,0.5/r))-0.5*sqrt(max(0.0,r*r-0.25));
+   return clamp(area-4.0*beyond,0.0,1.0);
  }`,
       body: `
  c=triple(0);
@@ -259,8 +305,8 @@ const screenPrint: DisplayEffect = (o, w, h) => {
    let start=7u+layer*6u;
    let offset=vec2f(arg(start+3u),arg(start+4u));
    let srcColor=sampleAt(vec2i(floor(vec2f(p)-offset+0.5))).rgb;
-   let amount=1.0-vec4f(srcColor,lum(srcColor))[layer];
-   let ink=clamp(clamp(amount*arg(3),0.0,1.0)+arg(4),0.0,1.0);
+   let amount=clamp(1.0-vec4f(srcColor,lum(srcColor))[layer],0.0,1.0);
+   let ink=clamp(amount+4.0*arg(4)*amount*(1.0-amount),0.0,1.0);
    if(ink<=0.0){continue;}
    var cover=1.0;
    if(ink<1.0){
@@ -271,7 +317,7 @@ const screenPrint: DisplayEffect = (o, w, h) => {
      let footprint=max(gradient*0.65,0.01);
      cover=1.0-smoothstep(ink-footprint,ink+footprint,rank);
    }
-   if(cover>0.01){c*=mix(vec3f(1),triple(start),cover);}
+   if(cover>0.01){c*=mix(vec3f(1),triple(start),cover*arg(3));}
  }`,
     },
   ];

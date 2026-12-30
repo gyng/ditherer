@@ -2,6 +2,28 @@
 
 [Open Ditherer](https://gyng.github.io/ditherer/) · [Detailed changelog](#detailed-changelog) · [Filter library changelog](packages/ditherer-filters/CHANGELOG.md)
 
+## 2026-12-31 · Film, cameras and screens that behave like the real thing
+
+Load a **Film Stock**: color negative, slide, tungsten movie film or black and white, on anything from Super 8 to medium format. **CCD Camera** takes the picture with a small digital camera of around 2000. **Autochrome**, **Wet Plate** and **Two-Color Cinema** go back to the start of photography and color film.
+
+**VHS / NTSC** can now record on VHS, S-VHS, Betamax, Video8, Hi8, U-matic or LaserDisc, each with its own sharpness, color, noise and faults. Raise **Copies** for a copy of a copy.
+
+**CRT emulation**, **Ultrasound**, **Rolling Shutter**, **Lenticular**, **E-ink** and about 50 more were corrected or rebuilt from how the device works. Saved looks with them will change. **Simulate** and **Advanced** are now sorted into clearer groups, such as **Screens & TV**, **Motion & Time** and **3D & Light**. [See every change](#simulations).
+
+## 2026-12-31 · Printed maps, real inks and historic palettes
+
+Turn a picture into a map with **Survey Map**: engraved hachures, a 1920s touring map, Swiss relief, a sea chart, the geological map of 1815 and more. Bright parts are high ground, and **Water** floods the dark ones. **Fine Print** prints like photogravure, rotogravure, collotype, lithograph or aquatint. **Byzantine Mosaic** and **Neoplastic Grid** build the picture from gold stones or primary-colored planes.
+
+**City Map** lays streets over the picture: pop with pink motorways and squiggled parks, hot pink neon, a pastel beach town, a street atlas or an early web map. **Retro Pattern** draws it in patterns from gold deco fans to diner laminate, op art, seventies wallpaper and arcade carpet.
+
+**CMYK halftone** can now print with real process inks and five dot shapes. Find more than 60 new looks in **Looks**, and 60 palettes under **Maps**, **Print Inks**, **Pigments & Dyes**, and one group for each decade from the **1900s** to the **2020s**. [See the details](#maps-prints-and-palettes).
+
+## 2026-12-31 · Turn 3D scenes with the mouse, and more accurate filters
+
+Drag over the picture with the **right mouse button** to turn the camera of a 3D filter such as **Voxel Landscape**, **Fractal Portal** or **Mode 7**. A right click without dragging still opens the menu. Five more scenes now have **Yaw** and **Pitch** sliders. **Path-Traced Diorama** starts with mirror balls and picture cubes on the floor. Set **Balls and cubes** to change how many.
+
+Another 136 filters were checked against known answers. Some saved looks will change, most visibly those with **Emboss**, **Zigzag**, the **LUT** tone maps, **Dither gradient** and **Edge-aware Dither**. [See every change](#filters-checked-against-known-answers).
+
 ## 2026-12-31 · Steadier Glitch and more accurate dithering
 
 Add **Glitch** to a video for short horizontal shifts that change four times a second. Choose **New damage → Cumulative** to build up damage while the picture keeps moving. **Floyd-Steinberg** keeps more of the original color in shadows and saturated areas with limited palettes.
@@ -91,6 +113,110 @@ Ditherer asks you to review JavaScript in **Program** before it runs. Only appro
 ## Detailed changelog
 
 ### 2026-12-31
+
+#### Simulations
+
+- **Simulate** is split into **Screens & TV**, **Cameras & Imaging**, **Print & Paper** and **Nature & Materials**. Searching for “simulate” finds these four. **Motion Analysis**, **Delay**, **After-image** and **Time Median** are under **Motion & Time**.
+- **Advanced** keeps the frequency, generative and code filters. The others are in the new **3D & Light** and **Motion & Time**, or under **Blur & Edges** and **Distort**. **Motion & Time** also has filters such as **Slit scan**, **Stop Motion** and **Strobe** from other categories.
+- **Stylize** is smaller: paintings and drawings are in the new **Paint & Drawing**, printed looks under **Print & Paper**, and mosaics, bricks and textiles under **Nature & Materials**.
+- **Film grain**, **Halation** and **Flip-Dot Display** moved next to the cameras and screens.
+- Added the filters **Film Stock**, **CCD Camera**, **Autochrome**, **Wet Plate**, **Two-Color Cinema**, **Storage Tube**, **Event Camera** and **Satellite Radar**.
+- Added the looks **Super 8 Summer**, **Pushed Street Film**, **Lamp Film at Night**, **Pocket Digicam 2003**, **Tin Portrait**, **Album of 1865**, **Two-Color Newsreel**, **Storage Terminal**, **Phone Under a Loupe**, **Orbital Pass** and **Robot Eye**.
+
+Filters that were checked against the real device and look different, also in saved looks:
+
+- **CRT emulation** and **Scanline**: lines bend with the glass, each shows one row of the picture, and bright ones grow wider. Middle tones keep their brightness. **Vintage TV** no longer darkens between lines, and in PAL a tuning error weakens color instead of turning it. **Phosphor decay** leaves a faint blue-green tail.
+- **LCD display**: PenTile and diamond layouts show a neutral white, and black no longer glows. **Nokia LCD**: dark areas no longer turn into stripes at some sizes.
+- **Gameboy Camera** uses the dither pattern of the camera and stronger edges.
+- **E-ink** has softer blacks and leaves traces that fade slowly. **E-ink (color)** simulates the printed color filter, so pages are darker and paler.
+- **DLP Color Wheel**: every turn of the wheel leaves its own fringe. **PLATO Plasma** shows the middle of the picture instead of squeezing it.
+- **Split-Flap Board** turns through all its cards in order, and **Flip-Dot Display** shows one side of a dot or the other.
+- **Laser Speckle Projector** has finer grain that differs by color. **Lenticular** shows one view under each lens, and its lenses are finer. **Moiré / Aliasing** prints the right amount of ink.
+- **CCD Charge Smear** draws a streak from top to bottom. Set **Kind** to **Blooming** for charge that spills along the column.
+- **Rolling Shutter** bends moving things instead of showing them twice. **After-image** leaves the opposite color without lighting up black.
+- **Mavica FD7** adds noise and smear before the JPEG, and reaches white.
+- **Film grain** follows the density of the film and leaves black clean. So does the grain of **Polaroid** and **Projection film**, whose scratches now stay in place for a few seconds.
+- **Halation** glows red around white and red lights, no longer around green ones. **Bokeh** blurs light into the shape of the lens opening.
+- **Night vision** is the yellowish green of a real tube. **Thermal camera** fills the gaps between its detectors; turn off **Smooth** for blocks.
+- **Daguerreotype** sees red as dark. **Infrared photography** makes leaves glow more. **Pinhole Camera** bends the picture as round paper does.
+- **Technicolor** grays are more neutral, and **Digicam Flash** darkens all corners alike.
+- **Newspaper** prints solid blacks, with real dot gain. **Photocopier** darkens edges and leaves large black areas paler inside. **Thermal printer** has the 384 dots of a small receipt printer.
+- **Risograph (multi-layer)** is now just **Risograph**. The older two-color one is archived as **Risograph (legacy)**, as it printed white paper pink. Use **Risograph** with **Layers** at 2 in its place. It has no **Ink bleed** or **Threshold**. Saved looks, projects and links with the old one still open. **Menu → Settings → Show archived filters** brings it back. The **Zine Page** look now uses the new one.
+- Saved looks, links, projects, favorites, recent filters and pins now remember filters and looks by a permanent ID, so they keep working when a name changes. What you saved before still opens. **Live** pads, setlists, set files and MIDI links use IDs too. Assign MIDI links again if any stopped working.
+- **Browser agents** get an `id` with every filter and look, and can use it in place of the name.
+- **Risograph** lays transparent inks over each other, so shadows are dark and white stays paper. **Screen Print** keeps white clean and black solid. **Cyanotype** keeps its middle tones.
+- **Ultrasound** shows things where they are, in gray, with shadows behind bright ones. Turn on **Amber** for the previous color. **Radar PPI** spreads echoes into arcs, and **Scanning Electron Micrograph** has bright edges.
+- **VHS / NTSC** keeps flat colors true, is softer, and looks the same at any picture size. **Tape speed** is now **Format**, and older looks keep the speed they had. New settings are **Dropout**, **Dropout compensation**, **Copies**, **Signal size** and a separate (S-Video) color signal. Set **Signal size** to **One sample per pixel** for the previous sampling.
+- **VHS emulation** smears color as far as real tape does, and always to the same side.
+- **PAL / SECAM** and **Apollo Slow-Scan TV** have the sharpness of the real signal at any picture size.
+- **CGA Composite** and **Apple II HGR** show solid artifact colors, and CGA has its real 16 colors.
+- **PXL-2000** is sharper and has its black border. Turn off **Border** for a full picture.
+- **Baird Televisor** shows 30 unbroken lines. **Analog static** has softer snow, and a black bar when the picture rolls.
+- **Teletext** follows the rules of real pages: the page is black, and changing color uses up a character. **Fax machine** puts noise and errors on the lines it scanned.
+- **Camera Monitor** false color marks exposure zones on a gray picture.
+- **Wavelet Codec** blurs and ripples like JPEG 2000. **Metadata Mismatch Decode** shifts color the right way, and can show washed-out levels.
+
+#### Maps, prints and palettes
+
+- Added the filters **Survey Map**, **City Map**, **Retro Pattern**, **Fine Print**, **Byzantine Mosaic** and **Neoplastic Grid**.
+- **CMYK halftone** has new settings for **Dot shape**, **Inks** (pure, offset, newsprint or a single ink of any color), **Dot gain**, **Black ink** and **Misregister**. A newly added one starts with offset inks and euclidean dots. Set **Inks** to **Pure**, **Dot shape** to **Round**, **Dot gain** to 0 and **Black ink** to 1 for the previous picture.
+- **Halftone Line → Follow the edges** lets lines swell along their way instead of in blocks. It is on in a newly added one.
+- A newly added **Halftone** has larger dots that meet, so the picture is brighter. Set **Size multiplier** to 1 for the previous size.
+- Saved looks, projects and links with these filters keep their picture.
+- Added looks: **Touring Map**, **Old Survey**, **Layered Highlands**, **Alpine Relief**, **Quadrangle Sheet**, **Lit Contours**, **Harbor Chart**, **Strata of 1815**, **Photogravure**, **Picture Weekly**, **Collotype Postcard**, **Trade Card**, **Aquatint**, **Magazine Page**, **Sunday Comics**, **One-Ink Poster**, **Swelling Lines**, **Ravenna**, **De Stijl**, **Broadway Grid**, **The Great Wave**, **National Park**, **Painted Cave** and **Red Figure Greek**.
+- Added looks of the 1980s, 1990s and 2000s: **Pink Highways**, **Neon City Map**, **Neon Contours**, **Beach Town Map**, **Glovebox Atlas**, **Printed Directions**, **Eighties Laminate**, **Paper Cup**, **Arcade Carpet**, **Rave Flyer**, **Beachfront Dusk**, **Cable Cartoon**, **Coffeehouse Mural**, **Late Night Lounge**, **Silhouette Poster**, **Party Photo 2006** and **Fresh Glass Desktop**.
+- Added looks of the other decades since 1900: **Starch Plate**, **Enamel Sign**, **Recruiting Poster**, **Silent Picture**, **Ballroom Fans**, **Constructivist**, **Ocean Liner**, **Pulp Cover**, **Newsreel**, **Diner Counter**, **Drive-In 3D**, **Op Art**, **Ballroom Poster 1967**, **Live from the Moon**, **Seventies Wallpaper**, **Supergraphic**, **Low Poly**, **Flat Interface**, **Streaming Duotone** and **Grainy Gradient**.
+- Added 39 palettes for the decades, such as **Jazz Age**, **Diner**, **Paper Cup** and **Glossy Aero**, and **Pink Highways** under **Maps**.
+- Added palettes for maps (Ordnance Survey, Bartholomew's layers, Swiss relief, USGS, sea charts, William Smith's strata, fire insurance atlases, river courses, the Underground), print inks and historic pigments. Offset and newsprint inks follow the printing standard. The others are matched by eye to descriptions of the originals.
+
+#### 3D scenes, light and glass
+
+These were checked against the physics and look different, also in saved looks:
+
+- **Glass Surface** bends light by the law for real glass, red least, and its droplets are round.
+- **Relief Reflections** shows true mirror images without speckle, and **Roughness** now blurs them.
+- **Black Hole Lens** bends light by the exact angle near the hole, and its disc no longer turns into noise after a while.
+- **Thin-Film Iridescence** has the interference colors of the chosen thickness, and no film at **Intensity** 0.
+- **Chromatic Prism Tracer** refracts and reflects at its real faces. The colors are spread much wider than by real glass, so that they show.
+- **Volumetric Light**: the fog drifts instead of flickering. **Subsurface Wax** lets less light through where it is thicker. **Cone-Traced AO** keeps nearby creases at a wide radius.
+- **Black Hole Lens**, **Image Fossil** and **Infinite call windows** keep cut-outs transparent. **Relight** with only full room light no longer changes flat areas. **Color gradient noise** no longer repeats at seed 0.
+
+- **Heightfield Raymarch** casts shadows as long as its relief is high, and lights slopes by their true angle.
+- **Path-Traced Diorama** hangs the picture in its own shape instead of stretching it.
+- **Raymarched Maze** no longer squeezes its walls. **Journey** at 1 with **Speed** at 0 stands at the exit, which glows in one direction only.
+- **SDF Melt**: outlines run down together with the colors. **SDF Boolean Sculpt** draws an even outline around stretched circles and diamonds.
+- **Voxel Landscape** keeps its far corners with small columns on large pictures. **Luminance Caverns** keeps the rock off the camera, and **Silhouette Extrusion** reaches its full 64 pixels.
+
+#### 3D cameras and the diorama
+
+- Drag with the **right mouse button** to turn the camera in **Voxel Landscape**, **Fractal Portal**, **Mode 7**, **Heightfield Raymarch**, **Luminance Caverns**, **Portal Hall**, **Raymarched Maze**, **Volumetric Cloud Sculpture** and **Path-Traced Diorama**. The selected filter goes first, then the last one in the chain that is on. Settings with keyframes get a new one. On a phone or with the keyboard, use the sliders.
+- The last five have new **Yaw** and **Pitch** settings. They start at 0, the view they had before.
+- **Path-Traced Diorama → Balls and cubes** puts up to eight mirror balls and cubes with your picture on the floor. New ones start with six. Saved looks keep an empty room.
+
+#### Filters checked against known answers
+
+These change the default look or are easy to see in saved looks:
+
+- **Emboss** is lit from its angle, as in **Relief Map**. Raised and sunken areas swap. Add 180° to the angle for the previous picture. This also changes the **Embossed Metal** look.
+- **Zigzag** keeps its lines whole and puts down the right amount of ink, so dark areas are darker.
+- **LUT**: **ACES**, **Reinhard** and **Hable** follow their published curves in linear light. They are brighter. The other looks are unchanged.
+- **Dither gradient** and **Edge-aware Dither** follow the linear light setting, which is on by default. Middle grays had come out too bright. Turn the setting off for the previous tone. Dither gradient also sits half a pixel differently.
+- **Displacement map XY** no longer reads its map upside down when **Blur** is on.
+- **Video feedback → Color shift** turns the hue by the degrees shown and keeps the brightness. This also changes the **Infinite Tunnel** look.
+- **Pointillism** takes its colors from under each dot, **Linocut** cuts along contours and **Ukiyo-e** keeps its colors inside the lines.
+- **Cluster Quantize** and **Palette Optimizer** keep the true average color of busy pictures, which came out slightly dark. Palette Optimizer also stays within its limit with locked colors.
+- **Octree Quantize** gives a more accurate palette with fewer than 8 levels, and keeps a picture that already has few enough colors.
+- **Broken Screen** moves the picture only along cracks you can see. **Split-Flap** orders its letters by how much ink they have. **Deband** smooths a step equal to its threshold.
+- FFT plots show every frequency at any picture size, and their waves no longer vanish. **FFT Radial Profile** averages the whole ring, so its **Samples** setting is gone. **FFT Polar Heatmap** and **FFT Cepstrum** change slightly. The archived **FFT Log-Polar** no longer comes out plain yellow.
+- **Vector Display** is no longer slightly stretched, **Optical Flow Trails** and **Motion Brush** fade out fully, and **Temporal AA** settles exactly on a still picture.
+
+These only show with some settings or pictures:
+
+- **Isometric Extrude**, **Mirror Ball**, **Print Gallery**, **Truchet Tiles**, **Spiral Line**, **Gold Leaf**, **Manga Page**, **LED Wall**, **Toon** (widths between whole pixels), **Luma Matte**, **Line art** (wide blurs), **Flow field**, **Deep fry**, **FFT Bandpass**, **FFT Angular Wedge**, animated **Noise generator**, **POV Bands**, **Freeze frame** and **Fire** follow their settings more closely.
+- **Rain on Glass**, **Underwater**, **Snowfall**, **Thunderstorm** and **Anime Sparkles** show nothing when their amount is 0.
+- Transparent pictures keep their color at the edges in **Grain merge**, **Dilate / Erode**, **Kuwahara**, **Layered Paper**, **Pixel art upscale**, **Chronophotography** and **Toy Bricks**.
+- **Time-warp Displacement → Direction** had its two names the wrong way round. The pictures stay the same.
+- Corrected the descriptions of settings in several filters.
 
 #### Glitch on video
 

@@ -49,11 +49,11 @@ function channel(
    return groups*u32(arg(offset+104u))+u32(arg(offset+64u+rest/64u))+u32(arg(offset+rest%64u));
  }`,
       body: `
- let start=i*u32(size.x);
+ let start=i*${w}u;
  var black=0u;
  var run=0u;
  var bits=12u;
- for(var x=0u;x<u32(size.x);x++){
+ for(var x=0u;x<${w}u;x++){
    let next=tmp[start+x];
    if(next!=black){
      bits+=bitsFor(run,black);
@@ -72,7 +72,7 @@ function channel(
  let randomValue=f32(random(seed()^0x54434f44u,i,bits))*0.00000000023283064365386963;
  // An ambiguous line would also affect subsequent dependent lines.
  if(abs(probability-randomValue)<0.000001){uncertain();}
- tmp[u32(size.x*size.y)+i]=select(0u,1u,randomValue<probability)|select(0u,2u,anchor);`,
+ tmp[${w * h}u+i]=select(0u,1u,randomValue<probability)|select(0u,2u,anchor);`,
     },
     {
       // Only this small row map crosses line boundaries. Concealing an
@@ -81,12 +81,12 @@ function channel(
       prepare: true,
       args: [concealment === "DELETE" ? 2 : concealment === "PREVIOUS" ? 1 : 0],
       body: `
- let start=u32(size.x*size.y);
- let dest=start+u32(size.y);
+ let start=${w * h}u;
+ let dest=start+${h}u;
  var used=0u;
  var prior=0u;
  var damaged=false;
- for(var row=0u;row<u32(size.y);row++){
+ for(var row=0u;row<${h}u;row++){
    let state=tmp[start+row];
    damaged=(state&1u)==1u || ((state&2u)==0u&&damaged);
    if(damaged&&arg(0)==2.0){continue;}
@@ -94,7 +94,7 @@ function channel(
    tmp[dest+used]=select(prior,0u,damaged&&arg(0)==0.0);
    used++;
  }
- for(var row=used;row<u32(size.y);row++){tmp[dest+row]=0u;}`,
+ for(var row=used;row<${h}u;row++){tmp[dest+row]=0u;}`,
     },
   ];
 }
@@ -137,8 +137,11 @@ export const faxMachine: DisplayEffect = (o, w, h, frame) => {
     scanMode: o.scanMode,
     resolution: o.resolution,
   });
-  const period = o.coding === "MR" ? mrK : o.coding === "MH" ? 1 : h;
-  const shifts = Array.from({ length: h }, (_, y) =>
+  // One entry for each line and column that the machine scans.
+  const columns = Math.ceil(w / scaleX);
+  const lines = Math.ceil(h / scaleY);
+  const period = o.coding === "MR" ? mrK : o.coding === "MH" ? 1 : lines;
+  const shifts = Array.from({ length: lines }, (_, y) =>
     seededUnit(key, y, 1) < noise * 0.08 ? Math.round((seededUnit(key, y, 2) - 0.5) * 10) : 0,
   );
   const paper = [245 - age * 30, 240 - age * 40, 230 - age * 70].map(Math.round);
@@ -146,7 +149,8 @@ export const faxMachine: DisplayEffect = (o, w, h, frame) => {
     {
       prepare: true,
       guard: true,
-      scratch: 4 * (w * h + 2 * h),
+      count: columns * lines,
+      scratch: 4 * (columns * lines + 2 * lines),
       args: [
         ...seed,
         scaleX,
@@ -159,28 +163,30 @@ export const faxMachine: DisplayEffect = (o, w, h, frame) => {
       extra: seedShader,
       body: `
  let stride=vec2i(i32(arg(2)),i32(arg(3)));
- let q=(p/stride)*stride+vec2i(i32(arg(6u+u32(p.y))),0);
+ let cell=vec2u(i%${columns}u,i/${columns}u);
+ let q=vec2i(cell)*stride+vec2i(i32(arg(6u+cell.y)),0);
  let col=vec3i(round(sampleAt(q).rgb*255.0));
  let delta=col.r*2126+col.g*7152+col.b*722-i32(arg(4));
  var black=delta<0;
  if(arg(5)>0.0){
-   let unit=f32(random(seed(),u32(p.x),u32(p.y+17)))*0.00000000023283064365386963;
+   let unit=f32(random(seed(),cell.x,cell.y+17u))*0.00000000023283064365386963;
    let diff=f32(delta)+(unit-0.5)*arg(5);
    if(abs(diff)<arg(5)*0.00000012){uncertain();}
    black=diff<0.0;
  }else if(delta==0){
-   black=arg(6u+u32(size.y+col.g))>0.0;
+   black=arg(6u+${lines}u+u32(col.g))>0.0;
  }
  tmp[i]=select(0u,1u,black);`,
     },
-    ...(rate > 0 ? channel(w, h, seed, period, rate, String(o.concealment)) : []),
+    ...(rate > 0 ? channel(columns, lines, seed, period, rate, String(o.concealment)) : []),
     {
       args: [...seed, ...paper],
       extra: seedShader,
       body: `
-   let line=${rate > 0 ? "tmp[u32(size.x*size.y+size.y+p.y)]" : "u32(p.y)+1u"};
+   let scanned=u32(p.y)/${scaleY}u;
+   let line=${rate > 0 ? `tmp[${(columns + 1) * lines}u+scanned]` : "scanned+1u"};
    c=triple(2)/255.0;
-   if(line!=0u&&tmp[(line-1u)*u32(size.x)+u32(p.x)]!=0u){
+   if(line!=0u&&tmp[(line-1u)*${columns}u+u32(p.x)/${scaleX}u]!=0u){
       let u=random(seed(),u32(p.x+101),u32(p.y+211));
       let grey=17u+u32(u>=${cut(3, 28)})+u32(u>=${cut(13, 28)})+u32(u>=${cut(23, 28)});
       let blue=22u+u32(u>=${cut(2, 7)})+u32(u>=${cut(4, 7)})+u32(u>=${cut(6, 7)});

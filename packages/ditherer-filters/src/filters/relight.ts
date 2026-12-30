@@ -141,10 +141,12 @@ vec3 shade(vec2 p) {
                    lum(src(p + vec2(0.0, 1.0))) - lum(src(p - vec2(0.0, 1.0))));
   n = normalize(n + vec3(-fine * u_detail * 1.6, 0.0));
   vec3 sum = base * u_ambient * (0.75 + 0.25 * n.z);
-  sum += light(p, n, here, base, vec2(u_lightX, u_lightY), u_lightColor, u_brightness * 1.5);
-  if (u_second > 0.5) sum += light(p, n, here, base, vec2(u_secondX, u_secondY), u_secondColor, u_secondBrightness * 1.5);
-  // Very bright places keep their color a little longer.
-  sum = mix(sum, 1.0 - exp(-sum), smoothstep(0.5, 1.2, max(sum.r, max(sum.g, sum.b))));
+  vec3 lamps = light(p, n, here, base, vec2(u_lightX, u_lightY), u_lightColor, u_brightness * 1.5);
+  if (u_second > 0.5) lamps += light(p, n, here, base, vec2(u_secondX, u_secondY), u_secondColor, u_secondBrightness * 1.5);
+  sum += lamps;
+  // Very bright places keep their color a little longer. Without lamps the picture stays as it is.
+  float strong = min(1.0, 8.0 * max(lamps.r, max(lamps.g, lamps.b)));
+  sum = mix(sum, 1.0 - exp(-sum), strong * smoothstep(0.5, 1.2, max(sum.r, max(sum.g, sum.b))));
   return sqrt(max(sum, 0.0));
 }`,
 });

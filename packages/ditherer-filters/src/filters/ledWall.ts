@@ -19,6 +19,9 @@ float wall(vec2 p, vec3 pick) {
   return dot(c, pick) * light;
 }
 vec3 shade(vec2 p) {
+  // The sites of the sensor lie half a pixel off, right on the border between two lamps when the
+  // pitch is whole. Interpolation error there must not choose the lamp.
+  p = floor(p) + 0.5;
   vec2 mid = u_res * 0.5, q = turn(radians(u_angle)) * (p - mid) + mid;
   seen = raw(turn(-radians(u_angle)) * ((floor(q / u_pitch) + 0.5) * u_pitch - mid) + mid).a;
   vec3 fine = vec3(0.0), soft = vec3(0.0);

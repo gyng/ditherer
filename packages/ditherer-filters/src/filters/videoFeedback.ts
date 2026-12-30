@@ -111,8 +111,22 @@ uniform sampler2D u_prev;
 uniform mat2  u_invAffine;     // inverse rotate*scale
 uniform vec2  u_centerUv;      // 0.5 + offset
 uniform float u_mix;
-uniform float u_shift;         // colorShift / 120
+uniform float u_shift;         // colorShift / 60, in sextants of the hue circle
 uniform float u_havePrev;
+
+// Texture units blend with coarse weights of their own, and this loop feeds on what they
+// round. The y axis points down, as in gpu/feedback.ts.
+vec4 last(ivec2 p) {
+  ivec2 size = textureSize(u_prev, 0);
+  p = clamp(p, ivec2(0), size - 1);
+  return texelFetch(u_prev, ivec2(p.x, size.y - 1 - p.y), 0);
+}
+vec4 lastAt(vec2 q) {
+  ivec2 p = ivec2(floor(q));
+  vec2 f = fract(q);
+  return mix(mix(last(p), last(p + ivec2(1, 0)), f.x),
+             mix(last(p + ivec2(0, 1)), last(p + 1), f.x), f.y);
+}
 
 void main() {
   vec4 cur = texture(u_source, v_uv);
@@ -122,19 +136,27 @@ void main() {
   }
   // Inverse-map: srcUv = invAffine * (v_uv - centerUv) + 0.5
   vec2 src = u_invAffine * (v_uv - u_centerUv) + vec2(0.5);
-  vec4 prev = texture(u_prev, src);
+  vec4 prev = lastAt(vec2(src.x, 1.0 - src.y) * vec2(textureSize(u_prev, 0)) - 0.5);
   vec3 fb = prev.rgb;
   if (u_shift > 0.0) {
-    float s = u_shift;
-    vec3 r = fb;
-    fb.r = clamp(r.r * (1.0 - s) + r.g * s, 0.0, 1.0);
-    fb.g = clamp(r.g * (1.0 - s) + r.b * s, 0.0, 1.0);
-    fb.b = clamp(r.b * (1.0 - s) + r.r * s, 0.0, 1.0);
+    // Turn the hue from red toward magenta. The largest and smallest channel stay, and with
+    // them the lightness and saturation, so every color has a place in the gamut.
+    float hi = max(max(fb.r, fb.g), fb.b);
+    float lo = min(min(fb.r, fb.g), fb.b);
+    float spread = hi - lo;
+    if (spread > 0.0) {
+      float hue = hi == fb.r ? (fb.g - fb.b) / spread
+                : hi == fb.g ? (fb.b - fb.r) / spread + 2.0
+                : (fb.r - fb.g) / spread + 4.0;
+      vec3 turned = mod(hue - u_shift + vec3(0.0, 4.0, 2.0), 6.0);
+      fb = lo + spread * clamp(abs(turned - 3.0) - 1.0, 0.0, 1.0);
+    }
   }
   float curWeight = cur.a * (1.0 - u_mix);
   float prevWeight = prev.a * u_mix;
   float alpha = curWeight + prevWeight;
-  fragColor = vec4((fb * prevWeight + cur.rgb * curWeight) / max(alpha, 1e-4), alpha);
+  // Many mixes lie right between two levels. They go up, on every device.
+  fragColor = vec4((fb * prevWeight + cur.rgb * curWeight) / max(alpha, 1e-4) + 2e-5, alpha);
 }
 `;
 
@@ -179,9 +201,6 @@ const videoFeedback = (input: any, options: VideoFeedbackOptions = defaults) => 
   const havePrev = !!prev && prev.length === W * H * 4;
   if (havePrev) {
     gl.bindTexture(gl.TEXTURE_2D, prevTex.tex);
-    // The zoom and turn read between pixels, again in every frame.
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, prev!);
   }
@@ -219,7 +238,7 @@ const videoFeedback = (input: any, options: VideoFeedbackOptions = defaults) => 
       gl.uniformMatrix2fv(prog.uniforms.u_invAffine, false, [invA, invC, invB, invD]);
       gl.uniform2f(prog.uniforms.u_centerUv, 0.5 + offsetX, 0.5 + offsetY);
       gl.uniform1f(prog.uniforms.u_mix, mix);
-      gl.uniform1f(prog.uniforms.u_shift, colorShift / 120);
+      gl.uniform1f(prog.uniforms.u_shift, colorShift / 60);
       gl.uniform1f(prog.uniforms.u_havePrev, havePrev ? 1 : 0);
     },
     vao,

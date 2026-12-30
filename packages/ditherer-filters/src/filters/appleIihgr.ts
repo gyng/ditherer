@@ -15,14 +15,14 @@ export const optionTypes = {
     range: [0, 1],
     step: 0.01,
     default: 0.5,
-    desc: "Luminance threshold that sets each 280×192 HGR picture element",
+    desc: "How bright the picture must be to light the dots. Lower is brighter",
   },
   dither: {
     type: RANGE,
     range: [0, 1],
     step: 0.01,
     default: 0.42,
-    desc: "Ordered pre-dither used when converting continuous-tone images into the one-bit HGR dot stream",
+    desc: "How strongly a pattern of dots mixes the six colors into shades between them",
   },
   phase: {
     type: ENUM,
@@ -32,7 +32,7 @@ export const optionTypes = {
       { name: "Blue / orange", value: PHASE_BLUE_ORANGE },
     ],
     default: PHASE_AUTO,
-    desc: "HGR byte bit 7 delays its seven data dots by half a color-clock, selecting the complementary artifact pair",
+    desc: "Each group of seven dots has either purple and green or blue and orange, next to black and white",
   },
   monitor: {
     type: ENUM,
@@ -42,14 +42,14 @@ export const optionTypes = {
       { name: "Monochrome", value: MONITOR_MONO },
     ],
     default: MONITOR_COLOR,
-    desc: "Display decoder: NTSC artifact color or the common monochrome monitor alternatives",
+    desc: "Only a color set turns the pattern of dots into colors",
   },
   colorBleed: {
     type: RANGE,
     range: [0, 0.5],
     step: 0.01,
     default: 0.08,
-    desc: "Horizontal NTSC color-bandwidth blend after exact HGR dot decoding",
+    desc: "How far colors run into their neighbors along a line",
   },
 };
 
@@ -76,22 +76,27 @@ uniform int u_phaseMode;
 uniform int u_monitor;
 uniform float u_bleed;
 
-const vec3 BLACK = vec3(0.0);
-const vec3 WHITE = vec3(1.0);
-const vec3 PURPLE = vec3(208.0, 64.0, 255.0) / 255.0;
-const vec3 GREEN = vec3(64.0, 220.0, 64.0) / 255.0;
-const vec3 BLUE = vec3(64.0, 128.0, 255.0) / 255.0;
-const vec3 ORANGE = vec3(255.0, 128.0, 32.0) / 255.0;
+// A line is 280 dots in 40 bytes of 7. The set sees them as 560 samples, four for each cycle of
+// the NTSC color carrier. Alternate dots therefore make a solid color and neighbors make white.
+// Bit 7 of a byte delays its dots by one sample, which turns purple and green into blue and orange.
+vec3 toRgb(float y, vec2 iq) {
+  return clamp(vec3(y + 0.956 * iq.x + 0.621 * iq.y, y - 0.272 * iq.x - 0.647 * iq.y,
+    y - 1.106 * iq.x + 1.703 * iq.y), vec3(0.0), vec3(1.0));
+}
+// The color of a run of the first or the second dot of each pair.
+vec3 dotColor(float delayed, float second) {
+  float turn = second > 0.5 ? -0.5 : 0.5;
+  return toRgb(0.5, delayed > 0.5 ? vec2(-turn, 0.0) : vec2(0.0, turn));
+}
 
 vec3 sourceAt(float x, float y) {
   float sx = (clamp(x, 0.0, 279.0) + 0.5) / 280.0;
-  float sy = 1.0 - (clamp(y, 0.0, 191.0) + 0.5) / 192.0;
-  return texture(u_source, vec2(sx, sy)).rgb;
+  float top = clamp(y, 0.0, 191.0);
+  return (texture(u_source, vec2(sx, 1.0 - (top + 0.25) / 192.0)).rgb
+    + texture(u_source, vec2(sx, 1.0 - (top + 0.75) / 192.0)).rgb) * 0.5;
 }
 
-float bitAt(float x, float y) {
-  if (x < 0.0 || x >= 280.0) return 0.0;
-  vec3 rgb = sourceAt(x, y);
+float bayer(float x, float y) {
   int bx = int(mod(x, 4.0));
   int by = int(mod(y, 4.0));
   const float BAYER[16] = float[16](
@@ -100,52 +105,83 @@ float bitAt(float x, float y) {
     3.0, 11.0, 1.0, 9.0,
     15.0, 7.0, 13.0, 5.0
   );
-  float offset = (BAYER[by * 4 + bx] / 16.0 - 0.5) * u_dither * 0.7;
-  return dot(rgb, vec3(0.2126, 0.7152, 0.0722)) >= u_threshold + offset ? 1.0 : 0.0;
+  return (BAYER[by * 4 + bx] + 0.5) / 16.0 - 0.5;
 }
 
-float phaseAt(float x, float y) {
+// The best way to set the two dots of a cell: which dots are on, and how far that is from the picture.
+vec3 cellBits(float cell, float y, float delayed) {
+  vec3 left = sourceAt(cell * 2.0, y);
+  vec3 right = sourceAt(cell * 2.0 + 1.0, y);
+  vec3 first = dotColor(delayed, 0.0);
+  vec3 second = dotColor(delayed, 1.0);
+  vec3 wanted = (left + right) * 0.5 + 0.5 - u_threshold
+    + bayer(cell, y) * u_dither
+    + (first - second) * bayer(cell + 1.0, y + 2.0) * u_dither;
+  vec2 light = vec2(dot(left, vec3(0.299, 0.587, 0.114)), dot(right, vec3(0.299, 0.587, 0.114)));
+  vec3 best = vec3(0.0, 0.0, 1000.0);
+  for (int k = 0; k < 4; k++) {
+    vec2 bits = vec2(k == 1 || k == 3 ? 1.0 : 0.0, k >= 2 ? 1.0 : 0.0);
+    vec3 shown = k == 0 ? vec3(0.0) : k == 1 ? first : k == 2 ? second : vec3(1.0);
+    vec3 miss = wanted - shown;
+    vec2 place = light - bits;
+    float error = dot(miss, miss) + dot(place, place) * 0.25;
+    if (error < best.z) best = vec3(bits, error);
+  }
+  return best;
+}
+
+float delayOf(float byteIndex, float y) {
   if (u_phaseMode == 1) return 0.0;
   if (u_phaseMode == 2) return 1.0;
-  float byteStart = floor(x / 7.0) * 7.0;
-  float phase0Error = 0.0;
-  float phase1Error = 0.0;
-  for (int index = 0; index < 7; index++) {
-    float px = byteStart + float(index);
-    vec3 src = sourceAt(px, y);
-    bool even = mod(px, 2.0) < 1.0;
-    vec3 c0 = even ? PURPLE : GREEN;
-    vec3 c1 = even ? BLUE : ORANGE;
-    phase0Error += dot(src - c0, src - c0);
-    phase1Error += dot(src - c1, src - c1);
+  float plain = 0.0;
+  float late = 0.0;
+  for (int k = 0; k < 4; k++) {
+    float cell = floor(byteIndex * 3.5) + float(k);
+    plain += cellBits(cell, y, 0.0).z;
+    late += cellBits(cell, y, 1.0).z;
   }
-  return phase1Error < phase0Error ? 1.0 : 0.0;
-}
-
-vec3 artifactAt(float x, float y) {
-  if (bitAt(x, y) < 0.5) return BLACK;
-  if (bitAt(x - 1.0, y) > 0.5 || bitAt(x + 1.0, y) > 0.5) return WHITE;
-  bool even = mod(x, 2.0) < 1.0;
-  bool delayed = phaseAt(x, y) > 0.5;
-  return delayed ? (even ? BLUE : ORANGE) : (even ? PURPLE : GREEN);
+  return late < plain ? 1.0 : 0.0;
 }
 
 void main() {
-  float jsX = floor(v_uv.x * u_res.x);
   float jsY = u_res.y - 1.0 - floor(v_uv.y * u_res.y);
-  float x = floor(jsX * 280.0 / u_res.x);
-  float y = floor(jsY * 192.0 / u_res.y);
-  vec3 rgb = artifactAt(x, y);
-  if (u_bleed > 0.0) {
-    rgb = mix(rgb, (artifactAt(x - 1.0, y) + artifactAt(x + 1.0, y)) * 0.5, u_bleed);
+  float place = floor((floor(v_uv.x * u_res.x) + 0.5) * 560.0 / u_res.x);
+  float y = floor((jsY + 0.5) * 192.0 / u_res.y);
+  float firstByte = floor((place - 4.0) / 14.0) - 1.0;
+  vec3 delays = vec3(delayOf(firstByte, y), delayOf(firstByte + 1.0, y), delayOf(firstByte + 2.0, y));
+  float cached = -100.0;
+  vec3 bits = vec3(0.0);
+  float raw = 0.0;
+  float luma = 0.0;
+  vec2 chroma = vec2(0.0);
+  vec2 wide = vec2(0.0);
+  for (int k = -4; k <= 4; k++) {
+    float at = place + float(k);
+    float byteIndex = floor(at / 14.0);
+    float slot = byteIndex - firstByte;
+    float late = slot < 0.5 ? delays.x : slot < 1.5 ? delays.y : delays.z;
+    float dotIndex = floor((at - late) * 0.5);
+    float cell = floor(dotIndex * 0.5);
+    if (cell != cached) {
+      cached = cell;
+      float owner = floor(cell * 2.0 / 7.0) - firstByte;
+      bits = cellBits(cell, y, owner < 0.5 ? delays.x : owner < 1.5 ? delays.y : delays.z);
+    }
+    float level = dotIndex < 0.0 || dotIndex > 279.0 ? 0.0 : dotIndex - cell * 2.0 < 0.5 ? bits.x : bits.y;
+    float angle = (at + 0.5) * 1.5707963;
+    vec2 carrier = vec2(cos(angle), sin(angle)) * level;
+    float away = abs(float(k));
+    float narrow = away < 1.5 ? 0.25 : away < 2.5 ? 0.125 : 0.0;
+    luma += level * narrow;
+    chroma += carrier * narrow;
+    wide += carrier * (away < 3.5 ? 0.125 : 0.0625);
+    if (k == 0) raw = level;
   }
-  if (u_monitor == 1) {
-    float level = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
-    rgb = vec3(0.10, 1.0, 0.18) * level;
-  } else if (u_monitor == 2) {
-    rgb = vec3(dot(rgb, vec3(0.2126, 0.7152, 0.0722)));
-  }
-  fragColor = vec4(clamp(rgb, 0.0, 1.0), 1.0);
+  vec3 rgb = toRgb(luma, mix(chroma, wide, u_bleed * 2.0) * 1.4142136);
+  // A monochrome monitor resolves the dots themselves.
+  if (u_monitor == 1) rgb = vec3(0.10, 1.0, 0.18) * raw;
+  else if (u_monitor == 2) rgb = vec3(raw);
+  fragColor = vec4(rgb, 1.0);
 }
 `;
 
@@ -156,7 +192,7 @@ const finiteClamp = (value: unknown, fallback: number, low: number, high: number
 
 const appleIihgr = fragmentFilter<AppleHgrOptions>({
   name: "Apple II HGR",
-  key: "apple-ii-hgr:v1",
+  key: "apple-ii-hgr:v2",
   source: FS,
   defaults,
   uniforms: (options) => {
@@ -183,6 +219,6 @@ export default defineFilter({
   defaults,
   options: defaults,
   description:
-    "Apple II high-resolution bitmap decoded through its phase-dependent NTSC artifact-color rules",
+    "Apple II high-resolution graphics: 280×192 dots that a color set shows as six colors, one pair for each group of seven dots",
   requiresGL: true,
 });

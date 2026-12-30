@@ -351,7 +351,7 @@ export function spatial(
       const weights = emboss
         ? Array.from(
             { length: 9 },
-            (_, i) => ((i % 3) - 1) * Math.cos(angle) - (Math.floor(i / 3) - 1) * Math.sin(angle),
+            (_, i) => (Math.floor(i / 3) - 1) * Math.sin(angle) - ((i % 3) - 1) * Math.cos(angle),
           )
         : kernel.matrix.flat();
       return pass(

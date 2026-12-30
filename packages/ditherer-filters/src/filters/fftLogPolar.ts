@@ -68,14 +68,16 @@ void main() {
 
   float kx = r * cos(theta);
   float ky = r * sin(theta);
-  float fx = kx < 0.0 ? kx + u_padRes.x : kx;
-  float fy = ky < 0.0 ? ky + u_padRes.y : ky;
-  fx = mod(fx, u_padRes.x);
-  fy = mod(fy, u_padRes.y);
+  // The nearest bin, so that opposite angles show the same conjugate pairs. The logarithm is
+  // not exact, so one right between two bins needs a push to be the same on every device.
+  float fx = mod(floor(kx + 0.5002), u_padRes.x);
+  float fy = mod(floor(ky + 0.5002), u_padRes.y);
 
   vec4 c = texelFetch(u_fft, ivec2(fx, fy), 0);
-  float mag = length(c.rg);
-  float t = log(1.0 + mag * u_scale) / log(1.0 + u_scale);
+  // Per pixel of the picture, so that the plot is the same at every size.
+  float mag = length(c.rg) / (u_padRes.x * u_padRes.y);
+  float range = u_scale * 1000.0;
+  float t = log(1.0 + mag * range) / log(1.0 + range);
   vec3 rgb = magCmap(t) / 255.0;
   if (u_levels > 1.5) {
     float q = u_levels - 1.0;

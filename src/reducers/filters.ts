@@ -1,3 +1,4 @@
+import { savedStepName } from "utils/filterIds";
 import type { WorkerStepTime } from "@gyng/ditherer-filters/client";
 import { readPreference } from "utils/preferences";
 import { blockedCode, filterCode } from "@gyng/ditherer-filters";
@@ -749,7 +750,11 @@ const filterReducer = (
           }
           chain.push({
             id: resolveImportedChainId(entry.i, usedIds),
-            displayName: deserializeDisplayName(localFilter.name, entry.d),
+            displayName: savedStepName({
+              f: entry.f,
+              n: localFilter.name,
+              d: deserializeDisplayName(localFilter.name, entry.d),
+            }),
             filter: { ...localFilter, options: migratedOpts },
             ...(filterCode(localFilter.name, migratedOpts) && {
               codeOrigin: action.origin ?? (data.y ? "project" : "saved look"),
@@ -822,11 +827,15 @@ const filterReducer = (
         const deserializedFilter = deserializeFilter(data.selected.filter);
         if (!deserializedFilter) return state;
         const entry = makeChainEntry(
-          deserializeDisplayName(
-            deserializedFilter.name,
-            data.selected.displayName,
-            data.selected.name,
-          ),
+          savedStepName({
+            f: data.selected.id,
+            n: deserializedFilter.name,
+            d: deserializeDisplayName(
+              deserializedFilter.name,
+              data.selected.displayName,
+              data.selected.name,
+            ),
+          }),
           deserializedFilter,
         );
         const active = state.chain[state.activeIndex];

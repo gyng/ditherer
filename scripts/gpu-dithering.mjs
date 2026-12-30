@@ -2,7 +2,8 @@
 // default that the planner accepts, including aliases with different settings.
 export async function pickerChecks({ catalog = false, hd = false } = {}) {
   const { planChain } = await import("/packages/ditherer-filters/src/gpu/chain.ts");
-  const { compatibleOutput } = await import("/packages/ditherer-filters/src/gpu/precision.ts");
+  const { compatible, compatibleOutput } =
+    await import("/packages/ditherer-filters/src/gpu/precision.ts");
   const { filterList } = await import("/packages/ditherer-filters/src/filters/index.ts");
   const { freshFilter } = await import("/src/components/ChainList/pickerDefaults.ts");
   const { serializeOptions } = await import("/src/utils/serializeOptions.ts");
@@ -131,6 +132,12 @@ export async function pickerChecks({ catalog = false, hd = false } = {}) {
           reference.imageData,
           false,
           { imageData: pictures[i], linearize: spec.linearize, frameIndex: i },
+        ) &&
+        // As in gpu-video-effects.mjs: each side builds on its own last frame here, and turning
+        // the hue of a pixel that is already one off can carry it to two.
+        !(
+          displayName === "Video feedback" &&
+          compatible(candidate.imageData, reference.imageData, 2)
         )
       ) {
         const failure = `${displayName} changed pixels on frame ${i} (${candidate.stepTimes[0].backend})`;

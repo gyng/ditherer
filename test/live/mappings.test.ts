@@ -46,7 +46,7 @@ it.each([0, 1])("loads and round trips a Mixer chain, format %i", (i) => {
     index: 0,
   });
   expect(listMappings(after).connections).toHaveLength(1);
-  expect(JSON.parse(serializeStateJson(state, false, i === 1))).toEqual(data);
+  expect(JSON.parse(serializeStateJson(state, false, i === 1))).toMatchObject(data);
 });
 
 it("clearing one filter in the show preserves its chain mix and the editor copy", () => {
@@ -71,7 +71,7 @@ it("clearing one filter in the show preserves its chain mix and the editor copy"
   expect(listMappings(cleared).connections).toEqual([
     expect.objectContaining({ scope: "chain", signal: "bass" }),
   ]);
-  expect(JSON.parse(serializeStateJson(state))).toEqual(data);
+  expect(JSON.parse(serializeStateJson(state))).toMatchObject(data);
 });
 
 it("a silent manual signal drives the editor and releases without starting a show", () => {

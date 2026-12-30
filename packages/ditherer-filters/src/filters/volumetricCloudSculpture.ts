@@ -6,7 +6,7 @@ import { fragmentFilter } from "../utils/fragmentFilter";
 const FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;out vec4 fragColor;uniform sampler2D u_source;uniform vec2 u_res;uniform float u_density;uniform float u_depth;
-uniform float u_detail;uniform float u_scatter;uniform float u_lightAngle;uniform float u_steps;uniform float u_time;uniform vec3 u_background;
+uniform float u_detail;uniform float u_scatter;uniform float u_lightAngle;uniform float u_steps;uniform float u_time;uniform float u_yaw;uniform float u_pitch;uniform vec3 u_background;
 float hash(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}float noise(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);
   return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
              mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);}
@@ -16,7 +16,7 @@ float sampleDensity(vec3 p,out vec3 color){vec2 at=p.xy/halfSize();vec3 src=text
   float image=dot(src,vec3(0.2126,0.7152,0.0722));vec2 rim=1.0-smoothstep(0.8,1.0,abs(at));float thick=u_depth*(0.12+0.45*image);
   float volume=max(0.0,1.0-p.z*p.z/(thick*thick))*rim.x*rim.y;if(volume<=0.0)return 0.0;
   float n=noise(p*u_detail+vec3(0.0,u_time*0.3,u_time));return max(0.0,image+n*0.55-0.42)*volume*u_density;}
-void main(){vec2 screen=v_uv*2.0-1.0;screen.x*=u_res.x/max(u_res.y,1.0);float orbit=sin(u_time*0.18)*0.9;vec3 ro=vec3(sin(orbit)*2.4,0.15,cos(orbit)*2.4);vec3 forward=normalize(-ro);vec3 right=normalize(cross(forward,vec3(0,1,0)));vec3 up=cross(right,forward);
+void main(){vec2 screen=v_uv*2.0-1.0;screen.x*=u_res.x/max(u_res.y,1.0);float orbit=sin(u_time*0.18)*0.9+radians(u_yaw);float lift=radians(u_pitch);float back=2.4*cos(lift)-0.15*sin(lift);vec3 ro=vec3(sin(orbit)*back,0.15*cos(lift)+2.4*sin(lift),cos(orbit)*back);vec3 forward=normalize(-ro);vec3 right=normalize(cross(forward,vec3(0,1,0)));vec3 up=cross(right,forward);
   vec3 rd=normalize(forward+right*screen.x*0.65+up*screen.y*0.65);rd+=vec3(lessThan(abs(rd),vec3(1e-5)))*1e-5;vec3 accum=vec3(0.0);float alpha=0.0;float count=clamp(u_steps,24.0,96.0);float a=radians(u_lightAngle);vec3 light=normalize(vec3(cos(a),0.65,sin(a)));
   // Only the box around the volume, starting at a random part of a step against bands.
   vec3 box=vec3(halfSize(),u_depth*0.57);vec3 t0=(-box-ro)/rd,t1=(box-ro)/rd;vec3 near=min(t0,t1),far=max(t0,t1);float start=max(max(near.x,near.y),max(near.z,0.0));float span=max(0.0,min(far.x,min(far.y,far.z))-start);
@@ -76,6 +76,20 @@ export const optionTypes = {
     desc: "Camera orbit and cloud-evolution speed",
   },
   background: { type: COLOR, default: [9, 12, 28], desc: "Color behind the cloud sculpture" },
+  yaw: {
+    type: RANGE,
+    range: [-180, 180],
+    step: 1,
+    default: 0,
+    desc: "Moves the camera around the scene. Drag over the picture with the right mouse button",
+  },
+  pitch: {
+    type: RANGE,
+    range: [-80, 80],
+    step: 1,
+    default: 0,
+    desc: "Moves the camera up or down around the scene. Drag over the picture with the right mouse button",
+  },
   palette: { type: PALETTE, default: nearest, desc: "Optional output palette quantization" },
 };
 export const defaults = {
@@ -87,6 +101,8 @@ export const defaults = {
   steps: optionTypes.steps.default,
   speed: optionTypes.speed.default,
   background: optionTypes.background.default,
+  yaw: optionTypes.yaw.default,
+  pitch: optionTypes.pitch.default,
   palette: { ...optionTypes.palette.default, options: { levels: 256 } },
 };
 const volumetricCloudSculpture = fragmentFilter({
@@ -102,6 +118,8 @@ const volumetricCloudSculpture = fragmentFilter({
     u_scatter: options.scatter,
     u_lightAngle: options.lightAngle,
     u_steps: options.steps,
+    u_yaw: options.yaw ?? 0,
+    u_pitch: options.pitch ?? 0,
     u_time: frame * options.speed * 0.025,
     u_background: [options.background[0], options.background[1], options.background[2]],
   }),
@@ -114,6 +132,7 @@ export default defineFilter({
   optionTypes,
   options: defaults,
   defaults,
+  camera: { across: ["yaw", -1], down: ["pitch", 1] },
   description:
     "Integrate source luminance and color into an animated three-dimensional cloud statue",
   temporal: true,

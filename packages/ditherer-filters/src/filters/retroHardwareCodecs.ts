@@ -1,39 +1,5 @@
 /** Pure storage/display codecs shared by the hardware simulation filters. */
 
-export const APPLE_HGR_COLORS = {
-  black: [0, 0, 0],
-  white: [255, 255, 255],
-  purple: [208, 64, 255],
-  green: [64, 220, 64],
-  blue: [64, 128, 255],
-  orange: [255, 128, 32],
-};
-
-export const decodeAppleHgrDots = (bits: Uint8Array, bytePhases: Uint8Array): Uint8ClampedArray => {
-  const output = new Uint8ClampedArray(bits.length * 3);
-
-  for (let x = 0; x < bits.length; x++) {
-    let color = APPLE_HGR_COLORS.black;
-    if (bits[x]) {
-      if (bits[x - 1] || bits[x + 1]) {
-        color = APPLE_HGR_COLORS.white;
-      } else {
-        const delayed = Boolean(bytePhases[Math.floor(x / 7)]);
-        color = delayed
-          ? x % 2 === 0
-            ? APPLE_HGR_COLORS.blue
-            : APPLE_HGR_COLORS.orange
-          : x % 2 === 0
-            ? APPLE_HGR_COLORS.purple
-            : APPLE_HGR_COLORS.green;
-      }
-    }
-    output.set(color, x * 3);
-  }
-
-  return output;
-};
-
 export const spectrumColor = (index: number, bright: boolean): number[] => {
   const color = Math.max(0, Math.min(7, Math.trunc(index)));
   const level = bright ? 255 : 205;

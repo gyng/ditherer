@@ -14,28 +14,28 @@ export const optionTypes = {
       { name: "RGBW wheel", value: WHEEL_RGBW },
     ],
     default: WHEEL_RGB,
-    desc: "Sequential illumination segments; a white segment raises brightness but dilutes saturation",
+    desc: "A white segment makes white brighter, so pure colors look dark beside it",
   },
   colorCycles: {
     type: RANGE,
     range: [1, 6],
     step: 1,
     default: 2,
-    desc: "RGB sequences per video frame; more cycles reduce visible color breakup",
+    desc: "Color sequences per video frame. More of them make narrower fringes",
   },
   motionX: {
     type: RANGE,
     range: [-40, 40],
     step: 0.5,
     default: 10,
-    desc: "Horizontal eye, camera, or scene motion during one color sequence, in pixels",
+    desc: "How far the eye moves sideways during a video frame, in pixels",
   },
   motionY: {
     type: RANGE,
     range: [-40, 40],
     step: 0.5,
     default: -3,
-    desc: "Vertical eye, camera, or scene motion during one color sequence, in pixels",
+    desc: "How far the eye moves up or down during a video frame, in pixels",
   },
   breakup: {
     type: RANGE,
@@ -49,7 +49,7 @@ export const optionTypes = {
     range: [0, 0.35],
     step: 0.01,
     default: 0.035,
-    desc: "Micromirror bit-plane contouring and deterministic temporal sparkle",
+    desc: "Dithering of the mirrors, seen as noise in dark parts. Black has none",
   },
   lensSoftness: {
     type: RANGE,
@@ -99,6 +99,8 @@ uniform sampler2D u_source;
 uniform vec2 u_res;
 uniform vec2 u_redOffset;
 uniform vec2 u_blueOffset;
+uniform vec2 u_cycleStep;
+uniform int u_cycles;
 uniform float u_breakup;
 uniform float u_sparkle;
 uniform float u_softness;
@@ -119,24 +121,36 @@ vec3 sampleSoft(vec2 pixel) {
     + texture(u_source, clamp(uv - vec2(px.x, 0.0), vec2(0.0), vec2(1.0))).rgb
     + texture(u_source, clamp(uv + vec2(0.0, px.y), vec2(0.0), vec2(1.0))).rgb
     + texture(u_source, clamp(uv - vec2(0.0, px.y), vec2(0.0), vec2(1.0))).rgb;
-  return mix(center, sides * 0.25, clamp(u_softness / 2.5, 0.0, 1.0));
+  // The eye adds up the light of the fields, so continue in linear light.
+  return pow(mix(center, sides * 0.25, clamp(u_softness / 2.5, 0.0, 1.0)), vec3(2.2));
 }
 
 void main() {
   // Decide half-pixel ties before converting motion to UVs. Otherwise
   // tiny interpolation errors can put the same offset on alternating rows.
   vec2 pixel = floor(v_uv * u_res);
-  vec2 red = floor(vec2(u_redOffset.x, -u_redOffset.y) * u_breakup + 0.5);
-  vec2 blue = floor(vec2(u_blueOffset.x, -u_blueOffset.y) * u_breakup + 0.5);
-  vec3 middle = sampleSoft(pixel);
-  vec3 separated = vec3(sampleSoft(pixel + red).r, middle.g, sampleSoft(pixel + blue).b);
-  if (u_rgbw == 1) {
-    float whiteSegment = min(min(middle.r, middle.g), middle.b);
-    separated = mix(separated, vec3(whiteSegment) + separated * 0.78, 0.22);
+  vec3 light = vec3(0.0);
+  for (int i = 0; i < 6; i++) {
+    if (i >= u_cycles) break;
+    // Every sequence throws the whole picture again, a little further along.
+    vec2 base = u_cycleStep * (float(i) - 0.5 * float(u_cycles - 1));
+    vec2 red = floor((base + u_redOffset) * vec2(1.0, -1.0) * u_breakup + 0.5);
+    vec2 green = floor(base * vec2(1.0, -1.0) * u_breakup + 0.5);
+    vec2 blue = floor((base + u_blueOffset) * vec2(1.0, -1.0) * u_breakup + 0.5);
+    vec3 field = vec3(sampleSoft(pixel + red).r, sampleSoft(pixel + green).g, sampleSoft(pixel + blue).b);
+    // A white segment as long as each of the others passes all three colors, and
+    // gives off as much light as they do together.
+    if (u_rgbw == 1) {
+      vec3 white = sampleSoft(pixel + green);
+      field = 0.5 * field + 0.5 * min(min(white.r, white.g), white.b);
+    }
+    light += field / float(u_cycles);
   }
-  float bitBand = floor(max(max(separated.r, separated.g), separated.b) * 16.0) / 16.0;
-  float sparkle = (hash(pixel + floor(u_phase)) - 0.5) * u_sparkle * (0.35 + bitBand);
-  separated += sparkle;
+  // Mirrors are only on or off. What lies between two of their 256 even steps of
+  // light flickers, which shows in dark parts. Black mirrors stay off.
+  float sparkle = (hash(pixel + floor(u_phase)) - 0.5) * u_sparkle * 0.112;
+  light += sparkle * smoothstep(vec3(0.0), vec3(0.002), light);
+  vec3 separated = pow(max(light, vec3(0.0)), vec3(1.0 / 2.2));
   fragColor = vec4(clamp(separated, 0.0, 1.0), 1.0);
 }
 `;
@@ -163,6 +177,8 @@ const dlpColorWheel = fragmentFilter<DlpOptions>({
     return {
       u_redOffset: [offsets.red.x, offsets.red.y],
       u_blueOffset: [offsets.blue.x, offsets.blue.y],
+      u_cycleStep: [offsets.step.x, offsets.step.y],
+      u_cycles: cycles,
       u_breakup: clamp(options.breakup, defaults.breakup, 0, 2),
       u_sparkle: clamp(options.bitplaneSparkle, defaults.bitplaneSparkle, 0, 0.35),
       u_softness: clamp(options.lensSoftness, defaults.lensSoftness, 0, 2.5),

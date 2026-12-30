@@ -13,7 +13,7 @@ vec3 resting(vec2 p, float size, float seed) {
   vec2 at = (hash2(cell + seed) - 0.5) * 0.55;
   float life = fract(hash(cell + seed + 3.0) + u_time * 0.05);
   float r = 0.08 + 0.17 * hash(cell + seed + 8.0);
-  r *= step(hash(cell + seed + 1.0), u_amount) * smoothstep(0.0, 0.08, life) * (1.0 - smoothstep(0.8, 1.0, life));
+  r *= (1.0 - step(u_amount, hash(cell + seed + 1.0))) * smoothstep(0.0, 0.08, life) * (1.0 - smoothstep(0.8, 1.0, life));
   return drop((q - at) * vec2(1.0, 0.9), r);
 }
 vec3 running(vec2 p, float size) {
@@ -21,7 +21,7 @@ vec3 running(vec2 p, float size) {
   float column = floor(p.x / box.x);
   float y = p.y / box.y - u_time * (0.12 + 0.15 * hash(vec2(column, 2.0))) + hash(vec2(column, 5.0));
   float row = floor(y);
-  if (hash(vec2(column, row)) > u_amount * 0.8) return vec3(0.0);
+  if (hash(vec2(column, row)) >= u_amount * 0.8) return vec3(0.0);
   float f = fract(y);
   float path = (hash(vec2(column, 7.0)) - 0.5) * 0.4 + 0.06 * sin(p.y / size * 2.3) + 0.03 * sin(p.y / size * 5.1);
   float x = fract(p.x / box.x) - 0.5 - path;
@@ -71,7 +71,7 @@ const filter = shaderFilter({
       range: [15, 120],
       step: 1,
       default: 46,
-      desc: "Size of the largest drops in pixels",
+      desc: "Space for a large drop in pixels. The drops are up to half as wide",
     },
     blur: { type: RANGE, range: [0, 30], step: 1, default: 9, desc: "How foggy the glass is" },
     refraction: {

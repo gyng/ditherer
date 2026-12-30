@@ -60,14 +60,16 @@ try {
   const page = await browser.newPage();
   await page.goto(`http://127.0.0.1:${port}/wasm-smoke.html`);
   const lists = await page.evaluate(async () => {
-    const [engine, presets, atlas] = await Promise.all([
+    const [engine, presets, atlas, picker] = await Promise.all([
       import("/packages/ditherer-filters/src/index.ts"),
       import("/src/components/ChainList/presets.ts"),
       import("/src/components/ChainList/lookAtlas.ts"),
+      import("/src/components/ChainList/pickerDefaults.ts"),
     ]);
     await engine.wasmReady;
     const entries = [...engine.filterList, ...engine.archivedFilters];
     const filterOf = (name) => entries.find((entry) => entry.displayName === name).filter;
+    const picked = picker.pickedOptions(entries);
     const picture = (key, name, steps) => ({
       key,
       name,
@@ -89,14 +91,17 @@ try {
       })),
       filters: entries
         .filter((entry) => entry && entry.displayName !== "None")
-        .map(({ displayName: name, filter }) =>
-          picture(atlas.lookKey([{ name, options: filter.defaults }]), name, [{ name }]),
-        ),
+        .map(({ id, displayName: name, filter }) => {
+          // As a new pick starts, which can differ from the defaults of old links.
+          const options = picked[name];
+          const key = atlas.lookKey([{ name, options: { ...filter.defaults, ...options } }]);
+          return { ...picture(key, name, [{ name, options }]), id };
+        }),
     };
     return Object.fromEntries(
       Object.entries(globalThis.lists).map(([kind, list]) => [
         kind,
-        list.map(({ key, name, moves }) => ({ key, name, moves })),
+        list.map(({ key, id, name, moves }) => ({ key, id, name, moves })),
       ]),
     );
   });
@@ -258,7 +263,7 @@ try {
     const version = createHash("sha1").update(file).digest("hex").slice(0, 8);
     const map = { version, columns: COLUMNS, rows: rows.length };
     // One picture each, so a filter's place is its place in the list.
-    if (sheet.kind === "filters") map.filters = looks.map((look) => look.name);
+    if (sheet.kind === "filters") map.filters = looks.map((look) => look.id);
     else map.looks = places;
     fs.writeFileSync(path.join(root, sheet.map), `${JSON.stringify(map)}\n`);
     execFileSync("npx", ["oxfmt", sheet.map], { cwd: root });

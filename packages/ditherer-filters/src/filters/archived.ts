@@ -1,3 +1,4 @@
+import risograph from "./risograph";
 import { motionBrush } from "./kinetic";
 import { orphanCleanup, tileRestriction } from "./pixelCraft";
 import type { FilterListEntry } from "./types";
@@ -24,18 +25,21 @@ import fftLogPolar from "./fftLogPolar";
 // Historical display names are also keys in saved looks.
 export const archivedCatalog = [
   {
+    id: "orphan-pixel-cleanup",
     displayName: "Orphan Pixel Cleanup",
     filter: orphanCleanup,
     category: "Archived",
     description: "Merge small isolated islands into neighboring colors",
   },
   {
+    id: "tile-palette-restriction",
     displayName: "Tile Palette Restriction",
     filter: tileRestriction,
     category: "Archived",
     description: "Limit the colors available within each tile",
   },
   {
+    id: "motion-brush",
     displayName: "Motion Brush",
     filter: motionBrush,
     category: "Archived",
@@ -43,6 +47,7 @@ export const archivedCatalog = [
   },
 
   {
+    id: "atkinson-macintosh-ii-color-test",
     displayName: "Atkinson (Macintosh II color test)",
     category: "Archived",
     description: "Atkinson dithering with the original Macintosh II 16-color palette",
@@ -57,6 +62,7 @@ export const archivedCatalog = [
     },
   },
   {
+    id: "atkinson-mondrian",
     displayName: "Atkinson (Mondrian)",
     category: "Archived",
     description: "Atkinson dithering with Mondrian's 5-color De Stijl palette",
@@ -71,6 +77,7 @@ export const archivedCatalog = [
     },
   },
   {
+    id: "floyd-steinberg-cga-test",
     displayName: "Floyd-Steinberg (CGA test)",
     category: "Archived",
     description: "Floyd-Steinberg with the 16-color CGA palette",
@@ -85,6 +92,7 @@ export const archivedCatalog = [
     },
   },
   {
+    id: "floyd-steinberg-synthwave",
     displayName: "Floyd-Steinberg (Synthwave)",
     category: "Archived",
     description: "Floyd-Steinberg with a neon synthwave/outrun palette",
@@ -99,6 +107,7 @@ export const archivedCatalog = [
     },
   },
   {
+    id: "floyd-steinberg-vaporwave-test",
     displayName: "Floyd-Steinberg (Vaporwave test)",
     category: "Archived",
     description: "Floyd-Steinberg with a pastel vaporwave palette",
@@ -113,6 +122,7 @@ export const archivedCatalog = [
     },
   },
   {
+    id: "n-candidate-knoll",
     displayName: "N-Candidate (Knoll)",
     category: "Archived",
     description:
@@ -123,6 +133,7 @@ export const archivedCatalog = [
     },
   },
   {
+    id: "n-candidate-yliluoma-2",
     displayName: "N-Candidate (Yliluoma 2)",
     category: "Archived",
     description:
@@ -137,6 +148,7 @@ export const archivedCatalog = [
     },
   },
   {
+    id: "n-candidate-ema-constant",
     displayName: "N-Candidate (EMA-Constant)",
     category: "Archived",
     description:
@@ -147,6 +159,7 @@ export const archivedCatalog = [
     },
   },
   {
+    id: "n-candidate-cga-luma-weighted",
     displayName: "N-Candidate (CGA, luma-weighted)",
     category: "Archived",
     description:
@@ -161,6 +174,7 @@ export const archivedCatalog = [
     },
   },
   {
+    id: "ordered-blue-noise-1-bit",
     displayName: "Ordered (Blue Noise 1-bit)",
     category: "Archived",
     description: "Organic 1-bit ordered dithering with a void-and-cluster blue-noise threshold map",
@@ -175,6 +189,7 @@ export const archivedCatalog = [
     },
   },
   {
+    id: "ordered-bayer-subject",
     displayName: "Ordered (Bayer Subject)",
     category: "Archived",
     description:
@@ -190,6 +205,7 @@ export const archivedCatalog = [
     },
   },
   {
+    id: "ordered-amber-crt",
     displayName: "Ordered (Amber CRT)",
     category: "Archived",
     description: "Ordered dithering with 4-shade amber phosphor CRT tones",
@@ -205,6 +221,7 @@ export const archivedCatalog = [
     },
   },
   {
+    id: "ordered-cream-detective",
     displayName: "Ordered (Cream Detective)",
     category: "Archived",
     description: "Cream-and-black 1-bit ordered dithering for monochrome mystery-game art",
@@ -227,6 +244,7 @@ export const archivedCatalog = [
     },
   },
   {
+    id: "ordered-fallwell-greenboy",
     displayName: "Ordered (Fallwell Greenboy)",
     category: "Archived",
     description: "Ordered dithering with a muted green Gameboy-style palette",
@@ -242,6 +260,7 @@ export const archivedCatalog = [
     },
   },
   {
+    id: "ordered-gameboy",
     displayName: "Ordered (Gameboy)",
     category: "Archived",
     description: "Ordered dithering with the 4-shade Gameboy green palette",
@@ -257,6 +276,7 @@ export const archivedCatalog = [
     },
   },
   {
+    id: "ordered-pico-8",
     displayName: "Ordered (PICO-8)",
     category: "Archived",
     description: "Ordered dithering with the PICO-8 fantasy console 16-color palette",
@@ -272,6 +292,7 @@ export const archivedCatalog = [
     },
   },
   {
+    id: "ordered-windows-16-color",
     displayName: "Ordered (Windows 16-color)",
     category: "Archived",
     description: "4x4 Bayer ordered dithering with the classic Windows 16-color palette",
@@ -288,6 +309,7 @@ export const archivedCatalog = [
     },
   },
   {
+    id: "ordered-white-noise-1-bit",
     displayName: "Ordered (White Noise 1-bit)",
     category: "Archived",
     description:
@@ -303,12 +325,14 @@ export const archivedCatalog = [
     },
   },
   {
+    id: "color-pop",
     displayName: "Color Pop",
     filter: colorPop,
     category: "Archived",
     description: "Preserve one hue family while muting the rest toward monochrome",
   },
   {
+    id: "watercolor-bleed",
     displayName: "Watercolor bleed",
     filter: watercolorBleed,
     category: "Archived",
@@ -316,6 +340,7 @@ export const archivedCatalog = [
       "Stylized eight-neighbor pigment diffusion with edge deposition and multiscale paper fibers",
   },
   {
+    id: "woodcut-ukiyo-e",
     displayName: "Woodcut (Ukiyo-e)",
     category: "Archived",
     description: "Woodcut with Japanese woodblock print colors — sumi ink on cream paper",
@@ -329,16 +354,25 @@ export const archivedCatalog = [
     },
   },
   {
+    id: "despeckle",
     displayName: "Despeckle",
     filter: despeckle,
     category: "Archived",
     description: "Adaptive noise removal — smooths noisy areas while preserving structured detail",
   },
   {
+    id: "fft-log-polar",
     displayName: "FFT Log-Polar",
     filter: fftLogPolar,
     category: "Archived",
     description:
       "Log-polar remap of the FFT magnitude — rotation/scale invariance up to translation",
+  },
+  {
+    id: "risograph-legacy",
+    displayName: "Risograph (legacy)",
+    filter: risograph,
+    category: "Archived",
+    description: "Two ink colors with slipped plates, grain and bleed, and tinted paper",
   },
 ] satisfies FilterListEntry[];

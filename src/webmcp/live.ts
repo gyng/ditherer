@@ -488,7 +488,7 @@ export const liveTools = (bindings: WebMCPBindings, prefix: string): WebMCPTool[
           session.assign(input.pad as number, op === "clear" ? null : input.content, "agent");
         return {
           media: bin.list(input.thumbnails === true),
-          presets: CHAIN_PRESETS.map((x) => x.name),
+          presets: CHAIN_PRESETS.map(({ id, name }) => ({ id, name })),
           saved: savedLooks().map((x) => x.name),
           pads: session.pads,
           notes: session.notes,

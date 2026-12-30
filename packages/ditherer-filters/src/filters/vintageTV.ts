@@ -43,7 +43,7 @@ export const optionTypes = {
     range: [-30, 30],
     step: 1,
     default: 2,
-    desc: "Chrominance phase error that rotates hue during receiver decoding",
+    desc: "Color phase error, in degrees. It turns the hue in NTSC, and only weakens color in PAL",
   },
   verticalRoll: {
     type: RANGE,

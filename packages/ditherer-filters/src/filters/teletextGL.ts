@@ -11,12 +11,11 @@ import {
   type Program,
 } from "../gl/index";
 
-// Two-pass teletext. Pass A downsamples the source to (2*columns × rows)
-// where each cell contributes one fg colour and one bg colour (the 2
-// horizontally-adjacent texels). Pass B renders the full-resolution
-// output by sampling the cell's fg/bg from pass A, evaluating the
-// local 2×3 sub-block's luma against the threshold, and drawing a
-// gap-darkened bg-ish pixel along the far edge of each sub-block. Fixed sample
+// Two-pass teletext. Pass A makes a map of 2*columns × rows, with two texels for each cell: the
+// color in force there, and whether the cell shows mosaics or is taken by a color code. Pass B
+// draws the picture from it, comparing each of the 2×3 blocks with the threshold. The strongest channel counts, as pure
+// red is as much a color of the page as white.
+// The page is black behind the mosaics. Fixed sample
 // grids keep this valid for arbitrarily large source cells without a silent
 // passthrough above a shader-loop dimension cap.
 export const CELL_FS = `#version 300 es
@@ -52,52 +51,53 @@ vec3 nearestTeletext(vec3 col) {
   return ret;
 }
 
+// The color of the mosaics in a cell, or black where none of them would be lit.
+vec3 wantedAt(int column, int row) {
+  vec3 bright = vec3(0.0);
+  float count = 0.0;
+  for (int j = 0; j < 8; j++) {
+    float y = (float(row) + (float(j) + 0.5) / 8.0) * u_cellH;
+    if (y >= u_srcRes.y) break;
+    for (int i = 0; i < 8; i++) {
+      float x = (float(column) + (float(i) + 0.5) / 8.0) * u_cellW;
+      if (x >= u_srcRes.x) break;
+      vec3 c = texture(u_source, vec2((x + 0.5) / u_srcRes.x, 1.0 - (y + 0.5) / u_srcRes.y)).rgb * 255.0;
+      float level = max(c.r, max(c.g, c.b));
+      if (level > u_threshold) { bright += c; count += 1.0; }
+    }
+  }
+  if (count < 0.5) return vec3(0.0);
+  vec3 color = nearestTeletext(bright / count);
+  return dot(color, color) > 0.0 ? color : vec3(255.0);
+}
+bool same(vec3 a, vec3 b) { return dot(abs(a - b), vec3(1.0)) < 0.5; }
+
+// A row is 40 characters. A new color takes a character of its own, which shows as a space, and
+// holds until the next one. The first is always such a code, as a row starts out as letters.
+// So a color only changes where the picture is dark or where the new one lasts.
 void main() {
   vec2 px = v_uv * u_cellRes;
   int tx = int(floor(px.x));
-  int ty = int(u_cellRes.y - 1.0 - floor(px.y));
-
-  int cx = tx / 2;
-  int slot = tx - cx * 2;
-  int cy = ty;
-
-  float cellX = float(cx) * u_cellW;
-  float cellY = float(cy) * u_cellH;
-
-  vec3 total = vec3(0.0);
-  vec3 bright = vec3(0.0);
-  vec3 dark = vec3(0.0);
-  float brightCount = 0.0;
-  float darkCount = 0.0;
-  float total_n = 0.0;
-
-  for (int py = 0; py < 8; py++) {
-    float y = cellY + (float(py) + 0.5) * u_cellH / 8.0;
-    if (y >= u_srcRes.y) break;
-    for (int pxi = 0; pxi < 8; pxi++) {
-      float x = cellX + (float(pxi) + 0.5) * u_cellW / 8.0;
-      if (x >= u_srcRes.x) break;
-      vec3 c = texture(u_source, vec2((x + 0.5) / u_srcRes.x, 1.0 - (y + 0.5) / u_srcRes.y)).rgb * 255.0;
-      total += c;
-      total_n += 1.0;
-      float lum = c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722;
-      if (lum > u_threshold) { bright += c; brightCount += 1.0; }
-      else                   { dark   += c; darkCount   += 1.0; }
+  int row = int(u_cellRes.y - 1.0 - floor(px.y));
+  int cell = tx / 2;
+  int columns = int(u_cellRes.x) / 2;
+  vec3 color = vec3(255.0);
+  bool code = false;
+  vec3 wanted = wantedAt(0, row);
+  for (int c = 0; c < 80; c++) {
+    if (c > cell) break;
+    vec3 next = c + 1 < columns ? wantedAt(c + 1, row) : vec3(0.0);
+    bool lit = dot(wanted, wanted) > 0.0;
+    bool nextLit = dot(next, next) > 0.0;
+    bool lasts = nextLit && !same(next, color) && (!lit || same(next, wanted));
+    code = c == 0 || lasts;
+    if (code) {
+      if (nextLit) color = next;
+      else if (lit) color = wanted;
     }
+    wanted = next;
   }
-
-  vec3 fg, bg;
-  if (brightCount > 0.0) fg = nearestTeletext(bright / brightCount);
-  else                   fg = nearestTeletext(total / max(1.0, total_n));
-  if (darkCount > 0.0)   bg = nearestTeletext(dark / darkCount);
-  else                   bg = TELETEXT_COLORS[0];
-
-  if (fg == bg) {
-    bg = TELETEXT_COLORS[0];
-    if (fg == TELETEXT_COLORS[0]) fg = TELETEXT_COLORS[7];
-  }
-
-  vec3 rgb = slot == 0 ? fg : bg;
+  vec3 rgb = tx - cell * 2 == 0 ? color : vec3(code ? 0.0 : 255.0);
   fragColor = vec4(rgb / 255.0, 1.0);
 }
 `;
@@ -186,27 +186,30 @@ void main() {
     mapY = int(u_cellMapRes.y - 1.0) - (cy - 1);
   }
   vec3 fg = texelFetch(u_cellMap, ivec2(fgSlotX, mapY), 0).rgb * 255.0;
-  vec3 bg = texelFetch(u_cellMap, ivec2(bgSlotX, mapY), 0).rgb * 255.0;
+  bool shows = texelFetch(u_cellMap, ivec2(bgSlotX, mapY), 0).r > 0.5;
 
   int bx = int(floor((jsX - cellX) / u_blockW));
-  int by = int(floor((jsY - cellY) / u_blockH));
   if (bx > 1) bx = 1;
-  if (by > 2) by = 2;
+  // Of the ten lines of a character the blocks take three, four and three.
+  float lineIn = (jsY - cellY) / (u_blockH * 3.0);
+  int by = lineIn < 0.3 ? 0 : lineIn < 0.7 ? 1 : 2;
+  float blockTop = (by == 0 ? 0.0 : by == 1 ? 0.9 : 2.1) * u_blockH;
+  float blockHeight = u_blockH * (by == 1 ? 1.2 : 0.9);
   float subX = cellX + float(bx) * u_blockW;
   float sampleCellY = repeatPrevious ? float(cy - 1) * u_cellH : cellY;
-  float subY = sampleCellY + float(by) * u_blockH;
-  float displaySubY = cellY + float(by) * u_blockH;
+  float subY = sampleCellY + blockTop;
+  float displaySubY = cellY + blockTop;
 
   float subSum = 0.0;
   float subCount = 0.0;
   for (int iy = 0; iy < 4; iy++) {
-    float py = subY + (float(iy) + 0.5) * u_blockH / 4.0;
+    float py = subY + (float(iy) + 0.5) * blockHeight / 4.0;
     if (py >= u_srcRes.y) break;
     for (int ix = 0; ix < 4; ix++) {
       float px2 = subX + (float(ix) + 0.5) * u_blockW / 4.0;
       if (px2 >= u_srcRes.x) break;
       vec3 c = texture(u_source, vec2((px2 + 0.5) / u_srcRes.x, 1.0 - (py + 0.5) / u_srcRes.y)).rgb * 255.0;
-      subSum += c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722;
+      subSum += max(c.r, max(c.g, c.b));
       subCount += 1.0;
     }
   }
@@ -219,19 +222,19 @@ void main() {
   if (undetectedPayload && !badAddress) {
     isOn = hash(vec2(float(cx * 13 + bx), float(cy * 19 + by) + 211.0)) > 0.5;
   }
-  vec3 col = isOn ? fg : bg;
+  vec3 col = isOn && shows ? fg : vec3(0.0);
 
   float localX = jsX - subX;
   // Concealment may source the mosaic pattern from the prior row, but the
   // separator geometry always belongs to the row currently being drawn.
   float localY = jsY - displaySubY;
   float gapX = min(u_blockGap, u_blockW - 1.0);
-  float gapY = min(u_blockGap, u_blockH - 1.0);
+  float gapY = min(u_blockGap, blockHeight - 1.0);
   bool inGapX = gapX > 0.0 && localX >= u_blockW - gapX;
-  bool inGapY = gapY > 0.0 && localY >= u_blockH - gapY;
+  bool inGapY = gapY > 0.0 && localY >= blockHeight - gapY;
 
   vec3 outRgb;
-  if (inGapX || inGapY) outRgb = floor(bg * 0.3 + 0.5);
+  if (inGapX || inGapY) outRgb = vec3(0.0);
   else                  outRgb = col;
   fragColor = vec4(clamp(outRgb, 0.0, 255.0) / 255.0, 1.0);
 }
