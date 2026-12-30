@@ -24,10 +24,21 @@ export const decodePicture = (blob: Blob): Promise<HTMLCanvasElement> =>
     return canvas;
   });
 
+/**
+ * Use the same CORS mode for the entire clip. A seek can switch from the
+ * network to a range served by the offline worker. Without explicit CORS,
+ * Chromium can reject that range and make the canvas unreadable.
+ */
+export const createReadableVideo = () => {
+  const video = document.createElement("video");
+  video.crossOrigin = "anonymous";
+  return video;
+};
+
 type Size = { width: number; height: number };
 export const videoSize = (url: string) =>
   new Promise<Size>((resolve, reject) => {
-    const video = document.createElement("video");
+    const video = createReadableVideo();
     video.muted = true;
     video.preload = "metadata";
     video.onloadedmetadata = () => {

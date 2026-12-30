@@ -101,6 +101,8 @@ Ditherer asks you to review JavaScript in **Program** before it runs. Only appro
 #### Rendering fixes
 
 - Switching quickly between project pictures or dropping a new file keeps the last completed frame visible. Previously, Ditherer could clear that frame too early and stop drawing.
+- Bundled examples opened from a link or the menu now reopen offline after the first visit, even if installation finishes while the file is loading. Seeking continues to work when playback switches from the network to the offline copy.
+- Opening the app or a sample picture no longer downloads an extra random picture in the background. The default examples still work offline.
 - Live keeps each step’s history when it temporarily bypasses a slow filter. Changing the source or replacing a filter clears old feedback. A replacement starts with its own speed measurements.
 - Live no longer shows a discarded frame later through **Delay**. When a retry is too slow or a new cue interrupts a draw, effects with their own frame queues restart. Live and previews now apply strength once to feedback effects such as Phosphor decay.
 - Replacing a filter or moving it into another step’s position no longer carries over the previous step’s pictures, motion or simulation. This affects Delay, Slit Scan, Time Mosaic, Stable Dither, Motion Vectors, several glitch effects and other filters that use earlier frames.

@@ -1,3 +1,4 @@
+import { createReadableVideo } from "utils/decodeMedia";
 import { watchVideoFrames } from "utils/videoTiming";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SCALING_ALGORITHM, type FilterOptionValues } from "@gyng/ditherer-filters";
@@ -66,7 +67,7 @@ const useRandomVideo = (on: boolean, interval: Interval, paused: boolean) => {
 
   useEffect(() => {
     if (!on) return;
-    const element = document.createElement("video");
+    const element = createReadableVideo();
     element.muted = true;
     element.loop = true;
     element.playsInline = true;

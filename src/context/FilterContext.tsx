@@ -2,6 +2,7 @@ import { webGPUAcceleration } from "@src/ui/editorSettings";
 import { writePreference } from "utils/preferences";
 import { useMixerSettings } from "utils/mixerSettings";
 import { frameTiming, stampFrame, watchVideoFrames } from "utils/videoTiming";
+import { createReadableVideo } from "utils/decodeMedia";
 import { cachedStepTimes } from "utils/frameTiming";
 import { shaderInputs } from "utils/shaderInputs";
 import { renderPreview } from "utils/renderPreview";
@@ -596,7 +597,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
         if (previousVideo) releaseVideo(previousVideo);
 
         const loadStartedScale = stateRef.current.scale;
-        const video = document.createElement("video") as AnimatedVideoElement;
+        const video = createReadableVideo() as AnimatedVideoElement;
         const perfStart = performance.now();
         const logPerf = (stage: string) => {
           const elapsedMs = Math.round(performance.now() - perfStart);

@@ -22,6 +22,33 @@ export const pickRandomDifferent = <T>(items: T[], previous?: T | null): T => {
 
 export const DEFAULT_TEST_IMAGE_ASSET = testAssetUrl("image", "pepper.png");
 export const DEFAULT_TEST_VIDEO_ASSET = testAssetUrl("video", "akiyo.mp4");
+// The address still names the previous file while a new one is decoding.
+const openingBeforeInstall = new Set<string>();
+const cacheOpenedExamples = () => {
+  if (navigator.serviceWorker.controller) {
+    for (const url of openingBeforeInstall) {
+      // The worker keeps a complete copy. The page already has its own.
+      void fetch(url)
+        .then((response) => response.body?.cancel())
+        .catch(() => {});
+    }
+  }
+  openingBeforeInstall.clear();
+};
+
+/** Remember only bundled examples requested before the worker can see them. */
+export const keepExampleForOffline = (src: string) => {
+  if (!import.meta.env.PROD || !("serviceWorker" in navigator)) return;
+  const workers = navigator.serviceWorker;
+  // Installation already keeps both defaults.
+  if (workers.controller || src === DEFAULT_TEST_IMAGE_ASSET || src === DEFAULT_TEST_VIDEO_ASSET)
+    return;
+  if (!TEST_IMAGE_ASSETS.includes(src) && !TEST_VIDEO_ASSETS.includes(src)) return;
+  if (!openingBeforeInstall.size)
+    workers.addEventListener("controllerchange", cacheOpenedExamples, { once: true });
+  openingBeforeInstall.add(src);
+};
+
 export const basename = (path: string) => path.split("/").pop() || path;
 export const syncSharedTestMediaUrl = (kind: "image" | "video" | null, src?: string) => {
   const media = kind && src ? sharedTestMediaForSource(kind, src) : null;

@@ -10,6 +10,7 @@ import { SlideshowDetails } from "components/App/SlideshowDetails";
 import { getScaleForMaxWidth } from "context/autoScale";
 import type { ShellApp } from "components/Shell/types";
 import type { FilterActions, FilterState } from "context/filterContextValue";
+import { createReadableVideo } from "utils/decodeMedia";
 import { buildAutoVizConnections } from "utils/autoViz";
 import type { AudioVizConnection, AudioVizMetric } from "utils/audioVizBridge";
 import {
@@ -446,7 +447,7 @@ export const useSlideshow = ({
 
       clearWarmedTestVideo();
 
-      const warmedVideo = document.createElement("video");
+      const warmedVideo = createReadableVideo();
       warmedVideo.preload = "auto";
       warmedVideo.muted = true;
       warmedVideo.loop = true;

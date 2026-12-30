@@ -1,4 +1,5 @@
 import { useCallback, useRef, type RefObject } from "react";
+import { createReadableVideo } from "utils/decodeMedia";
 import type { SourceVideoWithObjectUrl, VideoFrameCallbackVideo } from "../helpers";
 
 interface UseSaveAsRenderSyncOptions {
@@ -93,11 +94,10 @@ export const useSaveAsRenderSync = ({
       throw new Error("No source video URL is available for export.");
     }
 
-    const clone = document.createElement("video");
+    const clone = createReadableVideo();
     clone.muted = true;
     clone.playsInline = true;
     clone.preload = "auto";
-    clone.crossOrigin = "anonymous";
     clone.src = source;
 
     await new Promise<void>((resolve, reject) => {

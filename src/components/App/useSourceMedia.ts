@@ -27,6 +27,7 @@ import {
   cloneImageToCanvas,
   DEFAULT_TEST_IMAGE_ASSET,
   DEFAULT_TEST_VIDEO_ASSET,
+  keepExampleForOffline,
   pickRandomDifferent,
   syncSharedTestMediaUrl,
   TEST_IMAGE_ASSETS,
@@ -207,14 +208,6 @@ export const useSourceMedia = ({
     imageAssetPromiseCacheRef.current.set(src, promise);
     return promise;
   }, []);
-
-  const prefetchRandomImage = useCallback(
-    (excludeSrc?: string | null) => {
-      const src = pickRandomDifferent(TEST_IMAGE_ASSETS, excludeSrc ?? null);
-      void loadImageAsset(src).catch(() => {});
-    },
-    [loadImageAsset],
-  );
 
   const loadUserFile = useCallback(
     async (file?: File | null) => {
@@ -428,6 +421,7 @@ export const useSourceMedia = ({
           console.info(`[perf][random-image-load] ${stage} +${elapsedMs}ms`, { src, ...extra });
         };
         logPerf("click", { cache: hadCache ? "hit" : "miss" });
+        keepExampleForOffline(src);
         const img = await loadImageAsset(src);
         logPerf("image-ready", { width: img.naturalWidth, height: img.naturalHeight });
         if (!isLatest()) return;
@@ -438,10 +432,9 @@ export const useSourceMedia = ({
         syncSharedTestMediaUrl("image", src);
         logPerf("loadImage-dispatched");
         queueLoadedMediaFilter();
-        prefetchRandomImage(src);
       });
     },
-    [actions, loadImageAsset, prefetchRandomImage, queueLoadedMediaFilter, withInputLoading],
+    [actions, loadImageAsset, queueLoadedMediaFilter, withInputLoading],
   );
 
   const loadRandomTestImage = useCallback(() => {
@@ -452,12 +445,8 @@ export const useSourceMedia = ({
   }, [loadTestImageFromSrc]);
 
   useEffect(() => {
-    void loadImageAsset(DEFAULT_TEST_IMAGE_ASSET)
-      .then(() => {
-        prefetchRandomImage(DEFAULT_TEST_IMAGE_ASSET);
-      })
-      .catch(() => {});
-  }, [loadImageAsset, prefetchRandomImage]);
+    void loadImageAsset(DEFAULT_TEST_IMAGE_ASSET).catch(() => {});
+  }, [loadImageAsset]);
 
   const loadTestVideoFromSrc = useCallback(
     (
@@ -481,6 +470,7 @@ export const useSourceMedia = ({
           console.info(`[perf][random-video-load] ${stage} +${elapsedMs}ms`, { src, ...extra });
         };
         logPerf("click");
+        keepExampleForOffline(src);
         await actions.loadVideoFromUrlAsync(src, state.videoVolume, state.videoPlaybackRate, {
           preserveScale: Boolean(options?.getMaxWidth) || preserveInputWidthOnNewMedia,
           // A slideshow gives a width, and must not stand still at each change.
