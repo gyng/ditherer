@@ -270,6 +270,7 @@ export const runFilterChain = async (
       } = {
         ...resolved,
         _chainIndex: index,
+        _chainEntryId: entry.id,
         _linearize: linearize,
         _wasmAcceleration: wasmAcceleration,
         _webglAcceleration: webglAcceleration,

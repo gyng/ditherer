@@ -9,6 +9,7 @@ import {
   withPooledCanvasCleanup,
 } from "../utils/index";
 import { tryApplyJpegArtifactToCanvas, defaults as jpegDefaults } from "./jpegArtifact";
+import { takeReadbackContext } from "../utils/readbackContext";
 import { defineFilter } from "./types";
 import {
   drawPass,
@@ -993,12 +994,10 @@ const mavicaFd7 = (input: any, options: MavicaFd7Options = defaults) => {
       workCtx.drawImage(input, 0, 0);
     }
 
-    const buf = workCtx.getImageData(0, 0, workW, workH).data;
-    // Auto white balance is a small CPU reduction; all image stages and the
-    // complete JPEG codec remain on the required WebGL2 pipeline.
+    // Only automatic white balance needs the camera's input on the CPU.
     const [rMul, gMul, bMul] =
       lighting === LIGHTING_AUTO
-        ? computeAutoAwb(buf)
+        ? computeAutoAwb(workCtx.getImageData(0, 0, workW, workH).data)
         : AWB[lighting as keyof typeof AWB] || AWB[LIGHTING_AUTO];
     const glResult = runGLPipeline(
       workCanvas,
@@ -1026,7 +1025,15 @@ const mavicaFd7 = (input: any, options: MavicaFd7Options = defaults) => {
     }
     if (!glResult) return input;
     return withPooledCanvasCleanup([glResult], () => {
-      const output = cloneCanvas(input, false);
+      // A page pool may mix HTML and offscreen canvases. They disagree on
+      // nearest-neighbor half-row ties when the sensor is enlarged.
+      const offscreen =
+        needsScale &&
+        !nativeVgaOutput &&
+        typeof OffscreenCanvas !== "undefined" &&
+        input instanceof OffscreenCanvas;
+      const output =
+        (offscreen && takeReadbackContext(origW, origH)?.canvas) || cloneCanvas(input, false);
       let transferred = false;
       try {
         if (nativeVgaOutput) {
@@ -1055,6 +1062,19 @@ const mavicaFd7 = (input: any, options: MavicaFd7Options = defaults) => {
       }
     });
   });
+};
+
+// The compute path uses the same camera calibration and floppy budget.
+export {
+  MAX_W,
+  MAX_H,
+  SCENE_MODE_ID,
+  FX_ID,
+  NOISE_PARAMS,
+  AWB,
+  computeAutoAwb,
+  estimateSceneComplexity,
+  getBudgetedJpegPreset,
 };
 
 export default defineFilter({

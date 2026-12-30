@@ -54,7 +54,7 @@ const OCS_PALETTE = [
   0xddd, 0x444,
 ];
 
-const packedPalette = (colors: number[]): Uint8Array =>
+const packedPalette = (colors: number[]): Uint8Array<ArrayBuffer> =>
   Uint8Array.from(
     colors.flatMap((color) => [
       ((color >>> 8) & 15) * 17,
@@ -67,7 +67,10 @@ const packedPalette = (colors: number[]): Uint8Array =>
 const quantize4 = (value: number): number =>
   Math.max(0, Math.min(255, Math.round(value / 17) * 17));
 
-export const buildHam6Palette = (pixels: Uint8ClampedArray, iterations = 6): Uint8Array => {
+export const buildHam6Palette = (
+  pixels: Uint8ClampedArray,
+  iterations = 6,
+): Uint8Array<ArrayBuffer> => {
   const count = Math.floor(pixels.length / 4);
   if (count < 1) return packedPalette(OCS_PALETTE);
   const stride = Math.max(1, Math.floor(count / 4096));
@@ -132,19 +135,16 @@ export const buildHam6Palette = (pixels: Uint8ClampedArray, iterations = 6): Uin
   );
 };
 
-const amigaHam6 = (input: FilterCanvas, options: Ham6Options = defaults): FilterCanvas => {
-  if (input.width < 1 || input.height < 1) return input;
-  const width = 320;
-  const height = options.standard === STANDARD_PAL ? 256 : 200;
-  const reduced = takePooledCanvas(width, height);
-  const reducedContext = reduced.getContext("2d", { willReadFrequently: true }) as
-    | CanvasRenderingContext2D
-    | OffscreenCanvasRenderingContext2D
-    | null;
-  if (!reducedContext) {
-    releasePooledCanvas(reduced);
-    return input;
-  }
+export const ham6Height = (options: Ham6Options) => (options.standard === STANDARD_PAL ? 256 : 200);
+
+// Use the browser's exact reduction kernel for both encoders. Even a small
+// change to the reduced image can change the 16 adaptive color registers.
+export function ham6Source(
+  input: FilterCanvas,
+  options: Ham6Options,
+  reducedContext: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+) {
+  const { width, height } = reducedContext.canvas;
   reducedContext.imageSmoothingEnabled = true;
   reducedContext.drawImage(input as CanvasImageSource, 0, 0, width, height);
   const image = reducedContext.getImageData(0, 0, width, height);
@@ -156,6 +156,23 @@ const amigaHam6 = (input: FilterCanvas, options: Ham6Options = defaults): Filter
     options.paletteMode === PALETTE_OCS
       ? packedPalette(OCS_PALETTE)
       : buildHam6Palette(image.data, iterations);
+  return { image, palette };
+}
+
+const amigaHam6 = (input: FilterCanvas, options: Ham6Options = defaults): FilterCanvas => {
+  if (input.width < 1 || input.height < 1) return input;
+  const width = 320;
+  const height = ham6Height(options);
+  const reduced = takePooledCanvas(width, height);
+  const reducedContext = reduced.getContext("2d", { willReadFrequently: true }) as
+    | CanvasRenderingContext2D
+    | OffscreenCanvasRenderingContext2D
+    | null;
+  if (!reducedContext) {
+    releasePooledCanvas(reduced);
+    return input;
+  }
+  const { image, palette } = ham6Source(input, options, reducedContext);
 
   const row = new Uint8Array(width * 3);
   for (let y = 0; y < height; y++) {

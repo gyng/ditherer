@@ -2,9 +2,13 @@ import type { FilterOptionValues } from "../filters/types";
 import type { Pass } from "./device";
 
 // XDoG uses three scalar planes for luma, horizontal blur and fine blur.
-// The coarse blur replaces luma and then the ink mask replaces it.
+// Coarse blur replaces luma, then the raw and joined ink masks reuse
+// the first two planes. Match the RGBA8 rounding of both GL masks.
 const helpers = `
 fn value(j:u32) -> f32 { return bitcast<f32>(tmp[j]); }
+`;
+const mask = `
+fn inkAt(j:u32) -> f32 { return unpack4x8unorm(tmp[j]).r; }
 `;
 const legacy = `
 fn brightness(q:vec2i)->f32 { return lum(sampleAt(q).rgb)*255.0; }
@@ -24,6 +28,50 @@ fn legacyInk(q:vec2i)->f32 {
 }
 `;
 
+// Match the GL contour walk in bottom-up coordinates. Look up each
+// gradient tap separately so a contour can follow a clamped image edge.
+function joinInk(suppression: number, scratch: number): Pass {
+  return {
+    args: [suppression],
+    scratch,
+    prepare: true,
+    extra:
+      helpers +
+      mask +
+      `
+fn along(q:vec2i)->vec2f {
+  let n=2u*u32(params[3]);
+  let x=value(n+indexAt(q+vec2i(1,0)))-value(n+indexAt(q-vec2i(1,0)));
+  let y=value(n+indexAt(q-vec2i(0,1)))-value(n+indexAt(q+vec2i(0,1)));
+  let magnitude=length(vec2f(x,y));
+  if(magnitude>0.004){return vec2f(-y,x)/magnitude;}
+  return vec2f(0);
+}
+`,
+    body: `
+  let here=inkAt(i);
+  var total=here;
+  let tangent=along(p);
+  for(var side=-1;side<=1;side+=2){
+    var offset=vec2f(0.5);
+    var last=tangent*f32(side);
+    for(var k=0;k<5;k++){
+      offset+=last;
+      let cell=p+vec2i(floor(offset))*vec2i(1,-1);
+      total+=inkAt(indexAt(cell));
+      if(k==4){break;}
+      let following=along(cell);
+      if(any(following!=vec2f(0))){
+        last=select(following,-following,dot(following,last)<0.0);
+      }
+    }
+  }
+  let joined=smoothstep(0.22,0.62,total/11.0);
+  let clean=mix(here,joined,arg(0));
+  tmp[u32(params[3])+i]=pack4x8unorm(vec4f(clean));`,
+  };
+}
+
 function kernel(sigma: number) {
   const r = Math.max(1, Math.min(16, Math.ceil(sigma * 3)));
   const weights = Array.from({ length: 2 * r + 1 }, (_, j) =>
@@ -38,10 +86,9 @@ export function anime(o: FilterOptionValues, w: number, h: number): Pass[] | nul
   const sigma = Number(o.sigma),
     scale = Number(o.scaleRatio);
   const width = Number(o.lineWidth);
-  // Joining ink follows a contour in UV space. Interpolated GL coordinates
-  // can move a nearest sample across the line and change the whole path.
-  if (Number(o.textureSuppression) !== 0) return null;
+  const suppression = Number(o.textureSuppression);
   if (
+    !(suppression >= 0 && suppression <= 1) ||
     mode < 0 ||
     sigma < 0.5 ||
     sigma > 4 ||
@@ -55,10 +102,12 @@ export function anime(o: FilterOptionValues, w: number, h: number): Pass[] | nul
     o.bgColor.length < 3
   )
     return null;
+  // Legacy operators still use the fine blur to guide the cleanup.
+  const needsFine = mode === 0 || suppression > 0;
   const n = w * h,
-    scratch = n * (mode === 0 ? 12 : 4);
+    scratch = n * (needsFine ? 12 : 4);
   const passes: Pass[] = [];
-  if (mode === 0) {
+  if (needsFine) {
     passes.push({
       args: [],
       scratch,
@@ -66,7 +115,8 @@ export function anime(o: FilterOptionValues, w: number, h: number): Pass[] | nul
       half: true,
       body: "tmp[i] = bitcast<u32>(asHalf(vec4f(lum(c))).x);",
     });
-    for (const [k, blur] of [sigma, sigma * scale].entries()) {
+    const scales = mode === 0 ? [sigma, sigma * scale] : [sigma];
+    for (const [k, blur] of scales.entries()) {
       const weights = kernel(blur);
       for (const across of [true, false]) {
         passes.push({
@@ -86,8 +136,10 @@ export function anime(o: FilterOptionValues, w: number, h: number): Pass[] | nul
         });
       }
     }
+  }
+  if (mode === 0) {
     passes.push({
-      args: [(70 - Number(o.threshold)) / 1024, Number(o.lineSoftness)],
+      args: [(70 - Number(o.threshold)) / 1024, Number(o.lineSoftness), suppression],
       scratch,
       prepare: true,
       extra: helpers,
@@ -95,7 +147,9 @@ export function anime(o: FilterOptionValues, w: number, h: number): Pass[] | nul
   let n = u32(params[3]);
   let diff = value(2u*n+i)-value(i);
   let ink = clamp(-tanh(arg(1)*(diff-arg(0))),0.0,1.0);
-  tmp[i] = bitcast<u32>(round(ink*255.0)/255.0);`,
+  let structural=smoothstep(0.006,0.055,abs(diff));
+  let raw=ink*mix(1.0,structural,arg(2));
+  tmp[i] = pack4x8unorm(vec4f(raw));`,
     });
   } else {
     passes.push({
@@ -103,9 +157,10 @@ export function anime(o: FilterOptionValues, w: number, h: number): Pass[] | nul
       scratch,
       prepare: true,
       extra: legacy,
-      body: "tmp[i] = bitcast<u32>(round(legacyInk(p)*255.0)/255.0);",
+      body: "tmp[i] = pack4x8unorm(vec4f(legacyInk(p)));",
     });
   }
+  if (suppression > 0) passes.push(joinInk(suppression, scratch));
   passes.push({
     args: [
       Math.ceil(width - 1),
@@ -115,9 +170,11 @@ export function anime(o: FilterOptionValues, w: number, h: number): Pass[] | nul
       Number(o.colorTrace),
       +(o.renderMode === "OVERLAY"),
       Number(o.overlayMix),
+      suppression > 0 ? n : 0,
     ],
     scratch,
-    extra: helpers,
+    native: true,
+    extra: mask,
     body: `
   let r = i32(arg(0));
   var ink = 0.0;
@@ -125,7 +182,7 @@ export function anime(o: FilterOptionValues, w: number, h: number): Pass[] | nul
     for (var x=-r; x<=r; x++) {
       let offset = vec2i(x,y);
       if (length(vec2f(offset)) <= arg(1)) {
-        ink = max(ink,value(indexAt(p+offset)));
+        ink = max(ink,inkAt(u32(arg(11))+indexAt(p+offset)));
       }
     }
   }

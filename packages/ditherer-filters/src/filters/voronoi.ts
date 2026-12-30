@@ -91,6 +91,22 @@ export const closestVoronoiSeeds = (
 // of the work, so keep it for the next frame of a video.
 let lastAssignment: { key: string; seedOf: Int32Array } | null = null;
 
+export function voronoiCells(W: number, H: number, options: Partial<typeof defaults>) {
+  const requestedCells = Number.isFinite(options.cells) ? Number(options.cells) : defaults.cells;
+  const cells = Math.max(1, Math.min(W * H, Math.round(requestedCells)));
+  const seed = Number.isFinite(options.seed) ? Math.round(Number(options.seed)) : defaults.seed;
+  const key = [W, H, cells, seed].join();
+  if (lastAssignment?.key !== key) {
+    const random = mulberry32(seed);
+    const seeds = Array.from({ length: cells }, () => ({
+      x: random() * W,
+      y: random() * H,
+    }));
+    lastAssignment = { key, seedOf: closestVoronoiSeeds(seeds, W, H) };
+  }
+  return { cells, assignment: lastAssignment.seedOf };
+}
+
 const voronoi = (input: any, options: Partial<typeof defaults> = defaults) => {
   const palette = options.palette ?? defaults.palette;
   const output = cloneCanvas(input, false);
@@ -103,19 +119,7 @@ const voronoi = (input: any, options: Partial<typeof defaults> = defaults) => {
   if (W < 1 || H < 1) return output;
   const buf = inputCtx.getImageData(0, 0, W, H).data;
 
-  const requestedCells = Number.isFinite(options.cells) ? Number(options.cells) : defaults.cells;
-  const cells = Math.max(1, Math.min(W * H, Math.round(requestedCells)));
-  const seed = Number.isFinite(options.seed) ? Math.round(Number(options.seed)) : defaults.seed;
-  const random = mulberry32(seed);
-  const seeds = Array.from({ length: cells }, () => ({
-    x: random() * W,
-    y: random() * H,
-  }));
-  const key = [W, H, cells, seed].join();
-  if (lastAssignment?.key !== key) {
-    lastAssignment = { key, seedOf: closestVoronoiSeeds(seeds, W, H) };
-  }
-  const assignment = lastAssignment.seedOf;
+  const { cells, assignment } = voronoiCells(W, H, options);
 
   // Sum up the colors of each cell, by how visible they are, and its alpha
   const sums = new Float64Array(cells * 4);

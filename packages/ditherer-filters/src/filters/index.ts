@@ -3276,10 +3276,13 @@ const allHistory: Readonly<FilterHistory> = Object.freeze({
 export const getFilterHistory = (
   filter: FilterDefinition,
   options?: Record<string, unknown>,
-): Readonly<FilterHistory> =>
-  options && filter.usesHistory?.(options) === false
-    ? noHistory
-    : (filter.history ?? builtinHistory.get(filter.func) ?? allHistory);
+): Readonly<FilterHistory> => {
+  if (options) {
+    if (filter.usesHistory?.(options) === false) return noHistory;
+    if (filter.historyFor) return filter.historyFor(options);
+  }
+  return filter.history ?? builtinHistory.get(filter.func) ?? allHistory;
+};
 
 export { hasTemporalBehavior };
 

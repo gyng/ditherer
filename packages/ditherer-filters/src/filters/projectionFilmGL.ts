@@ -25,6 +25,7 @@ export const MAX_SCRATCH = 16;
 // MAX_SCRATCH with early-break on the count sentinel.
 const COMPOSITE_FS = `#version 300 es
 precision highp float;
+precision highp int;
 in vec2 v_uv;
 out vec4 fragColor;
 
@@ -46,7 +47,11 @@ uniform vec4  u_scratchB[${MAX_SCRATCH}]; // (yStart, yEnd, wobble, phase)
 uniform float u_levels;
 
 float hash(vec2 p, float seed) {
-  return fract(sin(dot(p, vec2(12.9898, 78.233)) + seed) * 43758.5453);
+  // Use the same integer seed as analogFilmQualityContracts.densityHash.
+  uint v = (uint(p.x) * 0x1f123bb5u) ^ (uint(p.y) * 0x5f356495u) ^ uint(int(seed));
+  v = (v ^ (v >> 16u)) * 0x45d9f3bu;
+  v = (v ^ (v >> 16u)) * 0x45d9f3bu;
+  return float(v ^ (v >> 16u)) / 4294967296.0;
 }
 
 float vnoise(vec2 p, float seed) {

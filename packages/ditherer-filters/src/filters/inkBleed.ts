@@ -109,7 +109,8 @@ float valueNoise(vec2 point) {
 }
 
 float inkAt(vec2 pixel) {
-  vec3 color = texture(u_source, clamp((pixel + 0.5) / u_res, vec2(0.0), vec2(1.0))).rgb;
+  ivec2 at = clamp(ivec2(floor(pixel + 0.5)), ivec2(0), ivec2(u_res) - 1);
+  vec3 color = texelFetch(u_source, at, 0).rgb;
   return 1.0 - dot(color, vec3(0.2126, 0.7152, 0.0722));
 }
 

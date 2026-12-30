@@ -361,7 +361,7 @@ const ensurePrevTex = (gl: WebGL2RenderingContext, cache: Cache, width: number, 
   return texture;
 };
 
-const eink = (input: HTMLCanvasElement, options: EinkOptions = defaults) => {
+export function einkSettings(options: EinkOptions) {
   const mode = options.mode === EINK_COLOR ? EINK_COLOR : EINK_GRAYSCALE;
   const refreshMode = options.refreshMode === REFRESH_FULL ? REFRESH_FULL : REFRESH_PARTIAL;
   const contrast = clamp(finite(options.contrast, defaults.contrast), 0.5, 2);
@@ -383,8 +383,6 @@ const eink = (input: HTMLCanvasElement, options: EinkOptions = defaults) => {
   const frameIndex = Math.max(0, Math.floor(finite(options._frameIndex, 0)));
   const isAnimLoop = Boolean(options._isAnimating);
   const hasVideoInput = Boolean(options._hasVideoInput);
-  const width = input.width;
-  const height = input.height;
   const isColor = mode === EINK_COLOR;
   const isFullRefresh = refreshMode === REFRESH_FULL;
   let phase = 2;
@@ -396,6 +394,43 @@ const eink = (input: HTMLCanvasElement, options: EinkOptions = defaults) => {
       : frameIndex % 4;
   }
 
+  return {
+    mode,
+    refreshMode,
+    contrast,
+    inkBlack,
+    paperWhite,
+    colorSaturation,
+    ghosting,
+    texture,
+    pixelGrid,
+    palette,
+    prevOutput,
+    isColor,
+    isFullRefresh,
+    isAnimLoop,
+    phase,
+  };
+}
+const eink = (input: HTMLCanvasElement, options: EinkOptions = defaults) => {
+  const {
+    mode,
+    refreshMode,
+    contrast,
+    inkBlack,
+    paperWhite,
+    colorSaturation,
+    ghosting,
+    texture,
+    pixelGrid,
+    palette,
+    prevOutput,
+    isColor,
+    isFullRefresh,
+    isAnimLoop,
+    phase,
+  } = einkSettings(options);
+  const { width, height } = input;
   if (glAvailable() && options._webglAcceleration !== false) {
     const context = getGLCtx();
     if (context) {

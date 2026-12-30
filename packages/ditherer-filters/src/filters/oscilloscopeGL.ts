@@ -201,7 +201,7 @@ const getCache = (gl: WebGL2RenderingContext): Cache => {
 
 export const oscilloscopeGLAvailable = (): boolean => glAvailable();
 
-const displayIds: Record<string, number> = { WAVEFORM: 0, TRACE: 1, PARADE: 2 };
+export const displayIds: Record<string, number> = { WAVEFORM: 0, TRACE: 1, PARADE: 2 };
 
 export const renderOscilloscopeGL = (
   source: HTMLCanvasElement | OffscreenCanvas,

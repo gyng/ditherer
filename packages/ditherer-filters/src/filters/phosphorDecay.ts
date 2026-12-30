@@ -157,7 +157,7 @@ const getProg = (gl: WebGL2RenderingContext): Program => {
   return _prog;
 };
 
-const phosphorDecay = (input: any, options: PhosphorDecayOptions = defaults) => {
+export function phosphorRetention(options: PhosphorDecayOptions) {
   const profile = String(options.profile ?? defaults.profile);
   const refreshRate = Number(options.refreshRate ?? defaults.refreshRate);
   let retain: [number, number, number];
@@ -186,6 +186,11 @@ const phosphorDecay = (input: any, options: PhosphorDecayOptions = defaults) => 
       1 - Number(options.blueDecay ?? defaults.blueDecay),
     ];
   }
+  return { profile, retain };
+}
+
+const phosphorDecay = (input: any, options: PhosphorDecayOptions = defaults) => {
+  const { profile, retain } = phosphorRetention(options);
   const prev = options._prevOutput ?? null;
   const W = input.width,
     H = input.height;

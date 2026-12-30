@@ -43,7 +43,7 @@ const BLACK_MAKEUP_LENGTH = [
 ];
 const ADDITIONAL_MAKEUP_LENGTH = [11, 11, 11, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12];
 
-const mhRunBits = (length: number, black: boolean): number => {
+export const mhRunBits = (length: number, black: boolean): number => {
   let remaining = Math.max(0, Math.floor(length));
   let bits = 0;
   while (remaining >= 64) {

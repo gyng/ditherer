@@ -1,9 +1,7 @@
 import { COLOR, PALETTE, RANGE } from "../constants/controlTypes";
 import { defineFilter } from "./types";
 import { nearest } from "../palettes/index";
-import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
-import { logFilterBackend } from "../utils/index";
-import { renderGLSinglePass } from "../utils/glSinglePass";
+import { fragmentFilter } from "../utils/fragmentFilter";
 
 const FS = `#version 300 es
 precision highp float;
@@ -91,57 +89,25 @@ export const defaults = {
   background: optionTypes.background.default,
   palette: { ...optionTypes.palette.default, options: { levels: 256 } },
 };
-const volumetricCloudSculpture = (
-  input: HTMLCanvasElement | OffscreenCanvas,
-  options = defaults,
-) => {
-  const runtime = options as typeof defaults & { _frameIndex?: number };
-  const W = input.width,
-    H = input.height;
-  const rendered = renderGLSinglePass({
-    source: input,
-    width: W,
-    height: H,
-    key: "volumetricCloudSculpture",
-    fragmentShader: FS,
-    smooth: true,
-    uniformNames: [
-      "u_density",
-      "u_depth",
-      "u_detail",
-      "u_scatter",
-      "u_lightAngle",
-      "u_steps",
-      "u_time",
-      "u_background",
-    ],
-    setUniforms: (gl, u) => {
-      gl.uniform1f(u.u_density, options.density);
-      gl.uniform1f(u.u_depth, options.depth);
-      gl.uniform1f(u.u_detail, options.detail);
-      gl.uniform1f(u.u_scatter, options.scatter);
-      gl.uniform1f(u.u_lightAngle, options.lightAngle);
-      gl.uniform1f(u.u_steps, options.steps);
-      gl.uniform1f(u.u_time, (runtime._frameIndex ?? 0) * options.speed * 0.025);
-      gl.uniform3f(
-        u.u_background,
-        options.background[0],
-        options.background[1],
-        options.background[2],
-      );
-    },
-  });
-  if (!rendered) return input;
-  const identity = paletteIsIdentity(options.palette);
-  logFilterBackend(
-    "Volumetric Cloud Sculpture",
-    "WebGL2",
-    `${options.steps} steps${identity ? "" : "+palettePass"}`,
-  );
-  return identity
-    ? rendered
-    : (applyPalettePassToCanvas(rendered, W, H, options.palette) ?? rendered);
-};
+const volumetricCloudSculpture = fragmentFilter({
+  name: "Volumetric Cloud Sculpture",
+  key: "volumetricCloudSculpture",
+  source: FS,
+  defaults,
+  smooth: true,
+  uniforms: (options, frame) => ({
+    u_density: options.density,
+    u_depth: options.depth,
+    u_detail: options.detail,
+    u_scatter: options.scatter,
+    u_lightAngle: options.lightAngle,
+    u_steps: options.steps,
+    u_time: frame * options.speed * 0.025,
+    u_background: [options.background[0], options.background[1], options.background[2]],
+  }),
+  details: (options) => `${options.steps} steps`,
+});
+
 export default defineFilter({
   name: "Volumetric Cloud Sculpture",
   func: volumetricCloudSculpture,

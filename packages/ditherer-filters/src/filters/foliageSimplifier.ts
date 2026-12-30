@@ -1,8 +1,6 @@
 import { PALETTE, RANGE } from "../constants/controlTypes";
 import { nearest } from "../palettes/index";
-import { logFilterBackend } from "../utils/index";
-import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
-import { renderGLSinglePass } from "../utils/glSinglePass";
+import { fragmentFilter } from "../utils/fragmentFilter";
 import { defineFilter } from "./types";
 
 // Leaves become dabs of paint, each of one color. Small dabs lie over large ones.
@@ -143,38 +141,24 @@ export const defaults = {
   palette: { ...optionTypes.palette.default, options: { levels: 256 } },
 };
 
-const foliageSimplifier = (input: any, options = defaults) => {
-  const { radius, regionMerge, edgePreserve, brushiness, shadowRetention, palette } = {
-    ...defaults,
-    ...options,
-  };
-  const { width, height } = input;
-  const rendered = renderGLSinglePass({
-    source: input,
-    width,
-    height,
-    key: "foliage-dabs",
-    fragmentShader,
-    uniformNames: ["u_radius", "u_merge", "u_edge", "u_brush", "u_shadow"],
-    setUniforms: (gl, uniforms) => {
-      gl.uniform1f(uniforms.u_radius, radius);
-      gl.uniform1f(uniforms.u_merge, regionMerge);
-      gl.uniform1f(uniforms.u_edge, edgePreserve);
-      gl.uniform1f(uniforms.u_brush, brushiness);
-      gl.uniform1f(uniforms.u_shadow, shadowRetention);
-    },
-  });
-  if (!rendered) return input;
-  const out = paletteIsIdentity(palette)
-    ? rendered
-    : applyPalettePassToCanvas(rendered, width, height, palette);
-  logFilterBackend("Foliage Simplifier", "WebGL2", `radius=${radius} merge=${regionMerge}`);
-  return out ?? input;
-};
+const draw = fragmentFilter({
+  name: "Foliage Simplifier",
+  key: "foliage-dabs",
+  source: fragmentShader,
+  defaults,
+  uniforms: ({ radius, regionMerge, edgePreserve, brushiness, shadowRetention }) => ({
+    u_radius: radius,
+    u_merge: regionMerge,
+    u_edge: edgePreserve,
+    u_brush: brushiness,
+    u_shadow: shadowRetention,
+  }),
+  details: ({ radius, regionMerge }) => `radius=${radius} merge=${regionMerge}`,
+});
 
 export default defineFilter({
   name: "Foliage Simplifier",
-  func: foliageSimplifier,
+  func: draw,
   optionTypes,
   options: defaults,
   defaults,

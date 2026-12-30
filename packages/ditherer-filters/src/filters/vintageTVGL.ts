@@ -10,7 +10,7 @@ import {
   type Program,
 } from "../gl/index";
 
-const DECODE_FS = `#version 300 es
+export const DECODE_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;
@@ -48,7 +48,10 @@ vec3 yiqToRgb(vec3 yiq) {
 }
 
 float hash(vec2 p, float seed) {
-  return fract(sin(dot(p, vec2(12.9898, 78.233)) + seed) * 43758.5453);
+  // Round the nonnegative products independently. Fusing them sends the
+  // same pixel to another point in the RF noise field.
+  float phase = max(0.0, p.x * 12.9898) + max(0.0, p.y * 78.233);
+  return fract(sin(phase + seed) * 43758.5453);
 }
 
 void main() {
@@ -73,12 +76,12 @@ void main() {
   float humPhase = (yJs / max(1.0, u_res.y)) * 12.5663706
     + u_frame * (50.0 / max(1.0, u_fieldRate)) * 0.055;
   ySignal += sin(humPhase) * u_banding * 0.08;
-  ySignal += (hash(vec2(x, yJs), mod(u_frame, 256.0) * 19.37 + 3.1) - 0.5) * u_rfNoise;
+  ySignal += (hash(vec2(x, yJs), max(0.0, mod(u_frame, 256.0) * 19.37) + 3.1) - 0.5) * u_rfNoise;
   fragColor = vec4(clamp(yiqToRgb(vec3(ySignal, chroma)), 0.0, 1.0), centre.a);
 }
 `;
 
-const BLUR_H_FS = `#version 300 es
+export const BLUR_H_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;
@@ -101,7 +104,7 @@ void main() {
 }
 `;
 
-const DISPLAY_FS = `#version 300 es
+export const DISPLAY_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;

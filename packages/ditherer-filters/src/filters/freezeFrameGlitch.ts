@@ -1,3 +1,4 @@
+import { createEntryState } from "../utils/entryState";
 import { RANGE, BOOL, ACTION } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { cloneCanvas, getBufferIndex, logFilterBackend } from "../utils/index";
@@ -14,7 +15,9 @@ const mulberry32 = (seed: number) => {
 };
 
 /** What is frozen, for each place in the chain. */
-const grids = new Map<number, { cells: Uint8Array; size: string }>();
+const gridAt = createEntryState<{
+  previous?: { cells: Uint8Array; size: string; frame: number; entry: string | undefined };
+}>(() => ({}));
 
 export const optionTypes = {
   blockSize: {
@@ -83,40 +86,69 @@ type FreezeFrameGlitchOptions = FilterOptionValues & {
   _prevOutput?: Uint8ClampedArray | null;
   _frameIndex?: number;
   _chainIndex?: number;
+  _chainEntryId?: string;
 };
 
-const freezeFrameGlitch = (input: any, options: FreezeFrameGlitchOptions = defaults) => {
+// The draw chooses the grid once. A later trial on that same frame reads
+// its flags, while a failed primary submission leaves the old grid in place.
+export function freezeBlocks(
+  W: number,
+  H: number,
+  options: FreezeFrameGlitchOptions,
+  frame: number,
+  place: number,
+  trial = false,
+) {
   const blockSize = Number(options.blockSize ?? defaults.blockSize);
   const freezeChance = Number(options.freezeChance ?? defaults.freezeChance);
   const thawRate = Number(options.thawRate ?? defaults.thawRate);
   const channelIndependent = Boolean(options.channelIndependent ?? defaults.channelIndependent);
-  const prevOutput = options._prevOutput ?? null;
-  const frameIndex = Number(options._frameIndex ?? 0);
-  const W = input.width,
-    H = input.height;
-
   const blocksX = Math.ceil(W / blockSize);
   const blocksY = Math.ceil(H / blockSize);
-  const totalBlocks = blocksX * blocksY;
   const channels = channelIndependent ? 3 : 1;
-  const gridSize = totalBlocks * channels;
-
-  const place = options._chainIndex ?? 0;
-  const size = `${W}x${H}x${gridSize}`;
-  let grid = grids.get(place);
-  if (!grid || grid.size !== size || frameIndex === 0) {
-    grid = { cells: new Uint8Array(gridSize), size };
-    grids.set(place, grid);
+  const gridSize = blocksX * blocksY * channels;
+  const size = `${W}x${H}x${blockSize}x${channels}`;
+  const state = gridAt({ _chainIndex: place });
+  const entry = options._chainEntryId;
+  const prior = state.previous;
+  const previous = prior?.size === size && prior.entry === entry ? prior : undefined;
+  const repeat = trial && previous?.frame === frame;
+  const cells = repeat
+    ? previous.cells
+    : frame === 0 || !previous
+      ? new Uint8Array(gridSize)
+      : previous.cells.slice();
+  if (!repeat) {
+    const rng = mulberry32(frame * 7919 + 31337);
+    for (let b = 0; b < gridSize; b++)
+      if (rng() < (cells[b] ? thawRate : freezeChance)) cells[b] ^= 1;
   }
-  const freezeGrid = grid.cells;
+  const commit = () => {
+    if (!trial) state.previous = { entry, size, frame, cells };
+  };
+  return { blockSize, freezeChance, thawRate, channelIndependent, blocksX, blocksY, cells, commit };
+}
 
-  // Update freeze/thaw state
-  const rng = mulberry32(frameIndex * 7919 + 31337);
-  for (let b = 0; b < gridSize; b++) {
-    if (freezeGrid[b] && rng() < thawRate) freezeGrid[b] = 0;
-    else if (!freezeGrid[b] && rng() < freezeChance) freezeGrid[b] = 1;
-  }
-
+const freezeFrameGlitch = (input: any, options: FreezeFrameGlitchOptions = defaults) => {
+  const prevOutput = options._prevOutput ?? null;
+  const W = input.width,
+    H = input.height;
+  const {
+    blockSize,
+    freezeChance,
+    thawRate,
+    channelIndependent,
+    blocksX,
+    blocksY,
+    cells: freezeGrid,
+    commit,
+  } = freezeBlocks(
+    W,
+    H,
+    options,
+    Number(options._frameIndex ?? 0),
+    Number(options._chainIndex ?? 0),
+  );
   // GL fast path: CPU keeps the mutable freeze/thaw grid (stateful across
   // frames, so must live on the main thread), uploads it as a tiny R8
   // texture along with prevOutput, and the shader does the per-pixel freeze
@@ -137,6 +169,7 @@ const freezeFrameGlitch = (input: any, options: FreezeFrameGlitchOptions = defau
       prevOutput ?? null,
     );
     if (rendered) {
+      commit();
       logFilterBackend(
         "Freeze Frame Glitch",
         "WebGL2",
@@ -185,6 +218,7 @@ const freezeFrameGlitch = (input: any, options: FreezeFrameGlitchOptions = defau
   }
 
   outputCtx.putImageData(new ImageData(outBuf, W, H), 0, 0);
+  commit();
   return output;
 };
 

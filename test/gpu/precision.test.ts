@@ -1,0 +1,331 @@
+// @vitest-environment node
+import { expect, it } from "vitest";
+import {
+  compatibleOutput,
+  compatibleAverages,
+} from "../../packages/ditherer-filters/src/gpu/precision";
+import { filterIndex } from "../../packages/ditherer-filters/src/filters";
+
+const width = 128,
+  height = 128;
+function frame(value: (x: number, y: number) => number) {
+  const data = new Uint8Array(width * height * 4);
+  for (let i = 0; i < data.length; i += 4) {
+    const n = value((i / 4) % width, Math.floor(i / 4 / width));
+    data.set([n, n, n, 255], i);
+  }
+  return data;
+}
+const step = (name: string) => ({
+  filterName: name,
+  displayName: name,
+  id: name,
+  options: filterIndex[name].defaults,
+});
+const check = (name: string, x: Uint8Array<ArrayBuffer>, y: Uint8Array<ArrayBuffer>) =>
+  compatibleOutput([step(name)], width, height, x.buffer, y.buffer);
+it("permits displaced diffusion dots but keeps tone, texture, palette, transparency and pixel coverage", () => {
+  const a = frame((x, y) => ((x + y) % 2) * 255);
+  const b = frame((x, y) => ((x + y + 1) % 2) * 255);
+  expect(check("Floyd-Steinberg", b, a)).toBe(true);
+  expect(check("Ordered", b, a)).toBe(false);
+  expect(
+    check(
+      "Floyd-Steinberg",
+      frame((x) => (x % 2) * 255),
+      a,
+    ),
+  ).toBe(false);
+  expect(
+    check(
+      "Atkinson",
+      frame((x) => (x % 16 < 8 ? 255 : 0)),
+      a,
+    ),
+  ).toBe(false);
+  expect(
+    check(
+      "Riemersma",
+      frame((x, y) => (x < 48 ? 255 : ((x + y) % 2) * 255)),
+      a,
+    ),
+  ).toBe(false);
+  expect(check("Atkinson", b.slice(0, -4), a)).toBe(false);
+  b[3] = 0;
+  expect(check("Atkinson", b, a)).toBe(false);
+  b[3] = 255;
+  b[0] = 64;
+  expect(check("Atkinson", b, a)).toBe(false);
+});
+it("allows only the specified inks at a palette dither", () => {
+  const colors = [
+    [0, 0, 0, 255],
+    [255, 255, 255, 255],
+  ];
+  const e = { ...step("Atkinson"), options: { palette: { name: "user", options: { colors } } } };
+  const a = frame((x, y) => ((x + y) % 2) * 255);
+  const b = frame((x, y) => ((x + y + 1) % 2) * 255);
+  expect(compatibleOutput([e], width, height, b.buffer, a.buffer)).toBe(true);
+  b[1] = 0;
+  expect(compatibleOutput([e], width, height, b.buffer, a.buffer)).toBe(false);
+});
+it("compares temporal averages by entry, size and channel", () => {
+  const f = (r: number, a = 255) => new Float32Array([r, 0, 0, a]).buffer;
+  const ref = { a: f(100) };
+  expect(compatibleAverages({ a: f(100.1) }, ref)).toBe(true);
+  for (const bad of [
+    {},
+    { b: f(100) },
+    { a: f(NaN) },
+    { a: f(101) },
+    { a: f(100, 254.99) },
+    { a: f(100), b: f(100) },
+    { a: new ArrayBuffer(1) },
+  ])
+    expect(compatibleAverages(bad, ref)).toBe(false);
+});
+it("checks every ink and alpha even when large frames sample texture", () => {
+  const w = 1280,
+    h = 720;
+  const a = Uint32Array.from({ length: w * h }, (_, i) =>
+    (i + Math.floor(i / w)) % 2 ? 0xffffffff : 0xff000000,
+  );
+  const b = a.map((v) => v ^ 0xffffff);
+  const ok = () => compatibleOutput([step("Floyd-Steinberg")], w, h, b.buffer, a.buffer, true);
+  expect(ok()).toBe(true);
+  const end = b.length - 1;
+  b[end] ^= 0x01000000;
+  expect(ok()).toBe(false);
+  b[end] ^= 0x01000001;
+  expect(ok()).toBe(false);
+  b.fill(0xff000000);
+  expect(ok()).toBe(false);
+});
+it("tolerates an adjacent flow-line sample but rejects off-palette ink, erased blocks and isolated marks", () => {
+  const e = { ...step("Line Art"), options: { mode: "FDOG" } };
+  const expected = frame((x) => (x > 64 ? 255 : 0));
+  const ok = (candidate: Uint8Array<ArrayBuffer>) =>
+    compatibleOutput([e], width, height, candidate.buffer, expected.buffer);
+  const moved = expected.slice();
+  moved.set([255, 255, 255, 255], 64 * 4);
+  expect(ok(moved)).toBe(true);
+  moved[64 * 4] = 254;
+  expect(ok(moved)).toBe(false);
+  expect(ok(frame((x) => (x === 8 || x > 64 ? 255 : 0)))).toBe(false);
+  expect(ok(frame((x) => (x > 63 ? 255 : 0)))).toBe(false);
+  const speck = expected.slice();
+  speck.set([255, 255, 255, 255], 44 * 4);
+  expect(ok(speck)).toBe(false);
+});
+
+it("allows a rare lead edge tie only in standalone Stained Glass, with exact opacity", () => {
+  const original = new Uint8Array(512 * 256 * 4).fill(255);
+  const drawn = original.slice();
+  const glass = step("Stained Glass");
+  const accepts = (chain = [glass]) =>
+    compatibleOutput(chain, 512, 256, drawn.buffer, original.buffer);
+  drawn[0] -= 46;
+  expect(accepts()).toBe(true);
+  expect(accepts([glass, step("Invert")])).toBe(false);
+  expect(
+    compatibleOutput(
+      [{ ...glass, mix: { strength: 0.5 } }],
+      512,
+      256,
+      drawn.buffer,
+      original.buffer,
+    ),
+  ).toBe(false);
+  drawn[3]--;
+  expect(accepts()).toBe(false);
+  drawn[3]++;
+  drawn[4] -= 46;
+  expect(accepts()).toBe(false);
+  drawn[4] += 46;
+  drawn[0] = 0;
+  expect(accepts()).toBe(false);
+});
+
+it("limits extra camera rounding to a small flash artifact or an active degauss edge", () => {
+  const plain = frame(() => 100);
+  const changed = plain.slice();
+  const accepts = (name: string, extra = {}) => {
+    const filter = step(name);
+    return compatibleOutput(
+      [{ ...filter, options: { ...filter.options, ...extra } }],
+      width,
+      height,
+      changed.buffer,
+      plain.buffer,
+    );
+  };
+  changed[0] = 115;
+  expect(accepts("Mavica FD7", { flash: true })).toBe(true);
+  expect(accepts("Mavica FD7")).toBe(false);
+  expect(accepts("JPEG Artifact")).toBe(false);
+  changed[0] = 180;
+  expect(accepts("Mavica FD7", { flash: true })).toBe(false);
+  expect(accepts("CRT Degauss")).toBe(false);
+  const active = { _crtBurstFrame: 5 };
+  expect(accepts("CRT Degauss", active)).toBe(true);
+  changed[3] = 254;
+  expect(accepts("CRT Degauss", active)).toBe(false);
+  changed.set(plain);
+  for (let i = 0; i < 20; i++) changed[4 * i] = 106;
+  expect(accepts("CRT Degauss", active)).toBe(false);
+});
+
+it("bounds isolated coefficient ties to JPEG output and rejects a shifted field or dropped block", () => {
+  const expected = frame(() => 114);
+  const near = frame((x, y) => (x < 4 && y < 4 ? 120 : 114));
+  expect(check("JPEG Artifact", near, expected)).toBe(true);
+  expect(check("Ordered", near, expected)).toBe(false);
+  expect(
+    check(
+      "JPEG Artifact",
+      frame(() => 116),
+      expected,
+    ),
+  ).toBe(false);
+  expect(
+    check(
+      "JPEG Artifact",
+      frame((x, y) => (x < 8 && y < 8 ? 0 : 114)),
+      expected,
+    ),
+  ).toBe(false);
+  near[0] = 255;
+  expect(check("JPEG Artifact", near, expected)).toBe(false);
+  near[0] = 120;
+  near[3] = 254;
+  expect(check("JPEG Artifact", near, expected)).toBe(false);
+});
+it.each([
+  ["CMYK Halftone", 16],
+  ["Newspaper", 66],
+] as const)("limits sparse %s edge ties to a single ink step", (name, limit) => {
+  const a = frame(() => 128),
+    b = a.slice(),
+    print = step(name);
+  b[0] += limit;
+  expect(check(name, a, b)).toBe(true);
+  expect(compatibleOutput([print, step("Quantize")], width, height, a.buffer, b.buffer)).toBe(
+    false,
+  );
+  b[0]++;
+  expect(check(name, a, b)).toBe(false);
+  b[0]--;
+  b[3]--;
+  expect(check(name, a, b)).toBe(false);
+  expect(
+    check(
+      name,
+      a,
+      frame(() => 128 + limit),
+    ),
+  ).toBe(false);
+});
+
+it("allows an isolated amplified rounding tie after, but never in, a temporal result", () => {
+  const expected = frame(() => 100);
+  const rain = { ...step("Matrix Rain"), mix: { strength: 0.5 } };
+  const chain = [rain, step("Levels")];
+  const actual = expected.slice();
+  const check = (steps: typeof chain) =>
+    compatibleOutput(steps, width, height, actual.buffer, expected.buffer);
+  actual[0] += 2;
+  expect(check(chain)).toBe(true);
+  expect(check([rain])).toBe(false);
+  expect(check([...chain, step("Quantize")])).toBe(false);
+  actual[0]++;
+  expect(check(chain)).toBe(false);
+  actual[0]--;
+  actual[3]--;
+  expect(check(chain)).toBe(false);
+  expect(compatibleOutput(chain, width, height, frame(() => 102).buffer, expected.buffer)).toBe(
+    false,
+  );
+});
+
+it("accepts sparse K-means ties between the very same colors only", () => {
+  const expected = frame((x) => (x < 64 ? 20 : 180)),
+    actual = expected.slice();
+  actual.fill(180, 0, 3);
+  expect(check("K-means", actual, expected)).toBe(true);
+  expect(check("Median Cut", actual, expected)).toBe(false);
+  actual[0] = 178;
+  expect(check("K-means", actual, expected)).toBe(false);
+  actual[0] = 180;
+  actual[3]--;
+  expect(check("K-means", actual, expected)).toBe(false);
+  expect(
+    check(
+      "K-means",
+      frame((x) => (x < 63 ? 20 : 180)),
+      expected,
+    ),
+  ).toBe(false);
+  const single = frame(() => 180);
+  single.set([20, 20, 20, 255]);
+  expect(
+    check(
+      "K-means",
+      frame(() => 180),
+      single,
+    ),
+  ).toBe(false);
+});
+
+it("allows paper texture variation behind independent ink, never in the input that determines the ink", () => {
+  const paper = step("Watercolor");
+  const line = {
+    ...step("Line Art"),
+    branch: { id: "ink", beside: 1, blend: "multiply" as const },
+  };
+  const reference = frame(() => 180);
+  const changed = reference.slice();
+  changed[0] -= 4;
+  const compare = (chain: Parameters<typeof compatibleOutput>[0]) =>
+    compatibleOutput(chain, width, height, changed.buffer, reference.buffer);
+  expect(compare([paper, line])).toBe(true);
+  expect(compare([paper, { ...line, branch: { ...line.branch, beside: 0 } }])).toBe(false);
+  expect(compare([paper, step("Line Art")])).toBe(false);
+  expect(compare([paper, { ...line, mix: { strength: 0.7 } }])).toBe(false);
+  changed[3] = 254;
+  expect(compare([paper, line])).toBe(false);
+  changed[3] = 255;
+  changed[0] = 0;
+  expect(compare([paper, line])).toBe(false);
+});
+
+it("bounds isolated refraction errors after a second hardware texture sample", () => {
+  const chain = [step("Ripple"), step("Caustics")];
+  const reference = frame(() => 0);
+  const compare = (other: Uint8Array<ArrayBuffer>) =>
+    compatibleOutput(chain, width, height, other.buffer, reference.buffer);
+  const changed = reference.slice();
+  changed[0] = 16;
+  expect(compare(changed)).toBe(true);
+  changed[0] = 100;
+  expect(compare(changed)).toBe(false);
+  expect(compare(frame((x) => (x === 0 ? 6 : 0)))).toBe(false);
+});
+
+it("judges reduced diffusion in neighborhoods of dots while checking every restored pixel", () => {
+  const entry = { ...step("Floyd-Steinberg"), resolution: 0.25 };
+  const scan = (phase: number) =>
+    frame((x, y) => (((x >> 2) + (y >> 2) + phase) % 3 === 0 ? 255 : 0));
+  const reference = scan(0);
+  const accepts = (candidate: Uint8Array<ArrayBuffer>) =>
+    compatibleOutput([entry], width, height, candidate.buffer, reference.buffer);
+  const shifted = scan(1);
+  expect(accepts(shifted)).toBe(true);
+  expect(accepts(frame((x, y) => (x < 48 ? 0 : reference[(x + y * width) * 4])))).toBe(false);
+  // A horizontal grating has the same coverage but a different texture.
+  expect(accepts(frame((_x, y) => ((y >> 2) % 3 === 0 ? 255 : 0)))).toBe(false);
+  shifted[0] = 17;
+  expect(accepts(shifted)).toBe(false);
+  shifted[0] = 0;
+  shifted[3] = 30;
+  expect(accepts(shifted)).toBe(false);
+});

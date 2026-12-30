@@ -22,16 +22,18 @@ const DRIFT = {
 };
 
 /** How the colors are swapped by now, for each place in the chain. */
-const driftMaps = new Map<number, number[]>();
+type DriftFrame = { frame: number; before: number[]; current: number[] };
+const driftMaps = new Map<number, DriftFrame>();
 
 const mulberry32 = (seed: number) => {
   let s = seed | 0;
-  return () => {
+  const draw = () => {
     s = (s + 0x6d2b79f5) | 0;
     let t = Math.imul(s ^ (s >>> 15), 1 | s);
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+  return { draw, seed: () => s >>> 0 };
 };
 
 const luminance = (r: number, g: number, b: number) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -245,7 +247,9 @@ type PaletteIndexDriftOptions = FilterOptionValues & {
   _isAnimating?: boolean;
 };
 
-const paletteIndexDrift = (input: any, options: PaletteIndexDriftOptions = defaults) => {
+// Prepare the lookup table without publishing it. Keep the source of
+// the last permutation so a retry of this frame cannot apply it twice.
+export function prepareIndexDrift(src: Uint8ClampedArray, options: PaletteIndexDriftOptions) {
   const paletteSize = Number(options.paletteSize ?? defaults.paletteSize);
   const driftMode = String(options.driftMode ?? defaults.driftMode);
   const driftRate = Number(options.driftRate ?? defaults.driftRate);
@@ -254,6 +258,38 @@ const paletteIndexDrift = (input: any, options: PaletteIndexDriftOptions = defau
   const palette = options.palette ?? defaults.palette;
   const frameIndex = Number(options._frameIndex ?? 0);
 
+  const indexPalette = buildPalette(src, Math.max(2, Math.round(paletteSize)), palette);
+  const place = options._chainIndex ?? 0;
+  const previous = driftMaps.get(place);
+  const before =
+    !previous ||
+    previous.current.length !== indexPalette.length ||
+    frameIndex === 0 ||
+    frameIndex < previous.frame
+      ? indexPalette.map((_, i) => i)
+      : frameIndex === previous.frame
+        ? previous.before
+        : previous.current;
+  const driftMap = before.slice();
+
+  // A still picture, or a paused video, has no next frame, so it shows the first step at once.
+  const still = !options._isAnimating;
+  const random = mulberry32(frameIndex * 4591 + 71);
+  applyDrift(driftMap, driftMode, driftRate, random.draw, still && driftRate > 0);
+
+  return {
+    indexPalette,
+    driftMap,
+    lockLuma,
+    ditherBeforeIndex,
+    driftMode,
+    rng: random.draw,
+    ditherSeed: random.seed(),
+    commit: () => driftMaps.set(place, { before, current: driftMap, frame: frameIndex }),
+  };
+}
+
+const paletteIndexDrift = (input: any, options: PaletteIndexDriftOptions = defaults) => {
   const inputCtx = input.getContext("2d");
   if (!inputCtx) return input;
 
@@ -261,19 +297,16 @@ const paletteIndexDrift = (input: any, options: PaletteIndexDriftOptions = defau
   const h = input.height;
   const src = inputCtx.getImageData(0, 0, w, h).data;
 
-  const indexPalette = buildPalette(src, Math.max(2, Math.round(paletteSize)), palette);
-  const place = options._chainIndex ?? 0;
-  let driftMap = driftMaps.get(place);
-  if (!driftMap || driftMap.length !== indexPalette.length || frameIndex === 0) {
-    driftMap = indexPalette.map((_, i) => i);
-    driftMaps.set(place, driftMap);
-  }
-
-  // A still picture, or a paused video, has no next frame, so it shows the first step at once.
-  const still = !options._isAnimating;
-  const rng = mulberry32(frameIndex * 4591 + 71);
-  applyDrift(driftMap, driftMode, driftRate, rng, still && driftRate > 0);
-
+  const {
+    indexPalette,
+    driftMap,
+    lockLuma,
+    ditherBeforeIndex,
+    driftMode,
+    rng,
+    ditherSeed,
+    commit,
+  } = prepareIndexDrift(src, options);
   // GL fast path: CPU still builds the indexed palette + evolves driftMap
   // (histogram / sort / mutable LUT state across frames don't fit GL cleanly),
   // but the per-pixel nearest-index + LUT-remap + luma-lock loop runs in a
@@ -283,8 +316,6 @@ const paletteIndexDrift = (input: any, options: PaletteIndexDriftOptions = defau
     (options as { _webglAcceleration?: boolean })._webglAcceleration !== false &&
     indexPalette.length <= DRIFT_MAX_PALETTE
   ) {
-    // Within one turn of the sine of the hash, where it is still exact.
-    const ditherSeed = (frameIndex * 0.61803398875 + 0.13) % (2 * Math.PI);
     const rendered = renderPaletteIndexDriftGL(
       input,
       w,
@@ -296,6 +327,7 @@ const paletteIndexDrift = (input: any, options: PaletteIndexDriftOptions = defau
       ditherSeed,
     );
     if (rendered) {
+      commit();
       logFilterBackend(
         "Palette Index Drift",
         "WebGL2",
@@ -345,6 +377,7 @@ const paletteIndexDrift = (input: any, options: PaletteIndexDriftOptions = defau
   }
 
   outputCtx.putImageData(new ImageData(outBuf, w, h), 0, 0);
+  commit();
   return output;
 };
 

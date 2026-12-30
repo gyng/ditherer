@@ -300,16 +300,11 @@ const TAPE_PROFILE: Record<
 
 type VHSNTSCOptions = typeof defaults & { _frameIndex?: number };
 
-const vhsNtsc = (
-  input: HTMLCanvasElement | OffscreenCanvas,
-  options: VHSNTSCOptions = defaults,
-) => {
-  const width = input.width;
-  const height = input.height;
+export function ntscSettings(options: VHSNTSCOptions) {
   const tape = TAPE_PROFILE[options.tapeSpeed] ?? TAPE_PROFILE.LP;
   const frame = Number(options._frameIndex ?? 0);
 
-  const rendered = renderVHSNTSCGL(input, width, height, {
+  return {
     frame,
     seed: options.randomSeed,
     fieldMode: FIELD_MODE[options.fieldMode] ?? FIELD_MODE.INTERLEAVED,
@@ -349,7 +344,15 @@ const vhsNtsc = (
       : defaults.ringingPower,
     lumaNoise: options.lumaNoise,
     chromaNoise: options.chromaNoise,
-  });
+  };
+}
+const vhsNtsc = (
+  input: HTMLCanvasElement | OffscreenCanvas,
+  options: VHSNTSCOptions = defaults,
+) => {
+  const width = input.width;
+  const height = input.height;
+  const rendered = renderVHSNTSCGL(input, width, height, ntscSettings(options));
   if (!rendered) return input;
 
   const identity = paletteIsIdentity(options.palette);

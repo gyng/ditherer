@@ -4,9 +4,43 @@ export async function lookChecks(hd = false) {
   const { CHAIN_PRESETS } = await import("/src/components/ChainList/presets.ts");
   const { resolvePresetFilter } = await import("/src/components/ChainList/randomLook.ts");
   const { serializeOptions } = await import("/src/utils/serializeOptions.ts");
+  const { compatibleOutput } = await import("/packages/ditherer-filters/src/gpu/precision.ts");
+  const { applyVectorGlow } =
+    await import("/packages/ditherer-filters/src/filters/vectorDisplay.ts");
+  const { captureVector } = await import("/packages/ditherer-filters/src/gpu/vector.ts");
   const { planChain, computeChain } = await import("/packages/ditherer-filters/src/gpu/chain.ts");
   const { runWorkerFilterRequest: render } =
     await import("/packages/ditherer-filters/src/workers/filterWorker.ts");
+  // Reuse the actual Automatic draw's beam and reduced glow on a fresh
+  // canvas. The look checks start at a cut, with no prior trail.
+  async function vectorComparison(req) {
+    let raster;
+    const result = await render(
+      captureVector({ ...req, webgpu: true }, (data) => {
+        raster = data;
+      }),
+    );
+    if (!raster) throw Error("Vector raster unavailable");
+    const { width, height, chain } = req;
+    const copy = (pixels, w, h) => {
+      const canvas = new OffscreenCanvas(w, h);
+      canvas
+        .getContext("2d", { willReadFrequently: true })
+        .putImageData(new ImageData(new Uint8ClampedArray(pixels), w, h), 0, 0);
+      return canvas;
+    };
+    const ctx = copy(raster.beam, width, height).getContext("2d");
+    applyVectorGlow(
+      ctx,
+      raster.glow.map((layer) => ({
+        canvas: copy(layer.pixels, layer.width, layer.height),
+        amount: layer.amount,
+      })),
+    );
+    const imageData = ctx.getImageData(0, 0, width, height).data.buffer;
+    const expected = await render({ ...req, imageData, chain: chain.slice(1) });
+    return { result, expected };
+  }
   function texture(width, height, seed) {
     const pixels = new Uint8Array(width * height * 4);
     for (let i = 0; i < pixels.length; i++) {
@@ -40,6 +74,42 @@ export async function lookChecks(hd = false) {
   const checker = Uint8Array.from(new Uint8Array(imageData), (_, i) =>
     i % 4 === 3 ? 255 : ((i >> 2) & 1) * 255,
   ).buffer;
+  // A shader compiled before the first GL draw must keep the same
+  // half-float rounding and texture coordinates when GL warms up.
+  if (!hd) {
+    const { filterIndex } = await import("/packages/ditherer-filters/src/filters/index.ts");
+    const name = "Anime Ink Lines";
+    const chain = [
+      {
+        id: "cold",
+        filterName: name,
+        displayName: name,
+        options: serializeOptions(filterIndex[name].defaults),
+      },
+    ];
+    const first = {
+      width,
+      height,
+      chain,
+      imageData: ramp,
+      webglAcceleration: true,
+      wasmAcceleration: true,
+      linearize: false,
+      frameIndex: 0,
+      isAnimating: true,
+      hasVideoInput: true,
+      stepOutputs: false,
+      prevInputs: {},
+      prevOutputs: {},
+      emaMaps: {},
+      degaussFrame: -2147483648,
+    };
+    const cold = await computeChain(first);
+    await render(first);
+    const warm = await computeChain(first);
+    if (!cold || !warm || delta(cold.imageData, warm.imageData) !== 0)
+      throw Error("WebGPU ink changed after initializing WebGL");
+  }
   const failed = [];
   for (const linearize of [false, true]) {
     const excluded = [];
@@ -67,11 +137,12 @@ export async function lookChecks(hd = false) {
         linearize,
         frameIndex: 3,
         isAnimating: true,
+        hasVideoInput: true,
         stepOutputs: false,
         prevInputs: {},
         prevOutputs: {},
         emaMaps: {},
-        degaussFrame: -1,
+        degaussFrame: -2147483648,
       };
       // A flat slate can hide a grade tie until a cut to fine texture.
       // Rim lighting can turn one rounded input channel into a visible edge.
@@ -93,18 +164,54 @@ export async function lookChecks(hd = false) {
         if (error > 1) throw Error("720p grade after a black frame differs by " + error);
         console.log("bench: 720p grade after black", actual.stepTimes[0].backend, "max", error);
       }
-      if (!planChain(req)) continue;
+      if (!planChain(req)) {
+        if (
+          hd &&
+          (name === "Anime Cel" || name === "Neon City Anime" || name === "Anime Background")
+        ) {
+          for (let i = 0; i < 10; i++) await render({ ...req, webgpu: true });
+          const cut = {
+            ...req,
+            imageData: name === "Anime Background" ? ramp : texture(width, height, 101),
+            frameIndex: 4,
+          };
+          const ref = await render(cut);
+          const result = await render({ ...cut, webgpu: true });
+          if (!compatibleOutput(chain, width, height, result.imageData, ref.imageData))
+            failed.push([name, linearize, "ink", delta(ref.imageData, result.imageData)]);
+        }
+        continue;
+      }
       planned++;
-      const direct = await computeChain(req);
-      // A guard may explicitly decline ambiguous pixels on this frame.
+      // Compare the glow on the very same Canvas strokes. A separate
+      // redraw can use a different Canvas backing store after warmup.
+      const vector = chain[0]?.filterName === "Vector Display";
+      let raster;
       const cold = await render(req);
-      const ref = await render(req);
+      const replay =
+        vector ||
+        chain.some(
+          (e) => e.filterName === "Stable Dither" || e.filterName === "Reaction-Diffusion",
+        );
+      const candidate = replay ? null : await computeChain(req, true);
+      const ref = await render(
+        vector
+          ? captureVector(req, (data) => {
+              raster = data;
+            })
+          : req,
+      );
+      const direct = replay ? await computeChain(req, true, raster) : candidate;
       const error = direct ? delta(ref.imageData, direct.imageData) : Infinity;
-      if (error > 1) excluded.push(name + " (" + (direct ? error : "guard") + ")");
+      const matches = (a, b) => compatibleOutput(chain, width, height, a, b);
+      if (!direct || !matches(direct.imageData, ref.imageData))
+        excluded.push(name + " (" + (direct ? error : "guard") + ")");
       let chosen;
-      for (let i = 0; i < 7; i++) chosen = await render({ ...req, webgpu: true });
+      for (let i = 0; i < 9; i++) await render({ ...req, webgpu: true });
+      const comparison = vector ? await vectorComparison(req) : null;
+      chosen = comparison?.result ?? (await render({ ...req, webgpu: true }));
       const warm = await render(req);
-      if (delta(ref.imageData, chosen.imageData) > 1)
+      if (!matches(chosen.imageData, comparison?.expected.imageData ?? ref.imageData))
         throw Error(
           name + " automatic result differs from reference using " + chosen.stepTimes[0].backend,
         );
@@ -113,12 +220,29 @@ export async function lookChecks(hd = false) {
       if (chosen.stepTimes[0]?.backend === "WebGPU") {
         active++;
         // A calibration on one frame must hold when the next frame changes.
-        for (const [index, input] of [ramp, nextFrame, checker].entries()) {
-          const changed = { ...req, imageData: input, frameIndex: 4 + index };
-          const expected = await render(changed);
-          const result = await render({ ...changed, webgpu: true });
+        // Each renderer advances its own hold counter or cellular grid.
+        // Restart both at frame zero and include the first change of pose.
+        const held = chain.some(
+          (e) =>
+            e.filterName === "Stop Motion" ||
+            e.filterName === "Cellular Automata" ||
+            e.filterName === "Reaction-Diffusion",
+        );
+        const reference = held ? chain.map((e, i) => ({ ...e, place: 16 + i })) : chain;
+        const cuts = held
+          ? [ramp, nextFrame, checker, nextFrame, checker, ramp, nextFrame, checker]
+          : [ramp, nextFrame, checker];
+        for (const [index, input] of cuts.entries()) {
+          const changed = { ...req, imageData: input, frameIndex: held ? index : 4 + index };
+          const { expected, result } = vector
+            ? await vectorComparison(changed)
+            : {
+                expected: await render({ ...changed, chain: reference }),
+                result: await render({ ...changed, webgpu: true }),
+              };
           const difference = delta(expected.imageData, result.imageData);
-          if (difference > 1) failed.push([name, linearize, index, difference]);
+          if (!matches(result.imageData, expected.imageData))
+            failed.push([name, linearize, index, difference]);
         }
       }
     }

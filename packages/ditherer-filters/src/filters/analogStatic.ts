@@ -297,7 +297,7 @@ const ensurePrevTex = (gl: WebGL2RenderingContext, cache: Cache, w: number, h: n
   return tex;
 };
 
-const analogStatic = (input: any, options: AnalogStaticOptions = defaults) => {
+export function staticSettings(options: AnalogStaticOptions) {
   const noiseAmount = normalizeRangeOption(options.noiseAmount, defaults.noiseAmount, 0, 1);
   const barHeight = normalizeRangeOption(options.barHeight, defaults.barHeight, 1, 100, true);
   const barIntensity = normalizeRangeOption(options.barIntensity, defaults.barIntensity, 0, 1);
@@ -310,10 +310,41 @@ const analogStatic = (input: any, options: AnalogStaticOptions = defaults) => {
   const frameIndex = normalizeRangeOption(options._frameIndex, 0, 0, Number.MAX_SAFE_INTEGER, true);
   const prevOutput = options._prevOutput ?? null;
 
-  const W = input.width;
-  const H = input.height;
   const vShift = Math.round(verticalHold * Math.sin(frameIndex * 0.3));
 
+  const seed = ((frameIndex * 7919 + 31337) % 1000000) * 0.001;
+  return {
+    noiseAmount,
+    barHeight,
+    barIntensity,
+    ghosting,
+    ghostDelay,
+    colorNoise,
+    persistence,
+    palette,
+    frameIndex,
+    prevOutput,
+    vShift,
+    seed,
+  };
+}
+const analogStatic = (input: any, options: AnalogStaticOptions = defaults) => {
+  const {
+    noiseAmount,
+    barHeight,
+    barIntensity,
+    ghosting,
+    ghostDelay,
+    colorNoise,
+    persistence,
+    palette,
+    frameIndex,
+    prevOutput,
+    vShift,
+    seed,
+  } = staticSettings(options);
+  const W = input.width;
+  const H = input.height;
   if (glAvailable() && options._webglAcceleration !== false) {
     const ctx = getGLCtx();
     if (ctx) {
@@ -359,7 +390,7 @@ const analogStatic = (input: any, options: AnalogStaticOptions = defaults) => {
           gl.uniform1f(cache.prog.uniforms.u_ghostDelay, Math.max(1, ghostDelay));
           gl.uniform1i(cache.prog.uniforms.u_color, colorNoise ? 1 : 0);
           gl.uniform1f(cache.prog.uniforms.u_persistence, persistence);
-          gl.uniform1f(cache.prog.uniforms.u_seed, ((frameIndex * 7919 + 31337) % 1000000) * 0.001);
+          gl.uniform1f(cache.prog.uniforms.u_seed, seed);
           gl.uniform1f(cache.prog.uniforms.u_frameIndex, frameIndex);
           const identity = paletteIsIdentity(palette);
           const pOpts = (palette as { options?: { levels?: number } }).options;

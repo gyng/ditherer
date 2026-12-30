@@ -1,9 +1,7 @@
 import { COLOR, PALETTE, RANGE } from "../constants/controlTypes";
 import { defineFilter } from "./types";
 import { nearest } from "../palettes/index";
-import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
-import { logFilterBackend } from "../utils/index";
-import { renderGLSinglePass } from "../utils/glSinglePass";
+import { fragmentFilter } from "../utils/fragmentFilter";
 
 const FS = `#version 300 es
 precision highp float;
@@ -104,50 +102,22 @@ export const defaults = {
   palette: { ...optionTypes.palette.default, options: { levels: 256 } },
 };
 
-const silhouetteExtrusion = (input: HTMLCanvasElement | OffscreenCanvas, options = defaults) => {
-  const W = input.width,
-    H = input.height;
-  const rendered = renderGLSinglePass({
-    source: input,
-    width: W,
-    height: H,
-    key: "silhouetteExtrusion",
-    fragmentShader: FS,
-    uniformNames: [
-      "u_threshold",
-      "u_depth",
-      "u_angle",
-      "u_bevel",
-      "u_metallic",
-      "u_sideColor",
-      "u_background",
-    ],
-    setUniforms: (gl, u) => {
-      gl.uniform1f(u.u_threshold, options.threshold);
-      gl.uniform1f(u.u_depth, options.depth);
-      gl.uniform1f(u.u_angle, options.angle);
-      gl.uniform1f(u.u_bevel, options.bevel);
-      gl.uniform1f(u.u_metallic, options.metallic);
-      gl.uniform3f(u.u_sideColor, options.sideColor[0], options.sideColor[1], options.sideColor[2]);
-      gl.uniform3f(
-        u.u_background,
-        options.background[0],
-        options.background[1],
-        options.background[2],
-      );
-    },
-  });
-  if (!rendered) return input;
-  const identity = paletteIsIdentity(options.palette);
-  logFilterBackend(
-    "Silhouette Extrusion",
-    "WebGL2",
-    `depth=${options.depth}${identity ? "" : "+palettePass"}`,
-  );
-  return identity
-    ? rendered
-    : (applyPalettePassToCanvas(rendered, W, H, options.palette) ?? rendered);
-};
+const silhouetteExtrusion = fragmentFilter({
+  name: "Silhouette Extrusion",
+  key: "silhouetteExtrusion",
+  source: FS,
+  defaults,
+  uniforms: (options) => ({
+    u_threshold: options.threshold,
+    u_depth: options.depth,
+    u_angle: options.angle,
+    u_bevel: options.bevel,
+    u_metallic: options.metallic,
+    u_sideColor: [options.sideColor[0], options.sideColor[1], options.sideColor[2]],
+    u_background: [options.background[0], options.background[1], options.background[2]],
+  }),
+  details: (options) => `depth=${options.depth}`,
+});
 
 export default defineFilter({
   name: "Silhouette Extrusion",

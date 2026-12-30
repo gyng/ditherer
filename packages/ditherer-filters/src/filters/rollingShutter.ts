@@ -106,6 +106,29 @@ type RollingShutterOptions = FilterOptionValues & {
   _prevInput?: Uint8ClampedArray | null;
 };
 
+// Both backends use nearest sampling. Resolve the signed offset once per
+// scan line so a small sin() or UV rounding difference cannot shift a whole
+// row by one pixel. Increasing scan positions start at the GL bottom edge.
+export function shutterOffsets(
+  width: number,
+  height: number,
+  options: RollingShutterOptions,
+  frame: number,
+) {
+  const span = options.axis === AXIS.COLUMNS ? width : height;
+  const skew = Number(options.skew ?? defaults.skew);
+  const wobble = Number(options.wobble ?? defaults.wobble);
+  const reverse = options.direction === DIRECTION.REVERSE;
+  const offsets = new Array<number>(span);
+  for (let i = 0; i < span; i++) {
+    const position = (i + 0.5) / span;
+    const scan = reverse ? 1 - position : position;
+    const shift = (scan - 0.5) * skew + Math.sin(scan * 31.4159265 + frame * 0.37) * wobble;
+    offsets[i] = Math.max(-128, Math.min(127, Math.round(shift)));
+  }
+  return offsets;
+}
+
 const FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
@@ -115,10 +138,8 @@ uniform sampler2D u_previous;
 uniform vec2 u_res;
 uniform float u_havePrevious;
 uniform float u_readout;
-uniform float u_skew;
-uniform float u_wobble;
+uniform sampler2D u_offsets;
 uniform float u_exposureBlend;
-uniform float u_frame;
 uniform int u_axis;
 uniform int u_reverse;
 
@@ -130,8 +151,8 @@ void main() {
   float scan = u_axis == 0 ? v_uv.y : v_uv.x;
   if (u_reverse == 1) scan = 1.0 - scan;
   float history = u_havePrevious * clamp((1.0 - scan) * u_readout, 0.0, 1.0);
-  float wave = sin(scan * 31.4159265 + u_frame * 0.37) * u_wobble;
-  float displacement = (scan - 0.5) * u_skew + wave;
+  int line = int(u_axis == 0 ? gl_FragCoord.y : gl_FragCoord.x);
+  float displacement = round(texelFetch(u_offsets, ivec2(line, 0), 0).r * 255.0) - 128.0;
   vec2 offset = u_axis == 0
     ? vec2(displacement / u_res.x, 0.0)
     : vec2(0.0, displacement / u_res.y);
@@ -155,10 +176,8 @@ const getProg = (gl: WebGL2RenderingContext): Program => {
     "u_res",
     "u_havePrevious",
     "u_readout",
-    "u_skew",
-    "u_wobble",
+    "u_offsets",
     "u_exposureBlend",
-    "u_frame",
     "u_axis",
     "u_reverse",
   ] as const);
@@ -186,6 +205,16 @@ const rollingShutter = (input: any, options: RollingShutterOptions = defaults) =
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, previous!);
   }
 
+  const offsets = shutterOffsets(W, H, options, Number(options._frameIndex ?? 0));
+  const lines = ensureTexture(gl, "rollingShutter:lines", offsets.length, 1);
+  const pixels = new Uint8Array(offsets.length * 4);
+  for (let i = 0; i < offsets.length; i++) {
+    pixels[i * 4] = offsets[i] + 128;
+    pixels[i * 4 + 3] = 255;
+  }
+  gl.bindTexture(gl.TEXTURE_2D, lines.tex);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, offsets.length, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+
   drawPass(
     gl,
     null,
@@ -202,13 +231,13 @@ const rollingShutter = (input: any, options: RollingShutterOptions = defaults) =
       gl.uniform2f(prog.uniforms.u_res, W, H);
       gl.uniform1f(prog.uniforms.u_havePrevious, havePrevious ? 1 : 0);
       gl.uniform1f(prog.uniforms.u_readout, Number(options.readout ?? defaults.readout));
-      gl.uniform1f(prog.uniforms.u_skew, Number(options.skew ?? defaults.skew));
-      gl.uniform1f(prog.uniforms.u_wobble, Number(options.wobble ?? defaults.wobble));
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, lines.tex);
+      gl.uniform1i(prog.uniforms.u_offsets, 2);
       gl.uniform1f(
         prog.uniforms.u_exposureBlend,
         Number(options.exposureBlend ?? defaults.exposureBlend),
       );
-      gl.uniform1f(prog.uniforms.u_frame, Number(options._frameIndex ?? 0));
       gl.uniform1i(prog.uniforms.u_axis, options.axis === AXIS.COLUMNS ? 1 : 0);
       gl.uniform1i(prog.uniforms.u_reverse, options.direction === DIRECTION.REVERSE ? 1 : 0);
     },

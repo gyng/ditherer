@@ -1,21 +1,9 @@
 import { COLOR, RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
-import { logFilterBackend } from "../utils/index";
+import { fragmentFilter } from "../utils/fragmentFilter";
 import { normalizeColorOption, normalizeRangeOption } from "../utils/filterOptions";
 import { SRGB_GLSL } from "./opticalConvolutionContracts";
-import {
-  drawPass,
-  ensureTexture,
-  getGLCtx,
-  getQuadVAO,
-  glAvailable,
-  glUnavailableStub,
-  linkProgram,
-  readoutToCanvas,
-  resizeGLCanvas,
-  uploadSourceTexture,
-  type Program,
-} from "../gl/index";
+import { glUnavailableStub } from "../gl/index";
 
 // ---------------------------------------------------------------------------
 // Scanning Electron Micrograph
@@ -291,7 +279,9 @@ float sem_hash12(vec2 p) {
   return fract((p3.x + p3.y) * p3.z);
 }
 
-float sem_hash11(float x) { return sem_hash12(vec2(x, x * 0.7331 + 11.7)); }
+// Keep row and seed products separate from the additions. A fused
+// multiply-add can send a whole scan line to another random value.
+float sem_hash11(float x) { return sem_hash12(vec2(x, max(0.0, x * 0.7331) + 11.7)); }
 
 // Linear-light luminance of the source, used as the invented heightfield.
 float sem_height(vec2 uv) {
@@ -369,7 +359,8 @@ void main() {
   // Raster line-to-line gain drift: the whole scan line rides up to +/-50%*
   // jitter high or low (+/-12.5% at the default), so it reads as horizontal
   // banding rather than per-pixel grain.
-  signal *= 1.0 + (sem_hash11(px.y * 1.37 + u_seed * 3.1) - 0.5) * u_jitter;
+  float row = max(0.0, px.y * 1.37) + max(0.0, u_seed * 3.1);
+  signal *= 1.0 + (sem_hash11(row) - 0.5) * u_jitter;
 
   // Shot noise: relative noise falls as 1/sqrt(collected electrons).
   if (u_shot > 0.0) {
@@ -398,106 +389,54 @@ void main() {
 }
 `;
 
-const UNIFORMS = [
-  "u_source",
-  "u_res",
-  "u_relief",
-  "u_delta0",
-  "u_ceiling",
-  "u_detAz",
-  "u_detEl",
-  "u_detMix",
-  "u_gain",
-  "u_jitter",
-  "u_shot",
-  "u_charging",
-  "u_tint",
-  "u_seed",
-] as const;
-
-let _prog: Program | null = null;
-const getProg = (gl: WebGL2RenderingContext): Program => {
-  if (_prog) return _prog;
-  _prog = linkProgram(gl, FS, UNIFORMS);
-  return _prog;
-};
-
-const scanningElectronMicrograph = (
-  input: HTMLCanvasElement | OffscreenCanvas,
-  options: SemOptions = defaults,
-) => {
-  const supplied = { ...defaults, ...options };
-  const relief = normalizeRangeOption(supplied.relief, defaults.relief, 1, 80);
-  const baseYield = normalizeRangeOption(supplied.baseYield, defaults.baseYield, 0.1, 3);
-  const yieldCeiling = normalizeRangeOption(supplied.yieldCeiling, defaults.yieldCeiling, 1, 16);
-  const detectorAzimuth = normalizeRangeOption(
-    supplied.detectorAzimuth,
-    defaults.detectorAzimuth,
-    0,
-    360,
-  );
-  const detectorElevation = normalizeRangeOption(
-    supplied.detectorElevation,
-    defaults.detectorElevation,
-    5,
-    85,
-  );
-  const detectorMix = normalizeRangeOption(supplied.detectorMix, defaults.detectorMix, 0, 1);
-  const gain = normalizeRangeOption(supplied.gain, defaults.gain, 0, 3);
-  const scanJitter = normalizeRangeOption(supplied.scanJitter, defaults.scanJitter, 0, 1);
-  const shotNoise = normalizeRangeOption(supplied.shotNoise, defaults.shotNoise, 0, 1);
-  const charging = normalizeRangeOption(supplied.charging, defaults.charging, 0, 1);
-  const tint = normalizeColorOption(supplied.tint, defaults.tint);
-  const frameIndex = normalizeRangeOption(supplied._frameIndex, 0, 0, 1e9, true);
-
-  const W = input.width,
-    H = input.height;
-  if (!glAvailable()) return glUnavailableStub(W, H);
-  const ctx = getGLCtx();
-  if (!ctx) return glUnavailableStub(W, H);
-  const { gl, canvas } = ctx;
-  const prog = getProg(gl);
-  const vao = getQuadVAO(gl);
-  resizeGLCanvas(canvas, W, H);
-  const sourceTex = ensureTexture(gl, "scanningElectronMicrograph:source", W, H);
-  uploadSourceTexture(gl, sourceTex, input);
-
-  drawPass(
-    gl,
-    null,
-    W,
-    H,
-    prog,
-    () => {
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
-      gl.uniform1i(prog.uniforms.u_source, 0);
-      gl.uniform2f(prog.uniforms.u_res, W, H);
-      gl.uniform1f(prog.uniforms.u_relief, relief);
-      gl.uniform1f(prog.uniforms.u_delta0, baseYield);
-      gl.uniform1f(prog.uniforms.u_ceiling, yieldCeiling);
-      gl.uniform1f(prog.uniforms.u_detAz, (detectorAzimuth * Math.PI) / 180);
-      gl.uniform1f(prog.uniforms.u_detEl, (detectorElevation * Math.PI) / 180);
-      gl.uniform1f(prog.uniforms.u_detMix, detectorMix);
-      gl.uniform1f(prog.uniforms.u_gain, gain);
-      gl.uniform1f(prog.uniforms.u_jitter, scanJitter);
-      gl.uniform1f(prog.uniforms.u_shot, shotNoise);
-      gl.uniform1f(prog.uniforms.u_charging, charging);
-      gl.uniform3f(prog.uniforms.u_tint, tint[0] / 255, tint[1] / 255, tint[2] / 255);
-      gl.uniform1f(prog.uniforms.u_seed, ((frameIndex * 7919 + 104729) % 1000000) * 0.001);
-    },
-    vao,
-  );
-
-  const output = readoutToCanvas(canvas, W, H);
-  if (!output) return glUnavailableStub(W, H);
-  logFilterBackend(
-    "Scanning Electron Micrograph",
-    "WebGL2",
-    `relief=${relief} delta0=${baseYield} detector=${detectorAzimuth}deg`,
-  );
-  return output;
-};
+const scanningElectronMicrograph = fragmentFilter<SemOptions>({
+  name: "Scanning Electron Micrograph",
+  key: "scanningElectronMicrograph",
+  defaults,
+  source: FS,
+  unavailable: glUnavailableStub,
+  uniforms: (options, frame) => {
+    const supplied = { ...defaults, ...options };
+    const relief = normalizeRangeOption(supplied.relief, defaults.relief, 1, 80);
+    const baseYield = normalizeRangeOption(supplied.baseYield, defaults.baseYield, 0.1, 3);
+    const yieldCeiling = normalizeRangeOption(supplied.yieldCeiling, defaults.yieldCeiling, 1, 16);
+    const detectorAzimuth = normalizeRangeOption(
+      supplied.detectorAzimuth,
+      defaults.detectorAzimuth,
+      0,
+      360,
+    );
+    const detectorElevation = normalizeRangeOption(
+      supplied.detectorElevation,
+      defaults.detectorElevation,
+      5,
+      85,
+    );
+    const detectorMix = normalizeRangeOption(supplied.detectorMix, defaults.detectorMix, 0, 1);
+    const gain = normalizeRangeOption(supplied.gain, defaults.gain, 0, 3);
+    const scanJitter = normalizeRangeOption(supplied.scanJitter, defaults.scanJitter, 0, 1);
+    const shotNoise = normalizeRangeOption(supplied.shotNoise, defaults.shotNoise, 0, 1);
+    const charging = normalizeRangeOption(supplied.charging, defaults.charging, 0, 1);
+    const tint = normalizeColorOption(supplied.tint, defaults.tint);
+    const frameIndex = normalizeRangeOption(frame, 0, 0, 1e9, true);
+    return {
+      u_relief: relief,
+      u_delta0: baseYield,
+      u_ceiling: yieldCeiling,
+      u_detAz: (detectorAzimuth * Math.PI) / 180,
+      u_detEl: (detectorElevation * Math.PI) / 180,
+      u_detMix: detectorMix,
+      u_gain: gain,
+      u_jitter: scanJitter,
+      u_shot: shotNoise,
+      u_charging: charging,
+      u_tint: [tint[0] / 255, tint[1] / 255, tint[2] / 255],
+      u_seed: ((frameIndex * 7919 + 104729) % 1000000) * 0.001,
+    };
+  },
+  details: (_, u) =>
+    `relief=${u.u_relief} delta0=${u.u_delta0} detector=${Math.round((Number(u.u_detAz) * 180) / Math.PI)}deg`,
+});
 
 export default defineFilter({
   name: "Scanning Electron Micrograph",

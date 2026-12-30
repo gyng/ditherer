@@ -18,7 +18,7 @@ import type { FilterCanvas } from "../filters/types";
 // RG is the offset to that site in whole pixels, which RGBA16F holds exactly up
 // to 2048 (a position between 0 and 1 is off by half a pixel at 1280). B is 1
 // inside the mask, A is 1 once a site is known.
-const SEED_FS = `#version 300 es
+export const SEED_FS = `#version 300 es
 precision highp float;
 precision highp sampler2D;
 in vec2 v_uv;
@@ -52,7 +52,7 @@ void main() {
 }
 `;
 
-const JFA_FS = `#version 300 es
+export const JFA_FS = `#version 300 es
 precision highp float;
 precision highp sampler2D;
 in vec2 v_uv;
@@ -76,7 +76,7 @@ void main() {
       if (q.x < 0 || q.y < 0 || q.x >= int(u_res.x) || q.y >= int(u_res.y)) continue;
       vec4 candidate = texelFetch(u_input, q, 0);
       if (candidate.a < 0.5) continue;
-      candidate.rg += vec2(jump);
+      candidate = vec4(candidate.rg + vec2(jump), candidate.ba);
       float candidateDistance = dot(candidate.rg, candidate.rg);
       if (candidateDistance < bestDistance) {
         bestDistance = candidateDistance;

@@ -46,11 +46,12 @@ describe("browser filter library runtime", () => {
 
     await runFilterChain(
       canvas(),
-      [{ id: "capture", filter: definition, options: { amount: 7 } }],
+      [{ id: "capture", filter: definition, options: { amount: 7, _chainEntryId: "old" } }],
       { wasmAcceleration: false },
     );
 
     expect(seen[0].amount).toBe(7);
+    expect(seen[0]._chainEntryId).toBe("capture");
     expect(
       (seen[0].palette as { options: { _wasmAcceleration: boolean } }).options._wasmAcceleration,
     ).toBe(false);

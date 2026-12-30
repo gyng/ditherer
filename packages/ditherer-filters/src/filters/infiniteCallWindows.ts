@@ -1,3 +1,4 @@
+import { takeReadbackContext } from "../utils/readbackContext";
 import { ACTION, BOOL, ENUM, RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { cloneCanvas, logFilterBackend, releasePooledCanvas } from "../utils/index";
@@ -134,7 +135,7 @@ export const layoutRect = (
 };
 
 const drawPaneChrome = (
-  ctx: CanvasRenderingContext2D,
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
   rect: Rect,
   accent: [number, number, number],
   depthAlpha: number,
@@ -168,7 +169,7 @@ const drawPaneChrome = (
 };
 
 /** How worn the panes look, for a strength from 0 to 1. */
-const wearOf = (strength: number) => {
+export const wearOf = (strength: number) => {
   const s = clamp01(strength);
   return {
     s,
@@ -557,102 +558,116 @@ type InfiniteCallWindowsOptions = FilterOptionValues & {
   _webglAcceleration?: boolean;
 };
 
-const infiniteCallWindows = (input: any, options: InfiniteCallWindowsOptions = defaults) => {
-  const { layout, depth, scalePerDepth, drift, mix, uiChrome, digitalDegrade, accentHue } = options;
+export const paneMix = (value: number | undefined) => Math.max(0.1, Math.min(0.95, value || 0.72));
 
+// Both renderers use the same Canvas2D sampling, compositing and window chrome.
+// Only the previous picture contributes to this layer. The source stays on the GPU.
+export function paintPanes(
+  W: number,
+  H: number,
+  previous: Uint8ClampedArray<ArrayBuffer>,
+  options: InfiniteCallWindowsOptions,
+  frameIndex: number,
+) {
+  const { layout, depth, scalePerDepth, drift, uiChrome, accentHue } = options;
+  const prevCtx = takeReadbackContext(W, H);
+  const overlayCtx = takeReadbackContext(W, H);
+  if (!prevCtx || !overlayCtx) {
+    releasePooledCanvas(prevCtx?.canvas);
+    releasePooledCanvas(overlayCtx?.canvas);
+    return null;
+  }
+  try {
+    prevCtx.putImageData(new ImageData(previous, W, H), 0, 0);
+    const accent = hslToRgb(accentHue || 0, 0.72, 0.58);
+    const depthCount = Math.max(1, Math.round(depth || 1));
+
+    for (let level = 0; level < depthCount; level += 1) {
+      const rect = layoutRect(
+        layout || LAYOUT.CENTER_STACK,
+        level,
+        frameIndex,
+        W,
+        H,
+        Math.max(0.6, Math.min(0.98, scalePerDepth || 0.84)),
+        Math.max(0, Math.min(0.08, drift || 0)),
+      );
+      if (!rect) continue;
+
+      const paneAlpha = Math.max(0.08, Math.pow(0.84, level));
+      overlayCtx.save();
+      overlayCtx.globalAlpha = paneAlpha;
+      overlayCtx.drawImage(prevCtx.canvas, rect.x, rect.y, rect.w, rect.h);
+      overlayCtx.restore();
+
+      if (uiChrome) {
+        drawPaneChrome(overlayCtx, rect, accent, Math.max(0.15, paneAlpha * 0.95));
+      }
+    }
+    return { overlayCtx, depthCount };
+  } catch (error) {
+    releasePooledCanvas(overlayCtx.canvas);
+    throw error;
+  } finally {
+    releasePooledCanvas(prevCtx.canvas);
+  }
+}
+
+const infiniteCallWindows = (input: any, options: InfiniteCallWindowsOptions = defaults) => {
+  const { mix, digitalDegrade } = options;
   const prevOutput = options._prevOutput ?? null;
   const frameIndex = Number(options._frameIndex ?? 0);
+  const { width: W, height: H } = input;
 
-  const output = cloneCanvas(input, false);
-  const inputCtx = input.getContext("2d");
-  const outputCtx = output.getContext("2d");
-  if (!inputCtx || !outputCtx) return input;
-
-  const W = input.width;
-  const H = input.height;
-  const inputData = inputCtx.getImageData(0, 0, W, H);
-  const buf = inputData.data;
-
-  const outBuf = new Uint8ClampedArray(buf.length);
-
-  // First frame or reset path: no previous temporal frame available.
-  if (!prevOutput || prevOutput.length !== buf.length) {
-    outBuf.set(buf);
-    outputCtx.putImageData(new ImageData(outBuf, W, H), 0, 0);
-    return output;
-  }
-
-  const prevCanvas = cloneCanvas(input, false);
-  const prevCtx = prevCanvas.getContext("2d");
-  const overlay = cloneCanvas(input, false);
-  const overlayCtx = overlay.getContext("2d");
-  const release = () => {
-    releasePooledCanvas(prevCanvas);
-    releasePooledCanvas(overlay);
-  };
-  if (!prevCtx || !overlayCtx) {
-    outBuf.set(buf);
-    outputCtx.putImageData(new ImageData(outBuf, W, H), 0, 0);
-    return output;
-  }
-
-  prevCtx.putImageData(new ImageData(new Uint8ClampedArray(prevOutput), W, H), 0, 0);
-
-  const accent = hslToRgb(accentHue || 0, 0.72, 0.58);
-  const depthCount = Math.max(1, Math.round(depth || 1));
-
-  for (let level = 0; level < depthCount; level += 1) {
-    const rect = layoutRect(
-      layout || LAYOUT.CENTER_STACK,
-      level,
-      frameIndex,
-      W,
-      H,
-      Math.max(0.6, Math.min(0.98, scalePerDepth || 0.84)),
-      Math.max(0, Math.min(0.08, drift || 0)),
-    );
-    if (!rect) continue;
-
-    const paneAlpha = Math.max(0.08, Math.pow(0.84, level));
-    overlayCtx.save();
-    overlayCtx.globalAlpha = paneAlpha;
-    overlayCtx.drawImage(prevCanvas, rect.x, rect.y, rect.w, rect.h);
-    overlayCtx.restore();
-
-    if (uiChrome) {
-      drawPaneChrome(overlayCtx, rect, accent, Math.max(0.15, paneAlpha * 0.95));
+  // First frame or reset path has no previous temporal frame.
+  if (!prevOutput || prevOutput.length !== W * H * 4) return cloneCanvas(input);
+  const previous =
+    prevOutput.buffer instanceof ArrayBuffer
+      ? new Uint8ClampedArray(prevOutput.buffer, prevOutput.byteOffset, prevOutput.byteLength)
+      : new Uint8ClampedArray(prevOutput);
+  const layer = paintPanes(W, H, previous, options, frameIndex);
+  if (!layer) return cloneCanvas(input);
+  const { overlayCtx, depthCount } = layer;
+  const overlay = overlayCtx.canvas;
+  const mixAmount = paneMix(mix);
+  try {
+    const rendered =
+      options._webglAcceleration !== false
+        ? renderPanes(input, overlay, digitalDegrade || 0, mixAmount, frameIndex)
+        : null;
+    if (rendered) {
+      logFilterBackend("Infinite Call Windows", "WebGL2", `depth=${depthCount}`);
+      return rendered;
     }
+
+    const output = cloneCanvas(input, false);
+    const inputCtx = input.getContext("2d");
+    const outputCtx = output.getContext("2d");
+    if (!inputCtx || !outputCtx) {
+      releasePooledCanvas(output);
+      return input;
+    }
+    const buf = inputCtx.getImageData(0, 0, W, H).data;
+    const outBuf = new Uint8ClampedArray(buf.length);
+    const overlayData = overlayCtx.getImageData(0, 0, W, H);
+    const overlayBuf = overlayData.data;
+    applyDigitalDegrade(overlayBuf, W, H, digitalDegrade || 0, frameIndex);
+
+    for (let i = 0; i < buf.length; i += 4) {
+      const oa = (overlayBuf[i + 3] / 255) * mixAmount;
+      const inv = 1 - oa;
+      outBuf[i] = clamp255(buf[i] * inv + overlayBuf[i] * oa);
+      outBuf[i + 1] = clamp255(buf[i + 1] * inv + overlayBuf[i + 1] * oa);
+      outBuf[i + 2] = clamp255(buf[i + 2] * inv + overlayBuf[i + 2] * oa);
+      outBuf[i + 3] = 255;
+    }
+
+    logFilterBackend("Infinite Call Windows", "JS", `depth=${depthCount}`);
+    outputCtx.putImageData(new ImageData(outBuf, W, H), 0, 0);
+    return output;
+  } finally {
+    releasePooledCanvas(overlay);
   }
-
-  const mixAmount = Math.max(0.1, Math.min(0.95, mix || 0.72));
-  const rendered =
-    options._webglAcceleration !== false
-      ? renderPanes(input, overlay, digitalDegrade || 0, mixAmount, frameIndex)
-      : null;
-  if (rendered) {
-    logFilterBackend("Infinite Call Windows", "WebGL2", `depth=${depthCount}`);
-    release();
-    releasePooledCanvas(output);
-    return rendered;
-  }
-
-  const overlayData = overlayCtx.getImageData(0, 0, W, H);
-  const overlayBuf = overlayData.data;
-  applyDigitalDegrade(overlayBuf, W, H, digitalDegrade || 0, frameIndex);
-
-  for (let i = 0; i < buf.length; i += 4) {
-    const oa = (overlayBuf[i + 3] / 255) * mixAmount;
-    const inv = 1 - oa;
-    outBuf[i] = clamp255(buf[i] * inv + overlayBuf[i] * oa);
-    outBuf[i + 1] = clamp255(buf[i + 1] * inv + overlayBuf[i + 1] * oa);
-    outBuf[i + 2] = clamp255(buf[i + 2] * inv + overlayBuf[i + 2] * oa);
-    outBuf[i + 3] = 255;
-  }
-
-  logFilterBackend("Infinite Call Windows", "JS", `depth=${depthCount}`);
-  release();
-  outputCtx.putImageData(new ImageData(outBuf, W, H), 0, 0);
-  return output;
 };
 
 export default defineFilter({

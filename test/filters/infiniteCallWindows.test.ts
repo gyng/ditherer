@@ -11,17 +11,9 @@ import {
   layoutRect,
 } from "filters/infiniteCallWindows";
 
-// 454 lines, noGL + noWASM, covered only by the smoke sweep's "doesn't throw".
-//
-// The filter's hot path is Canvas2D chrome drawing (drawImage / fillRect /
-// strokeRect / fillText), which jsdom can't exercise — but the geometry
-// underneath it is pure and is where the real invariants live: every pane must
-// land inside the frame, panes must shrink with depth, and a pane too small or
-// fully off-screen must be dropped rather than drawn at a negative size.
-//
-// This is also where the session's pattern points: bugs have clustered in state
-// machines and geometry (Pixel Sort's iterators, Octree's tree reduction), not
-// in the maths.
+// Canvas, WebGL and WebGPU share pane geometry. Every pane must land inside
+// the frame and shrink with depth. Drop tiny or fully off-screen panes
+// before drawing them. The browser suite exercises compositing and history.
 
 const W = 320;
 const H = 200;

@@ -154,34 +154,15 @@ vec3 samplePx(float sx, float sy) {
   return texture(u_source, vec2((cx + 0.5) / u_res.x, 1.0 - (cy + 0.5) / u_res.y)).rgb;
 }
 
-vec3 rgb2hsl(vec3 c) {
-  float mx = max(max(c.r, c.g), c.b);
-  float mn = min(min(c.r, c.g), c.b);
-  float l = (mx + mn) * 0.5;
-  if (mx == mn) return vec3(0.0, 0.0, l);
-  float d = mx - mn;
-  float s = l > 0.5 ? d / (2.0 - mx - mn) : d / (mx + mn);
-  float h;
-  if (mx == c.r) h = ((c.g - c.b) / d + (c.g < c.b ? 6.0 : 0.0)) / 6.0;
-  else if (mx == c.g) h = ((c.b - c.r) / d + 2.0) / 6.0;
-  else h = ((c.r - c.g) / d + 4.0) / 6.0;
-  return vec3(h, s, l);
-}
-
-float hue2rgb(float p, float q, float t) {
-  if (t < 0.0) t += 1.0;
-  if (t > 1.0) t -= 1.0;
-  if (t < 1.0/6.0) return p + (q - p) * 6.0 * t;
-  if (t < 0.5) return q;
-  if (t < 2.0/3.0) return p + (q - p) * (2.0/3.0 - t) * 6.0;
-  return p;
-}
-
-vec3 hsl2rgb(float h, float s, float l) {
-  if (s == 0.0) return vec3(l);
-  float q = l < 0.5 ? l * (1.0 + s) : l + s - l * s;
-  float p = 2.0 * l - q;
-  return vec3(hue2rgb(p, q, h + 1.0/3.0), hue2rgb(p, q, h), hue2rgb(p, q, h - 1.0/3.0));
+// At fixed hue and lightness, HSL saturation scales every channel
+// about the midpoint. Stop as soon as either extreme reaches the gamut.
+vec3 saturateColor(vec3 c) {
+  float hi = max(c.r, max(c.g, c.b));
+  float lo = min(c.r, min(c.g, c.b));
+  float mid = (hi + lo) * 0.5;
+  if (hi == lo) return c;
+  float extent = 2.0 * min(mid, 1.0 - mid);
+  return mid + (c - mid) * clamp(u_saturation, 0.0, extent / (hi - lo));
 }
 
 // Core per-pixel processing pipeline.
@@ -194,9 +175,7 @@ vec3 processPixel(vec3 c) {
   c = clamp(c, 0.0, 1.0);
 
   // Saturation boost.
-  vec3 hsl = rgb2hsl(c);
-  hsl.y = clamp(hsl.y * u_saturation, 0.0, 1.0);
-  c = hsl2rgb(hsl.x, hsl.y, hsl.z);
+  c = saturateColor(c);
 
   // Warm cast.
   c.r = clamp(c.r + u_warmth * (60.0 / 255.0), 0.0, 1.0);
@@ -317,47 +296,6 @@ const mulberry32 = (seed: number) => {
 
 const clamp = (v: number) => Math.max(0, Math.min(255, v));
 
-const rgbToHsl = (r: number, g: number, b: number): [number, number, number] => {
-  r /= 255;
-  g /= 255;
-  b /= 255;
-  const max = Math.max(r, g, b);
-  const min = Math.min(r, g, b);
-  const l = (max + min) / 2;
-  if (max === min) return [0, 0, l];
-  const d = max - min;
-  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-  const h =
-    max === r
-      ? ((g - b) / d + (g < b ? 6 : 0)) / 6
-      : max === g
-        ? ((b - r) / d + 2) / 6
-        : ((r - g) / d + 4) / 6;
-  return [h, s, l];
-};
-
-const hslToRgb = (h: number, s: number, l: number): [number, number, number] => {
-  if (s === 0) {
-    const v = Math.round(l * 255);
-    return [v, v, v];
-  }
-  const hue2rgb = (p: number, q: number, t: number) => {
-    if (t < 0) t += 1;
-    if (t > 1) t -= 1;
-    if (t < 1 / 6) return p + (q - p) * 6 * t;
-    if (t < 1 / 2) return q;
-    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
-    return p;
-  };
-  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
-  const p = 2 * l - q;
-  return [
-    Math.round(hue2rgb(p, q, h + 1 / 3) * 255),
-    Math.round(hue2rgb(p, q, h) * 255),
-    Math.round(hue2rgb(p, q, h - 1 / 3) * 255),
-  ];
-};
-
 const deepFry = (input: any, options = defaults) => {
   const {
     contrast,
@@ -467,11 +405,12 @@ const deepFry = (input: any, options = defaults) => {
   }
 
   for (let i = 0; i < work.length; i += 4) {
-    const [h, s, l] = rgbToHsl(work[i], work[i + 1], work[i + 2]);
-    const [r, g, b] = hslToRgb(h, Math.min(1, s * saturation), l);
-    work[i] = r;
-    work[i + 1] = g;
-    work[i + 2] = b;
+    const hi = Math.max(work[i], work[i + 1], work[i + 2]);
+    const lo = Math.min(work[i], work[i + 1], work[i + 2]);
+    const mid = (hi + lo) * 0.5;
+    const extent = 2 * Math.min(mid, 255 - mid);
+    const scale = hi === lo ? 1 : Math.max(0, Math.min(saturation, extent / (hi - lo)));
+    for (let c = 0; c < 3; c++) work[i + c] = Math.round(mid + (work[i + c] - mid) * scale);
   }
 
   if (warmth > 0) {

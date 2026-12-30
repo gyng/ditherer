@@ -32,6 +32,7 @@ uniform sampler2D u_fft;
 uniform vec2  u_padRes;
 uniform vec2  u_outRes;
 uniform float u_logScale;    // 0 = linear y-axis, 1 = log
+uniform vec2  u_directions[64];
 uniform int   u_numSamples;  // FFT samples to average per radial bin
 uniform vec3  u_lineColor;
 uniform vec3  u_bgColor;
@@ -52,9 +53,8 @@ void main() {
   float weight = 0.0;
   for (int i = 0; i < 64; i++) {
     if (i >= u_numSamples) break;
-    float theta = 6.28318530718 * float(i) / float(u_numSamples);
-    float kx = freq * u_padRes.x * cos(theta);
-    float ky = freq * u_padRes.y * sin(theta);
+    float kx = freq * u_padRes.x * u_directions[i].x;
+    float ky = freq * u_padRes.y * u_directions[i].y;
     // FFT indexing wraps: negative freq → add padRes.
     float fx = kx < 0.0 ? kx + u_padRes.x : kx;
     float fy = ky < 0.0 ? ky + u_padRes.y : ky;
@@ -137,6 +137,7 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
       "u_outRes",
       "u_logScale",
       "u_numSamples",
+      "u_directions",
       "u_lineColor",
       "u_bgColor",
       "u_gridColor",
@@ -146,6 +147,19 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
   };
   return _cache;
 };
+
+// Neighbouring bins can have very different power. Round the unit
+// directions once for both renderers so a 30° or 90° sample on a bin
+// boundary cannot land on a different side depending on the driver.
+export function profileDirections(samples: number) {
+  const points = new Float32Array(2 * Math.max(1, Math.min(64, Math.trunc(samples))));
+  for (let i = 0; i < points.length; i += 2) {
+    const angle = (Math.PI * i) / samples;
+    points[i] = Math.cos(angle);
+    points[i + 1] = Math.sin(angle);
+  }
+  return points;
+}
 
 const fftRadialProfile = (input: any, options = defaults) => {
   const { logScale, samples, showGrid, palette } = options;
@@ -181,6 +195,7 @@ const fftRadialProfile = (input: any, options = defaults) => {
             gl.uniform2f(cache.plot.uniforms.u_outRes, W, H);
             gl.uniform1f(cache.plot.uniforms.u_logScale, logScale ? 1 : 0);
             gl.uniform1i(cache.plot.uniforms.u_numSamples, samples);
+            gl.uniform2fv(cache.plot.uniforms.u_directions, profileDirections(samples));
             gl.uniform3f(cache.plot.uniforms.u_lineColor, 120, 220, 120);
             gl.uniform3f(cache.plot.uniforms.u_bgColor, 20, 24, 28);
             gl.uniform3f(cache.plot.uniforms.u_gridColor, 60, 70, 80);

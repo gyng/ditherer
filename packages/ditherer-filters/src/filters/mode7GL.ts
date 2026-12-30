@@ -16,7 +16,7 @@ import {
 // the projection, sky style motifs, and quantisation. Palette quantisation
 // (when palette.name === "nearest") is applied in-shader via
 // round(c * (L-1)) / (L-1); custom palettes fall through to the JS path.
-const MODE7_FS = `#version 300 es
+export const MODE7_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;
@@ -46,15 +46,15 @@ const float PI = 3.14159265;
 
 vec3 rotateX(vec3 v, float a) {
   float c = cos(a), s = sin(a);
-  return vec3(v.x, v.y * c - v.z * s, v.y * s + v.z * c);
+  return vec3(v.x, dot(v.yz, vec2(c, -s)), dot(v.yz, vec2(s, c)));
 }
 vec3 rotateY(vec3 v, float a) {
   float c = cos(a), s = sin(a);
-  return vec3(v.x * c + v.z * s, v.y, -v.x * s + v.z * c);
+  return vec3(dot(v.xz, vec2(c, s)), v.y, dot(v.xz, vec2(-s, c)));
 }
 vec3 rotateZ(vec3 v, float a) {
   float c = cos(a), s = sin(a);
-  return vec3(v.x * c - v.y * s, v.x * s + v.y * c, v.z);
+  return vec3(dot(v.xy, vec2(c, -s)), dot(v.xy, vec2(s, c)), v.z);
 }
 vec3 rotateVector(vec3 v, float yaw, float pitch, float roll) {
   return rotateY(rotateX(rotateZ(v, roll), pitch), yaw);
@@ -162,15 +162,16 @@ void main() {
   float xPx = floor(v_uv.x * W);
   float yPx_js = H - 1.0 - floor(v_uv.y * H);
 
-  float screenX = (((xPx + 0.5) / max(1.0, W)) - 0.5) * 2.0;
-  float horizonShift = (0.5 - u_horizon) * 2.0;
-  float screenY = (0.5 - ((yPx_js + 0.5) / max(1.0, H))) * 2.0 + horizonShift;
+  // Keep offsets in pixels until the final projection. Rounding a normalized
+  // offset near the horizon can shift the sampled ground by a whole row.
+  float screenX = xPx + 0.5 - W * 0.5;
+  float screenY = (1.0 - u_horizon) * H - (yPx_js + 0.5);
 
   float tanHalfFov = tan(u_fov * PI / 360.0);
-  float aspect = H / max(1.0, W);
+  float stride = 2.0 * tanHalfFov / max(1.0, W);
 
   vec3 ray = rotateVector(
-    vec3(screenX * tanHalfFov, screenY * tanHalfFov * aspect, 1.0),
+    vec3(screenX * stride, screenY * stride, 1.0),
     u_yaw, u_pitch, u_roll
   );
   float rayY = ray.y;

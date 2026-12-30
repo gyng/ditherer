@@ -5,7 +5,7 @@ import { defineFilter } from "./types";
 
 const MODE = { NORMAL: "NORMAL", TANGENT: "TANGENT", VORTEX: "VORTEX" };
 
-const FS = `#version 300 es
+export const FS = `#version 300 es
 precision highp float;
 precision highp sampler2D;
 in vec2 v_uv;
@@ -105,7 +105,7 @@ export const defaults = Object.fromEntries(
   Object.entries(optionTypes).map(([key, option]) => [key, option.default]),
 ) as { [K in keyof typeof optionTypes]: (typeof optionTypes)[K]["default"] };
 
-const MODE_ID: Record<string, number> = { NORMAL: 0, TANGENT: 1, VORTEX: 2 };
+export const MODE_ID: Record<string, number> = { NORMAL: 0, TANGENT: 1, VORTEX: 2 };
 
 const sdfFlowWarp = (input: HTMLCanvasElement | OffscreenCanvas, options = defaults) => {
   const runtime = options as typeof defaults & { _frameIndex?: number };

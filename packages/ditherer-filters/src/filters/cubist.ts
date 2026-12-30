@@ -11,9 +11,11 @@ vec3 shade(vec2 p) {
   float sides[24];
   int count = int(u_planes);
   for (int i = 0; i < 24; i++) {
-    if (i >= count) break;
+    // Compute the cut seed before testing the count. Otherwise Metal can
+    // specialize the first hash differently in WGSL, moving an entire edge.
     float n = float(i);
     vec2 h = hash2(vec2(n * 7.1, u_seed * 3.3 + 1.0));
+    if (i >= count) break;
     float kind = hash(vec2(n * 3.7, u_seed + 4.0));
     // Gris built on a few directions: one slant above all, its opposite, level and upright.
     float a = (kind < 0.45 ? 0.72 : kind < 0.65 ? -0.62 : kind < 0.85 ? 1.5708 : 0.0) + (h.x - 0.5) * 0.22;

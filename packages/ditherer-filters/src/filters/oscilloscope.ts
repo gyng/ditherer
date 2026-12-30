@@ -20,7 +20,7 @@ const PHOSPHOR_BLUE = "BLUE";
 const PHOSPHOR_AMBER = "AMBER";
 const PHOSPHOR_WHITE = "WHITE";
 
-const phosphorColors = {
+export const phosphorColors = {
   [PHOSPHOR_GREEN]: [32, 255, 32],
   [PHOSPHOR_BLUE]: [64, 128, 255],
   [PHOSPHOR_AMBER]: [255, 176, 32],

@@ -8,7 +8,7 @@ import {
   normalizeRangeOption,
 } from "../utils/filterOptions";
 import { renderGLSinglePass } from "../utils/glSinglePass";
-import { defineFilter } from "./types";
+import { defineFilter, type FilterOptionValues } from "./types";
 
 const EFFECT = {
   ECHO: "ECHO",
@@ -110,6 +110,26 @@ const crushStep = (intensity: number) => 2 ** (8 - Math.max(1, Math.round(8 - in
 const crushRun = (offset: number) => Math.max(1, Math.round(offset / 10));
 const reverseChunk = (offset: number) => Math.max(2, offset);
 
+export function bendSettings(options: FilterOptionValues) {
+  const effect = normalizeEnumOption(options.effect, EFFECTS, defaults.effect);
+  const intensity = normalizeRangeOption(options.intensity, defaults.intensity, 0, 1);
+  const offset = normalizeRangeOption(options.offset, defaults.offset, 1, 500, true);
+  const bytes =
+    effect === EFFECT.BITCRUSH
+      ? crushRun(offset)
+      : effect === EFFECT.REVERSE
+        ? reverseChunk(offset)
+        : offset;
+  return {
+    effect,
+    intensity,
+    offset,
+    bytes,
+    mode: EFFECTS.indexOf(effect),
+    step: crushStep(intensity),
+  };
+}
+
 // Databending opens the raw image byte stream in an audio editor and applies
 // DSP. The glitch character comes from operating on the *flat interleaved*
 // byte stream (so a delay bleeds R into G/B and shears rows) and from treating
@@ -117,9 +137,7 @@ const reverseChunk = (offset: number) => Math.max(2, offset);
 // darken as well as brighten). The previous filter stepped i += 4 per channel
 // and only ever added toward white — a per-channel ghost, not a databend.
 const dataBend = (input: any, options: Partial<typeof defaults> = defaults) => {
-  const effect = normalizeEnumOption(options.effect, EFFECTS, defaults.effect);
-  const intensity = normalizeRangeOption(options.intensity, defaults.intensity, 0, 1);
-  const offset = normalizeRangeOption(options.offset, defaults.offset, 1, 500, true);
+  const { effect, intensity, offset, bytes, mode, step } = bendSettings(options);
   const palette = normalizePaletteOption(options.palette, defaults.palette);
   const { _webglAcceleration, _wasmAcceleration } = options as {
     _webglAcceleration?: boolean;
@@ -134,16 +152,10 @@ const dataBend = (input: any, options: Partial<typeof defaults> = defaults) => {
       fragmentShader: FS,
       uniformNames: ["u_effect", "u_offset", "u_intensity", "u_step"],
       setUniforms: (gl, uniforms) => {
-        const bytes =
-          effect === EFFECT.BITCRUSH
-            ? crushRun(offset)
-            : effect === EFFECT.REVERSE
-              ? reverseChunk(offset)
-              : offset;
-        gl.uniform1i(uniforms.u_effect, EFFECTS.indexOf(effect));
+        gl.uniform1i(uniforms.u_effect, mode);
         gl.uniform1i(uniforms.u_offset, bytes);
         gl.uniform1f(uniforms.u_intensity, intensity);
-        gl.uniform1f(uniforms.u_step, crushStep(intensity));
+        gl.uniform1f(uniforms.u_step, step);
       },
     });
     if (rendered) {
@@ -192,18 +204,16 @@ const dataBend = (input: any, options: Partial<typeof defaults> = defaults) => {
     }
     case EFFECT.BITCRUSH: {
       // Bit-depth reduction plus sample-rate decimation, on the flat stream.
-      const step = crushStep(intensity);
       for (let i = 0; i < n; i++) outBuf[i] = Math.min(255, Math.round(buf[i] / step) * step);
-      const sampleBytes = crushRun(offset);
       for (let i = 0; i < n; i++) {
-        const aligned = Math.floor(i / sampleBytes) * sampleBytes;
+        const aligned = Math.floor(i / bytes) * bytes;
         if (aligned !== i) outBuf[i] = outBuf[aligned];
       }
       break;
     }
     case EFFECT.REVERSE: {
       // Reverse raw byte chunks — scrambles channel order like a real databend.
-      const chunk = reverseChunk(offset);
+      const chunk = bytes;
       for (let start = 0; start < n; start += chunk * 2) {
         const end = Math.min(start + chunk, n);
         for (let i = start, j = end - 1; i < j; i++, j--) {

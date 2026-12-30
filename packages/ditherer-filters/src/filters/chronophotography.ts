@@ -1,4 +1,4 @@
-import { createEntryState } from "../utils/entryState";
+import { frameTurn, updateFrameTexture } from "./frameRing";
 import { RANGE, ENUM, BOOL } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { logFilterBackend } from "../utils/index";
@@ -11,7 +11,6 @@ import {
   linkProgram,
   readoutToCanvas,
   resizeGLCanvas,
-  uploadSourceTexture,
   type Program,
 } from "../gl/index";
 
@@ -78,6 +77,8 @@ type ChronoOptions = FilterOptionValues & {
   isolateSubject?: boolean;
   _ema?: Float32Array | null;
   _frameIndex?: number;
+  _chainIndex?: number;
+  _chainEntryId?: string;
 };
 
 const FS = `#version 300 es
@@ -137,33 +138,6 @@ void main() {
 `;
 
 let _prog: Program | null = null;
-type State = {
-  arrTex: WebGLTexture | null;
-  arrSize: string;
-  expW: number;
-  expH: number;
-  expCount: number;
-  expHead: number;
-  expFilled: number;
-  frameSinceCapture: number;
-  expInterval: number;
-};
-const createState = (): State => ({
-  arrTex: null,
-  arrSize: "",
-  expW: 0,
-  expH: 0,
-  expCount: 0,
-  expHead: 0,
-  expFilled: 0,
-  frameSinceCapture: 0,
-  expInterval: 0,
-});
-const stateOf = createEntryState(createState, ({ arrTex }) => {
-  if (arrTex) getGLCtx()?.gl.deleteTexture(arrTex);
-});
-// That of the entry which is drawn now.
-let state = createState();
 let _emaScratch: Uint8ClampedArray | null = null;
 
 const getProg = (gl: WebGL2RenderingContext): Program => {
@@ -182,40 +156,10 @@ const getProg = (gl: WebGL2RenderingContext): Program => {
   return _prog;
 };
 
-const ensureArrayTex = (gl: WebGL2RenderingContext, w: number, h: number, capacity: number) => {
-  // The ring's own size is set anew before this is called, so the texture keeps one.
-  const size = `${w}x${h}x${capacity}`;
-  if (state.arrTex && state.arrSize === size) return state.arrTex;
-  if (state.arrTex) gl.deleteTexture(state.arrTex);
-  const tex = gl.createTexture();
-  if (!tex) return null;
-  gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
-  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.texImage3D(
-    gl.TEXTURE_2D_ARRAY,
-    0,
-    gl.RGBA8,
-    w,
-    h,
-    capacity,
-    0,
-    gl.RGBA,
-    gl.UNSIGNED_BYTE,
-    null,
-  );
-  state.arrTex = tex;
-  state.arrSize = size;
-  return tex;
-};
-
 const blendId = (m: string) => (m === BLEND.AVERAGE ? 1 : m === BLEND.DARKEN ? 2 : 0);
 const fadeId = (m: string) => (m === FADE.TAIL ? 1 : m === FADE.HEAD ? 2 : 0);
 
 const chronophotography = (input: any, options: ChronoOptions = defaults) => {
-  state = stateOf(options);
   const exposures = Math.max(
     2,
     Math.min(MAX_EXPOSURES, Math.round(Number(options.exposures ?? defaults.exposures))),
@@ -237,54 +181,18 @@ const chronophotography = (input: any, options: ChronoOptions = defaults) => {
   const vao = getQuadVAO(gl);
   resizeGLCanvas(canvas, W, H);
 
-  if (
-    state.expW !== W ||
-    state.expH !== H ||
-    state.expCount !== exposures ||
-    state.expInterval !== interval ||
-    frameIndex === 0
-  ) {
-    state.expW = W;
-    state.expH = H;
-    state.expCount = exposures;
-    state.expInterval = interval;
-    state.expHead = 0;
-    state.expFilled = 0;
-    state.frameSinceCapture = interval;
-  }
-
-  const arrTex = ensureArrayTex(gl, W, H, exposures);
+  const turn = frameTurn(
+    "Chronophotography",
+    W,
+    H,
+    exposures,
+    frameIndex,
+    options._chainIndex ?? 0,
+    interval,
+    options._chainEntryId,
+  );
+  const arrTex = updateFrameTexture(gl, turn, input, W, H, exposures);
   if (!arrTex) return glUnavailableStub(W, H);
-
-  state.frameSinceCapture++;
-  if (state.frameSinceCapture >= interval) {
-    const layer = state.expHead % exposures;
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, arrTex);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-    gl.texSubImage3D(
-      gl.TEXTURE_2D_ARRAY,
-      0,
-      0,
-      0,
-      layer,
-      W,
-      H,
-      1,
-      gl.RGBA,
-      gl.UNSIGNED_BYTE,
-      input as TexImageSource,
-    );
-    state.expHead++;
-    state.expFilled = Math.min(state.expFilled + 1, exposures);
-    state.frameSinceCapture = 0;
-  }
-
-  if (state.expFilled === 0) {
-    const sourceTex = ensureTexture(gl, "chronophotography:passthrough", W, H);
-    uploadSourceTexture(gl, sourceTex, input);
-    // Quick passthrough — just let the input pass through unchanged.
-    return input;
-  }
 
   const emaTex = ensureTexture(gl, "chronophotography:ema", W, H);
   let haveEma = false;
@@ -299,7 +207,7 @@ const chronophotography = (input: any, options: ChronoOptions = defaults) => {
     haveEma = true;
   }
 
-  const oldestLayer = (((state.expHead - state.expFilled) % exposures) + exposures) % exposures;
+  const oldestLayer = (turn.newest + 1 + exposures - turn.count) % exposures;
 
   drawPass(
     gl,
@@ -314,7 +222,7 @@ const chronophotography = (input: any, options: ChronoOptions = defaults) => {
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, emaTex.tex);
       gl.uniform1i(prog.uniforms.u_ema, 1);
-      gl.uniform1i(prog.uniforms.u_filled, state.expFilled);
+      gl.uniform1i(prog.uniforms.u_filled, turn.count);
       gl.uniform1i(prog.uniforms.u_oldestLayer, oldestLayer);
       gl.uniform1i(prog.uniforms.u_capacity, exposures);
       gl.uniform1i(prog.uniforms.u_blendMode, blendId(blendMode));
@@ -327,6 +235,7 @@ const chronophotography = (input: any, options: ChronoOptions = defaults) => {
 
   const rendered = readoutToCanvas(canvas, W, H);
   if (rendered) {
+    turn.commit();
     logFilterBackend("Chronophotography", "WebGL2", `exp=${exposures} blend=${blendMode}`);
     return rendered;
   }

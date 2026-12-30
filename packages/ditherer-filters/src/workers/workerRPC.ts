@@ -1,3 +1,4 @@
+import { launchWorker } from "./launchWorker.js";
 import { filterCode, codeAllowed } from "../utils/codePolicy";
 import type { WorkerFilterRequest, WorkerFilterResult, WorkerResponseMessage } from "./types";
 
@@ -81,18 +82,20 @@ export const createFilterWorker = (
 
   const getWorker = (): Worker => {
     if (!worker) {
-      worker = new Worker(new URL("./filterWorker.ts", import.meta.url), { type: "module" });
+      worker = launchWorker();
       const owner = worker;
       worker.onmessage = (e: MessageEvent<WorkerResponseMessage | { ready: true }>) => {
-        if (owner !== worker) return;
         if ("ready" in e.data) {
+          if (owner !== worker) return;
           // End script loading grace. The first draw is still cold.
           hasAnswered = true;
           for (const entry of pending.values()) entry.progress(undefined);
           return;
         }
         const { id } = e.data;
-        const p = pending.get(id);
+        // A queued reply can outlive its source worker. Release any frame
+        // that no longer belongs to an active request.
+        const p = owner === worker ? pending.get(id) : undefined;
         if (!p) {
           if ("result" in e.data) e.data.result.bitmap?.close();
           return;

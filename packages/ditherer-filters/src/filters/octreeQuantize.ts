@@ -1,6 +1,7 @@
 import { RANGE, ENUM } from "../constants/controlTypes";
-import { RGB_NEAREST } from "../constants/color";
-import { renderColorsGL } from "../palettes/paletteGL";
+import { renderAdaptivePaletteGL } from "../utils/adaptivePaletteGL";
+import { choosePalette } from "../utils/pictureColors";
+import { normalizeRangeOption } from "../utils/filterOptions";
 import {
   cloneCanvas,
   fillBufferPixel,
@@ -8,7 +9,6 @@ import {
   logFilterBackend,
   reducePaletteToCap,
 } from "../utils/index";
-import { pictureColors } from "../utils/pictureColors";
 import { defineFilter } from "./types";
 
 const REDUCE = {
@@ -68,9 +68,7 @@ const parentsOf = (nodes: OctreeLevel, depth: number): OctreeLevel => {
 type Leaf = { key: number; pixelCount: number; color: number[] };
 
 /** Merges the least used branches, deepest first, until at most `target` leaves are left. */
-const reduceOctree = (colors: OctreeLevel, target: number): Leaf[] => {
-  let depth = 7;
-  let nodes = parentsOf(colors, depth);
+const reduceOctree = (nodes: OctreeLevel, depth: number, target: number): Leaf[] => {
   let leafCount = nodes.length;
   const leaves: Leaf[] = [];
   const addLeaf = (level: OctreeLevel, index: number, key: number) => {
@@ -82,6 +80,13 @@ const reduceOctree = (colors: OctreeLevel, target: number): Leaf[] => {
   while (leafCount > target && depth > 1) {
     depth -= 1;
     const branches = parentsOf(nodes, depth);
+    // If even merging every sibling group leaves too many colours,
+    // order cannot change the outcome of this level.
+    if (branches.length > target) {
+      nodes = branches;
+      leafCount = nodes.length;
+      continue;
+    }
     // The count followed by the order of appearance, as plain numbers sort the fastest.
     const { length } = branches;
     const order = new Float64Array(length);
@@ -110,6 +115,87 @@ const reduceOctree = (colors: OctreeLevel, target: number): Leaf[] => {
   for (let i = 0; i < nodes.length; i += 1) addLeaf(nodes, i, nodes.keys[i]);
   return leaves.sort((a, b) => a.key - b.key);
 };
+
+/**
+ * If a coarse level already exceeds the target, every finer level must
+ * collapse into it. Count the sampled pixels directly in that level in
+ * first-appearance order, keeping the original RGB sums for the leaves.
+ * Only a picture with few occupied cells needs a finer pass.
+ */
+export function buildOctreePalette(
+  buf: Uint8ClampedArray | Uint8Array,
+  width: number,
+  height: number,
+  maxColors: number,
+  sampleRate: number,
+  reduceMode: string,
+) {
+  const step = Math.max(1, Math.round(sampleRate) || 1);
+  const popular = reduceMode === REDUCE.POPULARITY;
+  const target = popular ? maxColors * POPULARITY_CHOICE : maxColors;
+  const samples = Math.ceil(width / step) * Math.ceil(height / step);
+  let capacity = 8 ** 3;
+  let coarse: Uint32Array | undefined;
+  let depth = 3;
+  let nodes: OctreeLevel;
+  while (true) {
+    const places = new Uint32Array(coarse ? capacity : 8 ** depth);
+    nodes = createLevel(Math.min(capacity, samples));
+    const shift = 3 * (7 - depth);
+    let finer = false;
+    for (let y = 0; y < height; y += step) {
+      for (let x = 0; x < width; x += step) {
+        const i = (y * width + x) * 4;
+        if (!buf[i + 3]) continue;
+        const r = buf[i],
+          g = buf[i + 1],
+          b = buf[i + 2];
+        // The original octree always merges the lowest bit of each channel.
+        const leaf = ((SPREAD[r] << 2) | (SPREAD[g] << 1) | SPREAD[b]) >>> 3;
+        // At depth seven use only the 64 children of each occupied
+        // depth-five cell instead of a two-million-entry lookup table.
+        const key = coarse ? (coarse[leaf >>> 6] - 1) * 64 + (leaf & 63) : leaf >>> shift;
+        if (!places[key]) {
+          nodes.keys[nodes.length] = leaf;
+          places[key] = ++nodes.length;
+        }
+        const slot = places[key] - 1;
+        if (nodes.keys[slot] !== leaf) finer = true;
+        nodes.counts[slot]++;
+        nodes.sums[slot * 3] += r;
+        nodes.sums[slot * 3 + 1] += g;
+        nodes.sums[slot * 3 + 2] += b;
+      }
+    }
+    if (depth === 7 || !finer || nodes.length > target) {
+      for (let i = 0; i < nodes.length; i++) nodes.keys[i] >>>= shift;
+      break;
+    }
+    // Two more bits per channel yield at most 64 children per occupied cell.
+    if (depth === 5) coarse = places;
+    capacity = nodes.length * 64;
+    depth += 2;
+  }
+  const leaves = reduceOctree(nodes, depth, target);
+  if (popular) {
+    leaves.sort((a, b) => b.pixelCount - a.pixelCount);
+    leaves.length = Math.min(leaves.length, maxColors);
+  }
+  const palette = leaves.map((leaf) => leaf.color);
+
+  // The octree cannot merge below its top-level octants, so for small
+  // maxColors it stops short of what was asked. Finish on the palette itself
+  // rather than returning more colours than requested.
+  const capped =
+    palette.length > maxColors
+      ? reducePaletteToCap(
+          palette.map((c) => [c[0], c[1], c[2], 255]),
+          maxColors,
+        )
+      : palette;
+
+  return capped.length > 0 ? capped : [[0, 0, 0]];
+}
 
 const nearestColor = (pixel: number[], palette: number[][]) => {
   let best = palette[0];
@@ -166,63 +252,37 @@ export const defaults = {
 };
 
 const octreeQuantize = (input: any, options = defaults) => {
-  const { levels, sampleRate, reduceMode } = options;
-  const output = cloneCanvas(input, false);
+  const { reduceMode } = options;
+  const maxColors = normalizeRangeOption(Number(options.levels), defaults.levels, 2, 64, true);
+  const sampleRate = normalizeRangeOption(
+    Number(options.sampleRate),
+    defaults.sampleRate,
+    1,
+    16,
+    true,
+  );
   const inputCtx = input.getContext("2d");
-  const outputCtx = output.getContext("2d");
-  if (!inputCtx || !outputCtx) return input;
+  if (!inputCtx) return input;
 
   const width = input.width;
   const height = input.height;
   const buf = inputCtx.getImageData(0, 0, width, height).data;
-  const maxColors = Math.max(2, Math.round(levels));
-  const step = Math.max(1, Math.round(sampleRate));
-
-  // Each color goes in once, however many pixels have it.
-  const { colors, samples } = pictureColors(buf, width, height, step);
-  const bottom = createLevel(colors.length);
-  bottom.length = colors.length;
-  for (let i = 0; i < samples.length; i += 1) bottom.counts[samples[i]] += 1;
-  for (let i = 0; i < colors.length; i += 1) {
-    const [r, g, b] = [colors[i] >>> 16, (colors[i] >>> 8) & 255, colors[i] & 255];
-    bottom.keys[i] = (SPREAD[r] << 2) | (SPREAD[g] << 1) | SPREAD[b];
-    bottom.sums[i * 3] = r * bottom.counts[i];
-    bottom.sums[i * 3 + 1] = g * bottom.counts[i];
-    bottom.sums[i * 3 + 2] = b * bottom.counts[i];
-  }
-
-  // Popular colours are picked from a finer tree, so that one busy area can
-  // keep several of its own shades.
-  const popular = reduceMode === REDUCE.POPULARITY;
-  const leaves = reduceOctree(bottom, popular ? maxColors * POPULARITY_CHOICE : maxColors);
-  if (popular) {
-    leaves.sort((a, b) => b.pixelCount - a.pixelCount);
-    leaves.length = Math.min(leaves.length, maxColors);
-  }
-  const palette = leaves.map((leaf) => leaf.color);
-
-  // The octree cannot merge below its top-level octants, so for small
-  // maxColors it stops short of what was asked. Finish on the palette itself
-  // rather than returning more colours than requested.
-  const capped =
-    palette.length > maxColors
-      ? reducePaletteToCap(
-          palette.map((c) => [c[0], c[1], c[2], 255]),
-          maxColors,
-        )
-      : palette;
-
-  const resolvedPalette = capped.length > 0 ? capped : [[0, 0, 0]];
+  const resolvedPalette = choosePalette(options, () =>
+    buildOctreePalette(buf, width, height, maxColors, sampleRate, reduceMode),
+  );
 
   const matched =
     (options as { _webglAcceleration?: boolean })._webglAcceleration === false
       ? null
-      : renderColorsGL(input, width, height, resolvedPalette, RGB_NEAREST);
+      : renderAdaptivePaletteGL(input, width, height, resolvedPalette);
   if (matched) {
     logFilterBackend("Octree Quantize", "WebGL2", `levels=${resolvedPalette.length}`);
     return matched;
   }
 
+  const output = cloneCanvas(input, false);
+  const outputCtx = output.getContext("2d");
+  if (!outputCtx) return input;
   const outBuf = new Uint8ClampedArray(buf.length);
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
@@ -244,6 +304,5 @@ export default defineFilter({
   defaults,
   description:
     "Adaptive palette reduction using octree subdivision, with a different bias than median-cut",
-  noWASM:
-    "Each color goes into the tree only once, and the GPU matches the pixels, so native code has little left to save.",
+  noWASM: "The CPU counts sampled colors in coarse octants and the GPU matches pixels.",
 });

@@ -14,7 +14,7 @@ import {
 import { takePooledCanvas } from "../utils/index";
 
 // Text is drawn heavier or lighter depending on how bright it is, in at most this many steps.
-const SHADES = 8;
+export const SHADES = 8;
 
 /** An empty canvas for text, on the page or in a worker. */
 const createTextContext = (width: number, height: number) => {
@@ -59,6 +59,23 @@ const getAtlas = (
   }
   refusedKey = key;
 
+  const drawn = drawTextAtlas(glyphs, size, gl.getParameter(gl.MAX_TEXTURE_SIZE));
+  if (!drawn) return null;
+  const { context, reach, tileWidth, tileHeight, columns } = drawn;
+  const texture = ensureTexture(gl, "ascii:atlas", context.canvas.width, context.canvas.height);
+  uploadSourceTexture(gl, texture, context.canvas);
+  atlas = { key, texture, reach, tileWidth, tileHeight, columns };
+  refusedKey = "";
+  return atlas;
+};
+
+// Both renderers must use the same font, glyph coverage and overshoot.
+export function drawTextAtlas(
+  glyphs: readonly string[],
+  size: number,
+  maxHeight: number,
+  maxPixels = Infinity,
+) {
   const ruler = createTextContext(1, 1);
   if (!ruler) return null;
   const font = `${size}px monospace`;
@@ -81,7 +98,7 @@ const getAtlas = (
   const columns = Math.min(tiles, Math.floor(2048 / tileWidth));
   const width = columns * tileWidth;
   const height = Math.ceil(tiles / columns) * tileHeight;
-  if (height > gl.getParameter(gl.MAX_TEXTURE_SIZE)) return null;
+  if (height > maxHeight || width * height > maxPixels) return null;
   const context = createTextContext(width, height);
   if (!context) return null;
   context.font = font;
@@ -99,16 +116,12 @@ const getAtlas = (
     if (data[i] !== data[i + 1] || data[i] !== data[i + 2]) return null;
   }
 
-  const texture = ensureTexture(gl, "ascii:atlas", width, height);
-  uploadSourceTexture(gl, texture, context.canvas);
-  atlas = { key, texture, reach, tileWidth, tileHeight, columns };
-  refusedKey = "";
-  return atlas;
-};
+  return { context, data, reach, tileWidth, tileHeight, columns };
+}
 
 /** The color that a CSS color paints with. What it does not understand is black, as in a canvas. */
 let lastPaint: { css: string; color: readonly number[] } | null = null;
-const paintOf = (css: string): readonly number[] => {
+export const paintOf = (css: string): readonly number[] => {
   if (lastPaint?.css === css) return lastPaint.color;
   const context = createTextContext(1, 1);
   if (!context) return [0, 0, 0, 1];

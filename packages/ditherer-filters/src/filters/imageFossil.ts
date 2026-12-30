@@ -1,9 +1,7 @@
 import { COLOR, PALETTE, RANGE } from "../constants/controlTypes";
 import { defineFilter } from "./types";
 import { nearest } from "../palettes/index";
-import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
-import { logFilterBackend } from "../utils/index";
-import { renderGLSinglePass } from "../utils/glSinglePass";
+import { fragmentFilter } from "../utils/fragmentFilter";
 
 const FS = `#version 300 es
 precision highp float;
@@ -73,56 +71,24 @@ export const defaults = {
   fossilColor: optionTypes.fossilColor.default,
   palette: { ...optionTypes.palette.default, options: { levels: 256 } },
 };
-const imageFossil = (input: HTMLCanvasElement | OffscreenCanvas, options = defaults) => {
-  const W = input.width,
-    H = input.height;
-  const rendered = renderGLSinglePass({
-    source: input,
-    width: W,
-    height: H,
-    key: "imageFossil",
-    fragmentShader: FS,
-    smooth: true,
-    uniformNames: [
-      "u_depth",
-      "u_strata",
-      "u_cracks",
-      "u_mineral",
-      "u_lightAngle",
-      "u_stoneColor",
-      "u_fossilColor",
-    ],
-    setUniforms: (gl, u) => {
-      gl.uniform1f(u.u_depth, options.depth);
-      gl.uniform1f(u.u_strata, options.strata);
-      gl.uniform1f(u.u_cracks, options.cracks);
-      gl.uniform1f(u.u_mineral, options.mineral);
-      gl.uniform1f(u.u_lightAngle, options.lightAngle);
-      gl.uniform3f(
-        u.u_stoneColor,
-        options.stoneColor[0],
-        options.stoneColor[1],
-        options.stoneColor[2],
-      );
-      gl.uniform3f(
-        u.u_fossilColor,
-        options.fossilColor[0],
-        options.fossilColor[1],
-        options.fossilColor[2],
-      );
-    },
-  });
-  if (!rendered) return input;
-  const identity = paletteIsIdentity(options.palette);
-  logFilterBackend(
-    "Image Fossil",
-    "WebGL2",
-    `strata=${options.strata}${identity ? "" : "+palettePass"}`,
-  );
-  return identity
-    ? rendered
-    : (applyPalettePassToCanvas(rendered, W, H, options.palette) ?? rendered);
-};
+const imageFossil = fragmentFilter({
+  name: "Image Fossil",
+  key: "imageFossil",
+  source: FS,
+  defaults,
+  smooth: true,
+  uniforms: (options) => ({
+    u_depth: options.depth,
+    u_strata: options.strata,
+    u_cracks: options.cracks,
+    u_mineral: options.mineral,
+    u_lightAngle: options.lightAngle,
+    u_stoneColor: [options.stoneColor[0], options.stoneColor[1], options.stoneColor[2]],
+    u_fossilColor: [options.fossilColor[0], options.fossilColor[1], options.fossilColor[2]],
+  }),
+  details: (options) => `strata=${options.strata}`,
+});
+
 export default defineFilter({
   name: "Image Fossil",
   func: imageFossil,

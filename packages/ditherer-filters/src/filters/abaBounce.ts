@@ -1,10 +1,9 @@
-import { resetWithGL } from "../gl/lifetime";
+import { abaPhase, abaTextures } from "../utils/aba";
 import { RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { cloneCanvas, logFilterBackend } from "../utils/index";
 import {
   drawPass,
-  ensureTexture,
   getGLCtx,
   getQuadVAO,
   glUnavailableStub,
@@ -12,7 +11,6 @@ import {
   readoutToCanvas,
   resizeGLCanvas,
   type Program,
-  type TexEntry,
 } from "../gl/index";
 
 export const optionTypes = {
@@ -60,23 +58,10 @@ void main() {
 `;
 
 let _prog: Program | null = null;
-let _lastA: TexEntry | null = null;
 const getProg = (gl: WebGL2RenderingContext): Program => {
   if (_prog) return _prog;
   _prog = linkProgram(gl, FS, ["u_a", "u_b", "u_strength"] as const);
   return _prog;
-};
-
-const computeEffectivePhase = (frameIndex: number, cadenceDrift: number) => {
-  const phase = ((frameIndex % 3) + 3) % 3;
-  const cadenceOffset =
-    cadenceDrift <= 0
-      ? 0
-      : (Math.sin(frameIndex * 0.91) + Math.sin(frameIndex * 0.37 + 1.7)) * 0.25 + 0.5 <
-          cadenceDrift
-        ? 1
-        : 0;
-  return (phase + cadenceOffset) % 3;
 };
 
 const abaBounce = (input: any, options: AbaBounceOptions = defaults) => {
@@ -93,21 +78,19 @@ const abaBounce = (input: any, options: AbaBounceOptions = defaults) => {
   if (!ctx) return glUnavailableStub(W, H);
 
   const { gl, canvas } = ctx;
-  const aTex = ensureTexture(gl, "abaBounce:A", W, H);
-  const bTex = ensureTexture(gl, "abaBounce:B", W, H);
-  const phase = computeEffectivePhase(frameIndex, cadenceDrift);
-  // New textures are black, and old ones may be from another video.
-  const isNew = _lastA !== aTex || frameIndex === 0;
-  _lastA = aTex;
-  const capture = (target: TexEntry) => {
-    gl.bindTexture(gl.TEXTURE_2D, target.tex);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, input as TexImageSource);
-  };
-  if (phase === 0 || isNew) capture(aTex);
-  if (phase === 1 || isNew) capture(bTex);
-
-  if (phase !== 2) return cloneCanvas(input, true);
+  const phase = abaPhase(frameIndex, cadenceDrift);
+  const { aTex, bTex, render, commit } = abaTextures(
+    gl,
+    "ABA Bounce",
+    input,
+    options,
+    frameIndex,
+    phase,
+  );
+  if (!render) {
+    commit();
+    return cloneCanvas(input, true);
+  }
 
   const prog = getProg(gl);
   const vao = getQuadVAO(gl);
@@ -133,6 +116,7 @@ const abaBounce = (input: any, options: AbaBounceOptions = defaults) => {
 
   const rendered = readoutToCanvas(canvas, W, H);
   if (rendered) {
+    commit();
     logFilterBackend("ABA Bounce", "WebGL2", `strength=${strength}`);
     return rendered;
   }
@@ -149,8 +133,4 @@ export default defineFilter<AbaBounceOptions>({
     "Store A and B, then turn the emphasized beat into a reflected reverse frame whose cadence can drift off the strict ABA grid",
   temporal: true,
   requiresGL: true,
-});
-
-resetWithGL(() => {
-  _lastA = null;
 });

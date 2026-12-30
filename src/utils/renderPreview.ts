@@ -1,3 +1,4 @@
+import type { StepTime as Timing } from "reducers/filters";
 import { webGPUAcceleration } from "@src/ui/editorSettings";
 import type { PreviewColors } from "./previewColors";
 import { shaderInputs } from "./shaderInputs";
@@ -8,7 +9,6 @@ import {
   graphicsFrame,
   glAvailable,
   getFilterHistory,
-  hasTemporalBehavior,
   mixWithInput,
   trackAreas,
   type FilterArea,
@@ -19,12 +19,14 @@ import {
 import type { FilterDefinition, FilterFunction, FilterOptionValues } from "@gyng/ditherer-filters";
 import { createFilterWorker, USE_WORKER } from "@gyng/ditherer-filters/client";
 import { serializeOptions } from "./serializeOptions";
+import { sendWorkerFrame, VideoTransfers } from "context/videoTransfers";
 
 const EMA_ALPHA = 0.1;
 /** Finite, since it stands for "never" on the way to the worker. */
 const NEVER = -2147483648;
 
 export type PreviewRunStep = {
+  id?: string;
   place?: number;
   name: string;
   filter: FilterDefinition;
@@ -39,8 +41,35 @@ type StepHistory = {
   output?: Uint8ClampedArray;
   ema?: Float32Array;
 };
-/** What each step saw and drew last, by its place. */
-export type PreviewHistory = Map<number, StepHistory>;
+/** Live keeps entry IDs when it bypasses a slow step. Simple previews have only positions. */
+export type PreviewHistory = Map<string | number, StepHistory>;
+const keyOf = (step: PreviewRunStep, index: number) => step.id ?? step.place ?? index;
+
+// A new cue can reuse both a worker and an entry name. Give the filter's
+// private state the same lifetime as the input and output history.
+const sessions = new WeakMap<PreviewHistory, number>();
+let nextSession = 0;
+function sessionOf(history: PreviewHistory) {
+  let session = sessions.get(history);
+  if (session === undefined) {
+    session = ++nextSession;
+    sessions.set(history, session);
+  }
+  return session;
+}
+function entryId(history: PreviewHistory, key: string | number) {
+  return `preview:${sessionOf(history)}:${JSON.stringify(key)}`;
+}
+
+// Only the staged map may reuse the worker's state after a draw. If a
+// probe is rejected or a cue supersedes it, the old map still has the last
+// accepted pixels but starts a fresh private timeline for e.g. Delay.
+export function stagePreviewHistory(history: PreviewHistory) {
+  const pending = new Map(history);
+  sessions.set(pending, sessionOf(history));
+  sessions.delete(history);
+  return pending;
+}
 
 export type PreviewFrame = FrameTiming & {
   transition?: boolean;
@@ -60,10 +89,11 @@ const readPixels = (canvas: HTMLCanvasElement) =>
 
 const updateEma = (previous: Float32Array | undefined, pixels: Uint8ClampedArray) => {
   if (previous?.length !== pixels.length) return new Float32Array(pixels);
+  const next = new Float32Array(pixels.length);
   for (let i = 0; i < previous.length; i++) {
-    previous[i] = previous[i] * (1 - EMA_ALPHA) + pixels[i] * EMA_ALPHA;
+    next[i] = previous[i] * (1 - EMA_ALPHA) + pixels[i] * EMA_ALPHA;
   }
-  return previous;
+  return next;
 };
 
 const runHere = (
@@ -79,7 +109,9 @@ const runHere = (
     hasVideoInput,
   }: PreviewFrame,
   timings?: Timing[],
+  beforeCommit?: () => void,
 ) => {
+  const pending: PreviewHistory = new Map();
   const source = colors?.convertGrayscale
     ? (grayscale.func(input, {
         _linearize: colors.linearize,
@@ -95,17 +127,23 @@ const runHere = (
     index: number,
     before: HTMLCanvasElement,
   ): HTMLCanvasElement | Promise<HTMLCanvasElement> {
-    if (index === steps.length) return before;
+    if (index === steps.length) {
+      // A later step may reject or a show can end while its codec works.
+      // Carry history forward only when the whole picture is ready.
+      beforeCommit?.();
+      for (const [slot, saved] of pending) history.set(slot, saved);
+      return before;
+    }
     const { name, filter, options, mix, place } = steps[index];
     const started = timings ? performance.now() : 0;
     const current = areas.enter(index, before) as HTMLCanvasElement;
     const finish = (canvas: HTMLCanvasElement) =>
       run(index + 1, (areas.leave(index, canvas)?.canvas ?? canvas) as HTMLCanvasElement);
-    const pixels =
-      hasTemporalBehavior({ filter } as never) || filter.usesHistory?.(options)
-        ? readPixels(current)
-        : undefined;
-    const previous = history.get(place ?? index);
+    const needs = getFilterHistory(filter, options);
+    const pixels = needs.prevInput || needs.ema ? readPixels(current) : undefined;
+    const slot = place ?? index;
+    const key = keyOf(steps[index], index);
+    const previous = history.get(key);
     const result =
       colorPass?.(index, current) ??
       (filter.func as FilterFunction)(
@@ -115,15 +153,17 @@ const runHere = (
           _linearize: colors?.linearize ?? false,
           _webglAcceleration: colors?.webglAcceleration ?? true,
           _wasmAcceleration: colors?.wasmAcceleration ?? true,
-          _chainIndex: place ?? index,
+          _chainIndex: slot,
+          _chainEntryId: entryId(history, key),
+          _inputPixels: pixels,
           _frameIndex: frameIndex,
           _mediaTime: mediaTime,
           _playbackTime: playbackTime,
           _isAnimating: isAnimating,
           _hasVideoInput: hasVideoInput,
-          _prevInput: previous?.input ?? null,
-          _prevOutput: previous?.output ?? null,
-          _ema: previous?.ema ?? null,
+          _prevInput: needs.prevInput ? (previous?.input ?? null) : null,
+          _prevOutput: needs.prevOutput ? (previous?.output ?? null) : null,
+          _ema: needs.ema ? (previous?.ema ?? null) : null,
         },
         undefined,
       );
@@ -133,14 +173,12 @@ const runHere = (
         if (timings) throw new Error("Live filter unavailable");
         return finish(current);
       }
-      const outputPixels = pixels && readPixels(output);
-      if (outputPixels) {
-        history.set(place ?? index, {
-          input: pixels,
-          output: outputPixels,
-          ema: updateEma(previous?.ema, pixels),
-        });
-      }
+      const outputPixels = needs.prevOutput ? readPixels(output) : undefined;
+      pending.set(key, {
+        ...(needs.prevInput && pixels && { input: pixels }),
+        ...(outputPixels && { output: outputPixels }),
+        ...(needs.ema && pixels && { ema: updateEma(previous?.ema, pixels) }),
+      });
       return finish(
         mixWithInput(current, output, mix ?? null, colors?.webglAcceleration) as HTMLCanvasElement,
       );
@@ -166,10 +204,11 @@ const buffersOf = (
   wanted: "prevInput" | "prevOutput" | "ema",
 ) => {
   const buffers: Record<string, ArrayBuffer> = {};
-  steps.forEach(({ filter, place, options }, index) => {
-    const pixels = history.get(place ?? index)?.[field];
-    if (pixels && getFilterHistory(filter, options)[wanted])
-      buffers[index] = pixels.slice().buffer as ArrayBuffer;
+  steps.forEach((step, index) => {
+    const key = keyOf(step, index);
+    const pixels = history.get(key)?.[field];
+    if (pixels && getFilterHistory(step.filter, step.options)[wanted])
+      buffers[entryId(history, key)] = pixels.slice().buffer as ArrayBuffer;
   });
   return buffers;
 };
@@ -189,82 +228,125 @@ const runInWorker = async (
   }: PreviewFrame,
   client = worker,
   timings?: Timing[],
-  stats?: { textures: number },
+  stats?: { textures: number; transfers: VideoTransfers; disposed: boolean },
 ) => {
-  const pixels = readPixels(input);
-  if (!pixels || !client) {
+  const context = input.getContext("2d", { willReadFrequently: true });
+  if (!context || !client) {
     if (timings) throw new Error("Cannot read the live picture");
     return input;
   }
-  const imageData = pixels.buffer as ArrayBuffer;
-  const result = await client.run(
-    {
-      imageData,
-      width: input.width,
-      height: input.height,
-      ...(timings ? { monitor: true, firstFrame: history.size === 0 } : { progress: true }),
-      chain: steps.map(({ name, filter, options, mix, area, branch, place }, index) => ({
-        ...(place !== undefined && { place }),
-        id: String(index),
-        filterName: filter.name,
-        displayName: name,
-        options: serializeOptions(
-          transition
-            ? options
-            : shaderInputs(
-                filter.name,
-                options,
-                typeof options._seconds === "number" ? options._seconds : null,
-              ),
-        ),
-        ...(mix && { mix }),
-        ...(area && { area }),
-        ...(branch && { branch }),
-      })),
-      frameIndex,
-      ...(mediaTime !== undefined && { mediaTime }),
-      ...(playbackTime !== undefined && { playbackTime }),
-      isAnimating,
-      stepOutputs: false,
-      webgpu: webGPUAcceleration.read(),
-      hasVideoInput,
-      linearize: colors?.linearize ?? false,
-      wasmAcceleration: colors?.wasmAcceleration ?? true,
-      webglAcceleration: colors?.webglAcceleration ?? true,
-      convertGrayscale: colors?.convertGrayscale ?? false,
-      prevInputs: buffersOf(steps, history, "input", "prevInput"),
-      prevOutputs: buffersOf(steps, history, "output", "prevOutput"),
-      emaMaps: buffersOf(steps, history, "ema", "ema"),
-      degaussFrame: NEVER,
-    },
-    [imageData],
+  const request = {
+    width: input.width,
+    height: input.height,
+    ...(timings ? { monitor: true, firstFrame: history.size === 0 } : { progress: true }),
+    chain: steps.map(({ name, filter, options, mix, area, branch, place }, index) => ({
+      ...(place !== undefined && { place }),
+      id: entryId(history, keyOf(steps[index], index)),
+      filterName: filter.name,
+      displayName: name,
+      options: serializeOptions(
+        transition
+          ? options
+          : shaderInputs(
+              filter.name,
+              options,
+              typeof options._seconds === "number" ? options._seconds : null,
+            ),
+      ),
+      ...(mix && { mix }),
+      ...(area && { area }),
+      ...(branch && { branch }),
+    })),
+    frameIndex,
+    ...(mediaTime !== undefined && { mediaTime }),
+    ...(playbackTime !== undefined && { playbackTime }),
+    isAnimating,
+    stepOutputs: false,
+    webgpu: webGPUAcceleration.read(),
+    hasVideoInput,
+    linearize: colors?.linearize ?? false,
+    wasmAcceleration: colors?.wasmAcceleration ?? true,
+    webglAcceleration: colors?.webglAcceleration ?? true,
+    convertGrayscale: colors?.convertGrayscale ?? false,
+    prevInputs: buffersOf(steps, history, "input", "prevInput"),
+    prevOutputs: buffersOf(steps, history, "output", "prevOutput"),
+    emaMaps: buffersOf(steps, history, "ema", "ema"),
+    degaussFrame: NEVER,
+  };
+  // These are owned snapshots. Only transfer the copies, so a failed
+  // worker draw cannot detach the history of the last completed frame.
+  const copies = [
+    ...Object.values(request.prevInputs),
+    ...Object.values(request.prevOutputs),
+    ...Object.values(request.emaMaps),
+  ];
+  const key =
+    stats &&
+    request.webgpu &&
+    isAnimating &&
+    hasVideoInput &&
+    !transition &&
+    !request.convertGrayscale &&
+    !copies.length &&
+    typeof createImageBitmap === "function" &&
+    !steps.some(({ filter, options }) => {
+      const fields = getFilterHistory(filter, options);
+      return fields.prevInput || fields.prevOutput || fields.ema;
+    })
+      ? stats.transfers.key(input.width, input.height, request.chain, request.linearize)
+      : "";
+  const tryBitmap = !!key && stats?.transfers.next(key);
+  const started = key ? performance.now() : 0;
+  const result = await sendWorkerFrame(
+    context,
+    request,
+    copies,
+    client.run,
+    tryBitmap ? () => !stats?.disposed : undefined,
   );
-  if (stats) stats.textures = result.textures ?? 0;
-  if (timings) {
-    if (result.stepTimes.length !== steps.length) throw new Error("A live filter is unavailable");
-    timings.push(...result.stepTimes);
-  }
-  steps.forEach((_, index) => {
-    const output = result.prevOutputs[index];
-    const previous = result.prevInputs[index];
-    const ema = result.emaMaps[index];
-    history.set(steps[index].place ?? index, {
-      ...(output && { output: new Uint8ClampedArray(output.imageData) }),
-      ...(previous && { input: new Uint8ClampedArray(previous) }),
-      ...(ema && { ema: new Float32Array(ema) }),
+  try {
+    if (stats?.disposed) throw new Error("Live renderer disposed");
+    if (stats) stats.textures = result.textures ?? 0;
+    if (timings) {
+      if (result.stepTimes.length !== steps.length) throw new Error("A live filter is unavailable");
+      timings.push(...result.stepTimes);
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = result.width;
+    canvas.height = result.height;
+    // Keep the output writable for the audience's overlay and transition.
+    const output = canvas.getContext("2d");
+    if (!output) throw new Error("Cannot draw the live picture");
+    if (result.bitmap) output.drawImage(result.bitmap, 0, 0);
+    else
+      output.putImageData(
+        new ImageData(new Uint8ClampedArray(result.imageData), result.width, result.height),
+        0,
+        0,
+      );
+    if (key)
+      stats?.transfers.record(
+        key,
+        !!tryBitmap,
+        !!result.bitmapEligible,
+        !!result.bitmap,
+        performance.now() - started,
+      );
+    steps.forEach((step, index) => {
+      const { id } = request.chain[index];
+      const output = result.prevOutputs[id];
+      const previous = result.prevInputs[id];
+      const ema = result.emaMaps[id];
+      history.set(keyOf(step, index), {
+        ...(output && { output: new Uint8ClampedArray(output.worked ?? output.imageData) }),
+        ...(previous && { input: new Uint8ClampedArray(previous) }),
+        ...(ema && { ema: new Float32Array(ema) }),
+      });
     });
-  });
-  const canvas = document.createElement("canvas");
-  canvas.width = result.width;
-  canvas.height = result.height;
-  canvas
-    .getContext("2d")
-    ?.putImageData(
-      new ImageData(new Uint8ClampedArray(result.imageData), result.width, result.height),
-      0,
-      0,
-    );
-  return canvas;
+    return canvas;
+  } finally {
+    result.bitmap?.close();
+  }
 };
 
 /**
@@ -305,7 +387,6 @@ export const renderPreview = (
   return run;
 };
 
-type Timing = { name: string; ms: number; backend?: string };
 // Live owns its worker and its temporal buffers. Previews must never queue
 // ahead of a show or leave GPU resources behind when it ends.
 export function liveRenderer(previewOnly = false) {
@@ -318,12 +399,13 @@ export function liveRenderer(previewOnly = false) {
     // If workers are blocked, report a failed startup through the normal
     // cue path. The editor and safety controls must still be available.
   }
-  const stats = { textures: 0 };
+  const stats = { textures: 0, transfers: new VideoTransfers(), disposed: false };
   return {
     get starting() {
       return client?.starting;
     },
     async draw(frame: PreviewFrame) {
+      if (stats.disposed) throw new Error("Live renderer disposed");
       const steps: Timing[] = [];
       if (client)
         return {
@@ -335,10 +417,15 @@ export function liveRenderer(previewOnly = false) {
       checkGraphics(ticket);
       if (frame.steps.some((s) => s.filter.requiresGL) && !glAvailable())
         throw new Error("This look requires WebGL");
-      const canvas = await runHere(frame, steps);
-      checkGraphics(ticket);
+      const canvas = await runHere(frame, steps, () => {
+        if (stats.disposed) throw new Error("Live renderer disposed");
+        checkGraphics(ticket);
+      });
       return { canvas, steps };
     },
-    dispose: () => client?.dispose(),
+    dispose: () => {
+      stats.disposed = true;
+      client?.dispose();
+    },
   };
 }

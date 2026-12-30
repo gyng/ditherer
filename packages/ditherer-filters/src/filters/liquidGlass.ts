@@ -143,7 +143,9 @@ vec3 colorOf(vec4 weighted, vec4 own) {
 vec4 frosted(vec2 px, float radius) {
   if (radius < 0.5) return behind(px);
   vec4 sum = vec4(0.0);
-  float turn = hash(px) * 6.2832;
+  // Keep the sampling pattern stable when two refraction calculations
+  // reach the same pixel with slightly different subpixel coordinates.
+  float turn = hash(floor(px) + 0.5) * 6.2832;
   for (int i = 0; i < 16; i++) {
     float a = float(i) * 2.39996 + turn;
     sum += behind(px + vec2(cos(a), sin(a)) * radius * sqrt((float(i) + 0.5) / 16.0));
@@ -206,6 +208,29 @@ void main() {
   }
   fragColor = vec4(rgb, plain.a);
 }`;
+
+export const glassSources = Object.freeze({
+  glass: GLASS_FS,
+  field: FIELD_FS,
+  blur: FIELD_BLUR_FS,
+  scale: FIELD_SCALE,
+  shapes: Object.freeze(SHAPE_INDEX),
+});
+
+export function glassField(width: number, height: number, smoothness: number) {
+  const fieldWidth = Math.max(1, Math.ceil(width / FIELD_SCALE));
+  const fieldHeight = Math.max(1, Math.ceil(height / FIELD_SCALE));
+  // The blur reaches 24 texels. Steps longer than one keep it wide on large images.
+  const sigma = Math.max(0.6, smoothness * Math.min(fieldWidth, fieldHeight) * 0.07);
+  const stride = Math.max(1, sigma / 8);
+  return {
+    fieldWidth,
+    fieldHeight,
+    stepX: stride / fieldWidth,
+    stepY: stride / fieldHeight,
+    sigma: sigma / stride,
+  };
+}
 
 export const optionTypes = {
   shape: {
@@ -368,8 +393,11 @@ const liquidGlass = (input: FilterCanvas, options: Partial<typeof defaults> = de
 
   let field = source;
   if (o.shape === SHAPE.IMAGE) {
-    const fieldWidth = Math.max(1, Math.ceil(width / FIELD_SCALE));
-    const fieldHeight = Math.max(1, Math.ceil(height / FIELD_SCALE));
+    const { fieldWidth, fieldHeight, stepX, stepY, sigma } = glassField(
+      width,
+      height,
+      o.smoothness,
+    );
     const pool = (name: string) =>
       ensureFloatTexture(gl, `liquidGlass:${name}`, fieldWidth, fieldHeight) ??
       ensureTexture(gl, `liquidGlass:${name}8`, fieldWidth, fieldHeight);
@@ -390,12 +418,9 @@ const liquidGlass = (input: FilterCanvas, options: Partial<typeof defaults> = de
       },
       vao,
     );
-    // The blur reaches 24 texels. Steps longer than one keep it wide on large images.
-    const sigma = Math.max(0.6, o.smoothness * Math.min(fieldWidth, fieldHeight) * 0.07);
-    const stride = Math.max(1, sigma / 8);
     for (const [from, to, x, y] of [
-      [first, second, 1, 0],
-      [second, first, 0, 1],
+      [first, second, stepX, 0],
+      [second, first, 0, stepY],
     ] as const) {
       drawPass(
         gl,
@@ -406,12 +431,8 @@ const liquidGlass = (input: FilterCanvas, options: Partial<typeof defaults> = de
         () => {
           gl.bindTexture(gl.TEXTURE_2D, from.tex);
           gl.uniform1i(programs.blur.uniforms.u_field, 0);
-          gl.uniform2f(
-            programs.blur.uniforms.u_step,
-            (x * stride) / fieldWidth,
-            (y * stride) / fieldHeight,
-          );
-          gl.uniform1f(programs.blur.uniforms.u_sigma, sigma / stride);
+          gl.uniform2f(programs.blur.uniforms.u_step, x, y);
+          gl.uniform1f(programs.blur.uniforms.u_sigma, sigma);
         },
         vao,
       );

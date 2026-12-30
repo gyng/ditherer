@@ -1,10 +1,8 @@
 import { COLOR, PALETTE, RANGE } from "../constants/controlTypes";
-import { SURFACE, SURFACE_OPTION } from "../utils/shape";
+import { SURFACE_OPTION } from "../utils/shape";
 import { defineFilter } from "./types";
 import { nearest } from "../palettes/index";
-import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
-import { logFilterBackend } from "../utils/index";
-import { renderGLSinglePass } from "../utils/glSinglePass";
+import { fragmentFilter } from "../utils/fragmentFilter";
 
 const FS = `#version 300 es
 precision highp float;
@@ -160,48 +158,24 @@ export const defaults = {
   palette: { ...optionTypes.palette.default, options: { levels: 256 } },
 };
 
-const voxelLandscape = (input: HTMLCanvasElement | OffscreenCanvas, options = defaults) => {
-  const W = input.width,
-    H = input.height;
-  const rendered = renderGLSinglePass({
-    source: input,
-    width: W,
-    height: H,
-    key: "voxelLandscape",
-    fragmentShader: FS,
-    shape: options.surface === SURFACE.SHAPE,
-    uniformNames: [
-      "u_cellSize",
-      "u_heightScale",
-      "u_pitch",
-      "u_yaw",
-      "u_fog",
-      "u_sunAngle",
-      "u_waterLevel",
-      "u_skyColor",
-    ],
-    setUniforms: (gl, u) => {
-      gl.uniform1f(u.u_cellSize, options.cellSize);
-      gl.uniform1f(u.u_heightScale, options.heightScale);
-      gl.uniform1f(u.u_pitch, options.pitch);
-      gl.uniform1f(u.u_yaw, options.yaw);
-      gl.uniform1f(u.u_fog, options.fog);
-      gl.uniform1f(u.u_sunAngle, options.sunAngle);
-      gl.uniform1f(u.u_waterLevel, options.waterLevel);
-      gl.uniform3f(u.u_skyColor, options.skyColor[0], options.skyColor[1], options.skyColor[2]);
-    },
-  });
-  if (!rendered) return input;
-  const identity = paletteIsIdentity(options.palette);
-  logFilterBackend(
-    "Voxel Landscape",
-    "WebGL2",
-    `cell=${options.cellSize}${identity ? "" : "+palettePass"}`,
-  );
-  return identity
-    ? rendered
-    : (applyPalettePassToCanvas(rendered, W, H, options.palette) ?? rendered);
-};
+const voxelLandscape = fragmentFilter({
+  name: "Voxel Landscape",
+  key: "voxelLandscape",
+  source: FS,
+  defaults,
+  shape: true,
+  uniforms: (options) => ({
+    u_cellSize: options.cellSize,
+    u_heightScale: options.heightScale,
+    u_pitch: options.pitch,
+    u_yaw: options.yaw,
+    u_fog: options.fog,
+    u_sunAngle: options.sunAngle,
+    u_waterLevel: options.waterLevel,
+    u_skyColor: [options.skyColor[0], options.skyColor[1], options.skyColor[2]],
+  }),
+  details: (options) => `cell=${options.cellSize}`,
+});
 
 export default defineFilter({
   name: "Voxel Landscape",

@@ -1,52 +1,49 @@
+import { ringEffects } from "./frameRing";
+import { cacheFrameSource } from "../filters/frameRing";
+import { captureMotion } from "./motionVectors";
+import { captureDots } from "./flipDots";
+import { captureVector, vectorPlayback, type VectorRaster } from "./vector";
+import { tuningStart, timedOptions } from "./uniformTiming";
+import { budgetGroup, selection, selectRenderer, timedFrame, type DeferTrial } from "./selection";
+export type { DeferTrial } from "./selection";
 import { opaqueRGBA } from "../utils/opaque";
+import { paletteTrial, type PaletteTrial } from "../utils/pictureColors";
 import type {
   WorkerFilterRequest as Request,
   WorkerFilterResult as Result,
   WorkerChainEntry as Entry,
 } from "../workers/types";
 import { filterIndex } from "../filters/index";
-import { computeChain } from "./chain";
-import { deviceGeneration, fallbackAdapter } from "./device";
+import { computeChain, planChain } from "./chain";
+import { deviceGeneration, fallbackAdapter, gpuDevice, gpuUnavailable } from "./device";
 import { graphicsFrame } from "../gl/lifetime";
-import { computeColor, validPosterizeLevels } from "../utils/webgpu";
+import { computeColor } from "../utils/webgpu";
 import { deserializeOptions } from "../workers/options";
 
-import { hardDecisions, resampling, supported, temporal } from "./registry";
-const eligible = (e: Entry) => !e.area && (e.resolution ?? 1) === 1 && supported.has(e.filterName);
-type Run = (part: Request, offset: number, silent?: boolean) => Promise<Result>;
-export type DeferTrial = (trial: () => Promise<void>) => void;
-type Cost = {
-  reference: number[];
-  trial: { elapsed: number; overlap: number }[];
-  drawing: number;
-  confirm?: number[];
-  use?: boolean;
-};
-// Calibrate repeated workloads only. Discard the cold sample from each backend.
-// Device-specific by construction. Never persist a choice across driver changes.
-const costs = new Map<string, Cost>();
-const median = (a: number[]) => a.slice().sort((x, y) => x - y)[Math.floor(a.length / 2)];
-function compatible(a: ArrayBuffer, b: ArrayBuffer, tolerance: number) {
-  if (a.byteLength !== b.byteLength || a.byteLength % 4 !== 0) return false;
-  // Most pixels are identical. Check all four channels in one comparison
-  // and inspect individual levels only where the two renderers differ.
-  const x = new Uint32Array(a),
-    y = new Uint32Array(b);
-  for (let i = 0; i < x.length; i++) {
-    const left = x[i],
-      right = y[i];
-    if (left === right) continue;
-    if (!tolerance) return false;
-    for (let shift = 0; shift < 32; shift += 8) {
-      if (Math.abs(((left >>> shift) & 255) - ((right >>> shift) & 255)) > tolerance) return false;
-    }
-  }
-  return true;
-}
+import { diffusionKernels } from "./diffusion";
+import { wasmIsLoaded } from "../utils/index";
+import { withStableMotion } from "./stableDither";
+import { parallelFeedback } from "./parallelDiffusion";
+import { drawReduced, reducedWork } from "./reduced";
+import { byteTransform, checkTransitions, packed, type Run } from "./transitions";
+import {
+  compatible,
+  compatibleAverages,
+  compatibleOutput,
+  outputTolerance,
+  referencePrefix,
+} from "./precision";
+import { activeDegauss, sourcePalettes, supported, isVectorscope, temporal } from "./registry";
+const available = (e: Entry) =>
+  !e.area &&
+  (e.resolution ?? 1) === 1 &&
+  supported.has(e.filterName) &&
+  (e.filterName !== "CRT Degauss" || Number.isSafeInteger(e.options?._crtBurstFrame));
+const eligible = (e: Entry) => available(e) && !parallelFeedback(e);
 // Canvas and compute samplers can disagree by a fraction of a source
 // pixel at exact subpixel ties. Allow isolated differences in thumbnails,
 // while still requiring the requested shape and a low average error.
-function compatiblePreviews(ref: Result, result: Result) {
+function compatiblePreviews(ref: Result, result: Result, chain: Entry[] = []) {
   if (!ref.previews && !result.previews) return true;
   const previews = Object.entries(ref.previews ?? {});
   if (previews.length !== Object.keys(result.previews ?? {}).length) return false;
@@ -61,6 +58,13 @@ function compatiblePreviews(ref: Result, result: Result) {
       return false;
     const a = new Uint8Array(expected.imageData),
       b = new Uint8Array(frame.imageData);
+    // Tiny previews sample individual dots whose positions can change.
+    // Validate full-resolution ink and tone separately, preserving alpha.
+    const entry = chain.find((e) => e.id === id);
+    if (entry && parallelFeedback(entry)) {
+      for (let i = 3; i < a.length; i += 4) if (a[i] !== b[i]) return false;
+      continue;
+    }
     let error = 0;
     for (let i = 0; i < a.length; i++) {
       const delta = Math.abs(a[i] - b[i]);
@@ -76,19 +80,31 @@ function compatiblePreviews(ref: Result, result: Result) {
 // a one-byte rounding difference into a different ink entirely.
 function costKey(req: Request, tolerance: number) {
   try {
+    const start = tuningStart(req, tolerance);
     const key = JSON.stringify([
       deviceGeneration,
       graphicsFrame(),
       req.width,
       req.height,
       req.stepOutputs !== false,
+      !!req.isAnimating,
+      !!req.hasVideoInput,
       !!req.shareFinalOutput,
       req.linearize,
       req.wasmAcceleration,
+      req.chain.some((e) => e.filterName === "Riemersma" || diffusionKernels.has(e.filterName)) &&
+        wasmIsLoaded(),
       req.webglAcceleration,
       req.autoFuse !== false,
       tolerance,
-      req.chain.map((e) => [e.filterName, e.previewSize, e.options, e.mix, e.branch]),
+      req.chain.map((e, i) => [
+        e.filterName,
+        e.previewSize,
+        timedOptions(e, i >= start),
+        e.mix,
+        e.branch,
+        e.resolution ?? 1,
+      ]),
     ]);
     // Limit option data as well as entry count. Unusually large custom
     // inputs still work through the normal renderer.
@@ -97,63 +113,19 @@ function costKey(req: Request, tolerance: number) {
     return "";
   }
 }
-// Byte transforms may safely feed another renderer or a hard decision.
-function byteTransform(e: Entry, linearize: boolean) {
-  return (e.filterName === "Flip" && !e.mix && !e.branch) || packed(e, linearize);
-}
-// A repeated opening slate can hide rounding errors that a later threshold
-// or color transform amplifies. Check gradients and sharp edges once before
-// switching any stateless workload, including a single filter.
-async function checkTransitions(req: Request, run: Run, tolerance: number) {
-  let boundary = req.chain.length - 1;
-  while (boundary > 0 && !hardDecisions.has(req.chain[boundary].filterName)) boundary--;
-  // Software sampling can change a linear-light average by one level only
-  // at the full video size. The next threshold could pick a different ink.
-  if (
-    fallbackAdapter &&
-    !req.chain.slice(0, boundary).every((e) => byteTransform(e, req.linearize))
-  )
-    return false;
-  if (req.chain.some((e) => temporal(e.filterName))) return true;
-  const width = Math.min(req.width, 256);
-  const height = Math.min(req.height, 192);
-  const bytes = new Uint8Array(width * height * 4);
-  let seed = 42719;
-  for (let i = 0; i < bytes.length; i++) {
-    if (i % 4 === 3) bytes[i] = 255;
-    else if (i < bytes.length / 3) bytes[i] = (i >> 2) & 255;
-    else if (i < (2 * bytes.length) / 3) bytes[i] = (Math.imul(i + 3, 2654435761) >>> 12) & 255;
-    else {
-      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-      bytes[i] = seed >>> 24;
-    }
-  }
-  // These colors land near half levels in linear-light grayscale, where
-  // different orders of floating-point operations can change the byte.
-  if (req.linearize && boundary > 0)
-    bytes.set([47, 220, 2, 255, 174, 246, 3, 255, 84, 58, 162, 255, 237, 212, 224, 255]);
-  const probe = {
-    ...req,
-    width,
-    height,
-    imageData: bytes.buffer,
-    stepOutputs: boundary > 0,
-    chain: req.chain.map(({ previewSize: _size, ...e }) => e),
-    prevOutputs: {},
-    prevInputs: {},
-    emaMaps: {},
-  };
-  const result = await computeChain(probe);
-  if (!result) return false;
-  const ref = await run(probe, 0, true);
-  for (let i = 0; i < boundary; i++) {
-    const { id } = req.chain[i];
-    const a = result.prevOutputs[id];
-    const b = ref.prevOutputs[id];
-    if (!a || !b || !compatible(a.imageData, b.imageData, 0)) return false;
-  }
-  const stacked = req.chain.filter((e) => resampling.has(e.filterName)).length > 1;
-  return compatible(result.imageData, ref.imageData, stacked ? 0 : tolerance);
+function needsBytes(e: Entry) {
+  if (e.filterName === "Pixel Art Upscale" || isVectorscope(e.filterName)) return true;
+  return (
+    e.filterName === "Mavica FD7" ||
+    e.filterName === "Amiga HAM6" ||
+    e.filterName === "Voronoi" ||
+    e.filterName === "Delaunay" ||
+    e.filterName === "ASCII" ||
+    e.filterName === "Picture in Picture" ||
+    e.filterName === "Chroma key" ||
+    temporal(e.filterName, e.options) ||
+    sourcePalettes.has(e.filterName)
+  );
 }
 // Bitmap upload and presentation can dominate a software adapter's frame.
 // The editor may time the two transfers after a full hardware render.
@@ -163,7 +135,7 @@ function offerBitmap(req: Request, result: Result) {
     req.isAnimating &&
     req.stepOutputs === false &&
     !fallbackAdapter &&
-    !req.chain.some((e) => temporal(e.filterName))
+    !req.chain.some(needsBytes)
   )
     result.bitmapEligible = true;
   return result;
@@ -185,143 +157,294 @@ async function measured(
   run: Run,
   tolerance: number,
   defer?: DeferTrial,
+  key = costKey(req, tolerance),
+  work?: NonNullable<ReturnType<typeof reducedWork>>,
 ) {
-  const key = costKey(req, tolerance);
-  if (!key) return run(req, offset);
-  let cost = costs.get(key);
-  if (!cost) {
-    if (costs.size >= 128) costs.delete(costs.keys().next().value!);
-    cost = { reference: [], trial: [], drawing: 0 };
-    costs.set(key, cost);
-  }
-  if (cost.use === false) return run(req, offset);
-  if (cost.use === true || cost.confirm) {
-    const start = performance.now();
-    const result = await computeChain(req).catch(() => null);
-    if (!result) return run(req, offset);
-    if (!cost.confirm) return offerBitmap(req, result);
-    // The background timer included another draw. Use actual playback
-    // after parity has passed, without drawing any frame twice.
-    const elapsed = performance.now() - start;
-    const baseline = median(cost.reference.slice(1));
-    cost.confirm.push(elapsed);
-    if (elapsed > 2 * baseline || cost.confirm.length >= 3) {
-      cost.use = cost.confirm.length >= 3 && median(cost.confirm) < 0.95 * baseline;
-      delete cost.confirm;
-    }
-    return result;
-  }
-  // Alpha is a property of a frame, not a workload. A transparent title
-  // card must not permanently disqualify the following opaque video.
-  if ((req.chain.length > 1 && !hasDetail(req.imageData)) || !opaqueRGBA(req.imageData))
+  const precision = tolerance ? outputTolerance(req.chain) : 0;
+  const first = req.chain[0];
+  // No search to time before this entry has seen a source frame.
+  if (
+    first.filterName === "Motion Vectors" &&
+    req.prevInputs[first.id]?.byteLength !== req.imageData.byteLength
+  )
     return run(req, offset);
-  const start = performance.now();
-  const ref = await run(req, offset);
-  const duration = performance.now() - start;
-  cost.drawing += duration;
-  if (cost.reference.length < 6) cost.reference.push(duration);
-  // Collect baseline samples on distinct frames. Rare stills never pay for compilation.
-  if (cost.reference.length < 3) return ref;
-  const check = async () => {
-    const drawing = cost.drawing;
-    const before = performance.now();
-    const candidate = await computeChain(req).catch(() => null);
-    const elapsed = performance.now() - before;
-    // The first draw identifies the adapter. On software, even a one-level
-    // mismatch in a chain can grow after a cut to a different scene.
-    const precision = fallbackAdapter && req.chain.length > 1 ? 0 : tolerance;
-    if (
-      !candidate ||
-      candidate.width !== ref.width ||
-      candidate.height !== ref.height ||
-      !compatible(candidate.imageData, ref.imageData, precision) ||
-      Object.entries(ref.prevInputs).some(
-        ([id, input]) =>
-          !candidate.prevInputs[id] || !compatible(input, candidate.prevInputs[id], precision),
-      ) ||
-      !compatiblePreviews(ref, candidate) ||
-      Object.entries(ref.prevOutputs).some(
-        ([id, f]) =>
-          !candidate.prevOutputs[id] ||
-          candidate.prevOutputs[id].width !== f.width ||
-          candidate.prevOutputs[id].height !== f.height ||
-          !compatible(f.imageData, candidate.prevOutputs[id].imageData, precision),
-      )
-    ) {
-      cost.use = false;
-      return;
-    }
-    // Busy workers can skip samples. Count completed trials separately
-    // from the frames shown, discarding the first GPU timing even then.
-    cost.trial.push({ elapsed, overlap: cost.drawing - drawing });
-    if (cost.trial.length < 4) return;
-    const warm = cost.trial.slice(1);
-    const baseline = median(cost.reference.slice(1));
-    const limit = 0.95 * baseline;
-    // A draw on this worker can delay the GPU completion callback. Allow
-    // up to one frame of overlap to justify a live check, never to win it.
-    const possible = median(
-      warm.map(({ elapsed, overlap }) => elapsed - Math.min(overlap, baseline)),
-    );
-    if (possible >= limit || !(await checkTransitions(req, run, precision).catch(() => false))) {
-      cost.use = false;
-    } else if (median(warm.map((t) => t.elapsed)) < limit) cost.use = true;
-    else cost.confirm = [];
-  };
-  if (defer) defer(check);
-  else await check();
-  return ref;
+  const vector = vectorPlayback(req);
+  let drawRequest = req;
+  let remember: (() => void) | undefined;
+  let verifyField: (() => boolean) | undefined;
+  let raster: VectorRaster | undefined,
+    shared = 0;
+  return selectRenderer({
+    key,
+    run: (trial) => {
+      if (trial && first.filterName === "Motion Vectors") drawRequest = captureMotion(req);
+      // An earlier transform, even with a single rounded byte, can change
+      // the palette. Only share analysis of the original opaque source.
+      if (
+        trial &&
+        offset === 0 &&
+        !req.convertGrayscale &&
+        (first.filterName === "Median Cut" ||
+          first.filterName === "Octree Quantize" ||
+          (first.filterName === "K-means" &&
+            req.chain.length === 1 &&
+            req.isAnimating &&
+            req.hasVideoInput)) &&
+        !first.mix &&
+        !first.branch &&
+        !first.area &&
+        (first.resolution ?? 1) === 1
+      ) {
+        const sample: PaletteTrial = { ms: 0 };
+        const entry = { ...first, options: { ...first.options, [paletteTrial]: sample } };
+        drawRequest = { ...req, chain: [entry, ...req.chain.slice(1)] };
+        return run(drawRequest, offset, false, true).then((ref) => {
+          shared = sample.ms;
+          return ref;
+        });
+      }
+      if (trial && !req.convertGrayscale && ringEffects.has(first.filterName)) {
+        return run(req, offset, false, true).then((ref) => {
+          remember = cacheFrameSource(
+            first.filterName,
+            req.width,
+            req.height,
+            req.frameIndex,
+            first.place ?? offset,
+            req.imageData,
+            first.id,
+          );
+          return ref;
+        });
+      }
+      if (trial && first.filterName === "Flip-Dot Display") {
+        const start = performance.now();
+        drawRequest = captureDots(req);
+        shared = performance.now() - start;
+      }
+      if (!vector || !trial) return run(req, offset, false, trial);
+      const start = performance.now();
+      const source = captureVector(req, (data) => {
+        raster = data;
+        shared = performance.now() - start;
+      });
+      return run(source, offset, false, trial);
+    },
+    sharedMs: () => shared,
+    draw: async (trial) => {
+      if (work) return drawReduced(req, work, trial);
+      // Even a small motion search can occupy SwiftShader for seconds.
+      // Decline this trial before compilation so it cannot time out and
+      // retire the device for otherwise inexpensive filters.
+      if (trial && req.chain.some((e) => e.filterName === "Stable Dither")) {
+        const generation = deviceGeneration;
+        if (!(await gpuDevice()) || fallbackAdapter || generation !== deviceGeneration) return null;
+      }
+      return computeChain(drawRequest, trial, raster, (check) => {
+        verifyField = check;
+      });
+    },
+    confirmed: (result) => (work ? result : offerBitmap(req, result)),
+    sample: (calibrated) => {
+      // A solid title can trip a diffusion texture guard. Neither an opening
+      // slate nor a later cut to one should disable the rest of the video.
+      const needDetail = (!calibrated && req.chain.length > 1) || req.chain.some(parallelFeedback);
+      return (!needDetail || hasDetail(req.imageData)) && opaqueRGBA(req.imageData);
+    },
+    transition: () => checkTransitions(work ? { ...req, ...work } : req, run, tolerance),
+    defer,
+    valid: (candidate, ref) => {
+      // A mixed segment feeding another renderer needs byte-exact results.
+      const matches = !(
+        candidate.width !== ref.width ||
+        candidate.height !== ref.height ||
+        !(tolerance
+          ? compatibleOutput(
+              req.chain,
+              ref.width,
+              ref.height,
+              candidate.imageData,
+              ref.imageData,
+              !!defer,
+            )
+          : compatible(candidate.imageData, ref.imageData, 0)) ||
+        !compatibleAverages(candidate.emaMaps, ref.emaMaps) ||
+        (verifyField && !verifyField()) ||
+        Object.entries(ref.prevInputs).some(
+          ([id, input]) =>
+            !candidate.prevInputs[id] ||
+            !compatible(input, candidate.prevInputs[id], Math.min(1, precision)),
+        ) ||
+        !compatiblePreviews(ref, candidate, req.chain) ||
+        Object.entries(ref.prevOutputs).some(
+          ([id, f]) =>
+            !candidate.prevOutputs[id] ||
+            candidate.prevOutputs[id].width !== f.width ||
+            candidate.prevOutputs[id].height !== f.height ||
+            !(tolerance
+              ? compatibleOutput(
+                  req.chain.slice(0, req.chain.findIndex((e) => e.id === id) + 1),
+                  f.width,
+                  f.height,
+                  candidate.prevOutputs[id].imageData,
+                  f.imageData,
+                  !!defer,
+                )
+              : compatible(candidate.prevOutputs[id].imageData, f.imageData, 0)),
+        )
+      );
+      if (matches) remember?.();
+      return matches;
+    },
+  });
 }
 
 // The page only probes bitmap transfers after a full GPU frame. Recheck
 // the current request here as settings may have changed since that frame.
 export async function present(req: Request) {
-  const result = await computeChain(req);
+  const key = req.chain.every((e) => packed(e, req.linearize)) ? packedKey(req) : costKey(req, 1);
+  const result = await timedFrame(key, () => computeChain(req));
+  if (result && req.chain.length > 1) budgetGroup(key, result);
   return result && offerBitmap(req, result);
 }
-export function canPresent(req: Request) {
-  return (
-    req.stepOutputs === false &&
-    req.hasVideoInput &&
-    req.isAnimating &&
-    req.chain.length > 0 &&
-    req.chain.every((e) => eligible(e) && !temporal(e.filterName)) &&
-    (req.chain.every((e) => packed(e, req.linearize)) ||
-      (req.webglAcceleration && costs.get(costKey(req, 1))?.use === true))
-  );
+function packedKey(req: Request) {
+  const key = costKey(req, 0);
+  // Mixed segments with the same filters use the general compute pipeline.
+  return key && "packed" + key;
+}
+export function canPresent(req: Request, deferred = false) {
+  if (
+    gpuUnavailable ||
+    req.stepOutputs !== false ||
+    !req.hasVideoInput ||
+    !req.isAnimating ||
+    !req.chain.length ||
+    activeDegauss(req) ||
+    !req.chain.every((e) => available(e) && !needsBytes(e))
+  )
+    return false;
+  if (req.chain.every((e) => packed(e, req.linearize)))
+    return !deferred || !req.webglAcceleration || selection(packedKey(req)) === true;
+  return req.webglAcceleration && selection(costKey(req, 1)) === true;
 }
 
-function packed(e: Entry, linearize: boolean) {
-  if (e.branch || e.mix) return false;
-  if (e.filterName === "Invert") return !e.options?.invertA;
-  if (e.filterName === "Grayscale") return !linearize;
-  if (e.filterName !== "Posterize") return false;
-  const op = filterIndex.Posterize.colorOperation?.(deserializeOptions(e.options));
-  return op?.kind === "posterize" && validPosterizeLevels(op.levels);
-}
+type Span = { from: number; end: number; inputSize?: Pick<Request, "width" | "height"> };
+const unsplittable = (chain: Entry[]) =>
+  chain.some((e, i) => e.area || e.branch || e.mix || (i > 0 && temporal(e.filterName, e.options)));
+const colorStep = (e: Entry) =>
+  filterIndex[e.filterName]?.colorOperation?.(deserializeOptions(e.options));
 
-export function mixedSpans(chain: Entry[], linearize: boolean) {
-  if (chain.some((e, i) => e.area || e.branch || e.mix || (i > 0 && temporal(e.filterName))))
-    return [];
-  const spans: { from: number; end: number }[] = [];
-  for (let i = 0; i < chain.length;) {
+export function mixedSpans(
+  chain: Entry[],
+  linearize: boolean,
+  fits: (steps: Entry[]) => boolean = () => true,
+) {
+  const prefix = referencePrefix(chain);
+  // The last Stable Dither can replay its own input and motion state. Keep
+  // a precision-sensitive opening on its original renderer and time only
+  // the dither. Its place, preview and input history survive the split.
+  if (
+    prefix > 0 &&
+    prefix === chain.length - 1 &&
+    chain[prefix].filterName === "Stable Dither" &&
+    chain.every(
+      (e, i) =>
+        !e.area && !e.branch && !e.mix && (i === prefix || !temporal(e.filterName, e.options)),
+    ) &&
+    eligible(chain[prefix]) &&
+    fits(chain.slice(prefix))
+  )
+    return [{ from: prefix, end: chain.length }];
+  if (unsplittable(chain)) return [];
+  const spans: Span[] = [];
+  for (let i = prefix; i < chain.length;) {
     if (!eligible(chain[i])) {
       i++;
       continue;
     }
-    const from = i++;
+    const start = i++;
     while (i < chain.length && eligible(chain[i])) i++;
-    // Tiny rounding changes can propagate arbitrarily far in diffusion or
-    // feedback. Only exact byte transforms can precede another renderer.
-    const exact = chain.slice(from, i).every((e) => byteTransform(e, linearize));
-    if (
-      (i === chain.length || exact) &&
-      i - from >= 2 &&
-      !chain.slice(from, i).some((e) => temporal(e.filterName))
-    )
-      spans.push({ from, end: i });
+    // A supported filter can have unsupported settings, need the original
+    // pixels, or exceed the storage limit when preceded by other filters.
+    // Try the longest suffix first. Never cut through a fused color group.
+    for (let from = start; from < i; from++) {
+      if (i - from < 2 && !(prefix > 0 && from === prefix && i === chain.length)) break;
+      if (from && colorStep(chain[from - 1]) && colorStep(chain[from])) continue;
+      const steps = chain.slice(from, i);
+      if (steps.some((e) => temporal(e.filterName, e.options))) continue;
+      // Tiny rounding changes can propagate arbitrarily far in diffusion or
+      // feedback. Only exact byte transforms can precede another renderer.
+      if (i < chain.length && !steps.every((e) => byteTransform(e, linearize))) continue;
+      if (fits(steps)) {
+        spans.push({ from, end: i });
+        break;
+      }
+    }
   }
   return spans;
+}
+
+// Cache only boundaries and dimensions, never pixels or operation descriptors.
+// The actual draw still validates the plan for the current frame.
+let previousPlan: { key: string; spans: Span[] | null } | undefined;
+function planSpans(req: Request, key: string): Span[] | null {
+  const { chain } = req;
+  const full =
+    chain.every(req.hasVideoInput && req.isAnimating ? available : eligible) &&
+    !referencePrefix(chain);
+  if (!key || (full && (chain.length < 3 || unsplittable(chain)))) return full ? null : [];
+  if (previousPlan?.key === key) return previousPlan.spans;
+  try {
+    const spans =
+      full && planChain(req)
+        ? null
+        : mixedSpans(
+            chain,
+            req.linearize,
+            (steps) => steps.length < chain.length && !!planChain({ ...req, chain: steps }),
+          );
+    previousPlan = { key, spans };
+    return spans;
+  } catch {
+    return [];
+  }
+}
+
+async function drawPacked(req: Request): Promise<Result | null> {
+  const { chain, width, height, stepOutputs = true, imageData } = req;
+  if (!stepOutputs && chain.some((e) => e.previewSize)) return computeChain(req);
+  const start = performance.now();
+  const ops = chain.map((e) =>
+    filterIndex[e.filterName]?.colorOperation?.(deserializeOptions(e.options)),
+  );
+  const out = await computeColor(imageData, ops, stepOutputs);
+  if (!out) return null;
+  return {
+    width,
+    height,
+    imageData: out[out.length - 1],
+    prevInputs: {},
+    emaMaps: {},
+    prevOutputs: stepOutputs
+      ? Object.fromEntries(
+          chain.map((e, i) => [
+            e.id,
+            {
+              width,
+              height,
+              imageData: !req.shareFinalOutput && i === chain.length - 1 ? out[i].slice(0) : out[i],
+            },
+          ]),
+        )
+      : {},
+    stepTimes: chain.map((e, i) => ({
+      id: e.id,
+      name: e.displayName,
+      filterName: e.filterName,
+      ms: i ? 0 : performance.now() - start,
+      backend: i ? "Fused" : "WebGPU",
+    })),
+  };
 }
 
 export async function render(
@@ -331,63 +454,64 @@ export async function render(
   defer?: DeferTrial,
 ): Promise<Result> {
   const { chain, width, height, stepOutputs = true, imageData } = req;
-  if (!chain.length || !chain.some(eligible) || width * height * 4 !== imageData.byteLength)
+  if (gpuUnavailable) return run(req, 0);
+  if (
+    req.webglAcceleration &&
+    req.isAnimating &&
+    chain.some((e) => e.filterName === "Stable Dither")
+  )
+    run = withStableMotion(run);
+  if (!chain.length || width * height * 4 !== imageData.byteLength || activeDegauss(req))
     return run(req, 0);
+  if (!chain.some(available)) {
+    if (chain.length !== 1 || (chain[0].resolution ?? 1) === 1) return run(req, 0);
+    const key = costKey(req, 1);
+    if (!key || selection(key) === false) return run(req, 0);
+    const work = reducedWork(req);
+    if (!work) return run(req, 0);
+    progress?.(0);
+    return measured(req, 0, run, 1, defer, key, work);
+  }
   // The original byte path has exact parity and a single packed shader.
   if (
     chain.every((e) => eligible(e) && packed(e, req.linearize)) &&
     imageData.byteLength * (stepOutputs ? chain.length : 1) <= 64 * 1024 * 1024
   ) {
     if (!opaqueRGBA(imageData)) return run(req, 0);
-    if (!stepOutputs && chain.some((e) => e.previewSize)) {
-      const result = await computeChain(req).catch(() => null);
-      return result ? offerBitmap(req, result) : run(req, 0);
-    }
-    const start = performance.now();
-    const ops = chain.map((e) =>
-      filterIndex[e.filterName]?.colorOperation?.(deserializeOptions(e.options)),
-    );
-    const out = await computeColor(imageData, ops, stepOutputs).catch(() => null);
-    if (!out) return run(req, 0);
-    return offerBitmap(req, {
-      width,
-      height,
-      imageData: out[out.length - 1],
-      prevInputs: {},
-      emaMaps: {},
-      prevOutputs: stepOutputs
-        ? Object.fromEntries(
-            chain.map((e, i) => [
-              e.id,
-              {
-                width,
-                height,
-                imageData:
-                  !req.shareFinalOutput && i === chain.length - 1 ? out[i].slice(0) : out[i],
-              },
-            ]),
-          )
-        : {},
-      stepTimes: chain.map((e, i) => ({
-        id: e.id,
-        name: e.displayName,
-        filterName: e.filterName,
-        ms: i ? 0 : performance.now() - start,
-        backend: i ? "Fused" : "WebGPU",
-      })),
-    });
+    if (defer && req.webglAcceleration && !stepOutputs)
+      return selectRenderer({
+        key: packedKey(req),
+        run: () => run(req, 0),
+        draw: () => drawPacked(req),
+        confirmed: (result) => offerBitmap(req, result),
+        // Packed transforms are byte-exact even on flat frames.
+        sample: () => true,
+        transition: async () => true,
+        valid: (candidate, ref) =>
+          compatible(candidate.imageData, ref.imageData, 0) && compatiblePreviews(ref, candidate),
+        defer,
+      });
+    const result = await timedFrame("", () => drawPacked(req));
+    if (!result) return run(req, 0);
+    budgetGroup("", result);
+    return offerBitmap(req, result);
   }
   if (width * height < 16384 || !req.webglAcceleration) return run(req, 0);
   // Split only at existing canvas boundaries. A one-step island rarely
   // repays upload and readback. Stateful stages are never replayed as a baseline.
-  if (chain.every(eligible)) {
+  const key = costKey(req, 1);
+  const plan = planSpans(req, key);
+  if (!plan) {
     progress?.(0);
-    return measured(req, 0, run, 1, defer);
+    return measured(req, 0, run, 1, defer, key);
   }
-  const spans = mixedSpans(chain, req.linearize).filter(({ from, end }) => {
+  const spans = plan.filter(({ from, end, inputSize }) => {
     // After a losing calibration, avoid a needless CPU readback boundary.
-    const key = costKey({ ...req, chain: chain.slice(from, end) }, end === chain.length ? 1 : 0);
-    return !!key && costs.get(key)?.use !== false;
+    const key = costKey(
+      { ...req, ...inputSize, chain: chain.slice(from, end) },
+      end === chain.length ? 1 : 0,
+    );
+    return !!key && selection(key) !== false;
   });
   if (!spans.length || !opaqueRGBA(imageData)) return run(req, 0);
   let cursor = 0;
@@ -424,6 +548,9 @@ export async function render(
   }
   for (const span of spans) {
     await part(span.from, false);
+    // A reference prefix such as Pixel Art Upscale can resize the picture.
+    // Look up this span with its actual measured size on subsequent frames.
+    span.inputSize = { width: result.width, height: result.height };
     await part(span.end, true);
   }
   await part(chain.length, false);

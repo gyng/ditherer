@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it, vi } from "vitest";
-import { FrameCache } from "../../packages/ditherer-filters/src/gpu/temporal";
+import { FrameCache } from "../../packages/ditherer-filters/src/gpu/history";
 
 // The cache owns the allocation until a render borrows it or it is evicted.
 function allocation(size: number) {
@@ -29,6 +29,11 @@ it("only reuses the exact committed input and output, once, after a seek", () =>
   expect(cache.borrow({ ...history, input: undefined }, buffer.size)).toBeUndefined();
   expect(cache.borrow({ ...history, output: new ArrayBuffer(4) }, buffer.size)).toBeUndefined();
   expect(cache.borrow(history, input.byteLength)).toBeUndefined();
+  // Replacing a filter can keep its ID and allocation size, but put the
+  // previous output in the first plane, where the old filter kept input.
+  expect(
+    cache.borrow({ ...history, needsInput: false, input: undefined }, buffer.size),
+  ).toBeUndefined();
   expect(cache.borrow(history, buffer.size)).toBe(buffer);
   expect(cache.borrow(history, buffer.size)).toBeUndefined();
   expect(buffer.destroy).not.toHaveBeenCalled();

@@ -11,6 +11,9 @@ float record(vec2 p, vec3 through) {
 vec3 shade(vec2 p) {
   vec2 weave = vec2(noise(vec2(u_time * 6.0, 1.0)), noise(vec2(u_time * 6.0, 9.0))) - 0.5;
   vec2 off = u_shift * vec2(0.8, 0.45) + weave * u_shift * 0.6;
+  // Nearest sampling already moves by whole pixels. Resolve half-pixel
+  // ties once so interpolation error cannot split a strip across a frame.
+  off = floor(off + 0.5);
   // The strips are sharper in their color than the eye is.
   float red = record(p + off, vec3(1.18, -0.12, -0.06));
   float green = record(p, vec3(-0.12, 1.2, -0.08));

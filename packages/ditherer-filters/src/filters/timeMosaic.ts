@@ -1,3 +1,4 @@
+import { frameTurn } from "./frameRing";
 import { createEntryState } from "../utils/entryState";
 import { RANGE, ENUM } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
@@ -11,50 +12,44 @@ const PATTERN = {
 };
 const BEHAVIOR = { DELAY_MAP: "DELAY_MAP", STABILIZER: "STABILIZER" };
 
-// Module-level ring buffer of full frames
-type State = {
-  ringBuf: Uint8ClampedArray[];
-  ringHead: number;
-  ringW: number;
-  ringH: number;
-  ringDepth: number;
-  stabilizerFrame: Uint8ClampedArray | null;
-  stabilizerAges: Uint16Array | null;
-  stabilizerBlocksX: number;
-  stabilizerBlocksY: number;
-  stabilizerTileSize: number;
-  stabilizerBehavior: string;
+// The held pixels and one age per tile travel together when switching
+// renderers. Keep the previous generation to replay a paused frame.
+type Held = {
+  entry: string | undefined;
+  width: number;
+  height: number;
+  tileSize: number;
+  frame: number;
+  previous: ArrayBuffer | undefined;
+  current: ArrayBuffer;
 };
-const createState = (): State => ({
-  ringBuf: [],
-  ringHead: 0,
-  ringW: 0,
-  ringH: 0,
-  ringDepth: 0,
-  stabilizerFrame: null,
-  stabilizerAges: null,
-  stabilizerBlocksX: 0,
-  stabilizerBlocksY: 0,
-  stabilizerTileSize: 0,
-  stabilizerBehavior: "",
-});
-const stateOf = createEntryState(createState);
-// That of the entry which is drawn now.
-let state = createState();
-
-const resetStabilizerState = (
+const stateOf = createEntryState<{ held?: Held }>(() => ({}));
+export function tileTurn(
   width: number,
   height: number,
   tileSize: number,
-  behavior: string,
-) => {
-  state.stabilizerFrame = null;
-  state.stabilizerBlocksX = Math.ceil(width / tileSize);
-  state.stabilizerBlocksY = Math.ceil(height / tileSize);
-  state.stabilizerAges = new Uint16Array(state.stabilizerBlocksX * state.stabilizerBlocksY);
-  state.stabilizerTileSize = tileSize;
-  state.stabilizerBehavior = behavior;
-};
+  frame: number,
+  slot: number,
+  entry?: string,
+) {
+  const state = stateOf({ _chainIndex: slot });
+  const last = state.held;
+  const keep =
+    last &&
+    last.entry === entry &&
+    last.width === width &&
+    last.height === height &&
+    last.tileSize === tileSize &&
+    frame !== 0 &&
+    frame >= last.frame;
+  const previous = keep ? (last.frame === frame ? last.previous : last.current) : undefined;
+  return {
+    previous,
+    commit(current: ArrayBuffer) {
+      state.held = { entry, width, height, tileSize, frame, previous, current };
+    },
+  };
+}
 
 export const optionTypes = {
   behavior: {
@@ -135,6 +130,32 @@ const tileHash = (tx: number, ty: number) => {
   return ((h ^ (h >> 16)) >>> 0) / 4294967296;
 };
 
+// Preserve JS arithmetic for the hash and floor at exact radial boundaries.
+export function mosaicDelays(blocksX: number, blocksY: number, pattern: string, maxDelay: number) {
+  const delays = new Uint8Array(blocksX * blocksY);
+  const cx = blocksX / 2,
+    cy = blocksY / 2;
+  const maxDist = Math.sqrt(cx * cx + cy * cy);
+
+  for (let by = 0; by < blocksY; by++) {
+    for (let bx = 0; bx < blocksX; bx++) {
+      let delay: number;
+      if (pattern === PATTERN.CHECKERBOARD) {
+        delay = (bx + by) % 2 === 0 ? 0 : maxDelay - 1;
+      } else if (pattern === PATTERN.RADIAL) {
+        const dist = Math.sqrt((bx - cx) ** 2 + (by - cy) ** 2) / maxDist;
+        delay = Math.floor(dist * (maxDelay - 1));
+      } else if (pattern === PATTERN.GRADIENT) {
+        delay = Math.floor((bx / Math.max(1, blocksX - 1)) * (maxDelay - 1));
+      } else {
+        delay = Math.floor(tileHash(bx, by) * maxDelay);
+      }
+      delays[by * blocksX + bx] = delay;
+    }
+  }
+  return delays;
+}
+
 type TimeMosaicOptions = FilterOptionValues & {
   behavior?: string;
   tileSize?: number;
@@ -144,10 +165,11 @@ type TimeMosaicOptions = FilterOptionValues & {
   holdFrames?: number;
   _prevInput?: Uint8ClampedArray | null;
   _frameIndex?: number;
+  _chainIndex?: number;
+  _chainEntryId?: string;
 };
 
 const timeMosaic = (input: any, options: TimeMosaicOptions = defaults) => {
-  state = stateOf(options);
   const {
     behavior = defaults.behavior,
     tileSize = defaults.tileSize,
@@ -166,31 +188,21 @@ const timeMosaic = (input: any, options: TimeMosaicOptions = defaults) => {
   const W = input.width,
     H = input.height;
   const buf = inputCtx.getImageData(0, 0, W, H).data;
-  // Another video or still may have the same size, and must not show the last one.
-  const restarted = frameIndex === 0;
-
   if (behavior === BEHAVIOR.STABILIZER) {
-    if (
-      !state.stabilizerAges ||
-      state.stabilizerTileSize !== tileSize ||
-      state.stabilizerBlocksX !== Math.ceil(W / tileSize) ||
-      state.stabilizerBlocksY !== Math.ceil(H / tileSize) ||
-      state.stabilizerBehavior !== behavior ||
-      restarted ||
-      state.ringW !== W ||
-      state.ringH !== H
-    ) {
-      resetStabilizerState(W, H, tileSize, behavior);
-      state.stabilizerFrame = new Uint8ClampedArray(buf);
-      state.ringW = W;
-      state.ringH = H;
-    }
-
-    const outBuf = state.stabilizerFrame
-      ? new Uint8ClampedArray(state.stabilizerFrame)
-      : new Uint8ClampedArray(buf);
-    const blocksX = Math.ceil(W / tileSize);
-    const blocksY = Math.ceil(H / tileSize);
+    const blocksX = Math.ceil(W / tileSize),
+      blocksY = Math.ceil(H / tileSize);
+    const turn = tileTurn(
+      W,
+      H,
+      tileSize,
+      frameIndex,
+      options._chainIndex ?? 0,
+      options._chainEntryId,
+    );
+    const next = turn.previous?.slice(0) ?? new ArrayBuffer(buf.length + 4 * blocksX * blocksY);
+    const outBuf = new Uint8ClampedArray(next, 0, buf.length);
+    const ages = new Uint32Array(next, buf.length);
+    if (!turn.previous) outBuf.set(buf);
 
     for (let by = 0; by < blocksY; by++) {
       for (let bx = 0; bx < blocksX; bx++) {
@@ -217,10 +229,7 @@ const timeMosaic = (input: any, options: TimeMosaicOptions = defaults) => {
         }
 
         const avgMotion = samples > 0 ? motion / samples : 255;
-        const shouldRefresh =
-          !state.stabilizerFrame ||
-          avgMotion > motionThreshold ||
-          state.stabilizerAges![blockIndex] >= holdFrames;
+        const shouldRefresh = avgMotion > motionThreshold || ages[blockIndex] >= holdFrames;
 
         if (shouldRefresh) {
           for (let y = startY; y < endY; y++) {
@@ -232,56 +241,36 @@ const timeMosaic = (input: any, options: TimeMosaicOptions = defaults) => {
               outBuf[i + 3] = buf[i + 3];
             }
           }
-          state.stabilizerAges![blockIndex] = 0;
+          ages[blockIndex] = 0;
         } else {
-          state.stabilizerAges![blockIndex] += 1;
+          ages[blockIndex] += 1;
         }
       }
     }
 
-    state.stabilizerFrame = new Uint8ClampedArray(outBuf);
     outputCtx.putImageData(new ImageData(outBuf, W, H), 0, 0);
+    turn.commit(next);
     return output;
   }
 
-  if (restarted || state.ringW !== W || state.ringH !== H || state.ringDepth !== maxDelay) {
-    state.ringBuf = [];
-    state.ringHead = 0;
-    state.ringW = W;
-    state.ringH = H;
-    state.ringDepth = maxDelay;
-  }
-
-  state.ringBuf[state.ringHead % maxDelay] = new Uint8ClampedArray(buf);
-  state.ringHead++;
-
-  const filled = Math.min(state.ringHead, maxDelay);
+  const turn = frameTurn(
+    "Time Mosaic",
+    W,
+    H,
+    maxDelay,
+    frameIndex,
+    options._chainIndex ?? 0,
+    1,
+    options._chainEntryId,
+  );
+  const frames = [buf, ...(turn.read() ?? []).map(({ pixels }) => new Uint8ClampedArray(pixels))];
   const outBuf = new Uint8ClampedArray(buf.length);
-  const blocksX = Math.ceil(W / tileSize);
-  const blocksY = Math.ceil(H / tileSize);
-  const cx = blocksX / 2,
-    cy = blocksY / 2;
-  const maxDist = Math.sqrt(cx * cx + cy * cy);
-
+  const blocksX = Math.ceil(W / tileSize),
+    blocksY = Math.ceil(H / tileSize);
+  const delays = mosaicDelays(blocksX, blocksY, pattern, maxDelay);
   for (let by = 0; by < blocksY; by++) {
     for (let bx = 0; bx < blocksX; bx++) {
-      let delay: number;
-      if (pattern === PATTERN.CHECKERBOARD) {
-        delay = (bx + by) % 2 === 0 ? 0 : maxDelay - 1;
-      } else if (pattern === PATTERN.RADIAL) {
-        const dist = Math.sqrt((bx - cx) ** 2 + (by - cy) ** 2) / maxDist;
-        delay = Math.floor(dist * (maxDelay - 1));
-      } else if (pattern === PATTERN.GRADIENT) {
-        delay = Math.floor((bx / Math.max(1, blocksX - 1)) * (maxDelay - 1));
-      } else {
-        delay = Math.floor(tileHash(bx, by) * maxDelay);
-      }
-      delay = Math.min(delay, filled - 1);
-
-      const frameData =
-        state.ringBuf[(((state.ringHead - 1 - delay) % maxDelay) + maxDelay) % maxDelay];
-      if (!frameData) continue;
-
+      const frameData = frames[Math.min(delays[by * blocksX + bx], frames.length - 1)];
       const startX = bx * tileSize,
         startY = by * tileSize;
       const endX = Math.min(startX + tileSize, W);
@@ -300,6 +289,7 @@ const timeMosaic = (input: any, options: TimeMosaicOptions = defaults) => {
   }
 
   outputCtx.putImageData(new ImageData(outBuf, W, H), 0, 0);
+  turn.commit(buf.buffer);
   return output;
 };
 

@@ -61,7 +61,7 @@ export const defaults = {
 // Shader replicates the JS integer-hash used in the CPU path so visual
 // output stays comparable. The `hash()` function mirrors the CPU mixer
 // using uint32 arithmetic (GLSL ES 3.00 uint).
-const TURB_FS = `#version 300 es
+export const TURB_FS = `#version 300 es
 precision highp float;
 precision highp int;
 in vec2 v_uv;

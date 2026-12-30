@@ -78,7 +78,7 @@ type ChainColumnProps = {
   showPictures: boolean;
   onShowPictures: (on: boolean) => void;
   /** The one that slows the video. */
-  slowStep: { id: string | null; ms: number };
+  slowStep: { id: string | null; ms: number; group?: string };
   /** What filters that are on Auto work at. */
   autoResolutions: Resolutions;
 };
@@ -87,11 +87,13 @@ const StepTiming = (step: StepTime) => (
   <span
     className={s.timing}
     data-tip={
-      step.backend === "Fused"
-        ? "Rendered with neighboring filters that share one time"
-        : step.backend === "Resident"
-          ? "WebGL keeps this result on the GPU for the next filter"
-          : step.backend
+      step.groupSize
+        ? `${step.backend} time for ${step.groupSize} filters together`
+        : step.backend === "Fused"
+          ? "Rendered with neighboring filters that share one time"
+          : step.backend === "Resident"
+            ? "WebGL keeps this result on the GPU for the next filter"
+            : step.backend
     }
   >
     {formatStepTime(step)}
@@ -580,7 +582,9 @@ export const ChainColumn = memo(function ChainColumn({
                     }}
                     data-tip={
                       isSlow
-                        ? `${name} slows the video: ${slowStep.ms} ms per frame`
+                        ? slowStep.group
+                          ? `${slowStep.group} take ${slowStep.ms} ms per frame together`
+                          : `${name} takes ${slowStep.ms} ms per frame`
                         : step && formatStepTime(step)
                     }
                     // Below it would cover the next one.

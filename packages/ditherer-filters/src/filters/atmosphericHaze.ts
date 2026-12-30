@@ -73,7 +73,7 @@ export const defaults = {
   palette: { ...optionTypes.palette.default, options: { levels: 256 } },
 };
 
-const atmosphericHaze = (input: any, options: Partial<typeof defaults> = defaults) => {
+export const hazeSettings = (options: Partial<typeof defaults>) => {
   const strength = normalizeRangeOption(options.strength, defaults.strength, 0, 1);
   const horizon = normalizeRangeOption(options.horizon, defaults.horizon, 0, 1);
   const softness = normalizeRangeOption(options.softness, defaults.softness, 0.05, 0.6);
@@ -89,11 +89,17 @@ const atmosphericHaze = (input: any, options: Partial<typeof defaults> = default
     [DEPTH_MODE.HYBRID, DEPTH_MODE.VERTICAL, DEPTH_MODE.LUMA],
     defaults.depthMode,
   );
+  const depthModeInt =
+    depthMode === DEPTH_MODE.HYBRID ? 0 : depthMode === DEPTH_MODE.VERTICAL ? 1 : 2;
+  return { strength, horizon, softness, highlightBloom, tint, depthMode, depthModeInt };
+};
+
+const atmosphericHaze = (input: any, options: Partial<typeof defaults> = defaults) => {
   const palette = options.palette ?? defaults.palette;
   const W = input.width,
     H = input.height;
-  const depthModeInt =
-    depthMode === DEPTH_MODE.HYBRID ? 0 : depthMode === DEPTH_MODE.VERTICAL ? 1 : 2;
+  const { strength, horizon, softness, highlightBloom, tint, depthMode, depthModeInt } =
+    hazeSettings(options);
   const rendered = renderAtmosphericHazeGL(
     input,
     W,

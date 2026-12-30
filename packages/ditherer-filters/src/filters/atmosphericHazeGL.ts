@@ -18,7 +18,7 @@ import { SRGB_GLSL } from "./opticalConvolutionContracts";
 // position (vertical), source luma, or a hybrid of both. Highlight bloom adds a
 // glow to bright regions within the haze. (The previous version used
 // transmission linear in depth and a gamma-space tint lerp.)
-const FS = `#version 300 es
+export const FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;

@@ -128,6 +128,12 @@ const generatePattern = (
   }
 };
 
+// Both GPU renderers compare against the same 8-bit normalized thresholds.
+export function thresholdPatternBytes(pattern: string, size: number) {
+  const { data } = generatePattern(pattern, size);
+  return Uint8Array.from(data, (v) => Math.round(v * 255));
+}
+
 export const optionTypes = {
   pattern: {
     type: ENUM,
@@ -234,10 +240,7 @@ const ensurePatternTex = (
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   }
-  const { data } = generatePattern(pattern, PATTERN_SIZE);
-  // Pack to Uint8 — patterns stored as 0..1 floats, fine to quantize to 256.
-  const bytes = new Uint8Array(data.length);
-  for (let i = 0; i < data.length; i++) bytes[i] = Math.round(data[i] * 255);
+  const bytes = thresholdPatternBytes(pattern, PATTERN_SIZE);
   gl.bindTexture(gl.TEXTURE_2D, cache.patternTex);
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);

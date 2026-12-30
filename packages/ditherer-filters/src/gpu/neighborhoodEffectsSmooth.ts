@@ -1,6 +1,7 @@
 import { resolveBilateralWorkFactor } from "../filters/bilateralBlur";
 import type { FilterOptionValues } from "../filters/types";
 import type { Pass } from "./device";
+import { sigmaForRadius } from "../filters/opticalConvolutionContracts";
 import { gaussian } from "./half";
 
 // Guide, horizontal signal and vertical signal share three RGBA16F planes at
@@ -232,5 +233,70 @@ export function lens(
     { args, half: true, prepare: true, scratch: w * h * 8, body: initial },
     ...gaussian(w * h, sigma, Math.ceil(3 * sigma), "scratch"),
     { args, body: composite },
+  ];
+}
+
+// The GL filter uses separate RGBA8 targets. Keep both rounding steps
+// before the subtraction, including the second blur in band-pass mode.
+export function frequency(o: FilterOptionValues, width: number, height: number): Pass[] | null {
+  const mode = ["LOW", "HIGH", "BAND"].indexOf(String(o.mode));
+  const radius = Number(o.radius),
+    span = Number(o.bandWidth),
+    gain = Number(o.gain);
+  if (
+    mode < 0 ||
+    ![radius, span].every((r) => Number.isInteger(r) && r >= 1 && r <= 24) ||
+    gain < 0 ||
+    gain > 4
+  )
+    return null;
+  const args = [
+    mode,
+    gain,
+    radius,
+    sigmaForRadius(radius),
+    radius + span,
+    sigmaForRadius(radius + span),
+  ];
+  const blur = (horizontal: boolean) => `
+ fn blur(q:vec2i,plane:u32)->vec3f{
+   let r=i32(arg(2u+2u*plane));
+   let sigma=arg(3u+2u*plane);
+   let factor=1.0/(2.0*sigma*sigma);
+   var sum=vec3f(0);var total=0.0;
+   for(var j=-r;j<=r;j++){
+     let weight=exp(-f32(j*j)*factor);
+     let point=q+${horizontal ? "vec2i(j,0)" : "vec2i(0,-j)"};
+     sum+=weight*${horizontal ? "sampleAt(point).rgb" : "unpack4x8unorm(tmp[plane*u32(params[3])+indexAt(point)]).rgb"};
+     total+=weight;
+   }
+   return sum/total;
+ }`;
+  return [
+    {
+      args,
+      prepare: true,
+      scratch: width * height * (mode === 2 ? 8 : 4),
+      extra: blur(true),
+      body: `
+   tmp[i]=pack4x8unorm(vec4f(blur(p,0u),1));
+   if(arg(0)==2.0){tmp[i+u32(params[3])]=pack4x8unorm(vec4f(blur(p,1u),1));}`,
+    },
+    {
+      args,
+      native: true,
+      extra: blur(false),
+      body: `
+   let a=unpack4x8unorm(pack4x8unorm(vec4f(blur(p,0u),1))).rgb;
+   if(arg(0)==0.0){c=a;}
+   else{
+     var detail=c-a;
+     if(arg(0)==2.0){
+       let b=unpack4x8unorm(pack4x8unorm(vec4f(blur(p,1u),1))).rgb;
+       detail=a-b;
+     }
+     c=(128.0+detail*255.0*arg(1))/255.0;
+   }`,
+    },
   ];
 }

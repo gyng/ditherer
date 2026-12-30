@@ -1,7 +1,11 @@
-import { bilateral, diffuse, lens } from "./neighborhoodEffectsSmooth";
+import { projection } from "./projectionFilm";
+import { lineArt } from "./lineArt";
+import { COLORMAPS } from "../filters/contourMap";
+import { bilateral, diffuse, frequency, lens } from "./neighborhoodEffectsSmooth";
 import { edges } from "./neighborhoodEffectsEdges";
 import { anime } from "./neighborhoodEffectsAnime";
 import { art } from "./neighborhoodEffectsArt";
+import { relight } from "./neighborhoodEffectsRelight";
 import type { FilterOptionValues } from "../filters/types";
 import type { Pass } from "./device";
 
@@ -128,11 +132,88 @@ export const neighborhoodEffects: Record<
   "Anime Ink Lines": anime,
   "Anisotropic diffusion": diffuse,
   "Bilateral Blur": bilateral,
+  "Frequency Filter": frequency,
+  "Projection film": projection,
+  "Line Art": lineArt,
+  "Contour Map": contourMap,
+  "Radial Blur": radial,
   "Dilate / Erode": morphology,
   Kuwahara: kuwahara,
+  Relight: relight,
   "Relief Map": relief,
   "Motion Blur": motion,
   Orton: (o, w, h) => lens("Orton", o, w, h),
   "Tilt Shift": (o, w, h) => lens("Tilt Shift", o, w, h),
   Halation: (o, w, h) => lens("Halation", o, w, h),
 };
+
+function radial(o: FilterOptionValues, w: number, h: number): Pass[] | null {
+  const strength = Number(o.strength);
+  if (!(strength >= 1 && strength <= 50)) return null;
+  return [
+    {
+      args: [
+        w * Number(o.centerX),
+        h * Number(o.centerY),
+        strength,
+        Math.hypot(w, h) / 2,
+        Math.max(3, Math.round(strength)),
+      ],
+      body: `
+   let center=vec2f(arg(0),arg(1));
+   let d=vec2f(p)-center;
+   let blur=length(d)/arg(3)*arg(2);
+   if(blur>=0.5){
+    var sum=vec3f(0);
+    for(var j=0u;j<u32(arg(4));j++){
+      let f=(f32(j)/(arg(4)-1.0)-0.5)*2.0;
+      let q=center+d*(1.0+f*(blur/arg(3)));
+      sum+=light(sampleAt(vec2i(floor(q+0.5))).rgb);
+    }
+    c=screen(sum/arg(4));
+   }`,
+    },
+  ];
+}
+
+// Reconstruct the 2x2 fragment quad used by fwidth. GL coordinates
+// start at the bottom, which matters on frames with an odd height.
+function contourMap(o: FilterOptionValues): Pass[] | null {
+  const stops = COLORMAPS[String(o.colormap)];
+  const color = o.lineColor;
+  if (!Array.isArray(stops) || !Array.isArray(color) || color.length < 3) return null;
+  const count = Math.round(Number(o.bands));
+  if (count < 3 || count > 20) return null;
+  return [
+    {
+      args: [
+        count,
+        Number(o.lineWidth),
+        Number(o.lineOpacity),
+        ...color.slice(0, 3),
+        stops.length - 1,
+        ...stops.flat(),
+      ],
+      extra: `
+   fn level(q:vec2i)->f32 {
+    let v=lum(sampleAt(q).rgb)+lum(sampleAt(q+vec2i(1,0)).rgb)+lum(sampleAt(q-vec2i(1,0)).rgb)
+      +lum(sampleAt(q-vec2i(0,1)).rgb)+lum(sampleAt(q+vec2i(0,1)).rgb);
+    return v/5.0*arg(0);
+   }`,
+      native: true,
+      body: `
+   let y=size.y-1-p.y;
+   let scaled=level(p);
+   let last=u32(arg(6));
+   let t=clamp(floor(scaled)/arg(0),0.0,1.0)*f32(last);
+   let j=min(u32(t),last-1u);
+   c=mix(triple(7u+j*3u),triple(10u+j*3u),t-f32(j))/255.0;
+   if(scaled>=0.5 && scaled<=arg(0)-0.5){
+     let aa=abs(scaled-level(vec2i(p.x^1,p.y)))+abs(scaled-level(vec2i(p.x,size.y-1-(y^1))));
+     let dist=min(fract(scaled),1.0-fract(scaled));
+     let line=(1.0-smoothstep(0.0,max(arg(1)*aa,1e-6),dist))*step(1e-5,aa)*(1.0-smoothstep(0.5,1.0,aa));
+     c=mix(c,triple(3)/255.0,line*arg(2));
+   }`,
+    },
+  ];
+}

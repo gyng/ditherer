@@ -44,7 +44,9 @@ export async function videoChecks(adapter) {
         emaMaps: {},
         convertGrayscale: false,
         wasmAcceleration: false,
-        webglAcceleration: true,
+        // Exercise the direct packed path independently of device timing.
+        // webgpu-playback covers automatic selection with WebGL enabled.
+        webglAcceleration: false,
         linearize: false,
         degaussFrame: -1,
       };
@@ -256,7 +258,7 @@ export async function videoChecks(adapter) {
           },
           { ...chain[0], id: "end" },
         ];
-        const req = { ...request, chain: branch };
+        const req = { ...request, webglAcceleration: true, chain: branch };
         await render({ ...req, webgpu: false }, false);
         const expected = read();
         const { computeChain } = await import("/packages/ditherer-filters/src/gpu/chain.ts");

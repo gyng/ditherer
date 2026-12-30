@@ -49,7 +49,7 @@ export interface WorkerFilterRequest extends FrameTiming {
   /** Opt in to sharing the final step's pixels with result.imageData.
    * Treat both as read-only and transfer a shared buffer only once. */
   shareFinalOutput?: boolean;
-  /** Disable automatic byte-preserving GPU grouping for comparisons. */
+  /** Set false to compare separate WebGL draws. To disable WebGPU as well, set webgpu to false. */
   autoFuse?: boolean;
   /** Allow WebGPU for compatible opaque operations. Falls back to the normal worker. */
   webgpu?: boolean;
@@ -92,8 +92,19 @@ export interface WorkerStepTime {
   // filter registry so runtime throttling is consistent regardless of
   // the user's display-label choices.
   filterName?: string;
+  /** Includes output readback for a single step. Multiple WebGL submissions
+   * can share a final wait which cannot be attributed to just one step. */
   ms: number;
   backend?: string;
+  /** The measured duration covers this many consecutive steps, including this one. */
+  groupSize?: number;
+  /** Included in ms. Time spent resizing and copying the picture around a reduced draw. */
+  resizeMs?: number;
+  /** Active renderer comparison. A quality controller may wait briefly for its result. */
+  calibrating?: boolean;
+  /** For budgeting only. A fused draw's whole cost may be charged to its
+   * slowest warm reference step. The measured times above are unchanged. */
+  budgetMs?: number;
 }
 
 export interface WorkerFilterResult {

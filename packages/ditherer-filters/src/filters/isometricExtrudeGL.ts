@@ -14,7 +14,7 @@ import {
 // Each output pixel belongs to the nearest slab along the way back to where it was
 // extruded from: distance 0 is the slab's own face, anything further is its side wall.
 // Pixels that no slab covers keep the picture behind.
-const IE_FS = `#version 300 es
+export const IE_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;
@@ -26,8 +26,6 @@ uniform vec2  u_step;          // (stepX, stepY) in JS-y: stepY>0 is down
 uniform float u_threshold;     // 0..255
 uniform vec3  u_shadowColor;   // 0..1
 uniform float u_shadeFalloff;
-
-const int MAX_DEPTH = 24;
 
 vec4 sampleJS(float jx, float jy) {
   if (jx < 0.0 || jx >= u_res.x || jy < 0.0 || jy >= u_res.y) return vec4(0.0);
@@ -42,7 +40,7 @@ void main() {
   vec4 outCol = sampleJS(ox, oy);
   float depthF = float(u_depth);
 
-  for (int d = 0; d <= MAX_DEPTH; d++) {
+  for (int d = 0; d <= 24; d++) {
     if (d > u_depth) break;
     float fd = float(d);
     float sx = ox - u_step.x * fd;

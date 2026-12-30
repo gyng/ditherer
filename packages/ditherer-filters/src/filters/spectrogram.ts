@@ -31,7 +31,7 @@ import {
 const COLORMAP = { VIRIDIS: "VIRIDIS", MAGMA: "MAGMA", INFERNO: "INFERNO", GRAYSCALE: "GRAYSCALE" };
 
 // Colormap gradient stops (normalized 0-1 position)
-const COLORMAPS: Record<string, number[][]> = {
+export const COLORMAPS: Record<string, number[][]> = {
   [COLORMAP.VIRIDIS]: [
     [68, 1, 84],
     [59, 82, 139],

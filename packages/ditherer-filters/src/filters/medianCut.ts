@@ -7,9 +7,9 @@ import {
   logFilterBackend,
   rgba2laba,
 } from "../utils/index";
-import { pictureColors, type PictureColors } from "../utils/pictureColors";
+import { choosePalette, pictureColors, type PictureColors } from "../utils/pictureColors";
 import { defineFilter } from "./types";
-import { MAX_PALETTE, medianCutGLAvailable, renderMedianCutGL } from "./medianCutGL";
+import { MAX_PALETTE, renderMedianCutGL } from "./medianCutGL";
 
 const ADAPT = {
   MID: "MID",
@@ -39,13 +39,15 @@ const nearestColor = (pixel: number[], palette: number[][]) => {
   return best;
 };
 
+type Axis = Float64Array | Uint8Array;
+
 /** Some of the colors of a picture. `items` are places in the list of colors, in rising order. */
 type Bucket = {
   items: Uint32Array;
   /** The color at the low end of the axis along which this was split off. */
   first: number;
   /** The axis along which the colors lie the furthest apart. */
-  axis: Float64Array;
+  axis: Axis;
   least: number;
   range: number;
   weight: number;
@@ -53,27 +55,41 @@ type Bucket = {
 
 const measure = (
   items: Uint32Array,
-  first: number,
-  axes: readonly Float64Array[],
+  axes: readonly Axis[],
   weights: Float64Array,
+  parent?: Axis,
 ): Bucket => {
-  const bucket: Bucket = { items, first, axis: axes[0], least: 0, range: -1, weight: 0 };
-  for (const axis of axes) {
-    let least = Infinity;
-    let greatest = -Infinity;
-    for (let i = 0; i < items.length; i += 1) {
-      const value = axis[items[i]];
-      if (value < least) least = value;
-      if (value > greatest) greatest = value;
-    }
-    if (greatest - least > bucket.range) {
-      bucket.axis = axis;
-      bucket.least = least;
-      bucket.range = greatest - least;
-    }
+  const [a, b, c] = axes;
+  let minA = Infinity,
+    minB = Infinity,
+    minC = Infinity;
+  let maxA = -Infinity,
+    maxB = -Infinity,
+    maxC = -Infinity;
+  let weight = 0,
+    first = items[0];
+  // Read the three coordinates together while each color is in cache.
+  for (let i = 0; i < items.length; i++) {
+    const id = items[i];
+    minA = Math.min(minA, a[id]);
+    maxA = Math.max(maxA, a[id]);
+    minB = Math.min(minB, b[id]);
+    maxB = Math.max(maxB, b[id]);
+    minC = Math.min(minC, c[id]);
+    maxC = Math.max(maxC, c[id]);
+    weight += weights[id];
+    if (parent && parent[id] < parent[first]) first = id;
   }
-  for (let i = 0; i < items.length; i += 1) bucket.weight += weights[items[i]];
-  return bucket;
+  const ranges = [maxA - minA, maxB - minB, maxC - minC];
+  const selected = ranges.indexOf(Math.max(...ranges));
+  return {
+    items,
+    first,
+    weight,
+    axis: axes[selected],
+    least: [minA, minB, minC][selected],
+    range: ranges[selected],
+  };
 };
 
 const BINS = 256;
@@ -95,6 +111,16 @@ const middleOf = ({ items, axis, least, range, weight }: Bucket, weights: Float6
     accumulated += binWeights[bin];
     bin += 1;
   }
+  // RGB bins hold one exact channel value. Stable splits keep these
+  // equal values in first-appearance order, so no secondary sort is needed.
+  if (axis instanceof Uint8Array) {
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (axis[item] !== least + bin) continue;
+      accumulated += weights[item];
+      if (accumulated >= weight * 0.5) return item;
+    }
+  }
   const around: number[] = [];
   for (let i = 0; i < items.length; i += 1) {
     if ((((axis[items[i]] - least) * scale) | 0) === bin) around.push(items[i]);
@@ -109,12 +135,13 @@ const middleOf = ({ items, axis, least, range, weight }: Bucket, weights: Float6
 
 const splitBucket = (
   bucket: Bucket,
-  axes: readonly Float64Array[],
+  axes: readonly Axis[],
   weights: Float64Array,
 ): [Bucket, Bucket] => {
   const { items, axis } = bucket;
   const middle = middleOf(bucket, weights);
-  const low = new Uint32Array(items.length);
+  // A stable partition can reuse the old list for its low side.
+  const low = items;
   const high = new Uint32Array(items.length);
   let lows = 0;
   let highs = 0;
@@ -130,18 +157,16 @@ const splitBucket = (
     for (const item of items) if (item !== middle) low[lows++] = item;
     high[highs++] = middle;
   }
-  const side = (list: Uint32Array) => {
-    let first = list[0];
-    for (let i = 1; i < list.length; i += 1) if (axis[list[i]] < axis[first]) first = list[i];
-    return measure(list, first, axes, weights);
-  };
-  return [side(low.subarray(0, lows)), side(high.subarray(0, highs))];
+  return [
+    measure(low.subarray(0, lows), axes, weights, axis),
+    measure(high.subarray(0, highs), axes, weights, axis),
+  ];
 };
 
 const bucketRepresentative = (
   bucket: Bucket,
   { colors, weights }: PictureColors,
-  axes: readonly Float64Array[],
+  axes: readonly Axis[],
   adaptMode: string,
   colorMode: string,
 ): number[] => {
@@ -165,6 +190,28 @@ export const buildMedianCutPalette = (
   requestedAdaptMode: string,
   requestedColorMode = "RGB",
 ): number[][] => {
+  return sampleMedianCutPalette(
+    buf,
+    Math.floor(buf.length / 4),
+    1,
+    requestedColors,
+    1,
+    requestedAdaptMode,
+    requestedColorMode,
+  );
+};
+
+/** Sample the original grid once. A fully transparent sample falls back to the visible picture. */
+export function sampleMedianCutPalette(
+  buf: Uint8ClampedArray | Uint8Array,
+  width: number,
+  height: number,
+  requestedColors: number,
+  sampleRate: number,
+  requestedAdaptMode: string,
+  requestedColorMode: string,
+) {
+  const step = Math.max(1, Math.round(sampleRate) || 1);
   const maxColors = Math.max(
     1,
     Math.floor(Number.isFinite(requestedColors) ? requestedColors : defaults.levels),
@@ -176,20 +223,32 @@ export const buildMedianCutPalette = (
       ? requestedAdaptMode
       : defaults.adaptMode;
   const colorMode = requestedColorMode === "LAB" ? "LAB" : "RGB";
-  const found = pictureColors(buf, Math.floor(buf.length / 4), 1);
+  let found = pictureColors(buf, width, height, step);
+  if (step > 1 && found.colors.length === 0) found = pictureColors(buf, width, height);
   const { colors, weights } = found;
   if (colors.length === 0) return [];
 
-  const axes = [0, 1, 2].map(() => new Float64Array(colors.length));
-  for (let i = 0; i < colors.length; i += 1) {
-    const rgb = [colors[i] >>> 16, (colors[i] >>> 8) & 255, colors[i] & 255, 255];
-    const place = colorMode === "LAB" ? rgba2laba(rgb) : rgb;
-    for (let axis = 0; axis < 3; axis += 1) axes[axis][i] = place[axis];
-  }
-
+  const axes = [0, 1, 2].map(() =>
+    colorMode === "LAB" ? new Float64Array(colors.length) : new Uint8Array(colors.length),
+  );
   const everything = new Uint32Array(colors.length);
-  for (let i = 0; i < colors.length; i += 1) everything[i] = i;
-  const buckets = [measure(everything, 0, axes, weights)];
+  for (let i = 0; i < colors.length; i++) {
+    const r = colors[i] >>> 16,
+      g = (colors[i] >>> 8) & 255,
+      b = colors[i] & 255;
+    if (colorMode === "LAB") {
+      const lab = rgba2laba([r, g, b, 255]);
+      axes[0][i] = lab[0];
+      axes[1][i] = lab[1];
+      axes[2][i] = lab[2];
+    } else {
+      axes[0][i] = r;
+      axes[1][i] = g;
+      axes[2][i] = b;
+    }
+    everything[i] = i;
+  }
+  const buckets = [measure(everything, axes, weights)];
   while (buckets.length < maxColors) {
     let candidate = -1;
     let candidateScore = -1;
@@ -204,12 +263,12 @@ export const buildMedianCutPalette = (
     buckets.splice(candidate, 1, ...splitBucket(buckets[candidate], axes, weights));
   }
   return buckets.map((bucket) => bucketRepresentative(bucket, found, axes, adaptMode, colorMode));
-};
+}
 
 export const optionTypes = {
   levels: {
     type: RANGE,
-    range: [2, 32],
+    range: [2, MAX_PALETTE],
     step: 1,
     default: 8,
     desc: "Maximum number of colors retained after median-cut palette generation",
@@ -253,7 +312,7 @@ const medianCutFilter = (input: any, options = defaults) => {
   const normalized = { ...defaults, ...options };
   const levels = Math.max(
     2,
-    Math.min(32, Math.round(Number(normalized.levels) || defaults.levels)),
+    Math.min(MAX_PALETTE, Math.round(Number(normalized.levels) || defaults.levels)),
   );
   const sampleRate = Math.max(
     1,
@@ -261,51 +320,30 @@ const medianCutFilter = (input: any, options = defaults) => {
   );
   const adaptMode = normalized.adaptMode;
   const colorMode = normalized.colorMode;
-  const output = cloneCanvas(input, false);
   const inputCtx = input.getContext("2d");
-  const outputCtx = output.getContext("2d");
-  if (!inputCtx || !outputCtx) return input;
+  if (!inputCtx) return input;
 
   const W = input.width;
   const H = input.height;
   const buf = inputCtx.getImageData(0, 0, W, H).data;
-  const step = Math.max(1, Math.round(sampleRate));
+  const palette = choosePalette(options, () =>
+    sampleMedianCutPalette(buf, W, H, levels, sampleRate, adaptMode, colorMode),
+  );
 
-  const sampled = new Uint8ClampedArray(Math.ceil(W / step) * Math.ceil(H / step) * 4);
-  let length = 0;
-  let isVisible = false;
-  for (let y = 0; y < H; y += step) {
-    for (let x = 0; x < W; x += step) {
-      const i = getBufferIndex(x, y, W);
-      sampled[length++] = buf[i];
-      sampled[length++] = buf[i + 1];
-      sampled[length++] = buf[i + 2];
-      sampled[length++] = buf[i + 3];
-      if (buf[i + 3] > 0) isVisible = true;
-    }
-  }
-
-  const palette = buildMedianCutPalette(isVisible ? sampled : buf, levels, adaptMode, colorMode);
-
-  if (palette.length === 0) {
-    outputCtx.putImageData(new ImageData(new Uint8ClampedArray(buf), W, H), 0, 0);
-    return output;
-  }
-
-  // GL fast path: build pass ran on CPU (recursive tree partition doesn't
-  // port well), but the per-pixel nearest-colour scan dominates on larger
-  // canvases and maps cleanly to a fragment shader.
-  if (
-    medianCutGLAvailable() &&
-    (options as { _webglAcceleration?: boolean })._webglAcceleration !== false &&
-    palette.length > 0 &&
-    palette.length <= MAX_PALETTE
-  ) {
+  if ((options as { _webglAcceleration?: boolean })._webglAcceleration !== false) {
     const rendered = renderMedianCutGL(input, W, H, palette);
     if (rendered) {
       logFilterBackend("Median Cut", "WebGL2", `levels=${palette.length}`);
       return rendered;
     }
+  }
+
+  const output = cloneCanvas(input, false);
+  const outputCtx = output.getContext("2d");
+  if (!outputCtx) return input;
+  if (palette.length === 0) {
+    outputCtx.putImageData(new ImageData(new Uint8ClampedArray(buf), W, H), 0, 0);
+    return output;
   }
 
   const outBuf = new Uint8ClampedArray(buf.length);

@@ -27,7 +27,7 @@ import {
 // polar mirror preview (what you would see reflected), joined continuously to
 // the annulus at the wall. The mapping mirrors the unit-tested anamorphMapping.ts.
 
-const ANAMORPH_FS = `#version 300 es
+export const ANAMORPH_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;

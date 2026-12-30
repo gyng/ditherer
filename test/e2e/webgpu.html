@@ -1,0 +1,33 @@
+<!doctype html>
+<title>WebGPU renderer checks</title>
+<script type="module">
+  import { gpuDevice } from "../../packages/ditherer-filters/src/gpu/device.ts";
+  import { paletteChecks } from "../../scripts/gpu-palette-cases.mjs";
+  import { delayChecks } from "../../scripts/gpu-delay.mjs";
+  import { parallelChecks } from "../../scripts/gpu-parallel-diffusion.mjs";
+  import { stableDitherChecks } from "../../scripts/gpu-stable-dither.mjs";
+  import { videoEffectChecks } from "../../scripts/gpu-video-effects.mjs";
+
+  window.checkWebGPU = async () => {
+    const first = await gpuDevice();
+    if (!first) throw Error("Chromium did not provide a WebGPU adapter");
+    await paletteChecks();
+    await parallelChecks();
+    await stableDitherChecks();
+    // A lost device must not leave pipelines or staging buffers behind
+    // that break subsequent draws on the replacement device.
+    first.device.destroy();
+    await first.device.lost;
+    const next = await gpuDevice();
+    if (!next || next === first) throw Error("Could not restore the WebGPU device");
+    await delayChecks();
+    // Sample output, input, time-indexed and averaged feedback here.
+    // bench:webgpu exercises the full video catalog.
+    await videoEffectChecks([
+      "Phosphor Decay",
+      "Beat Slicer",
+      "Rolling Shutter",
+      "Scene Separation",
+    ]);
+  };
+</script>

@@ -26,6 +26,13 @@ uniform float u_satBoost;
 uniform float u_screenAngle;
 uniform vec3  u_paperColor;
 
+// Evaluate the same two neighbours on every renderer. Hardware fwidth
+// may choose a coarse derivative shared by all four pixels of the quad.
+float spot(vec2 pixel, bool hole, mat2 screen, float pitch) {
+  vec2 local = mod(screen * (pixel - u_res * 0.5) + pitch * 0.5, pitch);
+  return length(hole ? min(local, pitch - local) : local - pitch * 0.5);
+}
+
 void main() {
   vec4 source = texture(u_source, v_uv);
   vec3 src = source.rgb * 255.0;
@@ -49,30 +56,21 @@ void main() {
   float cs = cos(radians);
   float sn = sin(radians);
   vec2 pixel = vec2(gl_FragCoord.x - 0.5, u_res.y - gl_FragCoord.y);
-  vec2 centered = pixel - u_res * 0.5;
-  vec2 screened = mat2(cs, -sn, sn, cs) * centered;
-  vec2 local = mod(screened + pitch * 0.5, pitch);
+  mat2 screen = mat2(cs, -sn, sn, cs);
+  bool hole = darkness > 0.7853981633974483;
+  float radius = pitch * sqrt((hole ? 1.0 - darkness : darkness) / 3.141592653589793);
+  float d = spot(pixel, hole, screen, pitch);
+  float x = float(int(pixel.x) ^ 1);
+  float y = u_res.y - float(int(gl_FragCoord.y) ^ 1) - 0.5;
+  float aa = max(0.5, abs(spot(vec2(x, pixel.y), hole, screen, pitch) - d)
+    + abs(spot(vec2(pixel.x, y), hole, screen, pitch) - d));
+  float outside = radius <= 0.0 ? 1.0 : smoothstep(radius - aa, radius + aa, d);
+  float inkCoverage = hole ? outside : 1.0 - outside;
 
-  float inkCoverage;
-  if (darkness <= 0.7853981633974483) {
-    float radius = pitch * sqrt(darkness / 3.141592653589793);
-    float distanceToDot = length(local - vec2(pitch * 0.5));
-    float aa = max(fwidth(distanceToDot), 0.5);
-    inkCoverage = radius <= 0.0
-      ? 0.0
-      : 1.0 - smoothstep(radius - aa, radius + aa, distanceToDot);
-  } else {
-    float radius = pitch * sqrt((1.0 - darkness) / 3.141592653589793);
-    vec2 cornerDelta = min(local, vec2(pitch) - local);
-    float distanceToHole = length(cornerDelta);
-    float aa = max(fwidth(distanceToHole), 0.5);
-    inkCoverage = radius <= 0.0
-      ? 1.0
-      : smoothstep(radius - aa, radius + aa, distanceToHole);
-  }
-
-  vec3 paper = clamp(u_paperColor / 255.0, 0.0, 1.0);
-  vec3 outCol = mix(paper, post / 255.0, clamp(inkCoverage, 0.0, 1.0));
+  // Blend in byte units so a half-level edge rounds the same way on
+  // both renderers before another filter traces it.
+  vec3 paper = clamp(u_paperColor, 0.0, 255.0);
+  vec3 outCol = mix(paper, post, clamp(inkCoverage, 0.0, 1.0)) / 255.0;
   fragColor = vec4(outCol, source.a);
 }
 `;

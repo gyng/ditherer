@@ -93,7 +93,7 @@ const changeOf = (before: Uint8ClampedArray, now: Uint8ClampedArray) => {
 };
 
 /** The pane of each pixel in the first rows, then the colors, and last how many rows are the first. */
-const table = (input: FilterCanvas, options: Record<string, unknown>) => {
+export const preparePanes = (input: FilterCanvas, options: Record<string, unknown>) => {
   const numberOf = (key: "cellSize" | "follow" | "irregularity" | "seed") => {
     const { range, default: usual } = optionTypes[key];
     return Math.min(range[1], Math.max(range[0], numberOr(options[key], usual)));
@@ -123,8 +123,11 @@ const table = (input: FilterCanvas, options: Record<string, unknown>) => {
     irregularity: numberOf("irregularity"),
     seed: numberOf("seed"),
   };
-  const key = [width, height, ...Object.values(plan)].join();
-  const own = windowOf(options);
+  const key = [width, height, ...Object.values(plan), options._chainEntryId].join();
+  // A WebGPU trial can be discarded or replayed using WebGL. Advance the
+  // window only when the renderer actually consumes the prepared panes.
+  const target = windowOf(options);
+  const own = { ...target };
   own.age += 1;
   // Frames that start over are those of another run, such as an export.
   const goesOn = own.key === key && isVideo && options._frameIndex !== 0;
@@ -150,7 +153,12 @@ const table = (input: FilterCanvas, options: Record<string, unknown>) => {
   }
   data.set(colorPanes(own.plan, rgba), width * height * 4);
   data.set([height & 255, height >> 8], width * (height + colorRows) * 4);
-  return { width, height: height + colorRows + 1, data };
+  return {
+    table: { width, height: height + colorRows + 1, data },
+    commit() {
+      Object.assign(target, own);
+    },
+  };
 };
 
 const shader = `
@@ -180,7 +188,7 @@ vec3 shade(vec2 p) {
   return pane.rgb;
 }`;
 
-const finish = `
+export const finishPanes = `
 vec3 finish(vec2 p) {
   vec4 pane = painted(p);
   float s = u_cellSize, own = pane.a;
@@ -238,8 +246,12 @@ const filter = shaderFilter({
   name: "Stained Glass",
   description: "A window of colored glass, cut along the shapes and held together by lead",
   shader,
-  table,
-  finish,
+  table(input, options) {
+    const { table, commit } = preparePanes(input, options);
+    commit();
+    return table;
+  },
+  finish: finishPanes,
   optionTypes,
 });
 

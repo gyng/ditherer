@@ -28,7 +28,7 @@ float noise(vec2 p) {
 `;
 
 // The melted silhouette in white, for the distance field.
-const SHAPE_FS = `#version 300 es
+export const SHAPE_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;
@@ -45,7 +45,7 @@ void main() {
   fragColor = vec4(vec3(step(0.0, field)), 1.0);
 }`;
 
-const FS = `#version 300 es
+export const FS = `#version 300 es
 precision highp float;
 precision highp sampler2D;
 in vec2 v_uv;

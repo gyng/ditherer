@@ -1,8 +1,7 @@
 import { ACTION, ENUM, RANGE } from "../constants/controlTypes";
-import { renderGLSinglePass } from "../utils/glSinglePass";
-import { logFilterBackend } from "../utils/index";
+import { fragmentFilter } from "../utils/fragmentFilter";
 import { dlpSubfieldOffsets } from "./unusualDisplayContracts";
-import { defineFilter, type FilterCanvas, type FilterOptionValues } from "./types";
+import { defineFilter, type FilterOptionValues } from "./types";
 
 const WHEEL_RGB = "RGB";
 const WHEEL_RGBW = "RGBW";
@@ -112,8 +111,9 @@ float hash(vec2 p) {
   return fract((p.x + p.y) * p.x);
 }
 
-vec3 sampleSoft(vec2 uv) {
+vec3 sampleSoft(vec2 pixel) {
   vec2 px = vec2(1.0) / u_res;
+  vec2 uv = (pixel + 0.5) * px;
   vec3 center = texture(u_source, clamp(uv, vec2(0.0), vec2(1.0))).rgb;
   vec3 sides = texture(u_source, clamp(uv + vec2(px.x, 0.0), vec2(0.0), vec2(1.0))).rgb
     + texture(u_source, clamp(uv - vec2(px.x, 0.0), vec2(0.0), vec2(1.0))).rgb
@@ -123,15 +123,17 @@ vec3 sampleSoft(vec2 uv) {
 }
 
 void main() {
-  vec2 redUv = v_uv + vec2(u_redOffset.x, -u_redOffset.y) / u_res * u_breakup;
-  vec2 blueUv = v_uv + vec2(u_blueOffset.x, -u_blueOffset.y) / u_res * u_breakup;
-  vec3 middle = sampleSoft(v_uv);
-  vec3 separated = vec3(sampleSoft(redUv).r, middle.g, sampleSoft(blueUv).b);
+  // Decide half-pixel ties before converting motion to UVs. Otherwise
+  // tiny interpolation errors can put the same offset on alternating rows.
+  vec2 pixel = floor(v_uv * u_res);
+  vec2 red = floor(vec2(u_redOffset.x, -u_redOffset.y) * u_breakup + 0.5);
+  vec2 blue = floor(vec2(u_blueOffset.x, -u_blueOffset.y) * u_breakup + 0.5);
+  vec3 middle = sampleSoft(pixel);
+  vec3 separated = vec3(sampleSoft(pixel + red).r, middle.g, sampleSoft(pixel + blue).b);
   if (u_rgbw == 1) {
     float whiteSegment = min(min(middle.r, middle.g), middle.b);
     separated = mix(separated, vec3(whiteSegment) + separated * 0.78, 0.22);
   }
-  vec2 pixel = floor(vec2(v_uv.x * u_res.x, v_uv.y * u_res.y));
   float bitBand = floor(max(max(separated.r, separated.g), separated.b) * 16.0) / 16.0;
   float sparkle = (hash(pixel + floor(u_phase)) - 0.5) * u_sparkle * (0.35 + bitBand);
   separated += sparkle;
@@ -144,51 +146,33 @@ const clamp = (value: unknown, fallback: number, low: number, high: number): num
   return Math.max(low, Math.min(high, Number.isFinite(parsed) ? parsed : fallback));
 };
 
-const dlpColorWheel = (input: FilterCanvas, options: DlpOptions = defaults): FilterCanvas => {
-  const cycles = Math.round(clamp(options.colorCycles, defaults.colorCycles, 1, 6));
-  const offsets = dlpSubfieldOffsets(
-    clamp(options.motionX, defaults.motionX, -40, 40),
-    clamp(options.motionY, defaults.motionY, -40, 40),
-    cycles,
-  );
-  const frame = clamp(options._frameIndex, 0, 0, Number.MAX_SAFE_INTEGER);
-  const output = renderGLSinglePass({
-    source: input,
-    width: input.width,
-    height: input.height,
-    key: "dlp-color-wheel:v1",
-    fragmentShader: FS,
-    uniformNames: [
-      "u_redOffset",
-      "u_blueOffset",
-      "u_breakup",
-      "u_sparkle",
-      "u_softness",
-      "u_phase",
-      "u_rgbw",
-    ],
-    setUniforms: (gl, uniforms) => {
-      gl.uniform2f(uniforms.u_redOffset, offsets.red.x, offsets.red.y);
-      gl.uniform2f(uniforms.u_blueOffset, offsets.blue.x, offsets.blue.y);
-      gl.uniform1f(uniforms.u_breakup, clamp(options.breakup, defaults.breakup, 0, 2));
-      gl.uniform1f(
-        uniforms.u_sparkle,
-        clamp(options.bitplaneSparkle, defaults.bitplaneSparkle, 0, 0.35),
-      );
-      gl.uniform1f(uniforms.u_softness, clamp(options.lensSoftness, defaults.lensSoftness, 0, 2.5));
-      // Wrapped, as a large seed leaves the hash no precision and the noise stands still.
-      gl.uniform1f(uniforms.u_phase, frame % 256);
-      gl.uniform1i(uniforms.u_rgbw, options.wheel === WHEEL_RGBW ? 1 : 0);
-    },
-  });
-  if (!output) return input;
-  logFilterBackend(
-    "DLP Color Wheel",
-    "WebGL2",
-    `${cycles}x ${options.wheel === WHEEL_RGBW ? "RGBW" : "RGB"} sequential illumination`,
-  );
-  return output;
-};
+const dlpColorWheel = fragmentFilter<DlpOptions>({
+  name: "DLP Color Wheel",
+  key: "dlp-color-wheel:v1",
+  source: FS,
+  defaults,
+  uniforms: (options, time) => {
+    const cycles = Math.round(clamp(options.colorCycles, defaults.colorCycles, 1, 6));
+    const offsets = dlpSubfieldOffsets(
+      clamp(options.motionX, defaults.motionX, -40, 40),
+      clamp(options.motionY, defaults.motionY, -40, 40),
+      cycles,
+    );
+    const frame = clamp(time, 0, 0, Number.MAX_SAFE_INTEGER);
+
+    return {
+      u_redOffset: [offsets.red.x, offsets.red.y],
+      u_blueOffset: [offsets.blue.x, offsets.blue.y],
+      u_breakup: clamp(options.breakup, defaults.breakup, 0, 2),
+      u_sparkle: clamp(options.bitplaneSparkle, defaults.bitplaneSparkle, 0, 0.35),
+      u_softness: clamp(options.lensSoftness, defaults.lensSoftness, 0, 2.5),
+      u_phase: frame % 256,
+      u_rgbw: options.wheel === WHEEL_RGBW ? 1 : 0,
+    };
+  },
+  details: (options) =>
+    `${Math.round(clamp(options.colorCycles, defaults.colorCycles, 1, 6))}x ${options.wheel === WHEEL_RGBW ? "RGBW" : "RGB"} sequential illumination`,
+});
 
 export default defineFilter({
   name: "DLP Color Wheel",

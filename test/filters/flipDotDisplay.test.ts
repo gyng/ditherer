@@ -9,6 +9,9 @@ vi.mock("utils", async (importOriginal) => {
 });
 
 import flipDotDisplay from "filters/flipDotDisplay";
+import { computeChain } from "../../packages/ditherer-filters/src/gpu/chain";
+import * as device from "../../packages/ditherer-filters/src/gpu/device";
+import { captureDots } from "../../packages/ditherer-filters/src/gpu/flipDots";
 
 const makeSolidCanvas = (w: number, h: number, rgba: [number, number, number, number]) => {
   const data = new Uint8ClampedArray(w * h * 4);
@@ -83,6 +86,86 @@ const centerRed = (data: Uint8ClampedArray, w: number, h: number): number => {
 };
 
 describe("Flip-Dot Display", () => {
+  it("starts replacement panels with their own flip schedule", () => {
+    const white = makeSolidCanvas(4, 4, [255, 255, 255, 255]);
+    const lit = (id: string, frame: number) =>
+      countLitCenters(
+        runAndCapture(white, {
+          ...flipDotDisplay.defaults,
+          _chainIndex: 18,
+          _chainEntryId: id,
+          _frameIndex: frame,
+          cellSize: 2,
+          gap: 0,
+          jitter: 0,
+          specular: 0,
+          maxFlipRate: 0.25,
+          responseFrames: 1,
+        })!,
+        4,
+        4,
+        2,
+      );
+    expect(lit("first", 1)).toBe(1);
+    expect(lit("first", 2)).toBe(2);
+    expect(lit("second", 3)).toBe(1);
+  });
+  it("advances only the successfully presented grid across a trial and a GPU fallback", async () => {
+    const input = makeSolidCanvas(8, 8, [255, 255, 255, 255]);
+    const options = {
+      ...flipDotDisplay.defaults,
+      cellSize: 8,
+      responseFrames: 5,
+      jitter: 0,
+      stuckDotRate: 0,
+      maxFlipRate: 1,
+    };
+    const cpu = (place: number, frame: number) =>
+      runAndCapture(input, {
+        ...options,
+        _chainIndex: place,
+        _chainEntryId: "a",
+        _frameIndex: frame,
+      });
+    const name = "Flip-Dot Display";
+    const req = {
+      width: 8,
+      height: 8,
+      frameIndex: 0,
+      chain: [{ place: 9, id: "a", filterName: name, displayName: name, options }],
+      imageData: new Uint8Array(8 * 8 * 4).fill(255).buffer,
+      stepOutputs: false,
+      isAnimating: true,
+      hasVideoInput: true,
+      linearize: false,
+      wasmAcceleration: false,
+      webglAcceleration: true,
+      convertGrayscale: false,
+      prevOutputs: {},
+      prevInputs: {},
+      emaMaps: {},
+      degaussFrame: -1,
+    };
+    const draw = vi.spyOn(device, "execute").mockResolvedValue({
+      frames: [req.imageData],
+      previews: new Map(),
+      output: undefined,
+    });
+    try {
+      const stale = captureDots(req);
+      expect(cpu(9, 0)).toEqual(cpu(10, 0));
+      expect(await computeChain({ ...req, frameIndex: 1 })).toBeTruthy();
+      cpu(10, 1);
+      // A slow trial from the first frame finishes after the next one.
+      expect(await computeChain(stale, true)).toBeTruthy();
+      draw.mockResolvedValueOnce(null);
+      expect(await computeChain({ ...req, frameIndex: 2 })).toBeNull();
+      expect(cpu(9, 2)).toEqual(cpu(10, 2));
+    } finally {
+      draw.mockRestore();
+    }
+  });
+
   it("respects maxFlipRate as a per-frame cap", () => {
     const input = makeSolidCanvas(4, 4, [0, 0, 0, 255]);
     const options = {

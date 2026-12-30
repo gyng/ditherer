@@ -1,5 +1,7 @@
 # 166. WebGPU coverage and playback
 
+See [the updated measurements and dithering limits](167-webgpu-coverage.md) for the next round of coverage.
+
 **Settings → Performance → WebGPU acceleration** starts on and stays local to this browser. The switch affects the next render. Saved filters, looks, links and projects work with either setting. The library requires `webgpu: true` on the worker request.
 
 ## What can run

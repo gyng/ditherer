@@ -13,7 +13,7 @@ const SHAPE = {
   OCTAGON: "OCTAGON",
   STAR: "STAR",
 };
-const SHAPE_TO_ID = {
+export const SHAPE_TO_ID = {
   [SHAPE.CIRCLE]: 0,
   [SHAPE.HEXAGON]: 1,
   [SHAPE.TRIANGLE]: 2,

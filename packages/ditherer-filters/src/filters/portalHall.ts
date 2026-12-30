@@ -1,9 +1,7 @@
 import { COLOR, PALETTE, RANGE } from "../constants/controlTypes";
 import { defineFilter } from "./types";
 import { nearest } from "../palettes/index";
-import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
-import { logFilterBackend } from "../utils/index";
-import { renderGLSinglePass } from "../utils/glSinglePass";
+import { fragmentFilter } from "../utils/fragmentFilter";
 
 const FS = `#version 300 es
 precision highp float;
@@ -88,52 +86,24 @@ export const defaults = {
   portalColor: optionTypes.portalColor.default,
   palette: { ...optionTypes.palette.default, options: { levels: 256 } },
 };
-const portalHall = (input: HTMLCanvasElement | OffscreenCanvas, options = defaults) => {
-  const runtime = options as typeof defaults & { _frameIndex?: number };
-  const W = input.width,
-    H = input.height;
-  const rendered = renderGLSinglePass({
-    source: input,
-    width: W,
-    height: H,
-    key: "portalHall",
-    fragmentShader: FS,
-    smooth: true,
-    uniformNames: [
-      "u_recursion",
-      "u_twist",
-      "u_scale",
-      "u_glow",
-      "u_steps",
-      "u_time",
-      "u_portalColor",
-    ],
-    setUniforms: (gl, u) => {
-      gl.uniform1f(u.u_recursion, options.recursion);
-      gl.uniform1f(u.u_twist, options.twist);
-      gl.uniform1f(u.u_scale, options.scale);
-      gl.uniform1f(u.u_glow, options.glow);
-      gl.uniform1f(u.u_steps, options.steps);
-      gl.uniform1f(u.u_time, (runtime._frameIndex ?? 0) * options.speed * 0.035);
-      gl.uniform3f(
-        u.u_portalColor,
-        options.portalColor[0],
-        options.portalColor[1],
-        options.portalColor[2],
-      );
-    },
-  });
-  if (!rendered) return input;
-  const identity = paletteIsIdentity(options.palette);
-  logFilterBackend(
-    "Portal Hall",
-    "WebGL2",
-    `recursion=${options.recursion}${identity ? "" : "+palettePass"}`,
-  );
-  return identity
-    ? rendered
-    : (applyPalettePassToCanvas(rendered, W, H, options.palette) ?? rendered);
-};
+const portalHall = fragmentFilter({
+  name: "Portal Hall",
+  key: "portalHall",
+  source: FS,
+  defaults,
+  smooth: true,
+  uniforms: (options, frame) => ({
+    u_recursion: options.recursion,
+    u_twist: options.twist,
+    u_scale: options.scale,
+    u_glow: options.glow,
+    u_steps: options.steps,
+    u_time: frame * options.speed * 0.035,
+    u_portalColor: [options.portalColor[0], options.portalColor[1], options.portalColor[2]],
+  }),
+  details: (options) => `recursion=${options.recursion}`,
+});
+
 export default defineFilter({
   name: "Portal Hall",
   func: portalHall,

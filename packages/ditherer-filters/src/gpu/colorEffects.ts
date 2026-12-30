@@ -53,6 +53,88 @@ export const colorEffects: Record<
   Cyanotype: cyanotype,
   Infrared: infrared,
   LUT: lut,
+  "Metadata Mismatch Decode"(o) {
+    // The source is encoded as Rec.601. Each row describes a different
+    // decoder's Cr→R, Cb→G, Cr→G and Cb→B coefficients.
+    const matrix = [
+      [1.402, 0.344136, 0.714136, 1.772],
+      [1.5748, 0.187324, 0.468124, 1.8556],
+      [1.4746, 0.164553, 0.571353, 1.8814],
+    ][["REC601", "REC709", "REC2020"].indexOf(String(o.matrixAssumption))];
+    if (
+      !matrix ||
+      !["FULL", "LIMITED"].includes(String(o.rangeAssumption)) ||
+      !["CENTER", "LEFT"].includes(String(o.chromaPlacement))
+    )
+      return null;
+    return pass(
+      `
+ let rgb=c*255.0;
+ var yy=0.299*rgb.r+0.587*rgb.g+0.114*rgb.b;
+ let uv=sampleAt(p-vec2i(i32(arg(4)),0)).rgb*255.0;
+ var cb=128.0-0.168736*uv.r-0.331264*uv.g+0.5*uv.b;
+ var cr=128.0+0.5*uv.r-0.418688*uv.g-0.081312*uv.b;
+ if(arg(5)>0.0){
+   yy=(yy-16.0)*(255.0/219.0);
+   cb=128.0+(cb-128.0)*(255.0/224.0);
+   cr=128.0+(cr-128.0)*(255.0/224.0);
+ }
+ let decoded=vec3f(yy+arg(0)*(cr-128.0),
+   yy-arg(1)*(cb-128.0)-arg(2)*(cr-128.0), yy+arg(3)*(cb-128.0));
+ let gamma=pow(clamp(decoded/255.0,vec3f(0),vec3f(1)),vec3f(1.0/arg(6)));
+ c=mix(gamma*255.0,rgb,arg(7))/255.0;`,
+      ...matrix,
+      +(o.chromaPlacement === "LEFT"),
+      +(o.rangeAssumption === "LIMITED"),
+      Math.max(0.05, Number(o.gammaAssumption)),
+      Number(o.recoveryMix),
+    );
+  },
+  Blend(o) {
+    const mode = [
+      "MULTIPLY",
+      "SCREEN",
+      "OVERLAY",
+      "SOFT_LIGHT",
+      "HARD_LIGHT",
+      "DIFFERENCE",
+      "EXCLUSION",
+    ].indexOf(String(o.mode));
+    const tint = o.color;
+    if (
+      mode < 0 ||
+      !Array.isArray(tint) ||
+      tint.length < 3 ||
+      !tint.slice(0, 3).every(Number.isFinite)
+    )
+      return null;
+    return pass(
+      `
+ let b=triple(0);
+ let low=2.0*c*b;
+ let high=1.0-2.0*(1.0-c)*(1.0-b);
+ var blended=c*b;
+ switch u32(arg(3)){
+   case 1u:{blended=1.0-(1.0-c)*(1.0-b);}
+   case 2u:{blended=select(low,high,c>=vec3f(0.5));}
+   case 3u:{
+     let lo=c-(1.0-2.0*b)*c*(1.0-c);
+     let hi=c+(2.0*b-1.0)*(sqrt(c)-c);
+     blended=select(lo,hi,b>=vec3f(0.5));
+   }
+   case 4u:{blended=select(low,high,b>=vec3f(0.5));}
+   case 5u:{blended=abs(c-b);}
+   case 6u:{blended=c+b-2.0*c*b;}
+   default:{}
+ }
+ c=mix(c,clamp(blended,vec3f(0),vec3f(1)),arg(4));`,
+      tint[0] / 255,
+      tint[1] / 255,
+      tint[2] / 255,
+      mode,
+      Number(o.opacity),
+    );
+  },
   Binarize(o) {
     // A nearest palette leaves black and white alone. Alpha must stay opaque.
     const palette = o.palette as

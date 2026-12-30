@@ -62,7 +62,7 @@ export const defaults = {
   palette: { ...optionTypes.palette.default, options: { levels: 256 } },
 };
 
-const directionVector = (direction: string) => {
+export const directionVector = (direction: string): [number, number] => {
   switch (direction) {
     case DIRECTION.NW:
       return [-1, -1];

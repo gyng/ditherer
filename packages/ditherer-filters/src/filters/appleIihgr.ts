@@ -1,7 +1,6 @@
 import { ENUM, RANGE } from "../constants/controlTypes";
-import { renderGLSinglePass } from "../utils/glSinglePass";
-import { logFilterBackend } from "../utils/index";
-import { defineFilter, type FilterCanvas, type FilterOptionValues } from "./types";
+import { fragmentFilter } from "../utils/fragmentFilter";
+import { defineFilter, type FilterOptionValues } from "./types";
 
 const PHASE_AUTO = "AUTO";
 const PHASE_PURPLE_GREEN = "PURPLE_GREEN";
@@ -155,29 +154,27 @@ const finiteClamp = (value: unknown, fallback: number, low: number, high: number
   return Math.max(low, Math.min(high, Number.isFinite(number) ? number : fallback));
 };
 
-const appleIihgr = (input: FilterCanvas, options: AppleHgrOptions = defaults): FilterCanvas => {
-  const phase =
-    options.phase === PHASE_PURPLE_GREEN ? 1 : options.phase === PHASE_BLUE_ORANGE ? 2 : 0;
-  const monitor = options.monitor === MONITOR_GREEN ? 1 : options.monitor === MONITOR_MONO ? 2 : 0;
-  const output = renderGLSinglePass({
-    source: input,
-    width: input.width,
-    height: input.height,
-    key: "apple-ii-hgr:v1",
-    fragmentShader: FS,
-    uniformNames: ["u_threshold", "u_dither", "u_phaseMode", "u_monitor", "u_bleed"],
-    setUniforms: (gl, uniforms) => {
-      gl.uniform1f(uniforms.u_threshold, finiteClamp(options.threshold, defaults.threshold, 0, 1));
-      gl.uniform1f(uniforms.u_dither, finiteClamp(options.dither, defaults.dither, 0, 1));
-      gl.uniform1i(uniforms.u_phaseMode, phase);
-      gl.uniform1i(uniforms.u_monitor, monitor);
-      gl.uniform1f(uniforms.u_bleed, finiteClamp(options.colorBleed, defaults.colorBleed, 0, 0.5));
-    },
-  });
-  if (!output) return input;
-  logFilterBackend("Apple II HGR", "WebGL2", "280x192 seven-dot bytes + NTSC half-dot phase");
-  return output;
-};
+const appleIihgr = fragmentFilter<AppleHgrOptions>({
+  name: "Apple II HGR",
+  key: "apple-ii-hgr:v1",
+  source: FS,
+  defaults,
+  uniforms: (options) => {
+    const phase =
+      options.phase === PHASE_PURPLE_GREEN ? 1 : options.phase === PHASE_BLUE_ORANGE ? 2 : 0;
+    const monitor =
+      options.monitor === MONITOR_GREEN ? 1 : options.monitor === MONITOR_MONO ? 2 : 0;
+
+    return {
+      u_threshold: finiteClamp(options.threshold, defaults.threshold, 0, 1),
+      u_dither: finiteClamp(options.dither, defaults.dither, 0, 1),
+      u_phaseMode: phase,
+      u_monitor: monitor,
+      u_bleed: finiteClamp(options.colorBleed, defaults.colorBleed, 0, 0.5),
+    };
+  },
+  details: () => "280x192 seven-dot bytes + NTSC half-dot phase",
+});
 
 export default defineFilter({
   name: "Apple II HGR",

@@ -2,21 +2,11 @@ import { ACTION, RANGE, ENUM, PALETTE } from "../constants/controlTypes";
 import { nearest } from "../palettes/index";
 import { applyPaletteToBuffer } from "../palettes/backend";
 import { cloneCanvas, getBufferIndex } from "../utils/index";
-import { chainSlot, createRestartCheck } from "../utils/simulation";
+import { createEntryState } from "../utils/entryState";
+import { simulationStart } from "../utils/simulation";
 import { defineFilter } from "./types";
 
 const RULE = { CONWAY: "CONWAY", HIGHLIFE: "HIGHLIFE", SEEDS: "SEEDS" };
-type State = {
-  grid: Uint8Array;
-  scratch: Uint8Array;
-  rule: string;
-  cellSize: number;
-  threshold: number;
-  freshInjectionEvery: number;
-};
-const states = new Map<number, State>();
-const mustRestart = createRestartCheck();
-
 export const optionTypes = {
   rule: {
     type: ENUM,
@@ -78,6 +68,65 @@ export const defaults = {
   palette: { ...optionTypes.palette.default, options: { levels: 2 } },
 };
 
+type CellPlane = Uint8Array<ArrayBuffer> | Uint32Array<ArrayBuffer>;
+export const cellSettings = (o: Partial<Record<keyof typeof defaults, unknown>>) => ({
+  cellSize: Math.max(1, Math.round(Number(o.cellSize ?? defaults.cellSize))),
+  rule: String(o.rule ?? defaults.rule),
+  threshold: Number(o.threshold ?? defaults.threshold),
+  freshInjectionEvery: Number(o.freshInjectionEvery ?? defaults.freshInjectionEvery),
+});
+type Settings = ReturnType<typeof cellSettings>;
+type Generation = {
+  settings: Settings;
+  seen: ReturnType<typeof simulationStart>["next"];
+  grid: CellPlane;
+  previous: CellPlane | undefined;
+};
+const stateOf = createEntryState<{ current?: Generation; scratch?: Uint8Array<ArrayBuffer> }>(
+  () => ({}),
+);
+
+export function cellTurn(
+  options: object,
+  settings: Settings,
+  width: number,
+  height: number,
+  readPixels: () => Uint8ClampedArray | null,
+  trial = false,
+) {
+  const holder = stateOf(options);
+  const old = holder.current;
+  const { next, restart } = simulationStart(old?.seen, options, width, height, readPixels);
+  const { rule, cellSize, threshold, freshInjectionEvery: every } = settings;
+  const same =
+    old &&
+    old.seen.entry === next.entry &&
+    old.seen.width === width &&
+    old.seen.height === height &&
+    old.settings.rule === rule &&
+    old.settings.cellSize === cellSize &&
+    old.settings.threshold === threshold &&
+    old.settings.freshInjectionEvery === every;
+  const previous = same
+    ? trial && old.seen.frame === next.frame
+      ? old.previous
+      : !restart
+        ? old.grid
+        : undefined
+    : undefined;
+  return {
+    previous,
+    scratch: holder.scratch,
+    inject: !previous || (every > 0 && next.frame > 0 && next.frame % every === 0),
+    commit(grid: CellPlane, scratch?: Uint8Array<ArrayBuffer>) {
+      if (trial) return;
+      holder.current = { settings, seen: next, grid, previous };
+      if (scratch) holder.scratch = scratch;
+      else delete holder.scratch;
+    },
+  };
+}
+
 const injectSourceState = (
   buf: Uint8ClampedArray,
   width: number,
@@ -105,7 +154,7 @@ const injectSourceState = (
 };
 
 // The next state for (alive << 4 | live neighbors).
-const getTransitions = (rule: string): Uint8Array => {
+export const getTransitions = (rule: string): Uint8Array => {
   const next = new Uint8Array(32);
   const [birth, survive] =
     rule === RULE.HIGHLIFE
@@ -150,8 +199,9 @@ const advance = (
 };
 
 const cellularAutomata = (input: any, options = defaults) => {
-  const { rule, steps, threshold, freshInjectionEvery, palette } = options;
-  const frameIndex = (options as { _frameIndex?: number })._frameIndex || 0;
+  const { steps, palette } = options;
+  const settings = cellSettings(options);
+  const { cellSize, rule, threshold } = settings;
   const output = cloneCanvas(input, false);
   const inputCtx = input.getContext("2d");
   const outputCtx = output.getContext("2d");
@@ -160,39 +210,18 @@ const cellularAutomata = (input: any, options = defaults) => {
   const W = input.width,
     H = input.height;
   const buf = inputCtx.getImageData(0, 0, W, H).data;
-  const cellSize = Math.max(1, Math.round(options.cellSize ?? defaults.cellSize));
-  const columns = Math.ceil(W / cellSize);
-  const rows = Math.ceil(H / cellSize);
-  const slot = chainSlot(options);
-  let state = states.get(slot);
-  if (
-    mustRestart(options, W, H, () => buf) ||
-    !state ||
-    state.rule !== rule ||
-    state.cellSize !== cellSize ||
-    state.threshold !== threshold ||
-    state.freshInjectionEvery !== freshInjectionEvery
-  ) {
-    state = {
-      grid: new Uint8Array(columns * rows),
-      scratch: new Uint8Array(columns * rows),
-      rule,
-      cellSize,
-      threshold,
-      freshInjectionEvery,
-    };
-    states.set(slot, state);
-    injectSourceState(buf, W, H, threshold, state.grid, cellSize);
-  } else if (freshInjectionEvery > 0 && frameIndex > 0 && frameIndex % freshInjectionEvery === 0) {
-    injectSourceState(buf, W, H, threshold, state.grid, cellSize);
-  }
-
+  const columns = Math.ceil(W / cellSize),
+    rows = Math.ceil(H / cellSize);
+  const turn = cellTurn(options, settings, W, H, () => buf);
+  // Preserve the input to the most recent generation for a renderer trial.
+  let grid = turn.previous ? new Uint8Array(turn.previous) : new Uint8Array(columns * rows);
+  let scratch = turn.scratch?.length === grid.length ? turn.scratch : new Uint8Array(grid.length);
+  if (turn.inject) injectSourceState(buf, W, H, threshold, grid, cellSize);
   const next = getTransitions(rule);
-  for (let step = 0; step < steps; step += 1) {
-    advance(state.grid, state.scratch, columns, rows, next);
-    [state.grid, state.scratch] = [state.scratch, state.grid];
+  for (let step = 0; step < steps; step++) {
+    advance(grid, scratch, columns, rows, next);
+    [grid, scratch] = [scratch, grid];
   }
-  const { grid } = state;
 
   // Render: alive cells use original color, dead cells are dark
   const outBuf = new Uint8ClampedArray(buf.length);
@@ -216,6 +245,7 @@ const cellularAutomata = (input: any, options = defaults) => {
   );
 
   outputCtx.putImageData(new ImageData(outBuf, W, H), 0, 0);
+  turn.commit(grid, scratch);
   return output;
 };
 

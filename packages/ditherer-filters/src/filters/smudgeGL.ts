@@ -16,7 +16,7 @@ import {
 // dependency. Here each fragment samples the source backward along
 // the direction with 1/t weights, giving a visually equivalent smudge
 // without the JS iteration order sensitivity.
-const FS = `#version 300 es
+export const FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;

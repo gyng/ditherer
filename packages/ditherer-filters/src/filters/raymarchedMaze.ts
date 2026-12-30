@@ -1,9 +1,7 @@
 import { COLOR, PALETTE, RANGE } from "../constants/controlTypes";
 import { defineFilter } from "./types";
 import { nearest } from "../palettes/index";
-import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
-import { logFilterBackend } from "../utils/index";
-import { renderGLSinglePass } from "../utils/glSinglePass";
+import { fragmentFilter } from "../utils/fragmentFilter";
 
 export type MazeCell = { x: number; y: number };
 
@@ -119,56 +117,26 @@ export const defaults = {
   torchColor: optionTypes.torchColor.default,
   palette: { ...optionTypes.palette.default, options: { levels: 256 } },
 };
-const raymarchedMaze = (input: HTMLCanvasElement | OffscreenCanvas, options = defaults) => {
-  const runtime = options as typeof defaults & { _frameIndex?: number };
-  const W = input.width,
-    H = input.height;
-  const rendered = renderGLSinglePass({
-    source: input,
-    width: W,
-    height: H,
-    key: "raymarchedMaze",
-    fragmentShader: FS,
-    smooth: true,
-    uniformNames: [
-      "u_grid",
-      "u_seed",
-      "u_journey",
-      "u_speed",
-      "u_wallHeight",
-      "u_fog",
-      "u_steps",
-      "u_time",
-      "u_torchColor",
-    ],
-    setUniforms: (gl, u) => {
-      gl.uniform1f(u.u_grid, options.grid);
-      gl.uniform1f(u.u_seed, options.seed);
-      gl.uniform1f(u.u_journey, options.journey);
-      gl.uniform1f(u.u_speed, options.speed);
-      gl.uniform1f(u.u_wallHeight, options.wallHeight);
-      gl.uniform1f(u.u_fog, options.fog);
-      gl.uniform1f(u.u_steps, options.steps);
-      gl.uniform1f(u.u_time, runtime._frameIndex ?? 0);
-      gl.uniform3f(
-        u.u_torchColor,
-        options.torchColor[0],
-        options.torchColor[1],
-        options.torchColor[2],
-      );
-    },
-  });
-  if (!rendered) return input;
-  const identity = paletteIsIdentity(options.palette);
-  logFilterBackend(
-    "Raymarched Maze",
-    "WebGL2",
-    `${options.grid}x${options.grid}${identity ? "" : "+palettePass"}`,
-  );
-  return identity
-    ? rendered
-    : (applyPalettePassToCanvas(rendered, W, H, options.palette) ?? rendered);
-};
+const raymarchedMaze = fragmentFilter({
+  name: "Raymarched Maze",
+  key: "raymarchedMaze",
+  source: FS,
+  defaults,
+  smooth: true,
+  uniforms: (options, frame) => ({
+    u_grid: options.grid,
+    u_seed: options.seed,
+    u_journey: options.journey,
+    u_speed: options.speed,
+    u_wallHeight: options.wallHeight,
+    u_fog: options.fog,
+    u_steps: options.steps,
+    u_time: frame,
+    u_torchColor: [options.torchColor[0], options.torchColor[1], options.torchColor[2]],
+  }),
+  details: (options) => `${options.grid}x${options.grid}`,
+});
+
 export default defineFilter({
   name: "Raymarched Maze",
   func: raymarchedMaze,

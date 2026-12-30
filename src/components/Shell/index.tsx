@@ -510,7 +510,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
     showTimings: timings,
     showPictures: pictures,
     onShowPictures: setPictures,
-    slowStep: useSteady({ id: slowStep.id, ms: slowStep.ms }),
+    slowStep: useSteady({ id: slowStep.id, ms: slowStep.ms, group: slowStep.group }),
     autoResolutions: app.adaptive.resolutions,
     onOpenAudio: app.audio.openFilter,
     onFindLooks: (filterName: string) => {

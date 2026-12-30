@@ -1,7 +1,6 @@
 import { COLOR, ENUM, RANGE } from "../constants/controlTypes";
 import { defineFilter } from "./types";
-import { logFilterBackend } from "../utils/index";
-import { renderGLSinglePass } from "../utils/glSinglePass";
+import { fragmentFilter } from "../utils/fragmentFilter";
 
 const SYMMETRY = { FIVE: 5, SEVEN: 7, EIGHT: 8, TEN: 10 } as const;
 
@@ -140,48 +139,25 @@ export const defaults = {
   high: optionTypes.high.default,
 };
 
-const quasicrystalMosaic = (input: HTMLCanvasElement | OffscreenCanvas, options = defaults) => {
-  const W = input.width,
-    H = input.height;
-  const rendered = renderGLSinglePass({
-    source: input,
-    width: W,
-    height: H,
-    key: "quasicrystalMosaic",
-    fragmentShader: FS,
-    uniformNames: [
-      "u_order",
-      "u_scale",
-      "u_rotation",
-      "u_sourceInfluence",
-      "u_facets",
-      "u_bevel",
-      "u_sourceMix",
-      "u_low",
-      "u_mid",
-      "u_high",
-    ],
-    setUniforms: (gl, u) => {
-      gl.uniform1i(u.u_order, Number(options.symmetry));
-      gl.uniform1f(u.u_scale, Number(options.scale));
-      gl.uniform1f(u.u_rotation, (Number(options.rotation) * Math.PI) / 180);
-      gl.uniform1f(u.u_sourceInfluence, Number(options.sourceInfluence));
-      gl.uniform1f(u.u_facets, Number(options.facets));
-      gl.uniform1f(u.u_bevel, Number(options.bevel));
-      gl.uniform1f(u.u_sourceMix, Number(options.sourceMix));
-      gl.uniform3f(u.u_low, options.low[0]!, options.low[1]!, options.low[2]!);
-      gl.uniform3f(u.u_mid, options.mid[0]!, options.mid[1]!, options.mid[2]!);
-      gl.uniform3f(u.u_high, options.high[0]!, options.high[1]!, options.high[2]!);
-    },
-  });
-  if (!rendered) return input;
-  logFilterBackend(
-    "Quasicrystal Mosaic",
-    "WebGL2",
-    `${options.symmetry}-fold scale=${options.scale}`,
-  );
-  return rendered;
-};
+const quasicrystalMosaic = fragmentFilter({
+  name: "Quasicrystal Mosaic",
+  key: "quasicrystalMosaic",
+  source: FS,
+  defaults,
+  uniforms: (options) => ({
+    u_order: Number(options.symmetry),
+    u_scale: Number(options.scale),
+    u_rotation: (Number(options.rotation) * Math.PI) / 180,
+    u_sourceInfluence: Number(options.sourceInfluence),
+    u_facets: Number(options.facets),
+    u_bevel: Number(options.bevel),
+    u_sourceMix: Number(options.sourceMix),
+    u_low: [options.low[0]!, options.low[1]!, options.low[2]!],
+    u_mid: [options.mid[0]!, options.mid[1]!, options.mid[2]!],
+    u_high: [options.high[0]!, options.high[1]!, options.high[2]!],
+  }),
+  details: (options) => `${options.symmetry}-fold scale=${options.scale}`,
+});
 
 export default defineFilter({
   name: "Quasicrystal Mosaic",

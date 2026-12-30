@@ -13,7 +13,7 @@ import {
 import { drawGaussianBlur } from "../utils/gaussianBlurPass";
 import { SRGB_GLSL } from "./opticalConvolutionContracts";
 
-const BOKEH_FS = `#version 300 es
+export const BOKEH_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;
@@ -82,8 +82,14 @@ void main() {
     float rotRad = u_rotation * PI / 180.0;
     mat2 rotMat = mat2(cos(rotRad), sin(rotRad), -sin(rotRad), cos(rotRad));
 
-    for (float i = startI; i <= endI; i++) {
-        for (float j = startJ; j <= endJ; j++) {
+    // The support is widest just below radius 8, where the stride is
+    // still one. Rounding out both ends gives at most 26 grid points.
+    for (int ix = 0; ix < 26; ix++) {
+        float i = startI + float(ix);
+        if (i > endI) break;
+        for (int iy = 0; iy < 26; iy++) {
+            float j = startJ + float(iy);
+            if (j > endJ) break;
             vec2 gridPos = vec2(i * stepSize, j * stepSize);
             if (gridPos.x < 0.0 || gridPos.x >= u_res.x || gridPos.y < 0.0 || gridPos.y >= u_res.y) continue;
 

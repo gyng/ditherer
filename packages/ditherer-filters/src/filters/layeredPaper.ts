@@ -26,7 +26,7 @@ float lum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 
 // Brightness blurred along one axis, in 16 bits (RG), so that the outlines of
 // the sheets do not follow the steps of 8 bits.
-const BLUR_FS = `${HEAD}
+export const BLUR_FS = `${HEAD}
 uniform vec2 u_axis;
 uniform float u_sigma;
 uniform float u_first;
@@ -42,19 +42,23 @@ void main() {
     float d = float(i);
     if (d > reach) break;
     float w = exp(-0.5 * d * d / (u_sigma * u_sigma));
-    sum += (at(p + u_axis * d) + at(p - u_axis * d)) * w;
+    sum = dot(vec2(sum, at(p + u_axis * d) + at(p - u_axis * d)), vec2(1.0, w));
     weight += 2.0 * w;
   }
-  float v = floor(clamp(sum / weight, 0.0, 1.0) * 65535.0 + 0.5);
+  float v = floor(dot(vec2(clamp(sum / weight, 0.0, 1.0), 1.0), vec2(65535.0, 0.5)));
   float high = floor(v / 256.0);
   fragColor = vec4(high / 255.0, (v - high * 256.0) / 255.0, 0.0, 1.0);
 }
 `;
 
-const PAPER_FS = `${HEAD}
+export const PAPER_FS = `${HEAD}
 uniform sampler2D u_blurred;
-uniform float u_layers, u_smooth, u_shadow, u_useColor;
-uniform vec3 u_low, u_high;
+uniform float u_layers;
+uniform float u_smooth;
+uniform float u_shadow;
+uniform float u_useColor;
+uniform vec3 u_low;
+uniform vec3 u_high;
 vec4 raw(vec2 p) { vec2 uv = clamp(p / u_res, 0.0, 1.0); return texture(u_source, vec2(uv.x, 1.0 - uv.y)); }
 vec3 area(vec2 p, float size) {
   vec3 sum = vec3(0.0);
@@ -78,7 +82,7 @@ float level(vec2 p) {
   vec2 c = texture(u_blurred, vec2(uv.x, 1.0 - uv.y)).rg * 255.0;
   return min(floor((c.r * 256.0 + c.g) / 65535.0 * u_layers), u_layers - 1.0);
 }
-vec3 shade(vec2 p) {
+vec3 sheetColor(vec2 p) {
   float here = level(p), dark = 0.0;
   for (int i = 1; i <= 5; i++) {
     float far = float(i) / 5.0;
@@ -94,7 +98,7 @@ vec3 shade(vec2 p) {
 }
 void main() {
   vec2 p = vec2(v_uv.x, 1.0 - v_uv.y) * u_res;
-  fragColor = vec4(clamp(shade(p), 0.0, 1.0), raw(p).a);
+  fragColor = vec4(clamp(sheetColor(p), 0.0, 1.0), raw(p).a);
 }
 `;
 

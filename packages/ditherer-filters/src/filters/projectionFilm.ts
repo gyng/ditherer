@@ -122,24 +122,15 @@ type ProjectionFilmOptions = Partial<typeof defaults> & {
   _webglAcceleration?: boolean;
 };
 
-const projectionFilm = (input: any, options: ProjectionFilmOptions = defaults) => {
-  const {
-    gateWeave = defaults.gateWeave,
-    grain = defaults.grain,
-    dustAmount = defaults.dustAmount,
-    scratchAmount = defaults.scratchAmount,
-    flicker = defaults.flicker,
-    vignette = defaults.vignette,
-    warmth = defaults.warmth,
-    bloom = defaults.bloom,
-    bloomRadius = defaults.bloomRadius,
-    palette = defaults.palette,
-  } = options;
-
-  const frameIndex = options._frameIndex ?? 0;
-  const W = input.width;
-  const H = input.height;
-
+export function projectionFrame(
+  W: number,
+  H: number,
+  frameIndex: number,
+  gateWeave: number,
+  flicker: number,
+  dustAmount: number,
+  scratchAmount: number,
+) {
   // Per-frame seeded random. The GL path samples `rng` just enough to
   // produce the same weave + flicker + scratch/dust positions as the CPU
   // path (grain is hash-based per-pixel there), so the visual output tracks.
@@ -204,13 +195,47 @@ const projectionFilm = (input: any, options: ProjectionFilmOptions = defaults) =
     }
   }
 
+  return {
+    weaveX,
+    weaveY,
+    flickerMul,
+    scratches,
+    dustSpecs,
+    grainSeed: (frameIndex % 256) * 2731 + 5381,
+  };
+}
+
+const projectionFilm = (input: any, options: ProjectionFilmOptions = defaults) => {
+  const {
+    gateWeave = defaults.gateWeave,
+    grain = defaults.grain,
+    dustAmount = defaults.dustAmount,
+    scratchAmount = defaults.scratchAmount,
+    flicker = defaults.flicker,
+    vignette = defaults.vignette,
+    warmth = defaults.warmth,
+    bloom = defaults.bloom,
+    bloomRadius = defaults.bloomRadius,
+    palette = defaults.palette,
+  } = options;
+
+  const frameIndex = options._frameIndex ?? 0;
+  const W = input.width;
+  const H = input.height;
+
+  const { weaveX, weaveY, flickerMul, scratches, dustSpecs, grainSeed } = projectionFrame(
+    W,
+    H,
+    frameIndex,
+    gateWeave,
+    flicker,
+    dustAmount,
+    scratchAmount,
+  );
   // --- Vignette: pre-compute center and max distance ---
   const cx = W / 2;
   const cy = H / 2;
   const maxDist = Math.sqrt(cx * cx + cy * cy);
-
-  // Wrapped, as a large seed leaves the shader's hash no precision.
-  const grainSeed = (frameIndex % 256) * 2731 + 5381;
 
   // GL fast path. Per-pixel composite + bloom all live in shaders; dust and
   // scratch positions are built here on the CPU (they need the seeded RNG

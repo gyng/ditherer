@@ -1059,7 +1059,7 @@ export const useCommands = (shell: Shell): Command[] => {
       gpu,
       webGPUAcceleration.set,
       typeof navigator !== "undefined" && navigator.gpu
-        ? "Use WebGPU for compatible filters and palette extraction. Falls back automatically."
+        ? "Use WebGPU when faster. Diffusion dots can shift during playback and in live captures. Turn off for the original scan."
         : "WebGPU is unavailable here. This preference applies when supported.",
     ),
     toggle(

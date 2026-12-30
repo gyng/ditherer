@@ -1,10 +1,8 @@
 import { COLOR, PALETTE, RANGE } from "../constants/controlTypes";
-import { SURFACE, SURFACE_OPTION } from "../utils/shape";
+import { SURFACE_OPTION } from "../utils/shape";
 import { defineFilter } from "./types";
 import { nearest } from "../palettes/index";
-import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
-import { logFilterBackend } from "../utils/index";
-import { renderGLSinglePass } from "../utils/glSinglePass";
+import { fragmentFilter } from "../utils/fragmentFilter";
 
 const FS = `#version 300 es
 precision highp float;
@@ -118,47 +116,24 @@ export const defaults = {
   palette: { ...optionTypes.palette.default, options: { levels: 256 } },
 };
 
-const reliefReflections = (input: HTMLCanvasElement | OffscreenCanvas, options = defaults) => {
-  const W = input.width,
-    H = input.height;
-  const rendered = renderGLSinglePass({
-    source: input,
-    width: W,
-    height: H,
-    key: "reliefReflections",
-    fragmentShader: FS,
-    shape: options.surface === SURFACE.SHAPE,
-    smooth: true,
-    uniformNames: [
-      "u_depth",
-      "u_reflectivity",
-      "u_roughness",
-      "u_distance",
-      "u_steps",
-      "u_skyTop",
-      "u_skyBottom",
-    ],
-    setUniforms: (gl, u) => {
-      gl.uniform1f(u.u_depth, options.depth);
-      gl.uniform1f(u.u_reflectivity, options.reflectivity);
-      gl.uniform1f(u.u_roughness, options.roughness);
-      gl.uniform1f(u.u_distance, options.distance);
-      gl.uniform1f(u.u_steps, options.steps);
-      gl.uniform3f(u.u_skyTop, options.skyTop[0], options.skyTop[1], options.skyTop[2]);
-      gl.uniform3f(u.u_skyBottom, options.skyBottom[0], options.skyBottom[1], options.skyBottom[2]);
-    },
-  });
-  if (!rendered) return input;
-  const identity = paletteIsIdentity(options.palette);
-  logFilterBackend(
-    "Relief Reflections",
-    "WebGL2",
-    `${options.steps} steps${identity ? "" : "+palettePass"}`,
-  );
-  return identity
-    ? rendered
-    : (applyPalettePassToCanvas(rendered, W, H, options.palette) ?? rendered);
-};
+const reliefReflections = fragmentFilter({
+  name: "Relief Reflections",
+  key: "reliefReflections",
+  source: FS,
+  defaults,
+  smooth: true,
+  shape: true,
+  uniforms: (options) => ({
+    u_depth: options.depth,
+    u_reflectivity: options.reflectivity,
+    u_roughness: options.roughness,
+    u_distance: options.distance,
+    u_steps: options.steps,
+    u_skyTop: [options.skyTop[0], options.skyTop[1], options.skyTop[2]],
+    u_skyBottom: [options.skyBottom[0], options.skyBottom[1], options.skyBottom[2]],
+  }),
+  details: (options) => `${options.steps} steps`,
+});
 
 export default defineFilter({
   name: "Relief Reflections",

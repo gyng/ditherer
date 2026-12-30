@@ -16,6 +16,18 @@ const distance = (a: number, b: number) =>
   2 * ((a >> 16) - (b >> 16)) ** 2 +
   4 * (((a >> 8) & 255) - ((b >> 8) & 255)) ** 2 +
   ((a & 255) - (b & 255)) ** 2;
+export function craftOptions(optionTypes: FilterOptionDefinitions, given: FilterOptionValues) {
+  const o = { ...given };
+  for (const [key, v] of Object.entries(optionTypes)) {
+    if ("range" in v) {
+      const n = Number(o[key]);
+      o[key] = Number.isFinite(n)
+        ? Math.max(v.range[0], Math.min(v.range[1], Math.round(n)))
+        : v.default;
+    } else if (!(key in o)) o[key] = v.default;
+  }
+  return o;
+}
 function craft(
   name: string,
   optionTypes: FilterOptionDefinitions,
@@ -46,15 +58,7 @@ function craft(
       const a = new Int32Array(w * h);
       for (let i = 0, j = 0; i < a.length; i++, j += 4)
         a[i] = d[j + 3] ? (d[j] << 16) | (d[j + 1] << 8) | d[j + 2] : -1;
-      const o = { ...defaults, ...given };
-      for (const [key, v] of Object.entries(optionTypes))
-        if ("range" in v) {
-          const n = Number(o[key]);
-          o[key] = Number.isFinite(n)
-            ? Math.max(v.range[0], Math.min(v.range[1], Math.round(n)))
-            : v.default;
-        }
-      run(a, w, o);
+      run(a, w, craftOptions(optionTypes, given));
       for (let i = 0, j = 0; i < a.length; i++, j += 4)
         if (a[i] >= 0) {
           d[j] = a[i] >> 16;
@@ -155,8 +159,7 @@ function closest(
 
 // Bounded histogram for photographs. Select frequent, well-separated representatives.
 function representatives(counts: Map<number, number>, limit: number, initial: number[] = []) {
-  const result = initial.slice(),
-    scores = new Map<number, number>();
+  const result = initial.slice();
   if (!result.length) {
     let best = 0,
       first = 0;
@@ -167,16 +170,26 @@ function representatives(counts: Map<number, number>, limit: number, initial: nu
       }
     if (best) result.push(first);
   }
-  while (result.length < limit && result.length) {
+  if (!result.length || result.length >= limit) return result;
+  // Keep first-appearance order and double precision, but avoid repeating
+  // a map lookup and square root for each new representative.
+  const colors = new Int32Array(counts.size),
+    weights = new Float64Array(counts.size),
+    scores = new Float64Array(counts.size);
+  let i = 0;
+  for (const [c, n] of counts) {
+    colors[i] = c;
+    weights[i] = Math.sqrt(n);
+    scores[i++] = initial.length ? distance(c, closest(c, initial)) : Infinity;
+  }
+  while (result.length < limit) {
+    const last = result[result.length - 1];
     let best = 0,
       next = 0;
-    for (const [c, n] of counts) {
-      const d = Math.min(
-        scores.get(c) ?? (initial.length ? distance(c, closest(c, initial)) : Infinity),
-        distance(c, result[result.length - 1]),
-      );
-      scores.set(c, d);
-      const score = d * Math.sqrt(n);
+    for (let j = 0; j < colors.length; j++) {
+      const c = colors[j];
+      scores[j] = Math.min(scores[j], distance(c, last));
+      const score = scores[j] * weights[j];
       if (score > best) {
         best = score;
         next = c;
@@ -187,10 +200,42 @@ function representatives(counts: Map<number, number>, limit: number, initial: nu
   }
   return result;
 }
+const exactLimit = 4096;
+const coarseMask = 0xf8f8f8;
 function count(counts: Map<number, number>, c: number) {
   if (c < 0) return;
-  if (counts.size > 4096 && !counts.has(c)) c &= 0xf8f8f8;
+  if (counts.size > exactLimit && !counts.has(c)) c &= coarseMask;
   counts.set(c, (counts.get(c) ?? 0) + 1);
+}
+const cell = (c: number) => ((c >> 9) & 0x7c00) | ((c >> 6) & 0x3e0) | ((c >> 3) & 31);
+// Whole-frame compute passes can reuse the exact histogram and palette
+// without allocating the CPU renderer's intermediate image.
+export function framePalette(pixels: Uint8Array, limit: number, locked: number[]) {
+  const counts = new Map<number, number>();
+  let j = 0;
+  for (; j < pixels.length && counts.size <= exactLimit; j += 4)
+    if (pixels[j + 3]) count(counts, (pixels[j] << 16) | (pixels[j + 1] << 8) | pixels[j + 2]);
+  if (j < pixels.length) {
+    // Once the histogram is bounded, only the original keys can stay exact.
+    // Count new shades in 5-bit RGB cells and merge them in encounter order.
+    const exact = new Uint8Array(32768),
+      bins = new Uint32Array(32768),
+      order: number[] = [];
+    for (const c of counts.keys()) exact[cell(c)] |= 1 << (c & 7);
+    for (; j < pixels.length; j += 4) {
+      if (!pixels[j + 3]) continue;
+      const c = (pixels[j] << 16) | (pixels[j + 1] << 8) | pixels[j + 2];
+      const i = cell(c);
+      if (exact[i] & (1 << (c & 7)) && counts.has(c)) counts.set(c, counts.get(c)! + 1);
+      else if (!bins[i]++) order.push(c & coarseMask);
+    }
+    for (const c of order) counts.set(c, (counts.get(c) ?? 0) + bins[cell(c)]);
+  }
+  return representatives(
+    counts,
+    limit,
+    locked.filter((c) => counts.has(c)),
+  );
 }
 export function reduceColors(
   a: Int32Array,
@@ -306,12 +351,9 @@ const hexes = (text: unknown) =>
     .match(/[0-9a-f]{6}/gi)
     ?.slice(0, 64)
     .map((s) => parseInt(s, 16)) ?? [];
-export function optimize(a: Int32Array, w: number, o: FilterOptionValues) {
+export function optimizerInks(o: FilterOptionValues) {
   const background = Array.isArray(o.background) ? rgb(o.background) : 0xffffff;
-  const measure = metric(o.perceptual);
   const fixed = new Set(hexes(o.locked));
-  if (o.mode === "cleanup")
-    return clean(a, w, Number(o.islandSize ?? 2), fixed, Number(o.tolerance ?? 255));
   const costs = new Map<number, number>();
   if (o.mode === "economy") for (const c of full) if (!free.includes(c)) costs.set(c, 3);
   for (const m of String(o.costs ?? "").matchAll(/([0-9a-f]{6})\s*=\s*(\d+(?:\.\d+)?)/gi))
@@ -324,9 +366,22 @@ export function optimize(a: Int32Array, w: number, o: FilterOptionValues) {
         : o.mode === "custom"
           ? hexes(o.inks)
           : [];
+  const penalty = Number(o.savings ?? 20) ** 2 * 3;
+  return { background, fixed, locked: new Set([background, ...fixed]), costs, target, penalty };
+}
+export function optimize(a: Int32Array, w: number, o: FilterOptionValues) {
+  if (o.mode === "cleanup")
+    return clean(
+      a,
+      w,
+      Number(o.islandSize ?? 2),
+      new Set(hexes(o.locked)),
+      Number(o.tolerance ?? 255),
+    );
+  const { background, fixed, locked, costs, target, penalty } = optimizerInks(o);
+  const measure = metric(o.perceptual);
   const counts = new Map<number, number>(),
     cache = new Map<number, number>();
-  const penalty = Number(o.savings ?? 20) ** 2 * 3;
   const protectedPixels = fixed.size ? new Uint8Array(a.length) : null;
   let visible = 0;
   for (let i = 0; i < a.length; i++) {
@@ -341,7 +396,6 @@ export function optimize(a: Int32Array, w: number, o: FilterOptionValues) {
     }
     count(counts, a[i]);
   }
-  const locked = new Set([background, ...fixed]);
   const initial = [...locked].filter(
     (c) => counts.has(c) || (c === background && Number(o.budget) < 100),
   );

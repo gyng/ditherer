@@ -93,7 +93,7 @@ export const defaults = {
   palette: { ...optionTypes.palette.default, options: { levels: 256 } },
 };
 
-const FLASH_FS = `#version 300 es
+export const FLASH_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;
@@ -170,9 +170,7 @@ const linearToSrgb = (value: number): number => {
   return 255 * (linear <= 0.0031308 ? linear * 12.92 : 1.055 * linear ** (1 / 2.4) - 0.055);
 };
 
-const digicamFlash = (input: any, options = defaults) => {
-  const width = input.width;
-  const height = input.height;
+export function resolveFlash(options: Partial<typeof defaults>, width: number, height: number) {
   const flashPower = bounded(options.flashPower, defaults.flashPower, 0, 2);
   const flashGain = 2 ** flashPower - 1;
   const falloff = bounded(options.falloff, defaults.falloff, 0.5, 6);
@@ -183,6 +181,33 @@ const digicamFlash = (input: any, options = defaults) => {
   const saturationCode = bounded(options.whiteClip, defaults.whiteClip, 200, 255);
   const saturation = srgbToLinear(saturationCode);
   const warmth = bounded(options.warmth, defaults.warmth, -0.3, 0.3);
+  return {
+    flashPower,
+    flashGain,
+    falloff,
+    centerX,
+    centerY,
+    ambient,
+    edgeBurn,
+    saturation,
+    warmth,
+  };
+}
+
+const digicamFlash = (input: any, options = defaults) => {
+  const width = input.width;
+  const height = input.height;
+  const {
+    flashPower,
+    flashGain,
+    falloff,
+    centerX,
+    centerY,
+    ambient,
+    edgeBurn,
+    saturation,
+    warmth,
+  } = resolveFlash(options, width, height);
   const palette = options.palette ?? defaults.palette;
 
   if (glAvailable() && (options as { _webglAcceleration?: boolean })._webglAcceleration !== false) {

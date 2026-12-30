@@ -164,6 +164,7 @@ const temporalPosterHold = (input: any, options: TemporalPosterHoldOptions = def
     read: readState,
     write: writeState,
     fresh: isFirst,
+    commit,
   } = statePair(gl, "temporalPosterHold:state", W, H, options, String(levels));
 
   drawPass(
@@ -207,6 +208,7 @@ const temporalPosterHold = (input: any, options: TemporalPosterHoldOptions = def
 
   const rendered = readoutToCanvas(canvas, W, H);
   if (rendered) {
+    commit();
     logFilterBackend("Poster Hold", "WebGL2", `levels=${levels}`);
     return rendered;
   }

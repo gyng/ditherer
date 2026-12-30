@@ -13,20 +13,7 @@ import {
   type Program,
   type TexEntry,
 } from "../gl/index";
-import {
-  TAPE_PROFILES,
-  makeCompositePreemphasisKernel,
-  makeLowpassKernel,
-  makeLumaSmearKernel,
-  makeNoiseStreams,
-  makeNotchKernel,
-  makeRestorationKernel,
-  makeRingingKernel,
-  makeRowNoisePlane,
-  makeSharpenKernel,
-  type TapeFilterType,
-  type TapeSpeed,
-} from "./vhsNtscConformance";
+import { ntscKernels, makeNoiseStreams, makeRowNoisePlane } from "./vhsNtscConformance";
 import type { VHSNTSCGLParams } from "./vhsNtscGL";
 
 const SIGNAL_READ = `
@@ -540,32 +527,20 @@ export const renderVHSNTSCConformanceGL = (
   const sourceTexture = ensureTexture(gl, "vhsNtscConformance:source", width, height);
   uploadSourceTexture(gl, sourceTexture, source);
 
-  const tapeSpeed = (["NONE", "SP", "LP", "EP"][params.tapeSpeed] ?? "LP") as TapeSpeed;
-  const filterType = (params.filterType === 1 ? "CONSTANT_K" : "BUTTERWORTH") as TapeFilterType;
-  const profile = TAPE_PROFILES[tapeSpeed];
-  const tapeSharpness = Number.isFinite(params.tapeSharpness) ? params.tapeSharpness : 0.25;
-  const lumaKernel = makeLowpassKernel(profile.lumaCutoff, filterType);
-  const chromaKernel = makeLowpassKernel(profile.chromaCutoff, filterType);
-  const restoration =
-    tapeSpeed === "NONE"
-      ? makeLowpassKernel(0, filterType, 17)
-      : makeRestorationKernel(profile.lumaCutoff);
-  const sharpen =
-    tapeSpeed === "NONE"
-      ? makeLowpassKernel(0, filterType, 17)
-      : makeSharpenKernel(profile.lumaCutoff, filterType, tapeSharpness);
-  const outputIKernel = makeLowpassKernel(1_300_000, filterType);
-  const outputQKernel = makeLowpassKernel(600_000, filterType);
-  const identityKernel = makeLowpassKernel(0, filterType);
-  const smearKernel = makeLumaSmearKernel(params.lumaSmear);
-  const ringingKernel = makeRingingKernel(
-    params.ringingFrequency,
-    params.ringingPower,
-    params.ringing,
-  );
-  const demodulationNotch = makeNotchKernel(0.5, 2, 1, 65);
-  const compositePreemphasis = makeCompositePreemphasisKernel(params.compositeSharpness);
-
+  const {
+    profile,
+    lumaKernel,
+    chromaKernel,
+    restoration,
+    sharpen,
+    outputIKernel,
+    outputQKernel,
+    identityKernel,
+    smearKernel,
+    ringingKernel,
+    demodulationNotch,
+    compositePreemphasis,
+  } = ntscKernels(params);
   const renderField = (
     parity: number,
     fieldFrame: number,

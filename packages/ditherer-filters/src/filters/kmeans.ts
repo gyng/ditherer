@@ -11,7 +11,7 @@ import {
 } from "../utils/index";
 import { LAB_NEAREST, RGB_NEAREST } from "../constants/color";
 import { renderColorsGL } from "../palettes/paletteGL";
-import { pictureColors } from "../utils/pictureColors";
+import { pictureColors, trialOf } from "../utils/pictureColors";
 import { defineFilter } from "./types";
 
 export const COLOR_SPACE = {
@@ -113,7 +113,17 @@ const toSrgbColor = (color: ColorPoint, colorSpace: string): ColorPoint => {
   return [rgb[0], rgb[1], rgb[2]];
 };
 
-const kmeans = (input: any, options: Partial<typeof defaults> = defaults) => {
+// Both dispatchers use the same seeded k-means++ order and alpha
+// weights. The full-resolution matching pass runs separately.
+type ClusterOptions = Omit<Partial<typeof defaults>, "colorSpace"> & {
+  colorSpace?: (typeof COLOR_SPACE)[keyof typeof COLOR_SPACE];
+};
+export const seedKMeans = (
+  buf: Uint8ClampedArray | Uint8Array,
+  W: number,
+  H: number,
+  options: ClusterOptions = defaults,
+) => {
   const requestedK = Number.isFinite(options.k) ? Math.round(Number(options.k)) : defaults.k;
   const iterations = Number.isFinite(options.iterations)
     ? Math.max(1, Math.min(30, Math.round(Number(options.iterations))))
@@ -125,16 +135,6 @@ const kmeans = (input: any, options: Partial<typeof defaults> = defaults) => {
     String(options.colorSpace) === COLOR_SPACE.RGB ? COLOR_SPACE.RGB : COLOR_SPACE.LAB;
   const seed = Number.isFinite(options.seed) ? Math.round(Number(options.seed)) : defaults.seed;
   const palette = options.palette ?? defaults.palette;
-  const output = cloneCanvas(input, false);
-  const inputCtx = input.getContext("2d");
-  const outputCtx = output.getContext("2d");
-  if (!inputCtx || !outputCtx) return input;
-
-  const W = input.width;
-  const H = input.height;
-  if (W < 1 || H < 1) return output;
-  const buf = inputCtx.getImageData(0, 0, W, H).data;
-
   // A coarse sample grid can land entirely on transparent pixels while visible
   // pixels exist between its taps. Look at every pixel in that degenerate case
   // instead of turning a non-empty image into a no-op.
@@ -142,10 +142,7 @@ const kmeans = (input: any, options: Partial<typeof defaults> = defaults) => {
   if (found.samples.length === 0) found = pictureColors(buf, W, H, 1);
   // Colors weigh as much as they are visible, so invisible RGB cannot steer the palette.
   const { colors, weights, samples, sampleAlphas } = found;
-  if (samples.length === 0) {
-    outputCtx.putImageData(new ImageData(new Uint8ClampedArray(buf), W, H), 0, 0);
-    return output;
-  }
+  if (samples.length === 0) return null;
   const places = new Float64Array(colors.length * 3);
   for (let i = 0; i < colors.length; i += 1) {
     const color = colors[i];
@@ -197,13 +194,37 @@ const kmeans = (input: any, options: Partial<typeof defaults> = defaults) => {
     }
   }
 
+  return { centroids, places, weights, iterations, palette, colorSpace, samples };
+};
+
+export const sampleKMeans = (
+  buf: Uint8ClampedArray | Uint8Array,
+  W: number,
+  H: number,
+  options: ClusterOptions = defaults,
+) => {
+  const trial = trialOf(options);
+  const start = trial ? performance.now() : 0;
+  const seeded = seedKMeans(buf, W, H, options);
+  if (!seeded) return null;
+  if (trial && seeded.samples.length <= 262144) {
+    trial.ms = performance.now() - start;
+    trial.initial = seeded;
+  }
+  return refineKMeans(seeded);
+};
+
+export function refineKMeans(seeded: NonNullable<ReturnType<typeof seedKMeans>>) {
+  const { places, weights, iterations, palette, colorSpace } = seeded;
+  // Preserve the initial centers for the one same-frame comparison.
+  const centroids = seeded.centroids.slice();
   // Lloyd's algorithm
   const count = centroids.length;
   const centers = Float64Array.from(centroids.flat());
   const sums = new Float64Array(count * 4);
   for (let iter = 0; iter < iterations; iter += 1) {
     sums.fill(0);
-    for (let i = 0; i < colors.length; i += 1) {
+    for (let i = 0; i < weights.length; i += 1) {
       const x = places[i * 3];
       const y = places[i * 3 + 1];
       const z = places[i * 3 + 2];
@@ -246,6 +267,27 @@ const kmeans = (input: any, options: Partial<typeof defaults> = defaults) => {
     return [...srgbPaletteGetColor(palette, [r, g, b, 255], palette.options)];
   });
 
+  return { centroids, shown, colorSpace };
+}
+
+const kmeans = (input: any, options: Partial<typeof defaults> = defaults) => {
+  const output = cloneCanvas(input, false);
+  const inputCtx = input.getContext("2d");
+  const outputCtx = output.getContext("2d");
+  if (!inputCtx || !outputCtx) return input;
+
+  const W = input.width;
+  const H = input.height;
+  if (W < 1 || H < 1) return output;
+  const buf = inputCtx.getImageData(0, 0, W, H).data;
+
+  const sampled = sampleKMeans(buf, W, H, options);
+  if (!sampled) {
+    outputCtx.putImageData(new ImageData(new Uint8ClampedArray(buf), W, H), 0, 0);
+    return output;
+  }
+  const { centroids, shown, colorSpace } = sampled;
+  const count = centroids.length;
   const matched =
     (options as { _webglAcceleration?: boolean })._webglAcceleration === false
       ? null

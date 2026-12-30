@@ -1,3 +1,4 @@
+import { screenAxis, turnPlateGL } from "../utils/screenAxis";
 import {
   drawPass,
   ensureTexture,
@@ -15,12 +16,13 @@ import {
 // rotatable screen, with fixed per-cell displacement and an optional fold.
 const FS = `#version 300 es
 precision highp float;
+precision highp int;
 in vec2 v_uv;
 out vec4 fragColor;
 uniform sampler2D u_source;
 uniform vec2  u_res;
 uniform float u_dotSize;
-uniform float u_screenAngle;
+uniform vec3 u_screenAngle;
 uniform float u_yellowing;
 uniform float u_foldCrease;
 uniform float u_inkSmear;
@@ -36,34 +38,30 @@ float mulberryFirst(int seed) {
 float sampleLuma(float sx, float sy) {
   float x = clamp(sx, 0.0, u_res.x - 1.0);
   float y = clamp(sy, 0.0, u_res.y - 1.0);
-  vec3 c = texture(u_source, vec2((x + 0.5) / u_res.x, 1.0 - (y + 0.5) / u_res.y)).rgb;
-  return c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722;
+  vec3 c = texelFetch(u_source, ivec2(floor(x + 0.5), u_res.y - 1.0 - ceil(y - 0.5)), 0).rgb;
+  return dot(round(c * 255.0), vec3(2126.0,7152.0,722.0));
 }
 
-vec2 rotatePoint(vec2 point, float angle) {
-  float c = cos(angle);
-  float s = sin(angle);
-  return mat2(c, -s, s, c) * point;
-}
+${turnPlateGL}
 
-float sampleCellLuma(vec2 gridCentre, float angle) {
-  float total = 0.0;
+float sampleCellLuma(vec2 gridCentre, vec3 angle) {
+  uint total = 0u;
   for (int sy = -1; sy <= 1; sy++) {
     for (int sx = -1; sx <= 1; sx++) {
       vec2 gridSample = gridCentre + vec2(float(sx), float(sy)) * u_dotSize / 3.0;
-      vec2 sourceSample = rotatePoint(gridSample, -angle) + u_res * 0.5;
-      total += sampleLuma(sourceSample.x, sourceSample.y);
+      vec2 sourceSample = rotatePoint(gridSample, angle * vec3(1,-1,1), 6.0) + u_res * 0.5;
+      total += uint(sampleLuma(sourceSample.x, sourceSample.y));
     }
   }
-  return total / 9.0;
+  return float(total) / 22950000.0;
 }
 
 void main() {
   vec2 ppx = v_uv * u_res;
   float jsX = floor(ppx.x);
   float jsY = u_res.y - 1.0 - floor(ppx.y);
-  float angle = radians(u_screenAngle);
-  vec2 gridPoint = rotatePoint(vec2(jsX, jsY) - u_res * 0.5, angle);
+  vec3 angle = u_screenAngle;
+  vec2 gridPoint = rotatePoint(vec2(jsX, jsY) - u_res * 0.5, angle, 2.0);
 
   vec3 paper = vec3(
     floor(240.0 - u_yellowing * 20.0 + 0.5),
@@ -82,8 +80,8 @@ void main() {
       vec2 gridCentre = vec2(cx, cy) + u_dotSize * 0.5;
       float lum = sampleCellLuma(gridCentre, angle);
       float darkness = 1.0 - lum;
-      float dotR = (u_dotSize * 0.5) * sqrt(max(0.0, darkness));
-      if (dotR < 0.3) continue;
+      float r2Ink = (u_dotSize * u_dotSize * 0.25) * max(0.0, darkness);
+      if (r2Ink < 0.09) continue;
 
       int seed1 = int(cx) * 31 + int(cy) * 997 + 42;
       int seed2 = int(cx) * 101 + int(cy) * 211 + 1337;
@@ -91,13 +89,12 @@ void main() {
       float r2 = mulberryFirst(seed2);
       float smearX = u_inkSmear > 0.0 ? (r1 - 0.5) * u_inkSmear * 3.0 : 0.0;
       float smearY = u_inkSmear > 0.0 ? (r2 - 0.5) * u_inkSmear * 3.0 : 0.0;
-      float centreX = gridCentre.x + smearX;
-      float centreY = gridCentre.y + smearY;
-
-      float dx = gridPoint.x - centreX;
-      float dy = gridPoint.y - centreY;
-      float dist = sqrt(dx * dx + dy * dy);
-      if (dist > dotR) continue;
+      float dx = (gridPoint.x - gridCentre.x) - smearX;
+      float dy = (gridPoint.y - gridCentre.y) - smearY;
+      float distanceSquared = dx * dx + dy * dy;
+      if (distanceSquared > r2Ink) continue;
+      float dist = sqrt(distanceSquared);
+      float dotR = sqrt(r2Ink);
 
       float ink = min(1.0, (dotR - dist) / 1.5 + 0.3);
       outRgb = outRgb * (1.0 - ink) + vec3(20.0) * ink;
@@ -168,7 +165,7 @@ export const renderNewspaperGL = (
       gl.uniform1i(cache.prog.uniforms.u_source, 0);
       gl.uniform2f(cache.prog.uniforms.u_res, width, height);
       gl.uniform1f(cache.prog.uniforms.u_dotSize, dotSize);
-      gl.uniform1f(cache.prog.uniforms.u_screenAngle, screenAngle);
+      gl.uniform3f(cache.prog.uniforms.u_screenAngle, ...screenAxis(screenAngle, width, height));
       gl.uniform1f(cache.prog.uniforms.u_yellowing, yellowing);
       gl.uniform1f(cache.prog.uniforms.u_foldCrease, foldCrease);
       gl.uniform1f(cache.prog.uniforms.u_inkSmear, inkSmear);

@@ -1,26 +1,72 @@
-import type { Pass } from "./device";
+import { sandStage } from "./fallingSand";
+import type { Pass, Stage } from "./device";
+import { videoPass } from "./video";
+import { opticalTrails } from "./opticalTrails";
+import { scopeStage } from "./oscilloscope";
+import { dioramaPass } from "./diorama";
+import { callWindowsStage } from "./callWindows";
+import { material } from "./fixedMaterials";
+import { fragmentSource } from "../utils/fragmentFilter";
+import { filterIndex } from "../filters/index";
 import type { FilterOptionValues } from "../filters/types";
 import type { WorkerFilterRequest } from "../workers/types";
 
-export type FrameHistory = {
-  id: string;
-  needsInput: boolean;
-  input: ArrayBuffer | undefined;
-  output: ArrayBuffer | undefined;
+import type { FrameHistory } from "./history";
+
+const capture = {
+  "Apollo Slow-Scan TV": material("Apollo Slow-Scan TV"),
+  "PXL-2000": material("PXL-2000"),
 };
 
-export function temporalPass(req: WorkerFilterRequest, index: number, o: FilterOptionValues) {
+export function temporalPass(
+  req: WorkerFilterRequest,
+  index: number,
+  o: FilterOptionValues,
+): Stage | null {
   const { id, filterName } = req.chain[index];
+  if (filterName === "Oscilloscope") return scopeStage(req, index, o);
+  if (filterName === "Falling Sand") return sandStage(req, index, o);
+  if (filterName === "Path-Traced Diorama") return dioramaPass(req, index, o);
+  if (filterName === "Infinite Call Windows") return callWindowsStage(req, index, o);
+  if (filterName === "Apollo Slow-Scan TV" || filterName === "PXL-2000") {
+    const spec = fragmentSource(filterIndex[filterName].func);
+    if (!spec?.previousOutput) return null;
+    const { width, height, frameIndex } = req;
+    const prev = req.prevOutputs[id];
+    const output =
+      spec.previousOutput(frameIndex, req.isAnimating !== false, o) &&
+      prev?.byteLength === width * height * 4
+        ? prev
+        : undefined;
+    const passes = capture[filterName](o, width, height, frameIndex, !!output);
+    return passes
+      ? { index, history: { id, needsInput: false, input: undefined, output }, passes }
+      : null;
+  }
+  const trails = filterName === "Optical Flow Trails" || filterName === "Motion Brush";
+  if (
+    !trails &&
+    filterName !== "Temporal Edge" &&
+    filterName !== "Temporal AA" &&
+    filterName !== "Long Exposure"
+  )
+    return videoPass(req, index, o);
   const bytes = req.width * req.height * 4;
   const input = req.prevInputs[id],
     output = req.prevOutputs[id];
   const history: FrameHistory = {
     id,
-    needsInput: filterName === "Temporal Edge",
+    needsInput: trails || filterName === "Temporal Edge",
     input: input?.byteLength === bytes ? input : undefined,
     output: output?.byteLength === bytes ? output : undefined,
   };
   const stage = (pass: Pass) => ({ history, index, passes: [pass] });
+  if (trails) {
+    if (req.inputBitmap) return null;
+    return stage(
+      opticalTrails(o, filterName === "Motion Brush", !!history.input && !!history.output),
+    );
+  }
   if (filterName === "Temporal Edge")
     return stage({
       args: [
@@ -114,53 +160,4 @@ export function temporalPass(req: WorkerFilterRequest, index: number, o: FilterO
       }
     }`,
   });
-}
-
-// GPU slots are a cache, never a substitute for the committed frames.
-// Check both inputs on every reuse, including after a seek or failed render.
-type Slot = { buffer: GPUBuffer; input?: Uint32Array; output: Uint32Array };
-const capacity = 32 * 1024 * 1024;
-function same(saved: Uint32Array | undefined, given: ArrayBuffer | undefined) {
-  if (!given || !saved || saved.byteLength !== given.byteLength) return false;
-  const other = new Uint32Array(given);
-  for (let i = 0; i < other.length; i++) if (other[i] !== saved[i]) return false;
-  return true;
-}
-
-export class FrameCache {
-  private slots = new Map<string, Slot>();
-  private bytes = 0;
-  private remove(id: string) {
-    const old = this.slots.get(id);
-    if (old) {
-      this.slots.delete(id);
-      this.bytes -= old.buffer.size;
-    }
-    return old;
-  }
-  // Reserve a matching buffer for exclusive use until this request ends.
-  borrow(h: FrameHistory, bytes: number) {
-    const entry = this.slots.get(h.id);
-    if (
-      entry &&
-      entry.buffer.size === bytes &&
-      same(entry.output, h.output) &&
-      (!h.needsInput || same(entry.input, h.input))
-    )
-      return this.remove(h.id)?.buffer;
-    return undefined;
-  }
-  save(id: string, buffer: GPUBuffer, output: ArrayBuffer, input?: ArrayBuffer) {
-    if (buffer.size > capacity) return false;
-    this.remove(id)?.buffer.destroy();
-    while (this.bytes + buffer.size > capacity || this.slots.size >= 16)
-      this.remove(this.slots.keys().next().value!)?.buffer.destroy();
-    this.slots.set(id, {
-      buffer,
-      output: new Uint32Array(output.slice(0)),
-      ...(input ? { input: new Uint32Array(input.slice(0)) } : {}),
-    });
-    this.bytes += buffer.size;
-    return true;
-  }
 }

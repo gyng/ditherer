@@ -123,16 +123,25 @@ vec3 samplePx(float sx, float sy) {
   return texture(u_source, uv).rgb;
 }
 
+float screenRank(vec2 point, mat2 rotation) {
+  vec2 q = rotation * point / max(1.0, u_cellSize);
+  vec2 d = fract(q) - 0.5;
+  return min(1.0, 4.0 * dot(d, d));
+}
+
 float halftone(float coverage, vec2 position, float angleDegrees) {
   float ink = clamp(coverage + u_dotGain, 0.0, 1.0);
   if (ink <= 0.0) return 0.0;
   if (ink >= 1.0) return 1.0;
   float angle = radians(angleDegrees);
   mat2 rotation = mat2(cos(angle), -sin(angle), sin(angle), cos(angle));
-  vec2 q = rotation * position / max(1.0, u_cellSize);
-  vec2 d = fract(q) - 0.5;
-  float rank = min(1.0, 4.0 * dot(d, d));
-  float footprint = max(fwidth(rank) * 0.65, 0.01);
+  float rank = screenRank(position, rotation);
+  // fwidth may use a single derivative for four pixels. Sample the same
+  // adjacent positions as the compute shader even at clipped screen edges.
+  vec2 x = vec2(float(int(position.x) ^ 1), position.y);
+  vec2 y = vec2(position.x, u_res.y - 1.0 - float(int(gl_FragCoord.y) ^ 1));
+  float change = abs(screenRank(x, rotation) - rank) + abs(screenRank(y, rotation) - rank);
+  float footprint = max(change * 0.65, 0.01);
   return 1.0 - smoothstep(ink - footprint, ink + footprint, rank);
 }
 
@@ -198,7 +207,7 @@ const sampleChannel = (
   return data[getBufferIndex(sx, sy, width) + channel];
 };
 
-const screenPrint = (input: any, options: Partial<typeof defaults> = defaults) => {
+export const screenPlates = (width: number, height: number, options: Partial<typeof defaults>) => {
   const {
     plates,
     offset,
@@ -209,8 +218,6 @@ const screenPrint = (input: any, options: Partial<typeof defaults> = defaults) =
     dotGain,
     palette,
   } = { ...defaults, ...options };
-  const width = input.width;
-  const height = input.height;
   const activeColors = SPOT_COLORS.slice(0, plates);
 
   const plateOffsets: Array<[number, number]> = activeColors.map((_, p) => {
@@ -226,6 +233,33 @@ const screenPrint = (input: any, options: Partial<typeof defaults> = defaults) =
     (_, p) => 22.5 + p * 60 + (p % 2 === 0 ? angleJitter : -angleJitter),
   );
   const cellSize = Math.max(2, Math.min(width, height) / screenFrequency);
+
+  return {
+    plates,
+    paperColor,
+    inkStrength,
+    dotGain,
+    palette,
+    activeColors,
+    plateOffsets,
+    screenAngles,
+    cellSize,
+  };
+};
+
+const screenPrint = (input: any, options: Partial<typeof defaults> = defaults) => {
+  const { width, height } = input;
+  const {
+    plates,
+    paperColor,
+    inkStrength,
+    dotGain,
+    palette,
+    activeColors,
+    plateOffsets,
+    screenAngles,
+    cellSize,
+  } = screenPlates(width, height, options);
 
   if (glAvailable() && (options as { _webglAcceleration?: boolean })._webglAcceleration !== false) {
     const ctx = getGLCtx();

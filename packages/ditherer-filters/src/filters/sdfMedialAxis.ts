@@ -3,7 +3,7 @@ import { logFilterBackend } from "../utils/index";
 import { renderSdfEffect, SDF_GLSL } from "../utils/sdfJumpFlood";
 import { defineFilter } from "./types";
 
-const FS = `#version 300 es
+export const FS = `#version 300 es
 precision highp float;
 precision highp sampler2D;
 in vec2 v_uv;

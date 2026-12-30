@@ -1,12 +1,15 @@
 import { gaussian } from "./half";
+import { blurTexture } from "./gaussianTextures";
 import type { Pass } from "./device";
 import { kernels } from "../filters/convolve";
+import { CA_FS } from "../filters/chromaticAberration";
+import { screenMaterial } from "./fixedMaterials";
 import { postPalette } from "./palette";
 import { parseCssColorRgb } from "../filters/halftoneGL";
 import { sigmaForRadius } from "../filters/opticalConvolutionContracts";
 import type { FilterOptionValues } from "../filters/types";
 
-function blur(name: string, o: FilterOptionValues, n: number): Pass[] | null {
+function blur(name: string, o: FilterOptionValues, w: number, h: number): Pass[] | null {
   const bloom = name === "Bloom",
     sharp = name === "Sharpen";
   if (bloom && o.thresholdMode !== "ABSOLUTE") return null;
@@ -16,42 +19,20 @@ function blur(name: string, o: FilterOptionValues, n: number): Pass[] | null {
   if (!Number.isFinite(sigma) || sigma < 0.5 || sigma > 20) return null;
   const threshold = Number(o.threshold ?? 0),
     strength = Number(o.strength ?? 0);
+  if (!sharp) return [blurTexture(w, h, sigma, bloom ? { threshold, strength } : undefined)];
   // A tiny blur difference can flip Sharpen's gate, changing entire
   // channels near the threshold. Keep thresholded sharpening on WebGL.
-  if (sharp && threshold !== 0) return null;
-  const passes: Pass[] = [];
-  if (!sharp) {
-    passes.push({
-      prepare: true,
-      scratch: n * 8,
-      args: [threshold / 255],
-      half: true,
-      body: bloom
-        ? "storeFloat(i,asHalf(vec4f(max(light(c)-light(vec3f(arg(0))),vec3f(0)),alpha)));"
-        : "storeFloat(i,asHalf(input));",
-    });
-  }
-  passes.push(
-    ...gaussian(
-      n,
-      sigma,
-      sharp ? r : Math.ceil(3 * sigma),
-      sharp ? "source" : "scratch",
-      bloom ? strength : undefined,
-    ),
-  );
-  if (bloom) return passes;
-  passes.push({
-    args: [strength],
-    native: !sharp,
-    body: sharp
-      ? `
+  if (threshold !== 0) return null;
+  return [
+    ...gaussian(w * h, sigma, r, "source"),
+    {
+      args: [strength],
+      body: `
   let src255 = c*255.0;
   let delta = src255-getFloat(i).rgb*255.0;
-  c = floor(src255+delta*arg(0)+0.5)/255.0;`
-      : "let blurred = getFloat(i); c = blurred.rgb/blurred.a;",
-  });
-  return passes;
+  c = floor(src255+delta*arg(0)+0.5)/255.0;`,
+    },
+  ];
 }
 
 function halftone(o: FilterOptionValues, w: number, h: number): Pass[] | null {
@@ -135,6 +116,23 @@ function halftone(o: FilterOptionValues, w: number, h: number): Pass[] | null {
   ];
 }
 
+// Match WebGL's linear texture sampling. A one-byte interpolation tie
+// can change a whole 8×8 block if JPEG compression follows this step.
+const aberration = screenMaterial(CA_FS, true, (o) => {
+  const angle = (Number(o.angle) * Math.PI) / 180;
+  return {
+    u_mode: +(o.mode === "INDEPENDENT"),
+    u_strength: Number(o.strength),
+    u_dx: Math.cos(angle),
+    u_dy: Math.sin(angle),
+    u_radial: +!!o.radial,
+    u_rOffset: [Number(o.rOffsetX), Number(o.rOffsetY)],
+    u_gOffset: [Number(o.gOffsetX), Number(o.gOffsetY)],
+    u_bOffset: [Number(o.bOffsetX), Number(o.bOffsetY)],
+    u_levels: 256,
+  };
+});
+
 export function spatial(
   name: string,
   o: FilterOptionValues,
@@ -150,7 +148,7 @@ export function spatial(
     case "Gaussian Blur":
     case "Bloom":
     case "Sharpen":
-      return blur(name, o, w * h);
+      return blur(name, o, w, h);
     case "Halftone":
       return halftone(o, w, h);
     case "Flip":
@@ -320,41 +318,41 @@ export function spatial(
       );
     }
     case "Rotate": {
-      const t = -angle - (Number(o.spinPerFrame) * frame * Math.PI) / 180;
+      const t = (-(Number(o.angle) + Number(o.spinPerFrame) * frame) * Math.PI) / 180;
       return pass(
         `
  let d=pos-res*0.5;
- let q=(res-1.0)*0.5+vec2f(d.x*arg(0)-d.y*arg(1),d.x*arg(1)+d.y*arg(0));
+ let q=(res-1.0)*0.5+d.x*vec2f(arg(0),arg(1))+d.y*vec2f(-arg(1),arg(0));
  let edge=min(q,res-1.0-q);
- c=mix(triple(2),bilinear(q).rgb,clamp(min(edge.x,edge.y)+1.0,0.0,1.0));`,
+ // At a double tie, normalization in the GL sampler can move both
+ // eight-bit weights one step. Keep both fractions within two float
+ // epsilons of the tie (256 * 2 / 2^23 in weight units per pixel).
+ let frac=fract(q)*256.0;
+ let nearest=round(frac);
+ let tie=abs(frac-nearest)>=vec2f(0.5)-res/16384.0;
+ let weights=select(nearest,frac,all(tie))/256.0;
+ let pixel=filtered(interpolate(vec2i(floor(q)),weights));
+ c=mix(triple(2),pixel.rgb,clamp(min(edge.x,edge.y)+1.0,0.0,1.0));`,
         Math.cos(t),
         Math.sin(t),
         ...color("bgColor"),
       );
     }
     case "Chromatic aberration":
+      return aberration(o, w, h, frame);
     case "Channel separation": {
-      const split = name === "Channel separation";
-      if (split && (o.aOpacity !== 1 || o.aOffsetX || o.aOffsetY)) return null;
+      if (o.aOpacity !== 1 || o.aOffsetX || o.aOffsetY) return null;
       return pass(
         `
- let scale=select(1.0,length(vec2f(p)-res*0.5)/length(res*0.5),arg(0)>0.0);
  for(var ch=0u;ch<3u;ch++){
- let v=triple(2u+ch*3u);let q=vec2f(p)+v.xy*scale;
+ let v=triple(ch*3u);let q=vec2f(p)+v.xy;
  c[ch]=bilinear(q)[ch]*v.z;
- if(arg(1)>0.0&&any(q>=res)){c[ch]=0.0;}
+ if(any(q>=res)){c[ch]=0.0;}
  }`,
-        +(!split && o.mode === "AXIAL" && !!o.radial),
-        +split,
-        ...["r", "g", "b"].flatMap((ch, k) =>
-          !split && o.mode === "AXIAL"
-            ? [
-                (k - 1) * Math.cos(angle) * Number(o.strength),
-                (k - 1) * Math.sin(angle) * Number(o.strength),
-                1,
-              ]
-            : [...num(ch + "OffsetX", ch + "OffsetY"), Number(o[ch + "Opacity"] ?? 1)],
-        ),
+        ...["r", "g", "b"].flatMap((ch) => [
+          ...num(ch + "OffsetX", ch + "OffsetY"),
+          Number(o[ch + "Opacity"] ?? 1),
+        ]),
       );
     }
     default:

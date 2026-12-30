@@ -21,12 +21,14 @@ const spaces = [RGB_NEAREST, RGB_APPROX, HSV_NEAREST, LAB_NEAREST, OKLAB_NEAREST
 
 // Mirror palettes/paletteGL.ts. Keep displayed RGB and matching coordinates
 // separate. Converting even RGB swatches to bytes again can break a tie.
-const match = `
+export const match = `
 fn paletteOklab(rgb:vec3f)->vec3f{
   let c=light(rgb);
-  let lms=pow(vec3f(dot(c,vec3f(0.4122214708,0.5363325363,0.0514459929)),
+  let value=vec3f(dot(c,vec3f(0.4122214708,0.5363325363,0.0514459929)),
     dot(c,vec3f(0.2119034982,0.6806995451,0.1073969566)),
-    dot(c,vec3f(0.0883024619,0.2817188376,0.6299787005))),vec3f(1.0/3.0));
+    dot(c,vec3f(0.0883024619,0.2817188376,0.6299787005)));
+  // Diffusion can carry a negative residual into a channel.
+  let lms=sign(value)*pow(abs(value),vec3f(1.0/3.0));
   return vec3f(dot(lms,vec3f(0.2104542553,0.793617785,-0.0040720468)),
     dot(lms,vec3f(1.9779984951,-2.428592205,0.4505937099)),
     dot(lms,vec3f(0.0259040371,0.7827717662,-0.808675766)));
@@ -36,7 +38,7 @@ fn paletteLab(rgb:vec3f)->vec3f{
   var xyz=vec3f(dot(c,vec3f(0.4124,0.3576,0.1805)),
     dot(c,vec3f(0.2126,0.7152,0.0722)),
     dot(c,vec3f(0.0193,0.1192,0.9505)))/vec3f(${white.x.toFixed(6)},${white.y.toFixed(6)},${white.z.toFixed(6)});
-  xyz=select(xyz*7.787+16.0/116.0,pow(xyz,vec3f(1.0/3.0)),xyz>vec3f(0.008856));
+  xyz=select(xyz*7.787+16.0/116.0,pow(max(xyz,vec3f(0)),vec3f(1.0/3.0)),xyz>vec3f(0.008856));
   return vec3f(116.0*xyz.y-16.0,500.0*(xyz.x-xyz.y),200.0*(xyz.y-xyz.z));
 }
 fn paletteHsv(c:vec3f)->vec3f{

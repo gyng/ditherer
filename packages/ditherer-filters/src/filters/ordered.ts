@@ -8,6 +8,7 @@ import {
   logFilterBackend,
   reducePaletteToCap,
 } from "../utils/index";
+import { hash32 } from "./ditherLevelsContracts";
 import { renderOrderedGL } from "./orderedGL";
 import { MAX_COLORS } from "../palettes/paletteGL";
 
@@ -54,16 +55,6 @@ const WHITE_NOISE_LEVELS = WHITE_NOISE_SIZE * WHITE_NOISE_SIZE;
 // map[y][x] -> map[x][y]. Bayer maps are square, so this stays rectangular.
 const transposeMatrix = (mat: number[][]): number[][] =>
   mat.map((_, y) => mat.map((row) => row[y] ?? 0));
-
-const hash32 = (value: number) => {
-  let x = value >>> 0;
-  x ^= x >>> 16;
-  x = Math.imul(x, 0x7feb352d);
-  x ^= x >>> 15;
-  x = Math.imul(x, 0x846ca68b);
-  x ^= x >>> 16;
-  return x >>> 0;
-};
 
 const generateWhiteNoiseMap = (size: number, seed: number) => {
   const cells = Array.from({ length: size * size }, (_, i) => ({

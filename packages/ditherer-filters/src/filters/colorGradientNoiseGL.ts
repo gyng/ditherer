@@ -15,7 +15,7 @@ import {
 // Classic Perlin noise with a seed-driven permutation table. The perm
 // table is generated on CPU (matching the JS reference exactly) and
 // uploaded as a 512×1 R8 texture — the shader samples via texelFetch.
-const FS = `#version 300 es
+export const FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;
@@ -93,7 +93,7 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
 };
 
 // Matches the JS reference's seeded Fisher-Yates.
-const buildPerm = (seed: number): Uint8Array => {
+export const buildPerm = (seed: number): Uint8Array => {
   const p = new Uint8Array(512);
   for (let i = 0; i < 256; i++) p[i] = i;
   let s = seed;

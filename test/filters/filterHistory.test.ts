@@ -51,6 +51,31 @@ describe("filter history declarations", () => {
     expect(missing).toEqual([]);
   });
 
+  it("only keeps diffusion input and output copies for modes that read them", () => {
+    const filter = filterIndex["Floyd-Steinberg"];
+    const state = (mode: string, bleed: number) =>
+      getFilterHistory(filter, { ...filter.defaults, temporalMode: mode, temporalBleed: bleed });
+    // Voting owns its own window of quantized frames.
+    for (const mode of ["OFF", "VOTE"]) expect(state(mode, 0.6)).toEqual({});
+    expect(state("BLEED", 0)).toEqual({});
+    expect(state("BLEED", 0.35)).toEqual({ prevInput: true, prevOutput: true });
+    expect(state("HOLD", 0)).toEqual({ prevInput: true, prevOutput: true });
+  });
+
+  it("keeps the declared fallback and requests only the history needed in the active mode", () => {
+    const filter: FilterDefinition = {
+      name: "Echo",
+      func: (input) => input,
+      history: { prevInput: true, ema: true },
+      usesHistory: ({ enabled }) => enabled !== false,
+      historyFor: ({ mode }) => (mode === "average" ? { ema: true } : { prevInput: true }),
+    };
+    expect(getFilterHistory(filter)).toEqual(filter.history);
+    expect(getFilterHistory(filter, { mode: "average" })).toEqual({ ema: true });
+    expect(getFilterHistory(filter, { mode: "compare" })).toEqual({ prevInput: true });
+    expect(getFilterHistory(filter, { mode: "compare", enabled: false })).toEqual({});
+  });
+
   it("keeps a built-in implementation's requirements when used in a new definition", () => {
     const definition = filterIndex["Floyd-Steinberg"];
     expect(getFilterHistory({ name: "My dither", func: definition.func })).toEqual(

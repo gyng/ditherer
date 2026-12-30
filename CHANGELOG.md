@@ -2,6 +2,10 @@
 
 [Open Ditherer](https://gyng.github.io/ditherer/) · [Detailed changelog](#detailed-changelog) · [Filter library changelog](packages/ditherer-filters/CHANGELOG.md)
 
+## 2026-12-30 · Faster dithering and playback
+
+Every dithering filter can now try WebGPU during video playback. Ditherer checks the picture and speed before switching. Parallel diffusion can place individual dots differently. Stills and frame-by-frame exports keep the original scan order. Live captures keep the dots on screen. Turn off **Settings → Performance → WebGPU acceleration** to keep that order during playback too.
+
 ## 2026-12-29 · Faster playback, pixel art and motion
 
 **WebGPU acceleration** starts on in supported browsers. Ditherer checks performance and color accuracy on your device. To see which renderer ran, hover the dot beside a filter or turn on **View → Show filter timings**.
@@ -77,6 +81,49 @@ For an audience, choose **Start show**. Put looks and clips on pads in **Media**
 Ditherer asks you to review JavaScript in **Program** before it runs. Only approve code you trust. A Program filter can access your data and the network.
 
 ## Detailed changelog
+
+### 2026-12-30
+
+#### Acceleration
+
+- WebGPU can run all 25 dithering filters at their default video settings. Atkinson, Burkes, False Floyd-Steinberg, Floyd-Steinberg, Jarvis, Sierra (full, lite and two-row), Stucki and Riemersma can process parts of the picture in parallel. Ditherer checks ink colors, transparency, local tone and texture before switching.
+- N-Candidate can search larger palettes faster on WebGPU, including Wplace Simple and Complete. It keeps the original color order for ties.
+- Stable Dither can now run motion search, feedback and the final pass together. Other accelerated video effects include Delay, Rolling Shutter, Scene Separation, Motion Relief, Poster Hold, Ink Drying and Video feedback. History follows completed frames across renderer changes.
+- Added hardware paths for K-means matching, Histogram equalization, Line art, Contour map, Radial blur and the FFT effects. More drawing, lighting and material filters can stay on the GPU together, including Watercolor, Pencil Sketch, Relight, Liquid Glass and CRT emulation.
+- **Mavica FD7** can use WebGPU with the original camera white balance and JPEG compression settings. **CRT Degauss** can accelerate a manual pulse with its default palette. The filters still use their usual renderer for unsupported settings.
+- **Motion Vectors** can use WebGPU during playback for **Luma** with the default 12-pixel grid and 6-pixel search radius. The renderer keeps the same arrows, smoothing and trails when it switches. Only the two Trails modes keep a copy of the previous output for the next frame.
+- Output palettes can stay on WebGPU for effects including Anime Tone Bands, Gradient Map and Gaussian Blur. Live checks whether transferring complete frames as bitmaps is faster on this device.
+- WebGPU can also handle pixel sorting, the seeded BMP mode in Glitch, Flip-Dot Display, ASCII, Voronoi, Delaunay triangulation, Pixel art upscale and Matrix rain. Oscilloscope, Vector Display and both vectorscopes can use the GPU for their traces or glow while keeping their original markings.
+- Reaction-Diffusion, Stable Fluids, Cellular automata and Infinite call windows can switch renderers without restarting the animation. K-means can reuse its starting colors, and more chains can sample a palette after an earlier step.
+- For Floyd-Steinberg with **Wplace** colors, choose **RGB** or **RGB (perceptual approx.)** to allow a parallel scan during playback. Ditherer keeps the original scan when the palette or picture would shift the local colors too far.
+- **View → Show filter timings** and **Quality → Frame profile** show the renderer in use. Close results get extra timing checks. Ditherer checks both renderers again after a sustained slowdown so it can recover from brief device contention. Unsupported settings and transparent inputs keep their usual renderer. Your browser keeps its existing WebGPU preference.
+
+#### Rendering fixes
+
+- Switching quickly between project pictures or dropping a new file keeps the last completed frame visible. Previously, Ditherer could clear that frame too early and stop drawing.
+- Live keeps each step’s history when it temporarily bypasses a slow filter. Changing the source or replacing a filter clears old feedback. A replacement starts with its own speed measurements.
+- Live no longer shows a discarded frame later through **Delay**. When a retry is too slow or a new cue interrupts a draw, effects with their own frame queues restart. Live and previews now apply strength once to feedback effects such as Phosphor decay.
+- Replacing a filter or moving it into another step’s position no longer carries over the previous step’s pictures, motion or simulation. This affects Delay, Slit Scan, Time Mosaic, Stable Dither, Motion Vectors, several glitch effects and other filters that use earlier frames.
+- In **CRT Degauss**, the **Degauss** button now reaches the filter worker. A busy worker no longer cuts the pulse short. Press again to restart it. Two copies respond independently. Between pulses, a still stops redrawing and a reduced-resolution step leaves the original picture sharp.
+- Filter timings drop a group's old total if an edit splits it or removes a filter. Cached pictures remain available.
+- Stained glass keeps the same panes while Ditherer checks renderer speed. A test image could previously change their shape during playback. A few pixels along the lead can vary between renderers.
+- Auto quality gives a renderer comparison time to finish before dropping resolution. A slow first draw or a costly frame copy could previously leave playback at half size. At lower resolutions, Ditherer can check a single parallel diffusion filter, Cluster Quantize, Palette Optimizer, N-Candidate or Fax machine again. Pinned previews show the restored picture. Auto also accounts for the cost of resizing when it decides whether to raise quality.
+- Large video dithers can start sooner. Ditherer gives the fast scan a moment to load before starting a much slower JavaScript scan on the first frame.
+- When a browser has no worker support, an interrupted Live frame no longer changes the running average used by the next frame. Previews skip unnecessary pixel copies in this mode.
+- A solid title card no longer rules out faster diffusion for the rest of a video. Jarvis keeps its usual scan for solid fills near one-third coverage to avoid a change in texture.
+- A Live cue can now recover sooner when a filter was bypassed during a WebGPU speed check. Slow test frames stay off the audience display.
+- A single filter’s timing includes the wait for its finished pixels. WebGL could show only a few milliseconds even when the frame took much longer to arrive.
+- Playback keeps rendering while a comparison runs. A denied or stalled device can release the worker to continue on the previous renderer. Comparisons leave your history and intermediate previews alone.
+- Reduced rounding differences in Rotate and Night vision. Anime Cel and Neon City Anime keep their original grading before ink detection so tiny color changes cannot create new outlines.
+- Aligned gradient thresholds, histogram bins, texture suppression and octree palette ties. Some grain, scan-line offsets and lens samples now use consistent seeds or pixel centers across devices. This can change individual dots, streaks or highlights in saved looks. Existing links, projects and filter settings still load.
+- Slit Scan replaces the current slice when a frame repeats and clears future slices when you seek back. Pop Art keeps dot edges smooth at the transition to paper holes. Ink Bleed, Bayer Sensor and JPEG artifact now sample more consistently across browsers.
+- Palette Index Drift holds its place on a repeated frame and resets on a backward seek. Separate ABA Bounce steps keep their own history. Rolling Shutter and PXL-2000 now check transparency in a previous frame before reusing it.
+- Fixed color shifts in Deep fry near gray highlights and kept Anime Sky on its original path before edge-sensitive effects. CMYK halftone and Newspaper use the same print screen alignment across renderers.
+- Fixed missing light and depth samples when a motion filter had just drawn a frame. Lantern Dungeon can accelerate Stable Dither separately so tiny lighting differences do not shift the next frame’s dots. Screen Print and Contour map now use the same neighboring pixels to smooth their edges across devices.
+- Ghost Self-Portrait can run as a complete chain on WebGPU. Ditherer checks repeating patterns before switching to keep FFT Dephase from reversing a pattern.
+- Riemersma preserves more shadow and highlight detail on flat colors. Long memory with a custom palette or feedback above 1 keeps the original scan.
+- Fixed a first-frame difference in ink outlines and a case where switching effects could reuse the wrong image. The editor and Live stop retrying a frame transfer that the browser repeatedly declines. They time transfers again when new settings settle.
+- Reduced copying for diffusion and stopped splitting a chain after Pixel art upscale when the remaining filters ran faster together on the original renderer.
 
 ### 2026-12-29
 

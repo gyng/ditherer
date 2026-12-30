@@ -64,6 +64,9 @@ function composite(over: "input" | "branch", mix: FilterMix | null, blend?: Bran
       case 10:{ c=setLum(c,base); }
       default:{}
     }
+    // A transparent inset is always the last branch step. Paint it onto
+    // the main picture before applying the branch's strength and mask.
+    if(alpha<1.0){c=mix(base,c,alpha);alpha=1.0;}
     c=rounded(c);
     var amount=arg(1);
     if(arg(3)>=0.0){

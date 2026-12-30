@@ -166,15 +166,11 @@ export const resolveGameboySensorGrid = (
   return { width, height: Math.max(1, Math.round((width * 112) / 128)) };
 };
 
-const gameboyCamera = (input: any, options: GameboyCameraOptions = defaults) => {
-  const W = input.width,
-    H = input.height;
-  if (W < 1 || H < 1) return input;
+export function gameboySensor(options: GameboyCameraOptions) {
   const resolution = Math.round(finiteClamp(options.resolution, defaults.resolution, 64, 256));
   const contrast = finiteClamp(options.contrast, defaults.contrast, 0.5, 3);
   const edgeEnhance = finiteClamp(options.edgeEnhance, defaults.edgeEnhance, 0, 2);
   const ditherStrength = finiteClamp(options.ditherStrength, defaults.ditherStrength, 0, 1);
-  const palette = options.palette ?? defaults.palette;
   // The sensor transfers 128x128 samples; the cartridge controller ignores the
   // first and last eight rows, yielding its documented 128x112 image.
   const { width: downW, height: downH } = resolveGameboySensorGrid(resolution);
@@ -183,7 +179,7 @@ const gameboyCamera = (input: any, options: GameboyCameraOptions = defaults) => 
     ? requestedEdgeMode
     : defaults.edgeMode;
   const edgeMode = { OFF: 0, H: 1, V: 2, HV: 3 }[edgeModeName] ?? 3;
-  const rendered = renderGameboyCameraGL(input, W, H, downW, downH, {
+  const sensor = {
     contrast,
     exposure: finiteClamp(options.exposure, defaults.exposure, 0.1, 4),
     gain: finiteClamp(options.gain, defaults.gain, 0.25, 4),
@@ -198,7 +194,17 @@ const gameboyCamera = (input: any, options: GameboyCameraOptions = defaults) => 
     randomSeed: finiteClamp(options.randomSeed, defaults.randomSeed, 0, 9999),
     frame: Math.floor(finiteClamp(options._frameIndex, 0, 0, Number.MAX_SAFE_INTEGER)),
     ditherStrength,
-  });
+  };
+  return { downW, downH, edgeModeName, sensor };
+}
+
+const gameboyCamera = (input: any, options: GameboyCameraOptions = defaults) => {
+  const W = input.width,
+    H = input.height;
+  if (W < 1 || H < 1) return input;
+  const palette = options.palette ?? defaults.palette;
+  const { downW, downH, edgeModeName, sensor } = gameboySensor(options);
+  const rendered = renderGameboyCameraGL(input, W, H, downW, downH, sensor);
   if (!rendered) return input;
   const identity = paletteIsIdentity(palette);
   const out = identity ? rendered : applyPalettePassToCanvas(rendered, W, H, palette);

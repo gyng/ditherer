@@ -31,6 +31,7 @@ vi.mock("@gyng/ditherer-filters/client", async () => {
   };
 });
 
+import { webGPUAcceleration } from "@src/ui/editorSettings";
 import { FilterProvider } from "context/FilterContext";
 import { FilterContext, type FilterContextValue } from "context/filterContextValue";
 import {
@@ -40,7 +41,7 @@ import {
   resetCanvasPoolStats,
   takePooledCanvas,
 } from "@gyng/ditherer-filters";
-import type { FilterDefinition } from "filters/types";
+import type { ActionOptionDefinition, FilterDefinition } from "filters/types";
 import * as slowFilterRegistry from "utils/slowFilterRegistry";
 
 let latest: FilterContextValue;
@@ -74,6 +75,158 @@ describe("FilterProvider processing reset", () => {
     });
     return root;
   };
+
+  it("uses the current WebGPU preference and starts each new video with pixels", async () => {
+    const root = await mountProvider();
+    const saved = webGPUAcceleration.read();
+    const image = { close: vi.fn() };
+    vi.stubGlobal(
+      "createImageBitmap",
+      vi.fn(async () => image),
+    );
+    const source = async () => {
+      const input = document.createElement("canvas");
+      input.width = 640;
+      input.height = 480;
+      const video = document.createElement("video");
+      video.pause = vi.fn();
+      video.load = vi.fn();
+      Object.defineProperty(video, "paused", { value: false });
+      await act(async () => latest.actions.loadImage(input, 0, video));
+      return async () => {
+        await act(async () => latest.actions.filterImageAsync(input));
+        return resourceMocks.workerRPC.mock.calls.at(-1)![0];
+      };
+    };
+    try {
+      webGPUAcceleration.set(true);
+      const draw = await source();
+      await act(async () => latest.actions.selectFilter("Invert", filterIndex.Invert));
+      resourceMocks.workerRPC.mockImplementation(async (req) => ({
+        width: req.width,
+        height: req.height,
+        imageData: new ArrayBuffer(req.width * req.height * 4),
+        bitmapEligible: !!req.webgpu,
+        prevOutputs: {},
+        prevInputs: {},
+        emaMaps: {},
+        stepTimes: [],
+      }));
+      expect((await draw()).inputBitmap).toBeUndefined();
+      webGPUAcceleration.set(false);
+      const disabled = await draw();
+      expect(disabled.webgpu).toBe(false);
+      expect(disabled.inputBitmap).toBeUndefined();
+      webGPUAcceleration.set(true);
+      // The first worker had already offered a bitmap for this chain.
+      const replacement = await source();
+      expect((await replacement()).inputBitmap).toBeUndefined();
+      expect((await replacement()).inputBitmap).toBe(image);
+      expect(image.close).toHaveBeenCalledOnce();
+    } finally {
+      webGPUAcceleration.set(saved);
+      vi.unstubAllGlobals();
+      await act(async () => root.unmount());
+    }
+  });
+
+  it("sends a Degauss press only to the chosen step, even if it moves between frames", async () => {
+    const root = await mountProvider();
+    vi.useFakeTimers();
+    const input = document.createElement("canvas");
+    input.width = 24;
+    input.height = 16;
+    const filter = filterIndex["CRT Degauss"];
+    const press = filter.optionTypes!.degauss as ActionOptionDefinition;
+    resourceMocks.workerRPC.mockImplementation(async (req) => ({
+      imageData: req.imageData,
+      width: req.width,
+      height: req.height,
+      prevInputs: {},
+      emaMaps: {},
+      prevOutputs: {},
+      stepTimes: [],
+    }));
+    const draw = async () => {
+      await act(async () => latest.actions.filterImageAsync(input));
+      return resourceMocks.workerRPC.mock.lastCall![0];
+    };
+    try {
+      await act(async () => latest.actions.loadImage(input));
+      await act(async () => latest.actions.selectFilter(filter.name, filter));
+      await act(async () => latest.actions.chainAdd(filter.name, filter));
+      await act(async () => latest.actions.chainSetActive(0));
+      expect(latest.actions.isAnimating()).toBe(false);
+      const fire = () =>
+        act(async () =>
+          press.action(latest.actions, input, filter.func, { ...filter.options, duration: 6 }),
+        );
+      await fire();
+      const first = await draw();
+      expect(first.chain[0].options._crtBurstFrame).toBe(first.frameIndex);
+      expect(first.chain[1].options._crtBurstFrame).toBeUndefined();
+      expect(latest.state.chain[0].filter.options).not.toHaveProperty("_crtBurstFrame");
+      await act(async () => latest.actions.chainReorder(0, 1));
+      const next = await draw();
+      expect(next.chain[0].options._crtBurstFrame).toBeUndefined();
+      expect(next.chain[1].options._crtBurstFrame).toBe(first.frameIndex);
+      await act(async () => latest.actions.chainSetActive(1));
+      await fire();
+      const again = await draw();
+      expect(again.chain[1].options._crtBurstFrame).toBe(again.frameIndex);
+      expect(again.frameIndex).toBeGreaterThan(first.frameIndex);
+      for (let i = 1; i < 6; i++) await draw();
+      expect((await draw()).chain[1].options._crtBurstFrame).toBeUndefined();
+    } finally {
+      await act(async () => root.unmount());
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps a Degauss press through a busy first draw and slow pulse frames", async () => {
+    const root = await mountProvider();
+    vi.useFakeTimers();
+    const input = document.createElement("canvas");
+    input.width = 24;
+    input.height = 16;
+    const filter = filterIndex["CRT Degauss"];
+    const press = filter.optionTypes!.degauss as ActionOptionDefinition;
+    const duration = 12;
+    resourceMocks.workerRPC.mockImplementation(async (req) => {
+      // The first draw outlasts the whole pulse. Even warm draws miss ticks at 20 fps.
+      await new Promise<void>((resolve) => setTimeout(resolve, req.frameIndex ? 100 : 1000));
+      return {
+        imageData: req.imageData,
+        width: req.width,
+        height: req.height,
+        prevInputs: {},
+        emaMaps: {},
+        prevOutputs: {},
+        stepTimes: [],
+      };
+    });
+    try {
+      await act(async () => latest.actions.loadImage(input));
+      await act(async () => latest.actions.setInputCanvas(input));
+      await act(async () => latest.actions.selectFilter(filter.name, filter));
+      await act(async () => {
+        latest.actions.filterImageAsync(input);
+        press.action(latest.actions, input, filter.func, { ...filter.options, duration });
+        await vi.advanceTimersByTimeAsync(4000);
+      });
+      const requests = resourceMocks.workerRPC.mock.calls.map(([req]) => req);
+      const pulse = requests.filter((req) => req.chain[0].options._crtBurstFrame !== undefined);
+      expect(pulse).toHaveLength(duration);
+      expect(pulse.map((req) => req.frameIndex - req.chain[0].options._crtBurstFrame)).toEqual(
+        Array.from({ length: duration }, (_, index) => index),
+      );
+      expect(requests.at(-1).isAnimating).toBe(false);
+      expect(latest.actions.isAnimating()).toBe(false);
+    } finally {
+      await act(async () => root.unmount());
+      vi.useRealTimers();
+    }
+  });
 
   it("requests only visible video previews and never resumes a still from a thumbnail", async () => {
     const root = await mountProvider();
@@ -308,6 +461,44 @@ describe("FilterProvider processing reset", () => {
     prevInputs: {},
     emaMaps: {},
   };
+
+  it("drops the old group timing when a still resumes inside a WebGPU draw", async () => {
+    const root = await mountProvider();
+    const input = inputPixel();
+    await act(async () => {
+      latest.actions.selectFilter("Invert", filterIndex.Invert);
+      latest.actions.chainAdd("Grayscale", filterIndex.Grayscale);
+      latest.actions.chainAdd("Posterize", filterIndex.Posterize);
+    });
+    const [first, middle, last] = latest.state.chain.map(({ id, displayName: name }) => ({
+      id,
+      name,
+    }));
+    const frame = { width: 1, height: 1, imageData: pixel.slice().buffer };
+    const posterize = { ...last, backend: "WebGL2", ms: 2 };
+    resourceMocks.workerRPC
+      .mockResolvedValueOnce({
+        ...success,
+        prevOutputs: { [first.id]: frame, [middle.id]: frame, [last.id]: frame },
+        stepTimes: [
+          { ...first, backend: "WebGPU", ms: 9, groupSize: 3, budgetMs: 0 },
+          { ...middle, backend: "Fused", ms: 0, budgetMs: 9 },
+          { ...last, backend: "Fused", ms: 0 },
+        ],
+      })
+      .mockResolvedValueOnce({
+        ...success,
+        prevOutputs: { [last.id]: frame },
+        stepTimes: [posterize],
+      });
+    await act(async () => latest.actions.filterImageAsync(input));
+    await act(async () => latest.actions.setFilterOption("levels", 6, 2));
+    await act(async () => latest.actions.filterImageAsync(input));
+    expect(resourceMocks.workerRPC.mock.calls[1][0].chain).toHaveLength(1);
+    expect(latest.state.stepTimes).toEqual([{ ...first, ms: 0 }, { ...middle, ms: 0 }, posterize]);
+    await act(async () => root.unmount());
+  });
+
   const crash = Object.assign(new Error("Worker crashed"), {
     name: "WorkerFailure",
     startup: false,

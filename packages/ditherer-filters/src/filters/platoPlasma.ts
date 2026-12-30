@@ -1,7 +1,6 @@
 import { BOOL, RANGE } from "../constants/controlTypes";
-import { renderGLSinglePass } from "../utils/glSinglePass";
-import { logFilterBackend } from "../utils/index";
-import { defineFilter, type FilterCanvas, type FilterOptionValues } from "./types";
+import { fragmentFilter } from "../utils/fragmentFilter";
+import { defineFilter, type FilterOptionValues } from "./types";
 
 export const optionTypes = {
   threshold: {
@@ -135,39 +134,22 @@ const clamp = (value: unknown, fallback: number, low: number, high: number): num
   return Math.max(low, Math.min(high, Number.isFinite(parsed) ? parsed : fallback));
 };
 
-const platoPlasma = (input: FilterCanvas, options: PlatoOptions = defaults): FilterCanvas => {
-  const output = renderGLSinglePass({
-    source: input,
-    width: input.width,
-    height: input.height,
-    key: "plato-plasma:v1",
-    fragmentShader: FS,
-    uniformNames: [
-      "u_threshold",
-      "u_dither",
-      "u_bloom",
-      "u_grid",
-      "u_glass",
-      "u_underlay",
-      "u_invert",
-    ],
-    setUniforms: (gl, uniforms) => {
-      gl.uniform1f(uniforms.u_threshold, clamp(options.threshold, defaults.threshold, 0, 1));
-      gl.uniform1f(uniforms.u_dither, clamp(options.dither, defaults.dither, 0, 1));
-      gl.uniform1f(uniforms.u_bloom, clamp(options.dotBloom, defaults.dotBloom, 0, 2));
-      gl.uniform1f(uniforms.u_grid, clamp(options.electrodeGrid, defaults.electrodeGrid, 0, 1));
-      gl.uniform1f(uniforms.u_glass, clamp(options.glassTint, defaults.glassTint, 0, 1));
-      gl.uniform1f(
-        uniforms.u_underlay,
-        clamp(options.microficheUnderlay, defaults.microficheUnderlay, 0, 0.8),
-      );
-      gl.uniform1i(uniforms.u_invert, options.invert === true ? 1 : 0);
-    },
-  });
-  if (!output) return input;
-  logFilterBackend("PLATO Plasma", "WebGL2", "512x512 bistable neon-gas electrode grid");
-  return output;
-};
+const platoPlasma = fragmentFilter<PlatoOptions>({
+  name: "PLATO Plasma",
+  key: "plato-plasma:v1",
+  source: FS,
+  defaults,
+  uniforms: (options) => ({
+    u_threshold: clamp(options.threshold, defaults.threshold, 0, 1),
+    u_dither: clamp(options.dither, defaults.dither, 0, 1),
+    u_bloom: clamp(options.dotBloom, defaults.dotBloom, 0, 2),
+    u_grid: clamp(options.electrodeGrid, defaults.electrodeGrid, 0, 1),
+    u_glass: clamp(options.glassTint, defaults.glassTint, 0, 1),
+    u_underlay: clamp(options.microficheUnderlay, defaults.microficheUnderlay, 0, 0.8),
+    u_invert: options.invert === true ? 1 : 0,
+  }),
+  details: () => "512x512 bistable neon-gas electrode grid",
+});
 
 export default defineFilter({
   name: "PLATO Plasma",

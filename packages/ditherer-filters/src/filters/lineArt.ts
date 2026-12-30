@@ -451,7 +451,7 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
   return _cache;
 };
 
-const buildKernel = (sigma: number): { radius: number; weights: Float32Array } => {
+export const buildKernel = (sigma: number): { radius: number; weights: Float32Array } => {
   const radius = Math.min(MAX_KERNEL, Math.max(1, Math.ceil(sigma * 3)));
   const weights = new Float32Array(MAX_KERNEL * 2 + 1);
   let sum = 0;

@@ -23,15 +23,26 @@ export type Step = {
   id: string;
   name: string;
   ms: number;
+  /** Portion of ms spent transferring and resizing the picture. */
+  resizeMs?: number;
   /** Whether its resolution may be changed. */
   auto: boolean;
+  /** Number of steps included in this timing, starting here. */
+  groupSize?: number;
 };
 
 export type Frame = {
   steps: Step[];
+  calibrating?: boolean;
+  webgpu?: boolean;
+  /** Whether Auto actually reduced the delivered frame. It can still be
+   * in flight when the next working size is chosen. */
+  reduced?: boolean;
   /** When it was done. */
   now: number;
-  /** What one frame may cost. */
+  /** Target time per frame, including copying the picture. */
+  interval?: number;
+  /** Time left for the filters after copying the picture. */
   budget: number;
   /** The lowest share that leaves a picture worth looking at. */
   lowest: number;
@@ -46,12 +57,15 @@ export const createResolutionControl = () => {
   let levels: Resolutions = {};
   let look = "";
   let seen = 0;
-  let totals = new Map<string, number>();
+  const totals = new Map<string, { ms: number; resizeMs: number }>();
   let since = 0;
   let riseWait = RISE_WAIT_MS;
   let rose = false;
+  let trialFrames = 0;
+  let trialDeadline = 0;
+  let wasCalibrating = false;
   /** What those that just fell cost before, and where they fell from. */
-  let fell = new Map<string, { cost: number; from: number }>();
+  let fell = new Map<string, { cost: number; from: number; members?: string[] }>();
   /** Size made no difference to these. */
   let futile = new Map<string, { until: number; wait: number }>();
 
@@ -59,15 +73,20 @@ export const createResolutionControl = () => {
   const change = (next: Map<string, number>, now: number) => {
     levels = Object.fromEntries([...next].filter(([, level]) => level < 1));
     seen = 0;
-    totals = new Map();
+    totals.clear();
     since = now;
+    // The worker measures each working size separately. A previous
+    // comparison cannot decide whether to shrink this one again.
+    trialFrames = 0;
     return levels;
   };
   const restart = () => {
     seen = 0;
-    totals = new Map();
+    totals.clear();
     riseWait = RISE_WAIT_MS;
     rose = false;
+    trialFrames = 0;
+    wasCalibrating = false;
     fell = new Map();
     futile = new Map();
   };
@@ -79,26 +98,84 @@ export const createResolutionControl = () => {
     },
     /** For a new size or setting, after which costs cannot be compared with those before. */
     restart,
-    frame: ({ steps, now, budget, lowest }: Frame): Resolutions => {
+    frame: ({
+      steps,
+      now,
+      budget,
+      interval = budget,
+      lowest,
+      calibrating,
+      webgpu,
+      reduced,
+    }: Frame): Resolutions => {
       const current = steps.map(({ id, name, auto }) => `${id} ${name} ${auto}`).join();
       if (current !== look) {
         look = current;
         restart();
         change(new Map(steps.map(({ id, auto }) => [id, auto ? levelOf(id) : 1])), now);
       }
+      // Changing resolution invalidates the measurements for this group.
+      // Give it at most 20 sampled frames or half a second. A big overrun
+      // still takes the normal two-frame emergency path below.
+      const switched = wasCalibrating && !calibrating && webgpu;
+      wasCalibrating = !!calibrating;
+      if (switched) {
+        // A full-size frame can already be on its way when a slow
+        // reference draw prompts a reduction. Keep the detail if the
+        // new renderer delivered the entire chain within budget.
+        if (
+          !seen &&
+          fell.size &&
+          reduced === false &&
+          steps.reduce((sum, step) => sum + step.ms, 0) <= budget
+        ) {
+          fell.clear();
+          return change(new Map(), now);
+        }
+        // Judge the new renderer on its own frames. A losing trial keeps
+        // all the reference timings and can lower quality immediately.
+        seen = Math.min(seen, WARM_UP_FRAMES);
+        totals.clear();
+      }
+      if (calibrating) {
+        if (trialFrames === 0) trialDeadline = now + 500;
+        trialFrames++;
+      }
+      const waiting = !!calibrating && trialFrames <= 20 && now < trialDeadline;
       seen += 1;
       if (seen <= WARM_UP_FRAMES) return levels;
-      for (const { id, ms } of steps) totals.set(id, (totals.get(id) ?? 0) + ms);
-      const frames = seen - WARM_UP_FRAMES;
-      const sum = [...totals.values()].reduce((all, ms) => all + ms, 0) / frames;
+      for (const { id, ms, resizeMs = 0 } of steps) {
+        const total = totals.get(id) ?? { ms: 0, resizeMs: 0 };
+        total.ms += ms;
+        total.resizeMs += resizeMs;
+        totals.set(id, total);
+      }
+      let frames = seen - WARM_UP_FRAMES;
+      const sum = [...totals.values()].reduce((all, total) => all + total.ms, 0) / frames;
       // Six very slow frames would take seconds, and two leave no doubt.
-      const hopeless = frames >= 2 && sum > budget * 3;
+      // During calibration judge the overrun against two whole extra
+      // frames. The budget already subtracts the cost of copying once.
+      const hopeless = frames >= 2 && sum > budget + 2 * (waiting ? interval : budget);
       // Whether a change helped takes the full number.
+      if (waiting && !hopeless) return levels;
       if (frames < FRAMES_TO_JUDGE && (!hopeless || fell.size > 0)) return levels;
-      const costOf = (id: string) => (totals.get(id) ?? 0) / frames;
+      // Reduce the weight of older frames without changing the averages
+      // used for this decision. Keep the divisor in sync with the totals.
+      if (frames >= FRAMES_TO_JUDGE * 2) {
+        for (const total of totals.values()) {
+          total.ms *= FRAMES_TO_JUDGE / frames;
+          total.resizeMs *= FRAMES_TO_JUDGE / frames;
+        }
+        frames = FRAMES_TO_JUDGE;
+        seen = WARM_UP_FRAMES + frames;
+      }
+      const costOf = (id: string) => (totals.get(id)?.ms ?? 0) / frames;
       const plan = new Map(steps.map(({ id }) => [id, levelOf(id)]));
 
-      const wasted = [...fell].filter(([id, { cost }]) => costOf(id) > cost * WORTHWHILE);
+      const sumOf = (ids: string[]) => ids.reduce((total, id) => total + costOf(id), 0);
+      const wasted = [...fell].filter(
+        ([id, { cost, members }]) => (members ? sumOf(members) : costOf(id)) > cost * WORTHWHILE,
+      );
       fell = new Map();
       if (wasted.length > 0) {
         for (const [id, { from }] of wasted) {
@@ -112,13 +189,13 @@ export const createResolutionControl = () => {
         return change(plan, now);
       }
 
-      // Judged on what is recent.
-      if (frames >= FRAMES_TO_JUDGE * 2) {
-        for (const [id, ms] of totals) totals.set(id, (ms / frames) * FRAMES_TO_JUDGE);
-        seen = WARM_UP_FRAMES + FRAMES_TO_JUDGE;
-      }
-
-      const costAt = (id: string, level: number) => costOf(id) * (level / levelOf(id)) ** 2;
+      const costAt = (id: string, level: number) => {
+        // Only scale the inner draw by area. The two resizes work with
+        // the same outer picture, and disappear at full resolution.
+        const resize = (totals.get(id)?.resizeMs ?? 0) / frames;
+        const draw = (costOf(id) - resize) * (level / levelOf(id)) ** 2;
+        return level === 1 ? draw : draw + resize;
+      };
       if (sum > budget) {
         let expected = sum;
         while (expected > budget) {
@@ -138,9 +215,20 @@ export const createResolutionControl = () => {
           plan.set(next.id, next.lower);
           expected += costAt(next.id, next.lower) - next.cost;
         }
-        for (const { id } of steps) {
+        // Reducing one step can break up an entire GPU draw. Compare
+        // the same set of steps before and after, even if the renderer
+        // now reports separate timings for each one.
+        let members: string[] | undefined;
+        for (const [i, { id, groupSize }] of steps.entries()) {
+          if (groupSize && groupSize > 1)
+            members = steps.slice(i, i + groupSize).map((step) => step.id);
           const from = levelOf(id);
-          if (plan.get(id) !== from) fell.set(id, { cost: costOf(id), from });
+          if (plan.get(id) !== from)
+            fell.set(
+              id,
+              members ? { cost: sumOf(members), from, members } : { cost: costOf(id), from },
+            );
+          if (members && members[members.length - 1] === id) members = undefined;
         }
         if (fell.size === 0) return levels;
         if (rose) riseWait = Math.min(LONGEST_RISE_WAIT_MS, riseWait * 2);

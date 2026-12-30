@@ -134,6 +134,70 @@ const mulberry32 = (seed: number) => {
 /** How each block is damaged: its corruption in x and y, and the shift of its red. */
 type Damage = { x: number; y: number; red: number };
 
+export function datamoshSettings(options: DatamoshOptions) {
+  const blockSize = normalizeRangeOption(options.blockSize, defaults.blockSize, 4, 32, true);
+  const motionThreshold = normalizeRangeOption(
+    options.motionThreshold,
+    defaults.motionThreshold,
+    0,
+    100,
+  );
+  const displacement = normalizeRangeOption(
+    options.displacement,
+    defaults.displacement,
+    0,
+    30,
+    true,
+  );
+  const keyframeInterval = normalizeRangeOption(
+    options.keyframeInterval,
+    defaults.keyframeInterval,
+    0,
+    120,
+    true,
+  );
+  const corruptChance = normalizeRangeOption(options.corruptChance, defaults.corruptChance, 0, 1);
+  const channelShift = normalizeRangeOption(
+    options.channelShift,
+    defaults.channelShift,
+    0,
+    10,
+    true,
+  );
+  return {
+    blockSize,
+    motionThreshold,
+    displacement,
+    keyframeInterval,
+    corruptChance,
+    channelShift,
+  };
+}
+
+export function blockDamage(
+  W: number,
+  H: number,
+  blockSize: number,
+  displacement: number,
+  corruptChance: number,
+  channelShift: number,
+  frameIndex: number,
+) {
+  const rng = mulberry32(frameIndex * 7919 + 31337);
+  return Array.from({ length: Math.ceil(W / blockSize) * Math.ceil(H / blockSize) }, (): Damage => {
+    // Corrupt path: perturb the vector so the held frame blooms / tears.
+    const jump = () => Math.round((rng() - 0.5) * (displacement + 4) * 2);
+    const corrupt = rng() < corruptChance;
+    const x = corrupt ? jump() : 0;
+    const y = corrupt ? jump() : 0;
+    const red = channelShift > 0 ? Math.round((rng() - 0.5) * channelShift * 2) : 0;
+    return { x, y, red };
+  });
+}
+
+export const motionLimit = (threshold: number, across: number, down: number) =>
+  Math.floor(threshold * motionScale(MOTION_SOURCE.LUMA) * across * down + 0.001);
+
 const MOSH_FS = `#version 300 es
 precision highp float;
 precision highp int;
@@ -169,7 +233,7 @@ const renderMosh = (
   const context = field && getGLCtx();
   if (!field || !context) return null;
   const { gl, canvas } = context;
-  const { width, height, cellSize, mode } = request;
+  const { width, height, cellSize } = request;
   const { w: cols, h: rows } = field;
   _mosh ??= linkProgram(gl, MOSH_FS, ["u_held", "u_field", "u_damage", "u_size", "u_cell"]);
   const { uniforms } = _mosh;
@@ -180,7 +244,7 @@ const renderMosh = (
     const down = Math.min(cellSize, height - Math.floor(block / cols) * cellSize);
     // The threshold as a sum. The addition makes up for thresholds that end just below
     // a whole number. It is stored as the bits of a uint.
-    const limit = Math.floor(threshold * motionScale(mode) * across * down + 0.001);
+    const limit = motionLimit(threshold, across, down);
     values.set([x, y, red, limit], block * 4);
   });
   const damageTexture = ensureWholeTexture(gl, "datamosh:damage", cols, rows, "ivec4");
@@ -224,35 +288,14 @@ const renderMosh = (
 // I-frame refresh. (The previous filter displaced blocks by a random offset and
 // never estimated a vector at all.)
 const datamosh = (input: any, options: DatamoshOptions = defaults) => {
-  const blockSize = normalizeRangeOption(options.blockSize, defaults.blockSize, 4, 32, true);
-  const motionThreshold = normalizeRangeOption(
-    options.motionThreshold,
-    defaults.motionThreshold,
-    0,
-    100,
-  );
-  const displacement = normalizeRangeOption(
-    options.displacement,
-    defaults.displacement,
-    0,
-    30,
-    true,
-  );
-  const keyframeInterval = normalizeRangeOption(
-    options.keyframeInterval,
-    defaults.keyframeInterval,
-    0,
-    120,
-    true,
-  );
-  const corruptChance = normalizeRangeOption(options.corruptChance, defaults.corruptChance, 0, 1);
-  const channelShift = normalizeRangeOption(
-    options.channelShift,
-    defaults.channelShift,
-    0,
-    10,
-    true,
-  );
+  const {
+    blockSize,
+    motionThreshold,
+    displacement,
+    keyframeInterval,
+    corruptChance,
+    channelShift,
+  } = datamoshSettings(options);
   const palette = normalizePaletteOption(options.palette, defaults.palette);
 
   const prevInput = options._prevInput ?? null;
@@ -302,18 +345,14 @@ const datamosh = (input: any, options: DatamoshOptions = defaults) => {
     mode: MOTION_SOURCE.LUMA,
   };
 
-  const rng = mulberry32(frameIndex * 7919 + 31337);
-  const damage = Array.from(
-    { length: Math.ceil(W / blockSize) * Math.ceil(H / blockSize) },
-    (): Damage => {
-      // Corrupt path: perturb the vector so the held frame blooms / tears.
-      const jump = () => Math.round((rng() - 0.5) * (displacement + 4) * 2);
-      const corrupt = rng() < corruptChance;
-      const x = corrupt ? jump() : 0;
-      const y = corrupt ? jump() : 0;
-      const red = channelShift > 0 ? Math.round((rng() - 0.5) * channelShift * 2) : 0;
-      return { x, y, red };
-    },
+  const damage = blockDamage(
+    W,
+    H,
+    blockSize,
+    displacement,
+    corruptChance,
+    channelShift,
+    frameIndex,
   );
 
   // Each block is predicted from the previous OUTPUT frame at the motion-compensated

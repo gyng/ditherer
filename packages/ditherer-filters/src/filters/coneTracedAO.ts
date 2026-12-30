@@ -1,10 +1,8 @@
 import { COLOR, ENUM, PALETTE, RANGE } from "../constants/controlTypes";
-import { SURFACE, SURFACE_OPTION } from "../utils/shape";
+import { SURFACE_OPTION } from "../utils/shape";
 import { defineFilter } from "./types";
 import { nearest } from "../palettes/index";
-import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
-import { logFilterBackend } from "../utils/index";
-import { renderGLSinglePass } from "../utils/glSinglePass";
+import { fragmentFilter } from "../utils/fragmentFilter";
 
 const MODE = { ORIGINAL: "ORIGINAL", STONE: "STONE", AO_ONLY: "AO_ONLY" };
 const FS = `#version 300 es
@@ -74,45 +72,23 @@ export const defaults = {
   stoneColor: optionTypes.stoneColor.default,
   palette: { ...optionTypes.palette.default, options: { levels: 256 } },
 };
-const coneTracedAO = (input: HTMLCanvasElement | OffscreenCanvas, options = defaults) => {
-  const W = input.width,
-    H = input.height;
-  const rendered = renderGLSinglePass({
-    source: input,
-    width: W,
-    height: H,
-    key: "coneTracedAO",
-    fragmentShader: FS,
-    shape: options.surface === SURFACE.SHAPE,
-    uniformNames: ["u_height", "u_radius", "u_strength", "u_bias", "u_mode", "u_stoneColor"],
-    setUniforms: (gl, u) => {
-      gl.uniform1f(u.u_height, options.height);
-      gl.uniform1f(u.u_radius, options.radius);
-      gl.uniform1f(u.u_strength, options.strength);
-      gl.uniform1f(u.u_bias, options.bias);
-      gl.uniform1i(
-        u.u_mode,
-        options.mode === MODE.STONE ? 1 : options.mode === MODE.AO_ONLY ? 2 : 0,
-      );
-      gl.uniform3f(
-        u.u_stoneColor,
-        options.stoneColor[0],
-        options.stoneColor[1],
-        options.stoneColor[2],
-      );
-    },
-  });
-  if (!rendered) return input;
-  const identity = paletteIsIdentity(options.palette);
-  logFilterBackend(
-    "Cone-Traced AO",
-    "WebGL2",
-    `radius=${options.radius}${identity ? "" : "+palettePass"}`,
-  );
-  return identity
-    ? rendered
-    : (applyPalettePassToCanvas(rendered, W, H, options.palette) ?? rendered);
-};
+const coneTracedAO = fragmentFilter({
+  name: "Cone-Traced AO",
+  key: "coneTracedAO",
+  source: FS,
+  defaults,
+  shape: true,
+  uniforms: (options) => ({
+    u_height: options.height,
+    u_radius: options.radius,
+    u_strength: options.strength,
+    u_bias: options.bias,
+    u_mode: options.mode === MODE.STONE ? 1 : options.mode === MODE.AO_ONLY ? 2 : 0,
+    u_stoneColor: [options.stoneColor[0], options.stoneColor[1], options.stoneColor[2]],
+  }),
+  details: (options) => `radius=${options.radius}`,
+});
+
 export default defineFilter({
   name: "Cone-Traced AO",
   func: coneTracedAO,

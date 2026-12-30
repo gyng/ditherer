@@ -1,6 +1,7 @@
 import { useRef } from "react";
 
-type Step = { id?: string; name: string; ms: number };
+import type { StepTime as Step } from "reducers/filters";
+import { budgetTime } from "utils/frameTiming";
 
 const SMOOTHING = 0.1;
 /** Another step has to be this much slower to take over, so the mark does not jump. */
@@ -12,11 +13,21 @@ type Track = { names: string; steps: string[]; averages: number[]; culprit: numb
 
 /** Follows running averages of the steps, and says which one holds the video up. */
 export const trackSlowStep = (track: Track | null, steps: Step[]): Track => {
-  const names = steps.map((step) => step.name).join();
+  const labels = steps.map((step) => step.name);
+  for (const [start, { groupSize }] of steps.entries()) {
+    if (!groupSize) continue;
+    const group = steps.slice(start, start + groupSize);
+    // Point to the same control Auto would adjust, while naming every
+    // filter covered by the measured duration.
+    const assigned = group.findIndex((step) => (step.budgetMs ?? 0) > 0);
+    labels[start + Math.max(0, assigned)] = group.map((step) => step.name).join(" + ");
+  }
+  const names = labels.join();
   const known = track?.names === names ? track : null;
-  const averages = steps.map(({ ms }, index) =>
-    known ? known.averages[index] + (ms - known.averages[index]) * SMOOTHING : ms,
-  );
+  const averages = steps.map((step, index) => {
+    const ms = budgetTime(step);
+    return known ? known.averages[index] + (ms - known.averages[index]) * SMOOTHING : ms;
+  });
   const total = averages.reduce((sum, ms) => sum + ms, 0);
   const slowest = averages.indexOf(Math.max(...averages));
   const held = known?.culprit ?? null;
@@ -24,9 +35,9 @@ export const trackSlowStep = (track: Track | null, steps: Step[]): Track => {
     held !== null && averages[slowest] < averages[held] * LEAD ? held : Math.max(slowest, 0);
   return {
     names,
-    steps: steps.map((step) => step.name),
+    steps: labels,
     averages,
-    culprit: averages[culprit] >= total * SHARE ? culprit : null,
+    culprit: total > 0 && averages[culprit] >= total * SHARE ? culprit : null,
   };
 };
 
@@ -54,7 +65,7 @@ export const useSlowStep = (slow: boolean, steps: Step[] | null | undefined) => 
   }
   const track = trackRef.current;
   const textRef = useRef({ text: "", names: "", at: 0, averages: [] as number[] });
-  if (!slow || !track || !steps?.length) return { id: null, tip: "", ms: 0 };
+  if (!slow || !track || !steps?.length) return { id: null, tip: "", ms: 0, group: "" };
   const { text, names, at } = textRef.current;
   const now = performance.now();
   // Often enough to be right, and seldom enough to be read.
@@ -68,6 +79,8 @@ export const useSlowStep = (slow: boolean, steps: Step[] | null | undefined) => 
   const { culprit } = track;
   return {
     id: culprit === null ? null : (steps[culprit]?.id ?? null),
+    group:
+      culprit !== null && track.steps[culprit] !== steps[culprit]?.name ? track.steps[culprit] : "",
     tip: textRef.current.text,
     ms: culprit === null ? 0 : Math.round(textRef.current.averages[culprit]),
   };

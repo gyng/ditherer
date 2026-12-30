@@ -59,6 +59,8 @@ vec3 past(vec2 p,int layer){
  return texelFetch(u_flow,t+ivec2(0,int(u_res.y)*layer),0).rgb;
 }
 vec3 shade(vec2 p){
+ // Use the exact pixel center before displacing a nearest history tap.
+ p=floor(p)+0.5;
  vec3 c=src(p);
  if(textureSize(u_flow,0).y==1)return c;
  float delta=length(c-past(p,0));
@@ -173,6 +175,7 @@ export const fallingSand = defineFilter({
 type Slice = {
   frame: number;
   previous: ImageData[];
+  captured: boolean;
   beat: number;
   size: string;
   frames: ImageData[];
@@ -181,6 +184,7 @@ type Slice = {
 const slices = createEntryState<Slice>(() => ({
   frame: -1,
   previous: [],
+  captured: false,
   beat: -1,
   size: "",
   frames: [],
@@ -201,6 +205,69 @@ const beatOptions = {
   },
 };
 const beatDefaults = { bpm: 120, divisions: 2, pattern: "repeat" };
+// Share the beat clock and frame selection. A delayed renderer comparison
+// may read the completed beat, but only a successful frame records a slot.
+export function beatTurn(
+  width: number,
+  height: number,
+  o: FilterOptionValues,
+  hasInput: boolean,
+  trial = false,
+) {
+  const state = slices(o),
+    frame = Number(o._frameIndex ?? 0);
+  const size = width + "x" + height;
+  const t = Number(
+    o._beats ?? (Number(o._playbackTime ?? o._mediaTime ?? frame / 30) * Number(o.bpm ?? 120)) / 60,
+  );
+  const beat = Math.floor(t),
+    phase = t - beat;
+  // Two independent beats share 48 MiB. For large frames, sample a
+  // smaller history so that even a 4K source can play back eight slices.
+  const pixelsPerBeat = (48 * 1024 * 1024) / 8;
+  const scale = Math.min(1, Math.sqrt(pixelsPerBeat / (8 * width * height)));
+  const sw = Math.max(1, Math.floor(width * scale)),
+    sh = Math.max(1, Math.floor(height * scale));
+  const slots = Math.min(48, Math.floor(pixelsPerBeat / (sw * sh)));
+  const replay = trial && frame === state.frame && size === state.size && t === state.last;
+  const restart =
+    !replay &&
+    (!hasInput ||
+      frame <= state.frame ||
+      size !== state.size ||
+      t < state.last ||
+      beat > state.beat + 1);
+  const previous = restart ? [] : beat === state.beat ? state.previous : state.frames;
+  const frames = restart || beat !== state.beat ? [] : state.frames;
+  const n = Math.max(1, Math.min(8, Number(o.divisions ?? 2)));
+  const slot = Math.min(slots - 1, Math.floor(phase * slots));
+  const piece = Math.floor(phase * n);
+  // Read only the completed beat. Hold a sample across gaps at low frame rates.
+  const at =
+    o.pattern === "reverse"
+      ? 1 - phase
+      : o.pattern === "shuffle"
+        ? (((n - 1 - piece + beat) % n) + phase * n - piece) / n
+        : (phase * n - piece) / n;
+  const reverse = o.pattern === "reverse";
+  let read = Math.min(slots - 1, reverse ? Math.ceil(at * slots) - 1 : Math.floor(at * slots));
+  while (read >= 0 && !previous[read]) read--;
+  const prior = previous[read] ?? previous.find(Boolean);
+  const capture = replay ? state.captured : !frames[slot];
+  return {
+    prior,
+    scaled: scale !== 1,
+    sw,
+    sh,
+    capture,
+    commit(current?: ImageData) {
+      if (trial) return;
+      if (current && capture) frames[slot] = current;
+      Object.assign(state, { size, frame, beat, last: t, previous, frames, captured: capture });
+    },
+  };
+}
+
 export const beatSlicer = defineFilter({
   name: "Beat Slicer",
   temporal: true,
@@ -212,66 +279,24 @@ export const beatSlicer = defineFilter({
   func(input, o: FilterOptionValues = beatDefaults) {
     const source = input.getContext("2d");
     if (!source) return input;
-    const state = slices(o),
-      frame = Number(o._frameIndex ?? 0);
-    const { width, height } = input,
-      size = width + "x" + height;
-    const t = Number(
-      o._beats ??
-        (Number(o._playbackTime ?? o._mediaTime ?? frame / 30) * Number(o.bpm ?? 120)) / 60,
-    );
-    const beat = Math.floor(t),
-      phase = t - beat;
-    // Two independent beats share 48 MiB. For large frames, sample a
-    // smaller history so that even a 4K source can play back eight slices.
-    const pixelsPerBeat = (48 * 1024 * 1024) / 8;
-    const scale = Math.min(1, Math.sqrt(pixelsPerBeat / (8 * width * height)));
-    const sw = Math.max(1, Math.floor(width * scale)),
-      sh = Math.max(1, Math.floor(height * scale));
-    const slots = Math.min(48, Math.floor(pixelsPerBeat / (sw * sh)));
-    if (
-      !o._prevInput ||
-      frame <= state.frame ||
-      size !== state.size ||
-      t < state.last ||
-      beat > state.beat + 1
-    ) {
-      state.frames = [];
-      state.previous = [];
-    } else if (beat !== state.beat) {
-      state.previous = state.frames;
-      state.frames = [];
-    }
-    state.size = size;
-    state.frame = frame;
-    state.beat = beat;
-    state.last = t;
-    const n = Math.max(1, Math.min(8, Number(o.divisions ?? 2)));
-    const slot = Math.min(slots - 1, Math.floor(phase * slots));
-    const piece = Math.floor(phase * n);
-    // Read only the completed beat. Hold a sample across gaps at low frame rates.
-    const at =
-      o.pattern === "reverse"
-        ? 1 - phase
-        : o.pattern === "shuffle"
-          ? (((n - 1 - piece + beat) % n) + phase * n - piece) / n
-          : (phase * n - piece) / n;
-    const reverse = o.pattern === "reverse";
-    let read = Math.min(slots - 1, reverse ? Math.ceil(at * slots) - 1 : Math.floor(at * slots));
-    while (read >= 0 && !state.previous[read]) read--;
-    const prior = state.previous[read] ?? state.previous.find(Boolean);
+    const { width, height } = input;
+    const turn = beatTurn(width, height, o, !!o._prevInput);
+    const { prior, scaled, sw, sh, capture } = turn;
+    let current: ImageData | undefined;
     const result = prior ? cloneCanvas(input, false) : input,
       ctx = result.getContext("2d")!;
-    if (scale === 1) {
-      state.frames[slot] ??= source.getImageData(0, 0, width, height);
+    if (!scaled) {
+      if (capture) current = source.getImageData(0, 0, width, height);
       if (prior) ctx.putImageData(prior, 0, 0);
     } else {
       const small = takePooledCanvas(sw, sh);
       try {
-        const sample = small.getContext("2d")!;
-        if (!state.frames[slot]) {
+        // This surface is read back on each captured slot. A CPU canvas
+        // keeps the same sampling precision from the first beat onward.
+        const sample = small.getContext("2d", { willReadFrequently: true })!;
+        if (capture) {
           sample.drawImage(input, 0, 0, sw, sh);
-          state.frames[slot] = sample.getImageData(0, 0, sw, sh);
+          current = sample.getImageData(0, 0, sw, sh);
         }
         if (prior) {
           sample.putImageData(prior, 0, 0);
@@ -281,6 +306,7 @@ export const beatSlicer = defineFilter({
         releasePooledCanvas(small);
       }
     }
+    turn.commit(current);
     return result;
   },
 });

@@ -151,10 +151,9 @@ export const defaults = {
   palette: { ...optionTypes.palette.default, options: { levels: 256 } },
 };
 
-export const tryApplyJpegArtifactToCanvas = (
-  input: any,
-  options: JpegArtifactOptions = defaults,
-): HTMLCanvasElement | OffscreenCanvas | null => {
+// Use the same legacy quality, clipping, subsampling, and hold parameters on
+// both renderers. Legacy projects may store one quality value for both channels.
+export function jpegSettings(options: JpegArtifactOptions) {
   const palette = isRecord(options.palette) ? options.palette : defaults.palette;
   const paletteOptions = isRecord(palette.options) ? palette.options : defaults.palette.options;
 
@@ -186,7 +185,7 @@ export const tryApplyJpegArtifactToCanvas = (
     1,
     100,
   );
-  const subsampling =
+  const subsampling: "420" | "422" | "444" =
     safeOptions.subsampling === "444" || safeOptions.subsampling === "422"
       ? safeOptions.subsampling
       : "420";
@@ -211,6 +210,46 @@ export const tryApplyJpegArtifactToCanvas = (
   );
   const preserveAlpha = safeOptions.preserveAlpha !== false;
 
+  return {
+    safePalette,
+    qualityLuma,
+    qualityChroma,
+    lumaScale: qualityScaleShared(qualityLuma),
+    chromaScale: qualityScaleShared(qualityChroma),
+    subsampling,
+    blockSize,
+    ringing,
+    mosquito,
+    gridJitter,
+    corruptBurstChance,
+    deblock,
+    temporalHold,
+    keyframeInterval,
+    preserveAlpha,
+  };
+}
+
+export const tryApplyJpegArtifactToCanvas = (
+  input: any,
+  options: JpegArtifactOptions = defaults,
+): HTMLCanvasElement | OffscreenCanvas | null => {
+  const {
+    safePalette,
+    qualityLuma,
+    qualityChroma,
+    lumaScale,
+    chromaScale,
+    subsampling,
+    blockSize,
+    ringing,
+    mosquito,
+    gridJitter,
+    corruptBurstChance,
+    deblock,
+    temporalHold,
+    keyframeInterval,
+    preserveAlpha,
+  } = jpegSettings(options);
   const prevOutput = options._prevOutput instanceof Uint8ClampedArray ? options._prevOutput : null;
   const frameIndex = Number.isFinite(options._frameIndex) ? Number(options._frameIndex) : 0;
 
@@ -222,8 +261,8 @@ export const tryApplyJpegArtifactToCanvas = (
     input,
     w,
     h,
-    qualityScaleShared(qualityLuma),
-    qualityScaleShared(qualityChroma),
+    lumaScale,
+    chromaScale,
     subsampling,
     gridJitter,
     corruptBurstChance,

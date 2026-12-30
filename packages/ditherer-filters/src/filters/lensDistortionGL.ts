@@ -14,7 +14,7 @@ import {
 // Brown-Conrady radial lens distortion. For each output pixel we invert the
 // forward distortion model r_dst = r_src * (1 + k1·r² + k2·r⁴) and sample the
 // source at the inverted radius.
-const LENS_FS = `#version 300 es
+export const LENS_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;

@@ -1,4 +1,10 @@
+import { CAUSTIC_FS } from "../filters/caustics";
+import { RIPPLE_FS } from "../filters/ripple";
+import { screenMaterial, rgb } from "./fixedMaterials";
+import { warpSampler } from "./warpSampler";
 import { facet } from "./warpEffectsFacet";
+import { pictureInPicture } from "./pictureInPicture";
+import { blurredDisplace, foldedLens, warpMaterials } from "./warpMaterials";
 import type { Pass } from "./device";
 import type { FilterOptionValues } from "../filters/types";
 
@@ -6,20 +12,6 @@ type Warp = (o: FilterOptionValues, w: number, h: number, frame: number) => Pass
 const radians = (v: unknown) => (Number(v) * Math.PI) / 180;
 const pass = (body: string, ...args: number[]): Pass[] => [{ body, args, native: true }];
 
-// A normalized texture coordinate may land on either side of an 8-bit
-// weight tie after the framebuffer Y flip. On a sharp edge, rounding both
-// axes the wrong way can shift a channel by two levels. Keep full precision
-// within 1/20 of a weight step from that tie. Direct texture reads and
-// the lens inversion can also expose a tie on just one axis.
-const warpSampler = `
-fn warpAt(point:vec2f, singleAxis:bool)->vec4f{
-  let scaled=fract(point)*256.0;
-  let nearest=round(scaled);
-  let tied=abs(scaled-nearest)>vec2f(0.45);
-  var weights=nearest;
-  if(singleAxis||all(tied)){weights=select(nearest,scaled,tied);}
-  return filtered(interpolate(vec2i(floor(point)),weights/256.0));
-}`;
 const remap = (body: string, ...args: number[]): Pass[] => [
   { body, args, native: true, extra: warpSampler },
 ];
@@ -47,45 +39,24 @@ const radial = (o: FilterOptionValues, exponent: number) =>
     exponent,
   );
 
-const caustics: Warp = (o, _w, _h, frame) => {
-  if (!Array.isArray(o.tint) || o.tint.length < 3) return null;
-  return [
-    {
-      args: [
-        Number(o.scale),
-        Number(o.ior),
-        Number(o.intensity),
-        Number(o.shadow),
-        ...o.tint.slice(0, 3).map((v) => Number(v) / 255),
-        (frame * 0.05) % (Math.PI * 2),
-      ],
-      extra:
-        warpSampler +
-        `
-fn lumaAt(p:vec2i)->f32{
-  let v=sampleAt(p).rgb;
-  return v.r*0.2126+v.g*0.7152+v.b*0.0722;
-}
-fn gradient(p:vec2i,n:i32)->vec2f{
-  let x=vec2i(n,0);let y=x.yx;
-  return vec2f(lumaAt(p+x)-lumaAt(p-x),lumaAt(p+y)-lumaAt(p-y));
-}`,
-      body: `
-    let warp=-(gradient(p,1)+gradient(p,4)*0.6)*arg(1)*arg(0);
-    let base=warpAt(vec2f(p)+warp,false).rgb;
-    let center=lumaAt(p);
-    let x=vec2i(6,0);
-    let div=(lumaAt(p+x)-center)-(center-lumaAt(p-x))
-           +(lumaAt(p+x.yx)-center)-(center-lumaAt(p-x.yx));
-    let rawFocus=-div*arg(1)*5.0;
-    let focus=rawFocus/(1.0+abs(rawFocus));
-    let uv=pos/res;
-    let shimmer=0.5+0.5*sin(arg(7)+(uv.x+1.0-uv.y)*20.0);
-    let shine=mix(triple(4),vec3f(1),0.4+shimmer*0.2);
-    c=select(base*(1.0+focus*arg(3)*0.75),base+shine*focus*arg(2),focus>0.0);`,
-    },
-  ];
-};
+// Small interpolation differences in the warp can move a highlight by
+// many levels when another filter estimates a gradient from that image.
+// Use the hardware sampler and the original shader for these two passes.
+const caustics = screenMaterial(CAUSTIC_FS, true, (o, frame) => ({
+  u_scale: Number(o.scale),
+  u_ior: Number(o.ior),
+  u_intensity: Number(o.intensity),
+  u_shadow: Number(o.shadow),
+  u_tint: rgb(o.tint),
+  u_levels: 256,
+  u_time: (frame * 0.05) % (Math.PI * 2),
+}));
+const ripple = screenMaterial(RIPPLE_FS, true, (o, _, w, h) => ({
+  u_center: [w * Number(o.centerX), h * Number(o.centerY)],
+  u_wavelength: Number(o.wavelength),
+  u_amplitude: Number(o.amplitude),
+  u_levels: 256,
+}));
 
 // Keep log and atan2 on the GPU to match the reference shader at a wrap.
 // Its nearest palette rounds the filtered sample to an integer byte.
@@ -159,6 +130,8 @@ fn view(q:vec2f)->vec3f{
 };
 
 export const warpEffects: Record<string, Warp> = {
+  ...warpMaterials,
+  "Picture in Picture": pictureInPicture,
   Caustics: caustics,
   Droste: droste,
   Facet: facet,
@@ -205,12 +178,12 @@ export const warpEffects: Record<string, Warp> = {
       Number(o.amplitudeY),
       o.diagonal ? 1 : 0,
     ),
-  "Lens distortion": (o) => {
+  "Lens distortion": (o, w, h, frame) => {
     const k1 = Number(o.k1),
       k2 = Number(o.k2);
     // A folded lens amplifies subpixel error near the turning point.
     // These coefficients keep the radial derivative above 0.55.
-    if (k2 < 0 || (k1 < 0 && k2 < k1 * k1)) return null;
+    if (k2 < 0 || (k1 < 0 && k2 < k1 * k1)) return foldedLens(o, w, h, frame);
     return remap(
       `
       let k1=arg(0);let k2=arg(1);let zoom=arg(2);
@@ -259,19 +232,7 @@ export const warpEffects: Record<string, Warp> = {
         if (distance !== 1 && Math.abs(distance - 1) < 1e-4) return null;
       }
     }
-    return remap(
-      `
-    let d=vec2f(p)-vec2f(arg(0),arg(1));
-    let dist=length(d);
-    if(dist>=1.0){
-      let offset=sin(dist*6.28318530718/arg(2))*arg(3);
-      c=warpAt(vec2f(p)+d/dist*offset,false).rgb;
-    }`,
-      cx,
-      cy,
-      Number(o.wavelength),
-      Number(o.amplitude),
-    );
+    return ripple(o, w, h, 0);
   },
   "Scanline Warp": (o, _w, _h, frame) => {
     const phase = radians(o.phase) + frame * 0.2;
@@ -375,8 +336,8 @@ export const warpEffects: Record<string, Warp> = {
       +(o.mode === "POLAR_TO_RECT"),
     );
   },
-  Displace: (o) => {
-    // Blurred maps use a renderer-dependent intermediate texture format.
+  Displace: (o, w, h, frame) => {
+    if (o.warpSource === "BLURRED") return blurredDisplace(o, w, h, frame);
     if (o.warpSource !== "RAW" || !["X", "Y", "BOTH"].includes(String(o.direction))) return null;
     return remap(
       `

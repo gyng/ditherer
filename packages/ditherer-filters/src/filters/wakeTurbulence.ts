@@ -1,3 +1,4 @@
+import { energyPair } from "../utils/temporalTextures";
 import { RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { logFilterBackend } from "../utils/index";
@@ -5,7 +6,6 @@ import { normalizeRangeOption } from "../utils/filterOptions";
 import { TURBULENCE_GLSL } from "./turbulenceField";
 import {
   drawPass,
-  ensureFloatTexture,
   ensureTexture,
   getGLCtx,
   getQuadVAO,
@@ -132,9 +132,6 @@ let _energyProg: Program | null = null;
 let _warpProg: Program | null = null;
 let _emaScratch: Uint8ClampedArray | null = null;
 
-/** Which of its two energy textures each place in the chain wrote last, and at what size. */
-const written = new Map<number, { size: string; last: "A" | "B" }>();
-
 const getEnergyProg = (gl: WebGL2RenderingContext): Program => {
   if (_energyProg) return _energyProg;
   _energyProg = linkProgram(gl, ENERGY_FS, [
@@ -199,23 +196,14 @@ const wakeTurbulence = (input: any, options: WakeTurbulenceOptions = defaults) =
     haveEma = true;
   }
 
-  const place = options._chainIndex ?? 0;
-  const size = `${W}x${H}`;
-  const before = written.get(place);
-  const havePrev = frameIndex > 0 && before?.size === size;
-  const next = before?.last === "A" ? "B" : "A";
-  written.set(place, { size, last: next });
-  // Float where possible, as the slow fade stops short in 8 bits.
-  const energy = (name: "A" | "B") => {
-    const key = `wakeTurbulence:energy${name}${place}`;
-    const entry = ensureFloatTexture(gl, key, W, H) ?? ensureTexture(gl, `${key}:8bit`, W, H);
+  const pair = energyPair(gl, "wakeTurbulence:energy", W, H, options);
+  const { write: writeEnergy, read: readEnergy } = pair;
+  const havePrev = !pair.fresh;
+  for (const entry of [readEnergy, writeEnergy]) {
     gl.bindTexture(gl.TEXTURE_2D, entry.tex);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    return entry;
-  };
-  const writeEnergy = energy(next);
-  const readEnergy = energy(next === "A" ? "B" : "A");
+  }
 
   drawPass(
     gl,
@@ -264,6 +252,7 @@ const wakeTurbulence = (input: any, options: WakeTurbulenceOptions = defaults) =
 
   const rendered = readoutToCanvas(canvas, W, H);
   if (rendered) {
+    pair.commit();
     logFilterBackend("Wake Turbulence", "WebGL2", `int=${intensity} turb=${turbulence}`);
     return rendered;
   }

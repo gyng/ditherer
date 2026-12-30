@@ -1,7 +1,7 @@
 import { ACTION, ENUM, PALETTE, RANGE } from "../constants/controlTypes";
-import { defineFilter, type FilterOptionValues } from "./types";
+import { defineFilter, type FilterCanvas, type FilterOptionValues } from "./types";
 import { nearest } from "../palettes/index";
-import { cloneCanvas, logFilterBackend } from "../utils/index";
+import { logFilterBackend, logFilterWasmStatus } from "../utils/index";
 import {
   applyPalettePassToCanvas,
   paletteIsIdentity,
@@ -21,6 +21,7 @@ import {
 } from "../gl/index";
 import { MOTION_SOURCE } from "../utils/motionVectors";
 import { estimateMotionField } from "../utils/motionField";
+import { chainSlot } from "../utils/simulation";
 
 const TRIGGER = {
   MANUAL: "MANUAL",
@@ -30,12 +31,20 @@ const TRIGGER = {
   LUMA_SPIKE: "LUMA_SPIKE",
 };
 
-let burstStartFrame = -Infinity;
-let burstEndFrame = -Infinity;
-let burstCooldownUntil = -Infinity;
-let pendingManualBurst = false;
-let lastFrameIndex = -Infinity;
-let lastTriggerMode = TRIGGER.MANUAL;
+type Burst = {
+  mode: string;
+  entry: string | undefined;
+  width: number;
+  height: number;
+  start: number;
+  end: number;
+  cooldownUntil: number;
+  lastFrame: number;
+};
+const bursts = new Map<number, Burst>();
+const legacyRequests = new Map<number, string>();
+const needsInput = (mode: unknown) => mode === TRIGGER.MOTION || mode === TRIGGER.FLOW;
+const burstDuration = (duration?: number) => Math.max(6, Math.round(duration || 45));
 
 type CrtDegaussPalette = {
   options?: FilterOptionValues;
@@ -53,6 +62,9 @@ type CrtDegaussOptions = FilterOptionValues & {
   duration?: number;
   palette?: CrtDegaussPalette;
   _frameIndex?: number;
+  _chainEntryId?: string;
+  _crtBurstFrame?: number;
+  _inputPixels?: Uint8ClampedArray | null;
   _isAnimating?: boolean;
   _prevInput?: Uint8ClampedArray | null;
   _ema?: Float32Array | null;
@@ -121,12 +133,6 @@ const sampleFlowEnergy = (
     0,
   );
   return vectors.length > 0 ? total / vectors.length : 0;
-};
-
-const startBurst = (frameIndex: number, duration: number, cooldownFrames: number) => {
-  burstStartFrame = frameIndex;
-  burstEndFrame = frameIndex + duration;
-  burstCooldownUntil = frameIndex + cooldownFrames;
 };
 
 export const optionTypes = {
@@ -214,9 +220,15 @@ export const optionTypes = {
     type: ACTION,
     label: "Degauss",
     desc: "Trigger one bounded magnetic degauss pulse",
-    action: (actions: any, inputCanvas: any, _filterFunc: any, options: any) => {
-      pendingManualBurst = true;
-      actions.triggerBurst(inputCanvas, Math.max(6, Math.round(options.duration || 45)), 20);
+    action: (actions: any, inputCanvas: any, _filterFunc: any, options: CrtDegaussOptions = {}) => {
+      const frames = burstDuration(options.duration);
+      if (actions.triggerCrtDegauss) {
+        actions.triggerCrtDegauss(inputCanvas, frames);
+        return;
+      }
+      // Older hosts call the filter directly in the same JS context.
+      legacyRequests.set(chainSlot(options), options.triggerMode ?? TRIGGER.MANUAL);
+      actions.triggerBurst(inputCanvas, frames, 20);
     },
   },
   palette: { type: PALETTE, default: nearest, desc: "Optional output palette quantization" },
@@ -235,7 +247,7 @@ export const defaults = {
   palette: { ...optionTypes.palette.default, options: { levels: 256 } },
 };
 
-const FS = `#version 300 es
+export const CRT_DEGAUSS_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;
@@ -321,7 +333,7 @@ void main() {
 let _prog: Program | null = null;
 const getProg = (gl: WebGL2RenderingContext): Program => {
   if (_prog) return _prog;
-  _prog = linkProgram(gl, FS, [
+  _prog = linkProgram(gl, CRT_DEGAUSS_FS, [
     "u_source",
     "u_resolution",
     "u_age",
@@ -337,81 +349,184 @@ const getProg = (gl: WebGL2RenderingContext): Program => {
   return _prog;
 };
 
-const crtDegauss = (input: any, options: CrtDegaussOptions = defaults) => {
+const activeStamp = (start: number | undefined, frame: number, duration: number): start is number =>
+  start !== undefined &&
+  Number.isSafeInteger(start) &&
+  start >= 0 &&
+  frame >= start &&
+  frame < start + duration;
+
+function burstAge(input: FilterCanvas, options: CrtDegaussOptions, duration: number) {
+  const {
+    triggerMode = defaults.triggerMode,
+    triggerThreshold = defaults.triggerThreshold,
+    cooldownFrames = defaults.cooldownFrames,
+    _crtBurstFrame: start,
+    _chainEntryId: entry,
+  } = options;
+  const slot = chainSlot(options);
+  const frameIndex = Number(options._frameIndex ?? 0);
+  const legacy = legacyRequests.get(slot) === triggerMode;
+  legacyRequests.delete(slot);
+  const automatic = triggerMode !== TRIGGER.MANUAL;
+  // The page sends the same start frame for the whole command. Replaying a
+  // frame or switching renderers must neither restart nor consume the pulse.
+  const stamped = activeStamp(start, frameIndex, duration);
+  if (stamped && !automatic) {
+    bursts.delete(slot);
+    return frameIndex - start;
+  }
+  let fire = legacy || stamped;
+  if (!options._isAnimating && !fire) {
+    bursts.delete(slot);
+    return null;
+  }
+
+  const { width, height } = input;
+  const reference = needsInput(triggerMode) ? options._prevInput : options._ema;
+  let burst = bursts.get(slot);
+  if (
+    burst &&
+    (burst.mode !== triggerMode ||
+      burst.entry !== entry ||
+      frameIndex < burst.lastFrame ||
+      width !== burst.width ||
+      height !== burst.height ||
+      (automatic && !reference))
+  ) {
+    bursts.delete(slot);
+    burst = undefined;
+  }
+
+  if (
+    !fire &&
+    automatic &&
+    reference &&
+    (!burst || (frameIndex > burst.lastFrame && frameIndex >= burst.cooldownUntil))
+  ) {
+    const buf =
+      options._inputPixels?.length === width * height * 4
+        ? options._inputPixels
+        : input.getContext("2d")?.getImageData(0, 0, width, height).data;
+    if (buf) {
+      const energy =
+        triggerMode === TRIGGER.FLOW
+          ? sampleFlowEnergy(
+              buf,
+              options._prevInput ?? null,
+              width,
+              height,
+              options._webglAcceleration !== false,
+            )
+          : sampleTemporalEnergy(buf, reference, triggerMode);
+      fire = energy >= triggerThreshold;
+    }
+  }
+  if (fire) {
+    // A stamped command takes precedence over automatic detection. Retain
+    // only the cooldown that can outlast the command, measured from its start.
+    const origin = stamped ? start : frameIndex;
+    burst = {
+      mode: triggerMode,
+      entry,
+      width,
+      height,
+      start: origin,
+      end: stamped ? origin : origin + duration,
+      cooldownUntil: origin + Math.round(cooldownFrames || 0),
+      lastFrame: frameIndex,
+    };
+    bursts.set(slot, burst);
+  }
+  if (!burst) return null;
+  burst.lastFrame = frameIndex;
+  if (frameIndex >= burst.end && frameIndex >= burst.cooldownUntil) bursts.delete(slot);
+  if (stamped) return frameIndex - start;
+  return frameIndex < burst.end ? frameIndex - burst.start : null;
+}
+
+function pulseSettings(
+  options: CrtDegaussOptions,
+  W: number,
+  H: number,
+  age: number,
+  duration: number,
+) {
   const {
     intensity = defaults.intensity,
     warp = defaults.warp,
     misconvergence = defaults.misconvergence,
     hueShimmer = defaults.hueShimmer,
     flash = defaults.flash,
-    triggerMode = defaults.triggerMode,
-    triggerThreshold = defaults.triggerThreshold,
-    cooldownFrames = defaults.cooldownFrames,
-    duration = defaults.duration,
-    palette = defaults.palette,
   } = options;
-  const frameIndex = Number(options._frameIndex ?? 0);
-  const isAnimating = Boolean(options._isAnimating);
-  const prevInput = options._prevInput ?? null;
-  const ema = options._ema ?? null;
-  const W = input.width,
-    H = input.height;
-  const safeDuration = Math.max(6, Math.round(duration || 45));
-
-  // ── Trigger detection (small JS pass; bounded ~2k samples or coarse flow) ──
-  if (frameIndex <= lastFrameIndex || triggerMode !== lastTriggerMode) {
-    burstStartFrame = -Infinity;
-    burstEndFrame = -Infinity;
-    burstCooldownUntil = -Infinity;
-    pendingManualBurst = false;
-  }
-  lastTriggerMode = triggerMode;
-
-  if (!isAnimating && !pendingManualBurst) {
-    burstStartFrame = -Infinity;
-    burstEndFrame = -Infinity;
-    lastFrameIndex = frameIndex;
-    return cloneCanvas(input, true);
-  }
-
-  if (pendingManualBurst) {
-    startBurst(frameIndex, safeDuration, Math.round(cooldownFrames || 0));
-    pendingManualBurst = false;
-  } else if (triggerMode !== TRIGGER.MANUAL && frameIndex >= burstCooldownUntil) {
-    // Trigger detection only runs on input pixels — we need them. Read once.
-    const inCtx = input.getContext("2d");
-    if (inCtx) {
-      const buf = inCtx.getImageData(0, 0, W, H).data;
-      const reference =
-        triggerMode === TRIGGER.MOTION || triggerMode === TRIGGER.FLOW ? prevInput : ema;
-      const energy =
-        triggerMode === TRIGGER.FLOW
-          ? sampleFlowEnergy(buf, prevInput, W, H, options._webglAcceleration !== false)
-          : sampleTemporalEnergy(buf, reference, triggerMode);
-      if (energy >= triggerThreshold) {
-        startBurst(frameIndex, safeDuration, Math.round(cooldownFrames || 0));
-      }
-    }
-  }
-  lastFrameIndex = frameIndex;
-
-  const isBurstActive = frameIndex >= burstStartFrame && frameIndex < burstEndFrame;
-  if (!isBurstActive) return cloneCanvas(input, true);
-
-  // ── GL burst render ──
-  const ctx = getGLCtx();
-  if (!ctx) return glUnavailableStub(W, H);
-  const { gl, canvas } = ctx;
-
-  const age = frameIndex - burstStartFrame;
-  const normalizedAge = age / Math.max(1, safeDuration - 1);
-  const decay = 1 - normalizedAge;
+  const decay = 1 - age / Math.max(1, duration - 1);
   const envelope = Math.max(0, decay * decay * intensity);
   const baseWobbleX =
     Math.sin(age * 1.7) * envelope * W * 0.05 + Math.sin(age * 4.1) * envelope * decay * W * 0.025;
   const baseWobbleY =
     Math.cos(age * 2.3) * envelope * H * 0.035 + Math.cos(age * 5.7) * envelope * decay * H * 0.018;
   const flashAmount = 1 + flash * envelope * (0.4 + 0.8 * Math.abs(Math.sin(age * 0.8)));
+  return {
+    age,
+    decay,
+    envelope,
+    warp,
+    misconvergence,
+    hueShimmer,
+    flashAmount,
+    baseWobbleX,
+    baseWobbleY,
+  };
+}
+
+/** A GPU trial must never advance or clear a direct caller's pending trigger. */
+export function manualDegaussPulse(
+  options: CrtDegaussOptions,
+  width: number,
+  height: number,
+  frame: number,
+) {
+  const { triggerMode = defaults.triggerMode, _crtBurstFrame: start } = options;
+  const duration = burstDuration(options.duration);
+  const slot = chainSlot(options);
+  if (
+    triggerMode !== TRIGGER.MANUAL ||
+    !activeStamp(start, frame, duration) ||
+    bursts.has(slot) ||
+    legacyRequests.has(slot)
+  )
+    return null;
+  return pulseSettings(options, width, height, frame - start, duration);
+}
+
+const crtDegauss = (input: any, options: CrtDegaussOptions = defaults) => {
+  const { palette = defaults.palette } = options;
+  const safeDuration = burstDuration(options.duration);
+  const age = burstAge(input, options, safeDuration);
+  if (age === null) {
+    // Preserve the full-resolution source when this step works at a
+    // smaller size. A copy would turn an idle pulse into a resize.
+    logFilterWasmStatus("CRT Degauss", false, "idle");
+    return input;
+  }
+  const W = input.width,
+    H = input.height;
+
+  // ── GL burst render ──
+  const ctx = getGLCtx();
+  if (!ctx) return glUnavailableStub(W, H);
+  const { gl, canvas } = ctx;
+
+  const {
+    decay,
+    envelope,
+    warp,
+    misconvergence,
+    hueShimmer,
+    flashAmount,
+    baseWobbleX,
+    baseWobbleY,
+  } = pulseSettings(options, W, H, age, safeDuration);
 
   const pOpts = (palette as { options?: { levels?: number } }).options;
   const isNearestPalette =
@@ -470,16 +585,17 @@ const crtDegauss = (input: any, options: CrtDegaussOptions = defaults) => {
 
 export default defineFilter({
   history: { prevInput: true, ema: true },
+  historyFor: ({ triggerMode = TRIGGER.MANUAL }) =>
+    triggerMode === TRIGGER.MANUAL
+      ? {}
+      : needsInput(triggerMode)
+        ? { prevInput: true }
+        : { ema: true },
   name: "CRT Degauss",
   func: crtDegauss,
   options: defaults,
   optionTypes,
   defaults,
-  // First-time add kicks off the animation loop so the degauss burst is
-  // visible without requiring the user to click Play on a hidden ACTION.
-  // User can still stop via the same Play/Stop control.
-  autoAnimate: true,
-  autoAnimateFps: 20,
   description:
     "A decaying CRT degauss pulse with raster wobble, RGB mislanding, rainbow shimmer, and a bright magnetic flash",
   temporal: true,

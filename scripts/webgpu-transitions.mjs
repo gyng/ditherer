@@ -3,6 +3,7 @@
 export async function transitionChecks() {
   const { runWorkerFilterRequest: render } =
     await import("/packages/ditherer-filters/src/workers/filterWorker.ts");
+  const { compatibleOutput } = await import("/packages/ditherer-filters/src/gpu/precision.ts");
   const { supported, temporal } = await import("/packages/ditherer-filters/src/gpu/registry.ts");
   const { filterIndex } = await import("/packages/ditherer-filters/src/filters/index.ts");
   const { THEMES } = await import("/packages/ditherer-filters/src/palettes/user.ts");
@@ -32,9 +33,20 @@ export async function transitionChecks() {
       return ((i % 4 === 0 ? x : i % 4 === 1 ? y : x + y) & 1) * 255;
     }),
   ];
+  const { diffusionKernels } = await import("/packages/ditherer-filters/src/gpu/diffusion.ts");
   const cases = [...supported]
     .filter((name) => !temporal(name))
-    .map((name) => [name, name === "Anime Ink Lines" ? { textureSuppression: 0 } : {}]);
+    .map((name) => [
+      name,
+      diffusionKernels.has(name)
+        ? { serpentine: false }
+        : name === "Riemersma"
+          ? { errorStrength: 0 }
+          : name === "Glitch"
+            ? { format: "IMAGE_BMP" }
+            : {},
+    ]);
+  for (const name of [...diffusionKernels.keys(), "Riemersma"]) cases.push([name, {}]);
   for (const name of ["Quantize", "Ordered"]) {
     for (const colorDistanceAlgorithm of ["RGB", "RGB_APPROX", "LAB", "OKLAB", "HSV"]) {
       const colors = colorDistanceAlgorithm.startsWith("RGB") ? THEMES.CGA : THEMES.WPLACE_SIMPLE;
@@ -60,7 +72,7 @@ export async function transitionChecks() {
         prevInputs: {},
         prevOutputs: {},
         emaMaps: {},
-        degaussFrame: -1,
+        degaussFrame: -2147483648,
       };
       for (let frameIndex = 0; frameIndex < 6; frameIndex++)
         await render({ ...request, imageData: intro, frameIndex, webgpu: true });
@@ -86,7 +98,11 @@ export async function transitionChecks() {
           if (diff > 1) count++;
           max = Math.max(max, diff);
         }
-        if (a.length !== b.length || max > 1) {
+        if (
+          result.width !== ref.width ||
+          result.height !== ref.height ||
+          !compatibleOutput(request.chain, ref.width, ref.height, result.imageData, ref.imageData)
+        ) {
           console.log("bench: transition mismatch", tag, index, max, count);
           failed.push(tag);
           break;

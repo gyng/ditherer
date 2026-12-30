@@ -39,6 +39,8 @@ type SinglePassOptions = {
   flowShader?: string | undefined;
   /** Handed to the shaders as `u_flow` instead, for `texelFetch` from the first row on. */
   table?: ShaderTable | undefined;
+  /** A top-down prior output, or null on the first draw of a feedback pass. */
+  previous?: Uint8ClampedArray | null | undefined;
   /** Gives what is cut out the colors next to it first, or strokes that reach there would be black. */
   fill?: boolean;
   /** Hands the shaders how near each place is as `u_shape`, see `shapeTexture`. */
@@ -77,6 +79,7 @@ const programs = new Map<string, Program>();
  */
 export const renderGLSinglePass = ({
   io,
+  previous,
   flowShader,
   table,
   finishShader,
@@ -132,6 +135,14 @@ export const renderGLSinglePass = ({
   const filtering = smooth ? gl.LINEAR : gl.NEAREST;
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filtering);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filtering);
+  // Allocate before drawPass binds the destination. A first allocation
+  // or a resize also binds the texture's private framebuffer.
+  const history = previous ? ensureTexture(gl, `${key}:history`, width, height) : null;
+  if (history && previous) {
+    gl.bindTexture(gl.TEXTURE_2D, history.tex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, previous);
+  }
   resizeGLCanvas(canvas, width, height);
   const vao = getQuadVAO(gl);
   const target = (name: string, w: number, h: number) => {
@@ -171,10 +182,14 @@ export const renderGLSinglePass = ({
       program,
       () => {
         for (const [unit, [name, texture]] of Object.entries(inputs).entries()) {
-          if (!texture) continue;
-          gl.activeTexture(gl.TEXTURE0 + unit);
-          gl.bindTexture(gl.TEXTURE_2D, texture.tex);
-          gl.uniform1i(program.uniforms[name] ?? null, unit);
+          if (texture) {
+            gl.activeTexture(gl.TEXTURE0 + unit);
+            gl.bindTexture(gl.TEXTURE_2D, texture.tex);
+          }
+          // A disabled shape sampler still participates in draw validation.
+          // Reset absent inputs to the source on unit zero on every draw.
+          const sampler = program.uniforms[name];
+          if (sampler) gl.uniform1i(sampler, texture ? unit : 0);
         }
         gl.uniform2f(program.uniforms.u_res ?? null, width, height);
         gl.uniform1f(program.uniforms.u_hasShape ?? null, near ? 1 : 0);
@@ -199,6 +214,7 @@ export const renderGLSinglePass = ({
       u_source: sourceTexture,
       u_flow: flow,
       u_shape: near,
+      u_history: previous === undefined ? null : (history ?? sourceTexture),
     },
   );
   if (finishShader)

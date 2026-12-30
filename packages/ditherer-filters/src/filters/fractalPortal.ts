@@ -1,9 +1,7 @@
 import { COLOR, ENUM, PALETTE, RANGE } from "../constants/controlTypes";
 import { defineFilter } from "./types";
 import { nearest } from "../palettes/index";
-import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
-import { logFilterBackend } from "../utils/index";
-import { renderGLSinglePass } from "../utils/glSinglePass";
+import { fragmentFilter } from "../utils/fragmentFilter";
 
 const FRACTAL = { MANDELBULB: "MANDELBULB", JULIA_BULB: "JULIA_BULB" };
 
@@ -169,58 +167,26 @@ export const defaults = {
   palette: { ...optionTypes.palette.default, options: { levels: 256 } },
 };
 
-const fractalPortal = (input: HTMLCanvasElement | OffscreenCanvas, options = defaults) => {
-  const runtime = options as typeof defaults & { _frameIndex?: number };
-  const W = input.width,
-    H = input.height;
-  const rendered = renderGLSinglePass({
-    source: input,
-    width: W,
-    height: H,
-    key: "fractalPortal",
-    fragmentShader: FS,
-    smooth: true,
-    uniformNames: [
-      "u_mode",
-      "u_power",
-      "u_iterations",
-      "u_detail",
-      "u_yaw",
-      "u_pitch",
-      "u_zoom",
-      "u_materialMix",
-      "u_time",
-      "u_background",
-    ],
-    setUniforms: (gl, u) => {
-      gl.uniform1i(u.u_mode, options.fractal === FRACTAL.JULIA_BULB ? 1 : 0);
-      gl.uniform1f(u.u_power, options.power);
-      gl.uniform1f(u.u_iterations, options.iterations);
-      gl.uniform1f(u.u_detail, options.detail);
-      gl.uniform1f(u.u_yaw, options.yaw);
-      gl.uniform1f(u.u_pitch, options.pitch);
-      gl.uniform1f(u.u_zoom, options.zoom);
-      gl.uniform1f(u.u_materialMix, options.materialMix);
-      gl.uniform1f(u.u_time, (runtime._frameIndex ?? 0) * options.rotateSpeed * 0.012);
-      gl.uniform3f(
-        u.u_background,
-        options.background[0],
-        options.background[1],
-        options.background[2],
-      );
-    },
-  });
-  if (!rendered) return input;
-  const identity = paletteIsIdentity(options.palette);
-  logFilterBackend(
-    "Fractal Portal",
-    "WebGL2",
-    `${options.fractal} iter=${options.iterations}${identity ? "" : "+palettePass"}`,
-  );
-  return identity
-    ? rendered
-    : (applyPalettePassToCanvas(rendered, W, H, options.palette) ?? rendered);
-};
+const fractalPortal = fragmentFilter({
+  name: "Fractal Portal",
+  key: "fractalPortal",
+  source: FS,
+  defaults,
+  smooth: true,
+  uniforms: (options, frame) => ({
+    u_mode: options.fractal === FRACTAL.JULIA_BULB ? 1 : 0,
+    u_power: options.power,
+    u_iterations: options.iterations,
+    u_detail: options.detail,
+    u_yaw: options.yaw,
+    u_pitch: options.pitch,
+    u_zoom: options.zoom,
+    u_materialMix: options.materialMix,
+    u_time: frame * options.rotateSpeed * 0.012,
+    u_background: [options.background[0], options.background[1], options.background[2]],
+  }),
+  details: (options) => `${options.fractal} iter=${options.iterations}`,
+});
 
 export default defineFilter({
   name: "Fractal Portal",

@@ -137,26 +137,50 @@ void main() {
 // --- Pass 4: quantise. Per-block burst/jitter via hash(block, frameSeed).
 // Y uses LUMA_Q, Cb/Cr use CHROMA_Q. High-freq dropout emulates the JS
 // "zero out coefficients when burst > 3" behaviour. ---
-const LUMA_Q_GLSL = `
-float lumaQ(int u, int v) {
-  // Hard-coded 8×8 standard luma table, indexed by (v, u).
-  if (v == 0) { return u == 0 ? 16.0 : u == 1 ? 11.0 : u == 2 ? 10.0 : u == 3 ? 16.0 : u == 4 ? 24.0 : u == 5 ? 40.0 : u == 6 ? 51.0 : 61.0; }
-  if (v == 1) { return u == 0 ? 12.0 : u == 1 ? 12.0 : u == 2 ? 14.0 : u == 3 ? 19.0 : u == 4 ? 26.0 : u == 5 ? 58.0 : u == 6 ? 60.0 : 55.0; }
-  if (v == 2) { return u == 0 ? 14.0 : u == 1 ? 13.0 : u == 2 ? 16.0 : u == 3 ? 24.0 : u == 4 ? 40.0 : u == 5 ? 57.0 : u == 6 ? 69.0 : 56.0; }
-  if (v == 3) { return u == 0 ? 14.0 : u == 1 ? 17.0 : u == 2 ? 22.0 : u == 3 ? 29.0 : u == 4 ? 51.0 : u == 5 ? 87.0 : u == 6 ? 80.0 : 62.0; }
-  if (v == 4) { return u == 0 ? 18.0 : u == 1 ? 22.0 : u == 2 ? 37.0 : u == 3 ? 56.0 : u == 4 ? 68.0 : u == 5 ? 109.0: u == 6 ? 103.0: 77.0; }
-  if (v == 5) { return u == 0 ? 24.0 : u == 1 ? 35.0 : u == 2 ? 55.0 : u == 3 ? 64.0 : u == 4 ? 81.0 : u == 5 ? 104.0: u == 6 ? 113.0: 92.0; }
-  if (v == 6) { return u == 0 ? 49.0 : u == 1 ? 64.0 : u == 2 ? 78.0 : u == 3 ? 87.0 : u == 4 ? 103.0: u == 5 ? 121.0: u == 6 ? 120.0: 101.0; }
-               return u == 0 ? 72.0 : u == 1 ? 92.0 : u == 2 ? 95.0 : u == 3 ? 98.0 : u == 4 ? 112.0: u == 5 ? 100.0: u == 6 ? 103.0: 99.0;
+// Both backends index the standard 8×8 tables in row-major order.
+export const jpegLuma = [
+  16, 11, 10, 16, 24, 40, 51, 61, 12, 12, 14, 19, 26, 58, 60, 55, 14, 13, 16, 24, 40, 57, 69, 56,
+  14, 17, 22, 29, 51, 87, 80, 62, 18, 22, 37, 56, 68, 109, 103, 77, 24, 35, 55, 64, 81, 104, 113,
+  92, 49, 64, 78, 87, 103, 121, 120, 101, 72, 92, 95, 98, 112, 100, 103, 99,
+];
+export const jpegChroma = [
+  17,
+  18,
+  24,
+  47,
+  99,
+  99,
+  99,
+  99,
+  18,
+  21,
+  26,
+  66,
+  99,
+  99,
+  99,
+  99,
+  24,
+  26,
+  56,
+  99,
+  99,
+  99,
+  99,
+  99,
+  47,
+  66,
+  99,
+  99,
+  99,
+  99,
+  99,
+  99,
+  ...new Array<number>(32).fill(99),
+];
+function table(values: number[]) {
+  return "float[64](" + values.map((v) => v.toFixed(1)).join(",") + ")";
 }
-float chromaQ(int u, int v) {
-  if (v == 0) { return u == 0 ? 17.0 : u == 1 ? 18.0 : u == 2 ? 24.0 : u == 3 ? 47.0 : 99.0; }
-  if (v == 1) { return u == 0 ? 18.0 : u == 1 ? 21.0 : u == 2 ? 26.0 : u == 3 ? 66.0 : 99.0; }
-  if (v == 2) { return u == 0 ? 24.0 : u == 1 ? 26.0 : u == 2 ? 56.0 : 99.0; }
-  if (v == 3) { return u == 0 ? 47.0 : u == 1 ? 66.0 : 99.0; }
-  return 99.0;
-}
-`;
 
 const QUANTISE_FS = `#version 300 es
 precision highp float;
@@ -169,7 +193,8 @@ uniform float u_qChromaScale;
 uniform float u_gridJitter;
 uniform float u_corruptBurstChance;
 uniform float u_frameSeed;
-${LUMA_Q_GLSL}
+const float lumaQ[64] = ${table(jpegLuma)};
+const float chromaQ[64] = ${table(jpegChroma)};
 
 float hash1(vec2 p, float seed) {
   return fract(sin(dot(p, vec2(12.9898, 78.233)) + seed) * 43758.5453);
@@ -196,14 +221,17 @@ void main() {
   float jitter = clamp(1.0 + (r2 - 0.5) * 2.0 * u_gridJitter, 0.25, 3.0);
 
   float highFreqPenalty = (i > 10 && burst > 1.0) ? 1.0 + (burst - 1.0) * 0.3 : 1.0;
-  float ql = lumaQ(u, v)   * u_qLumaScale   * burst * jitter * highFreqPenalty;
-  float qc = chromaQ(u, v) * u_qChromaScale * burst * jitter * highFreqPenalty;
+  float ql = lumaQ[i]   * u_qLumaScale   * burst * jitter * highFreqPenalty;
+  float qc = chromaQ[i] * u_qChromaScale * burst * jitter * highFreqPenalty;
   ql = max(1.0, ql);
   qc = max(1.0, qc);
 
   vec3 coef = texelFetch(u_input, ivec2(xo, yo), 0).rgb;
   vec3 q = vec3(ql, qc, qc);
-  coef = floor(coef / q + 0.5) * q;
+  // At the DC term, a half-step tie on a ramp can shift a whole row
+  // of blocks. Allow 2^-17 of a step for rounding in the two DCT sums.
+  float bias = i == 0 ? 0.5 + 1.0 / 131072.0 : 0.5;
+  coef = floor(coef / q + bias) * q;
 
   // High-frequency dropout: probabilistic zero-out for burst > 3.
   if (i > 14 && burst > 3.0) {

@@ -1,9 +1,7 @@
 import { PALETTE, RANGE } from "../constants/controlTypes";
 import { defineFilter } from "./types";
 import { nearest } from "../palettes/index";
-import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
-import { logFilterBackend } from "../utils/index";
-import { renderGLSinglePass } from "../utils/glSinglePass";
+import { fragmentFilter } from "../utils/fragmentFilter";
 
 const FS = `#version 300 es
 precision highp float;
@@ -91,46 +89,23 @@ export const defaults = {
   driftSpeed: optionTypes.driftSpeed.default,
   palette: { ...optionTypes.palette.default, options: { levels: 256 } },
 };
-const thinFilmIridescence = (input: HTMLCanvasElement | OffscreenCanvas, options = defaults) => {
-  const runtime = options as typeof defaults & { _frameIndex?: number };
-  const W = input.width,
-    H = input.height;
-  const rendered = renderGLSinglePass({
-    source: input,
-    width: W,
-    height: H,
-    key: "thinFilmIridescence",
-    fragmentShader: FS,
-    uniformNames: [
-      "u_thickness",
-      "u_variation",
-      "u_ior",
-      "u_lightAngle",
-      "u_intensity",
-      "u_roughness",
-      "u_time",
-    ],
-    setUniforms: (gl, u) => {
-      gl.uniform1f(u.u_thickness, options.thickness);
-      gl.uniform1f(u.u_variation, options.variation);
-      gl.uniform1f(u.u_ior, options.ior);
-      gl.uniform1f(u.u_lightAngle, options.lightAngle);
-      gl.uniform1f(u.u_intensity, options.intensity);
-      gl.uniform1f(u.u_roughness, options.roughness);
-      gl.uniform1f(u.u_time, (runtime._frameIndex ?? 0) * options.driftSpeed * 0.02);
-    },
-  });
-  if (!rendered) return input;
-  const identity = paletteIsIdentity(options.palette);
-  logFilterBackend(
-    "Thin-Film Iridescence",
-    "WebGL2",
-    `thickness=${options.thickness}nm${identity ? "" : "+palettePass"}`,
-  );
-  return identity
-    ? rendered
-    : (applyPalettePassToCanvas(rendered, W, H, options.palette) ?? rendered);
-};
+const thinFilmIridescence = fragmentFilter({
+  name: "Thin-Film Iridescence",
+  key: "thinFilmIridescence",
+  source: FS,
+  defaults,
+  uniforms: (options, frame) => ({
+    u_thickness: options.thickness,
+    u_variation: options.variation,
+    u_ior: options.ior,
+    u_lightAngle: options.lightAngle,
+    u_intensity: options.intensity,
+    u_roughness: options.roughness,
+    u_time: frame * options.driftSpeed * 0.02,
+  }),
+  details: (options) => `thickness=${options.thickness}nm`,
+});
+
 export default defineFilter({
   name: "Thin-Film Iridescence",
   func: thinFilmIridescence,

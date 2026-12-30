@@ -9,6 +9,7 @@ import {
   logFilterBackend,
   logFilterWasmStatus,
 } from "../utils/index";
+import { gradientArgs, gradientMath, gradientProjection } from "./ditherGradientMath";
 import { defineFilter } from "./types";
 import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
 import {
@@ -24,7 +25,7 @@ import {
   type Program,
 } from "../gl/index";
 
-const BAYER_4X4 = [
+export const BAYER_4X4 = [
   [0, 8, 2, 10],
   [12, 4, 14, 6],
   [3, 11, 1, 9],
@@ -99,82 +100,30 @@ export const defaults = {
   palette: { ...optionTypes.palette.default, options: { levels: 2 } },
 };
 
-const STYLE_ID: Record<string, number> = { PRINT: 0, DREAMY: 1 };
-
 const DITHER_FS = `#version 300 es
 precision highp float;
-in vec2 v_uv;
+precision highp int;
 out vec4 fragColor;
-
-uniform sampler2D u_source;
-uniform vec2  u_res;
-uniform vec3  u_color1;
-uniform vec3  u_color2;
-uniform float u_cosA;
-uniform float u_sinA;
-uniform float u_minProj;
-uniform float u_range;
-uniform int   u_style;        // 0 PRINT, 1 DREAMY
-uniform float u_amount;
-uniform float u_sourceInfluence;
-uniform float u_detailInfluence;
-uniform float u_sourceColorMix;
-
-const float BAYER[16] = float[16](
-  0.0,  8.0,  2.0, 10.0,
-  12.0, 4.0, 14.0,  6.0,
-  3.0, 11.0,  1.0,  9.0,
-  15.0, 7.0, 13.0,  5.0
-);
-
-float lum(vec3 c) { return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; }
-
+uniform highp sampler2D u_source;
+${gradientMath("glsl")}
+const int BAYER[16] = int[16](${BAYER_4X4.flat().join(",")});
+int brightnessAt(ivec2 p) {
+  vec3 c=texelFetch(u_source,clamp(p,ivec2(0),textureSize(u_source,0)-1),0).rgb;
+  return int(dot(round(c*255.0),vec3(2126.0,7152.0,722.0)));
+}
 void main() {
-  vec2 px = v_uv * u_res;
-  float x = floor(px.x);
-  float y = u_res.y - 1.0 - floor(px.y);
-  vec2 onePx = 1.0 / u_res;
-  vec2 suv = vec2((x + 0.5) / u_res.x, 1.0 - (y + 0.5) / u_res.y);
-
-  vec4 src = texture(u_source, suv);
-  vec3 srcRGB = src.rgb;
-  float srcLuma = lum(srcRGB);
-
-  vec3 l = texture(u_source, suv - vec2(onePx.x, 0.0)).rgb;
-  vec3 r = texture(u_source, suv + vec2(onePx.x, 0.0)).rgb;
-  vec3 d = texture(u_source, suv - vec2(0.0, onePx.y)).rgb;
-  vec3 t = texture(u_source, suv + vec2(0.0, onePx.y)).rgb;
-  float neighborAvg = (lum(l) + lum(r) + lum(d) + lum(t)) * 0.25;
-  float edge = clamp(abs(srcLuma - neighborAvg) * 3.0, 0.0, 1.0);
-
-  float proj = x * u_cosA + y * u_sinA;
-  float baseT = (proj - u_minProj) / u_range;
-  float warpedT = u_style == 0
-    ? clamp(baseT * (1.0 - u_sourceInfluence) + srcLuma * u_sourceInfluence, 0.0, 1.0)
-    : clamp(baseT * (1.0 - u_sourceInfluence * 0.65) + srcLuma * u_sourceInfluence * 0.65 + edge * 0.12, 0.0, 1.0);
-
-  vec3 rgb = mix(u_color1, u_color2, warpedT);
-
-  if (u_style == 1) {
-    float tintMix = u_sourceColorMix * (0.55 + edge * 0.45);
-    float haze = 0.12 + u_sourceInfluence * 0.1;
-    vec3 src255 = srcRGB * 255.0;
-    rgb = rgb * (1.0 - tintMix) + src255 * tintMix
-        + vec3(255.0 * haze * 0.35, 255.0 * haze * 0.22, 255.0 * haze * 0.5);
-  } else {
-    float contrast = 1.15 + edge * u_detailInfluence * 1.4;
-    rgb = (rgb - 127.5) * contrast + 127.5;
-  }
-
-  int bx = int(mod(x, 4.0));
-  int by = int(mod(y, 4.0));
-  float threshold = (BAYER[by * 4 + bx] + 0.5) / 16.0 - 0.5;
-  float ditherBias = u_style == 0
-    ? threshold * 255.0 * u_amount * (1.0 + edge * u_detailInfluence * 2.0)
-    : threshold * 255.0 * u_amount * (0.55 + edge * u_detailInfluence);
-
-  rgb = clamp(rgb + ditherBias, 0.0, 255.0) / 255.0;
-  fragColor = vec4(rgb, src.a);
+  ivec2 p=ivec2(gl_FragCoord.xy);
+  int y=textureSize(u_source,0).y-1-p.y;
+  int center=brightnessAt(p);
+  int neighbors=brightnessAt(p+ivec2(1,0))+brightnessAt(p-ivec2(1,0))
+      +brightnessAt(p+ivec2(0,1))+brightnessAt(p-ivec2(0,1));
+  int edge=detailAt(center,neighbors);
+  int t=toneAt(p.x,y,center,edge);
+  int bias=biasAt(BAYER[(y%4)*4+p.x%4],edge);
+  vec4 src=texelFetch(u_source,p,0);
+  ivec3 rgb=ivec3(round(src.rgb*255.0));
+  for(int j=0;j<3;j++) rgb[j]=gradientByte(j,rgb[j],t,edge,bias);
+  fragColor=vec4(vec3(rgb)/255.0,src.a);
 }
 `;
 
@@ -183,21 +132,7 @@ let _cache: Cache | null = null;
 const initCache = (gl: WebGL2RenderingContext): Cache => {
   if (_cache) return _cache;
   _cache = {
-    dither: linkProgram(gl, DITHER_FS, [
-      "u_source",
-      "u_res",
-      "u_color1",
-      "u_color2",
-      "u_cosA",
-      "u_sinA",
-      "u_minProj",
-      "u_range",
-      "u_style",
-      "u_amount",
-      "u_sourceInfluence",
-      "u_detailInfluence",
-      "u_sourceColorMix",
-    ] as const),
+    dither: linkProgram(gl, DITHER_FS, ["u_source", "u_args[0]"] as const),
   };
   return _cache;
 };
@@ -217,23 +152,7 @@ const ditherGradient = (input: any, options: any = defaults) => {
   const W = input.width,
     H = input.height;
 
-  const rad = (angle * Math.PI) / 180;
-  const cosA = Math.cos(rad),
-    sinA = Math.sin(rad);
-  const corners = [
-    [0, 0],
-    [W, 0],
-    [0, H],
-    [W, H],
-  ];
-  let minProj = Infinity,
-    maxProj = -Infinity;
-  for (const [cx, cy] of corners) {
-    const proj = cx * cosA + cy * sinA;
-    if (proj < minProj) minProj = proj;
-    if (proj > maxProj) maxProj = proj;
-  }
-  const range = maxProj - minProj || 1;
+  const { cosA, sinA, minProj, range } = gradientProjection(angle, W, H);
 
   if (glAvailable() && options._webglAcceleration !== false) {
     const ctx = getGLCtx();
@@ -255,18 +174,10 @@ const ditherGradient = (input: any, options: any = defaults) => {
           gl.activeTexture(gl.TEXTURE0);
           gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
           gl.uniform1i(cache.dither.uniforms.u_source, 0);
-          gl.uniform2f(cache.dither.uniforms.u_res, W, H);
-          gl.uniform3f(cache.dither.uniforms.u_color1, color1[0], color1[1], color1[2]);
-          gl.uniform3f(cache.dither.uniforms.u_color2, color2[0], color2[1], color2[2]);
-          gl.uniform1f(cache.dither.uniforms.u_cosA, cosA);
-          gl.uniform1f(cache.dither.uniforms.u_sinA, sinA);
-          gl.uniform1f(cache.dither.uniforms.u_minProj, minProj);
-          gl.uniform1f(cache.dither.uniforms.u_range, range);
-          gl.uniform1i(cache.dither.uniforms.u_style, STYLE_ID[style] ?? 0);
-          gl.uniform1f(cache.dither.uniforms.u_amount, amount);
-          gl.uniform1f(cache.dither.uniforms.u_sourceInfluence, sourceInfluence);
-          gl.uniform1f(cache.dither.uniforms.u_detailInfluence, detailInfluence);
-          gl.uniform1f(cache.dither.uniforms.u_sourceColorMix, sourceColorMix);
+          gl.uniform1iv(
+            cache.dither.uniforms["u_args[0]"],
+            gradientArgs({ ...defaults, ...options }, W, H),
+          );
         },
         vao,
       );

@@ -6,10 +6,11 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 // and is what the sibling conformance tests do.
 vi.mock("utils", async (importOriginal) => {
   const actual = await importOriginal<typeof import("utils")>();
-  return { ...actual, cloneCanvas: (input: HTMLCanvasElement) => input };
+  return { ...actual, cloneCanvas: vi.fn((input: HTMLCanvasElement) => input) };
 });
 
-import { initWasmFromBinary } from "../../packages/ditherer-filters/src/utils/index";
+import riemersma from "filters/riemersma";
+import { cloneCanvas, initWasmFromBinary } from "../../packages/ditherer-filters/src/utils/index";
 import { floydSteinberg, stucki } from "filters/errorDiffusing";
 import { ORDER, TEMPORAL_MODE } from "filters/errorDiffusingFilterFactory";
 import user from "palettes/user";
@@ -170,6 +171,29 @@ describe("error diffusion — JS and WASM agree", () => {
     );
     await initWasmFromBinary(readFileSync(wasmPath));
   });
+
+  it.each([floydSteinberg, riemersma])(
+    "dithers a canvas owned by a different context with $name",
+    (filter) => {
+      // A WebGL or bitmap renderer canvas can be drawn into another canvas
+      // but cannot supply its own 2D context.
+      const input = { width: 2, height: 1, getContext: () => null } as unknown as HTMLCanvasElement;
+      const pixels = new Uint8ClampedArray(8);
+      const context = {
+        drawImage(source: HTMLCanvasElement) {
+          if (source === input) pixels.set([25, 25, 25, 255, 210, 210, 210, 255]);
+        },
+        getImageData: () => ({ data: pixels.slice() }),
+        putImageData: (image: ImageData) => pixels.set(image.data),
+      };
+      vi.mocked(cloneCanvas).mockImplementationOnce((source, copy = true) => {
+        if (copy) context.drawImage(source as HTMLCanvasElement);
+        return { width: 2, height: 1, getContext: () => context } as unknown as HTMLCanvasElement;
+      });
+      filter.func(input, { ...filter.defaults, _wasmAcceleration: true });
+      expect([...pixels]).toEqual([0, 0, 0, 255, 255, 255, 255, 255]);
+    },
+  );
 
   // Lab was 38-54% apart until rgba2laba learned to linearise a fractional
   // channel exactly instead of rounding it into the f32 LUT — the LUT shape is

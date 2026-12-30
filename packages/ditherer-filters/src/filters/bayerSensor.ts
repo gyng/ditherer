@@ -94,7 +94,7 @@ uniform float u_readNoise;
 uniform float u_hotPixels;
 uniform float u_colorBleed;
 uniform float u_opticalBlur;
-uniform float u_frameSeed;
+uniform vec4 u_frameSeed;
 
 vec2 uvAt(vec2 p) {
   vec2 q = clamp(floor(p) + 0.5, vec2(0.5), u_res - vec2(0.5));
@@ -106,8 +106,8 @@ float hash12(vec2 p) {
 }
 
 float gaussian(vec2 p) {
-  vec2 seeded = p + vec2(u_frameSeed * 37.13, u_frameSeed * 19.71);
-  float u1 = max(1e-6, hash12(seeded + vec2(17.13, 9.71)));
+  vec2 seeded = p + u_frameSeed.xy;
+  float u1 = max(1e-6, hash12(p + u_frameSeed.zw));
   float u2 = hash12(seeded * 1.913 + vec2(3.17, 21.91));
   return sqrt(-2.0 * log(u1)) * cos(6.2831853 * u2);
 }
@@ -317,6 +317,14 @@ const getPrograms = (gl: WebGL2RenderingContext): Programs => {
 const cfaId: Record<string, number> = { RGGB: 0, BGGR: 1, GRBG: 2, GBRG: 3 };
 const methodId: Record<string, number> = { NEAREST: 0, BILINEAR: 1, EDGE_AWARE: 2 };
 
+// Group the two offsets before adding the pixel, as on Metal. Reassociating
+// this sum in just one renderer changes the hash for whole rows of grain.
+export function bayerSeed(frame: number) {
+  const x = Math.fround((frame % 256) * Math.fround(37.13));
+  const y = Math.fround((frame % 256) * Math.fround(19.71));
+  return [x, y, x + Math.fround(17.13), y + Math.fround(9.71)];
+}
+
 type BayerSensorOptions = Partial<typeof defaults> & { _frameIndex?: number };
 
 const bayerSensor = (input: any, options: BayerSensorOptions = defaults) => {
@@ -351,7 +359,7 @@ const bayerSensor = (input: any, options: BayerSensorOptions = defaults) => {
       gl.uniform1f(raw.uniforms.u_colorBleed, resolved.colorBleed);
       gl.uniform1f(raw.uniforms.u_opticalBlur, resolved.opticalBlur);
       // Wrapped, as a large seed leaves the hash no precision and the noise stands still.
-      gl.uniform1f(raw.uniforms.u_frameSeed, Number(resolved._frameIndex ?? 0) % 256);
+      gl.uniform4fv(raw.uniforms.u_frameSeed, bayerSeed(Number(resolved._frameIndex ?? 0)));
     },
     vao,
   );

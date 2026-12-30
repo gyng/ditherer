@@ -1,4 +1,5 @@
-import { releasePooledCanvas, takePooledCanvas } from "./index";
+import { takeReadbackContext } from "./readbackContext";
+import { releasePooledCanvas } from "./index";
 import type { FilterCanvas } from "../filters/types";
 import {
   drawPass,
@@ -13,6 +14,49 @@ type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
 /** Samples taken along each side of the image. Enough for a dense trace at any size. */
 const SAMPLE_SIDE = 288;
+export const scopeSampleCount = (width: number, height: number) =>
+  Math.min(SAMPLE_SIDE, width) * Math.min(SAMPLE_SIDE, height);
+
+export function scopeLayout(
+  width: number,
+  height: number,
+  layout: string,
+  size: number,
+  glass: boolean,
+) {
+  const corner = layout === "CORNER";
+  const short = Math.min(width, height);
+  const side = corner ? short * size : short;
+  const margin = corner ? short * 0.03 : 0;
+  const w = corner ? side : width;
+  const h = corner ? side : height;
+  const left = corner ? width - w - margin : 0;
+  const top = corner ? height - h - margin : 0;
+  const cx = left + w / 2;
+  const cy = top + h / 2 + (glass ? side * 0.02 : 0);
+  const radius = side * (glass ? 0.36 : 0.44);
+  return { cx, cy, radius, side, left, top, w, h, corner };
+}
+
+export const scopeTint = (glass: boolean, trace: string) =>
+  glass ? (trace === "CYAN" ? [53, 224, 255] : null) : trace === "GREEN" ? [70, 255, 130] : null;
+
+type Position = { cx: number; cy: number; radius: number };
+export type ScopeBeam = { image: ImageData; left: number; top: number; full: boolean };
+export type PreparedScope = { pixels: Uint8ClampedArray; beam: ScopeBeam };
+
+export const traceSize = (radius: number) => Math.max(8, Math.min(512, Math.round(radius * 2)));
+export const haloSize = (radius: number) => Math.max(1, radius / 160);
+export const beamBounds = ({ cx, cy, radius }: Position, halo: number) => {
+  const left = Math.floor(cx - radius - halo);
+  const top = Math.floor(cy - radius - halo);
+  return {
+    left,
+    top,
+    width: Math.ceil(cx + radius + halo) - left,
+    height: Math.ceil(cy + radius + halo) - top,
+  };
+};
 
 /** Rec. 709 colour difference, each about -0.5 to 0.5. */
 export const chroma = (r: number, g: number, b: number): { cb: number; cr: number } => {
@@ -55,13 +99,13 @@ export type ScopeReading = {
 export const sampleImage = (input: FilterCanvas): Uint8ClampedArray => {
   const width = Math.min(SAMPLE_SIDE, input.width);
   const height = Math.min(SAMPLE_SIDE, input.height);
-  const small = takePooledCanvas(width, height);
-  const context = small.getContext("2d", { willReadFrequently: true }) as Context;
+  const context = takeReadbackContext(width, height);
+  if (!context) throw Error("Cannot sample a vectorscope without a canvas");
   context.clearRect(0, 0, width, height);
   context.imageSmoothingEnabled = false;
   context.drawImage(input, 0, 0, width, height);
   const pixels = context.getImageData(0, 0, width, height).data;
-  releasePooledCanvas(small);
+  releasePooledCanvas(context.canvas);
   return pixels;
 };
 
@@ -97,10 +141,10 @@ export const readScope = (pixels: Uint8ClampedArray): ScopeReading => {
 };
 
 /** Smaller traces are drawn sooner than they are sent to the GPU and back. */
-const MIN_GPU_RADIUS = 200;
+export const MIN_GPU_RADIUS = 200;
 
 /** How strong the halo is next to the beam. */
-const HALO = 0.18;
+export const HALO = 0.18;
 
 const BEAM_FS = `#version 300 es
 precision highp float;
@@ -144,11 +188,7 @@ const renderBeam = (
   const { gl } = context;
   _beam ??= linkProgram(gl, BEAM_FS, ["u_trace", "u_corner", "u_side", "u_halo"]);
   const { uniforms } = _beam;
-  const left = Math.floor(cx - radius - halo);
-  const top = Math.floor(cy - radius - halo);
-  const width = Math.ceil(cx + radius + halo) - left;
-  const height = Math.ceil(cy + radius + halo) - top;
-
+  const { left, top, width, height } = beamBounds({ cx, cy, radius }, halo);
   const texture = ensureTexture(gl, "vectorscope:trace", trace.width, trace.height);
   gl.bindTexture(gl.TEXTURE_2D, texture.tex);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
@@ -183,34 +223,35 @@ const renderBeam = (
   return gl.isContextLost() ? null : { image, left, top };
 };
 
-/**
- * Adds the trace to `context`, centred on (cx, cy). `tint` is the beam colour;
- * without one, each point glows in the colour it stands for.
- */
-export const drawTrace = (
-  context: Context,
-  pixels: Uint8ClampedArray,
-  { cx, cy, radius }: { cx: number; cy: number; radius: number },
-  {
-    zoom,
-    intensity,
-    tint,
-    useGL = true,
-  }: { zoom: number; intensity: number; tint: readonly number[] | null; useGL?: boolean },
-) => {
-  // The beam is at least a pixel wide, so the trace needs no more detail than this.
-  const side = Math.max(8, Math.min(512, Math.round(radius * 2)));
+// Keep the hit test in double precision on both paths. A one-cell
+// difference can move an entire solid colour to an adjacent point.
+export function traceCell(pixels: Uint8ClampedArray, i: number, side: number, zoom: number) {
+  const point = scopePoint(pixels[i], pixels[i + 1], pixels[i + 2]);
   const half = side / 2;
+  const x = Math.floor(half + point.x * zoom * half);
+  const y = Math.floor(half + point.y * zoom * half);
+  return (x + 0.5 - half) ** 2 + (y + 0.5 - half) ** 2 > half * half ? -1 : y * side + x;
+}
+
+type TraceStyle = {
+  zoom: number;
+  intensity: number;
+  tint: readonly number[] | null;
+  useGL?: boolean;
+};
+
+function rasterTrace(
+  pixels: Uint8ClampedArray,
+  side: number,
+  { zoom, intensity, tint }: TraceStyle,
+) {
   const hits = new Float32Array(side * side * 4);
   let count = 0;
   for (let i = 0; i < pixels.length; i += 4) {
     if (pixels[i + 3] === 0) continue;
     count += 1;
-    const point = scopePoint(pixels[i], pixels[i + 1], pixels[i + 2]);
-    const x = Math.floor(half + point.x * zoom * half);
-    const y = Math.floor(half + point.y * zoom * half);
-    if ((x + 0.5 - half) ** 2 + (y + 0.5 - half) ** 2 > half * half) continue;
-    const at = (y * side + x) * 4;
+    const at = traceCell(pixels, i, side, zoom) * 4;
+    if (at < 0) continue;
     hits[at] += pixels[i];
     hits[at + 1] += pixels[i + 1];
     hits[at + 2] += pixels[i + 2];
@@ -231,15 +272,37 @@ export const drawTrace = (
     image.data[at + 3] = 255 * (1 - Math.exp(-weight * gain - 0.12));
   }
 
-  // A faint halo, as from a bright beam.
-  const halo = Math.max(1, radius / 160);
+  return image;
+}
+
+/** Add the beam and halo before painting the instrument's labels. */
+export const drawTrace = (
+  context: Context,
+  pixels: Uint8ClampedArray,
+  position: Position,
+  style: TraceStyle,
+  prepared?: ScopeBeam,
+) => {
+  const { cx, cy, radius } = position;
+  const image = prepared?.image ?? rasterTrace(pixels, traceSize(radius), style);
+  if (!image) return;
+  const halo = haloSize(radius);
+  const beam = prepared
+    ? prepared.full
+      ? prepared
+      : null
+    : style.useGL !== false && radius >= MIN_GPU_RADIUS
+      ? renderBeam(image, position, halo)
+      : null;
   context.save();
   context.globalCompositeOperation = "lighter";
-  const beam =
-    useGL && radius >= MIN_GPU_RADIUS ? renderBeam(image, { cx, cy, radius }, halo) : null;
   const drawn = beam?.image ?? image;
-  const trace = takePooledCanvas(drawn.width, drawn.height);
-  const traceContext = trace.getContext("2d", { willReadFrequently: true }) as Context;
+  const traceContext = takeReadbackContext(drawn.width, drawn.height);
+  if (!traceContext) {
+    context.restore();
+    return;
+  }
+  const trace = traceContext.canvas;
   traceContext.putImageData(drawn, 0, 0);
   if (beam) {
     context.drawImage(trace, beam.left, beam.top);

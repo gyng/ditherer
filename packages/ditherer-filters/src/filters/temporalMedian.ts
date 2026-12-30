@@ -1,4 +1,4 @@
-import { createEntryState } from "../utils/entryState";
+import { frameTurn, updateFrameTexture } from "./frameRing";
 import { RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { cloneCanvas, logFilterBackend, logFilterWasmStatus } from "../utils/index";
@@ -12,50 +12,6 @@ import {
   resizeGLCanvas,
   type Program,
 } from "../gl/index";
-
-type State = {
-  historyFrames: Uint8ClampedArray[];
-  historyHead: number;
-  historyWidth: number;
-  historyHeight: number;
-  historyDepth: number;
-  lastFrameIndex: number;
-  arrTex: WebGLTexture | null;
-  arrSize: string;
-  glHistoryHead: number;
-  glHistoryFilled: number;
-  glHistoryW: number;
-  glHistoryH: number;
-  glHistoryWindow: number;
-};
-const createState = (): State => ({
-  historyFrames: [],
-  historyHead: 0,
-  historyWidth: 0,
-  historyHeight: 0,
-  historyDepth: 0,
-  lastFrameIndex: -1,
-  arrTex: null,
-  arrSize: "",
-  glHistoryHead: 0,
-  glHistoryFilled: 0,
-  glHistoryW: 0,
-  glHistoryH: 0,
-  glHistoryWindow: 0,
-});
-const stateOf = createEntryState(createState, ({ arrTex }) => {
-  if (arrTex) getGLCtx()?.gl.deleteTexture(arrTex);
-});
-// That of the entry which is drawn now.
-let state = createState();
-
-const resetHistory = (width: number, height: number, depth: number) => {
-  state.historyFrames = [];
-  state.historyHead = 0;
-  state.historyWidth = width;
-  state.historyHeight = height;
-  state.historyDepth = depth;
-};
 
 const insertionSort = (values: number[], length: number) => {
   for (let i = 1; i < length; i++) {
@@ -99,10 +55,12 @@ export const defaults = {
 type TemporalMedianOptions = FilterOptionValues & {
   windowSize?: number;
   _frameIndex?: number;
+  _chainIndex?: number;
+  _chainEntryId?: string;
   _webglAcceleration?: boolean;
 };
 
-// One TEXTURE_2D_ARRAY with 9 layers holds the recent frames; each frame we
+// One TEXTURE_2D_ARRAY with up to 9 layers holds the recent frames; each frame we
 // texSubImage3D into the (head % N) layer and sample all `filled` layers in
 // the shader to take a per-pixel, per-channel median.
 const MAX_WINDOW = 9;
@@ -167,38 +125,7 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
   return _cache;
 };
 
-const ensureArrayTex = (gl: WebGL2RenderingContext, w: number, h: number) => {
-  const size = `${w}x${h}`;
-  if (state.arrTex && state.arrSize === size) return state.arrTex;
-  if (state.arrTex) gl.deleteTexture(state.arrTex);
-  const tex = gl.createTexture();
-  if (!tex) return null;
-  gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
-  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.texImage3D(
-    gl.TEXTURE_2D_ARRAY,
-    0,
-    gl.RGBA8,
-    w,
-    h,
-    MAX_WINDOW,
-    0,
-    gl.RGBA,
-    gl.UNSIGNED_BYTE,
-    null,
-  );
-  state.arrTex = tex;
-  state.arrSize = size;
-  return tex;
-};
-
-// Persistent upload state for the array texture.
-
 const temporalMedian = (input: any, options: TemporalMedianOptions = defaults) => {
-  state = stateOf(options);
   const windowSize = Math.min(
     MAX_WINDOW,
     Math.max(3, Math.round(Number(options.windowSize ?? defaults.windowSize))),
@@ -206,6 +133,16 @@ const temporalMedian = (input: any, options: TemporalMedianOptions = defaults) =
   const frameIndex = Number(options._frameIndex ?? 0);
   const W = input.width;
   const H = input.height;
+  const turn = frameTurn(
+    "Time Median",
+    W,
+    H,
+    windowSize,
+    frameIndex,
+    options._chainIndex ?? 0,
+    1,
+    options._chainEntryId,
+  );
 
   if (glAvailable() && options._webglAcceleration !== false) {
     const ctx = getGLCtx();
@@ -214,44 +151,9 @@ const temporalMedian = (input: any, options: TemporalMedianOptions = defaults) =
       const cache = initCache(gl);
       const vao = getQuadVAO(gl);
       resizeGLCanvas(canvas, W, H);
-      const frames = ensureArrayTex(gl, W, H);
+      const frames = updateFrameTexture(gl, turn, input, W, H, windowSize);
       if (frames) {
-        const restartedAnimation = frameIndex === 0 && state.lastFrameIndex > 0;
-        if (
-          state.glHistoryW !== W ||
-          state.glHistoryH !== H ||
-          state.glHistoryWindow !== windowSize ||
-          restartedAnimation
-        ) {
-          state.glHistoryW = W;
-          state.glHistoryH = H;
-          state.glHistoryWindow = windowSize;
-          state.glHistoryHead = 0;
-          state.glHistoryFilled = 0;
-        }
-        state.lastFrameIndex = frameIndex;
-
-        // The shader reads the first `filled` layers, so the ring is only as long as the window.
-        const layer = state.glHistoryHead % windowSize;
-        gl.bindTexture(gl.TEXTURE_2D_ARRAY, frames);
-        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-        gl.texSubImage3D(
-          gl.TEXTURE_2D_ARRAY,
-          0,
-          0,
-          0,
-          layer,
-          W,
-          H,
-          1,
-          gl.RGBA,
-          gl.UNSIGNED_BYTE,
-          input as TexImageSource,
-        );
-        state.glHistoryHead++;
-        state.glHistoryFilled = Math.min(state.glHistoryFilled + 1, windowSize);
-        const filled = state.glHistoryFilled;
-
+        const { newest: layer, count: filled } = turn;
         drawPass(
           gl,
           null,
@@ -270,6 +172,7 @@ const temporalMedian = (input: any, options: TemporalMedianOptions = defaults) =
 
         const rendered = readoutToCanvas(canvas, W, H);
         if (rendered) {
+          turn.commit();
           logFilterBackend("Time Median", "WebGL2", `window=${windowSize} filled=${filled}`);
           return rendered;
         }
@@ -284,23 +187,11 @@ const temporalMedian = (input: any, options: TemporalMedianOptions = defaults) =
   if (!inputCtx || !outputCtx) return input;
 
   const source = inputCtx.getImageData(0, 0, W, H).data;
-  const restartedAnimation = frameIndex === 0 && state.lastFrameIndex > 0;
-
-  if (
-    state.historyWidth !== W ||
-    state.historyHeight !== H ||
-    state.historyDepth !== windowSize ||
-    restartedAnimation
-  ) {
-    resetHistory(W, H, windowSize);
-  }
-  state.lastFrameIndex = frameIndex;
-
-  state.historyFrames[state.historyHead % windowSize] = new Uint8ClampedArray(source);
-  state.historyHead += 1;
-
-  const filled = Math.min(state.historyHead, windowSize);
-  const activeFrames = state.historyFrames.slice(0, filled);
+  const activeFrames = [
+    source,
+    ...(turn.read() ?? []).map(({ pixels }) => new Uint8ClampedArray(pixels)),
+  ];
+  const filled = activeFrames.length;
   const outBuf = new Uint8ClampedArray(source.length);
   const scratchR = new Array<number>(filled);
   const scratchG = new Array<number>(filled);
@@ -314,6 +205,7 @@ const temporalMedian = (input: any, options: TemporalMedianOptions = defaults) =
   }
 
   outputCtx.putImageData(new ImageData(outBuf, W, H), 0, 0);
+  turn.commit(source.buffer);
   return output;
 };
 

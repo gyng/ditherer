@@ -675,6 +675,25 @@ describe("FilterProvider action contract", () => {
     callbacks.shift()?.(201);
   });
 
+  it("extends a short burst on a second press and cancels it on a new picture", async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((draw) => frames.push(draw));
+    const input = document.createElement("canvas");
+    await flush(() => latest.actions.setInputCanvas(input));
+    latest.actions.triggerBurst(input, 2, 20);
+    await flush(() => frames.shift()?.(100));
+    latest.actions.triggerBurst(input, 3, 20);
+    await flush(() => frames.shift()?.(200));
+    await flush(() => frames.shift()?.(300));
+    expect(latest.actions.isAnimating()).toBe(true);
+    await flush(() => frames.shift()?.(400));
+    await flush(() => frames.shift()?.(500));
+    expect(latest.actions.isAnimating()).toBe(false);
+    latest.actions.triggerBurst(input, 3, 20);
+    await flush(() => latest.actions.loadImage(document.createElement("canvas")));
+    expect(latest.actions.isAnimating()).toBe(false);
+  });
+
   it("starts and retires auto-animation when a chain entry is replaced", async () => {
     const callbacks: FrameRequestCallback[] = [];
     const cancel = vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => undefined);

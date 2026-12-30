@@ -1,4 +1,11 @@
+import { spectrogram } from "./spectrogram";
+import { deepFry } from "./deepFry";
+import { printFinish } from "./printFinish";
+import { faxMachine } from "./faxMachine";
+import { risograph, multiLayer } from "./risograph";
+import { printInks } from "./printInks";
 import { colormaps } from "../filters/thermalCamera";
+import { crt } from "./displayEffectsCrt";
 import { printEffects, rgb, type DisplayEffect } from "./displayEffectsPrint";
 
 const bayer4 = `
@@ -128,19 +135,23 @@ const nightVision: DisplayEffect = (o, w, h, frame) => {
       body: `
      var sum=0.0;
      let r=i32(arg(1));
+     var value=0u;
      for(var j=-r;j<=r;j++){
        let v=sampleAt(p+vec2i(j,0)).rgb;
        let l=v.r*0.2126+v.g*0.7152+v.b*0.0722;
-       let k=floor((1.0-exp(-l*arg(0)))*255.0+0.5)/255.0;
-       sum+=max(0.0,k-0.6);
+       // Use the same normalized byte for the center and the glow
+       // as the GL amplification pass writing its RG8 texture.
+       let k=pack4x8unorm(vec4f(1.0-exp(-l*arg(0))));
+       if(j==0){value=k&255u;}
+       sum+=max(0.0,unpack4x8unorm(k).r-0.6);
      }
-     let value=floor((1.0-exp(-lum(c)*arg(0)))*255.0+0.5);
-     let glow=select(0.0,floor(sum/f32(2*r+1)*255.0+0.5),r>0);
-     tmp[i]=u32(value)+256u*u32(glow);`,
+     let glow=select(0.0,round(sum/f32(2*r+1)*255.0),r>0);
+     tmp[i]=value+256u*u32(glow);`,
     },
     {
       args,
       scratch,
+      native: true,
       extra: `
 fn noise(point:vec2f,seed:f32)->f32{
   var t=fract(point*vec2f(443.897,441.423)+seed);
@@ -153,7 +164,7 @@ fn noise(point:vec2f,seed:f32)->f32{
      for(var j=-r;j<=r;j++){
        sum+=unpack4x8unorm(tmp[indexAt(p+vec2i(0,j))]).g;
      }
-     let glow=floor(sum/f32(2*r+1)*255.0+0.5)/255.0;
+     let glow=round(sum/f32(2*r+1)*255.0)/255.0;
      var v=clamp(unpack4x8unorm(tmp[i]).r+glow*arg(2),0.0,1.0);
      if(arg(3)>0.0){
        let amplitude=arg(3)*(0.018+0.19*sqrt(v));
@@ -229,7 +240,15 @@ fn gradient(t:f32)->vec3f{
 };
 
 export const displayEffects: Record<string, DisplayEffect> = {
+  rgbStripe: crt,
   ...printEffects,
+  ...printInks,
+  Spectrogram: spectrogram,
+  ...printFinish,
+  "Deep fry": deepFry,
+  "Fax Machine": faxMachine,
+  Risograph: risograph,
+  "Risograph (multi-layer)": multiLayer,
   "Thermal camera": thermal,
   "Night vision": nightVision,
   Anaglyph: anaglyph,

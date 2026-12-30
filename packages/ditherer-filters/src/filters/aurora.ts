@@ -22,7 +22,9 @@ vec3 shade(vec2 p) {
   vec3 sum = vec3(0.0);
   float aspect = u_res.x / u_res.y;
   vec3 ray = normalize(vec3((p.x / u_res.x - 0.5) * aspect, max(up, 0.0) * 0.75 + 0.16, 0.8));
-  float start = hash(p);
+  // Interpolated UVs can land a fraction of a texel off center. Use the
+  // pixel center so the same ray starts in the same place on both backends.
+  float start = hash(floor(p) + 0.5);
   for (int i = 0; i < 28; i++) {
     float h = (float(i) + start) / 28.0;
     vec2 w = ray.xz / ray.y * (1.0 + h * 0.85) * 1.6 / u_size;

@@ -14,7 +14,7 @@ import {
 // Mandelbrot / Julia iterator with smooth escape colouring. Colour
 // source can be the image (sampled by escape-time wrap) or an HSL
 // rainbow. Matches the JS reference's per-pixel maths.
-const FS = `#version 300 es
+export const FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;
@@ -47,12 +47,11 @@ void main() {
   float jsX = floor(px.x);
   float jsY = u_res.y - 1.0 - floor(px.y);
 
-  float aspect = u_res.x / u_res.y;
-  float rangeX = 3.0 / u_zoom;
-  float rangeY = rangeX / aspect;
-
-  float x0 = u_centre.x + (jsX / u_res.x - 0.5) * rangeX;
-  float y0 = u_centre.y + (jsY / u_res.y - 0.5) * rangeY;
+  // Use one pixel stride for both axes and explicit dot products. A last-bit
+  // difference in the seed or iteration can send an orbit to a different ink.
+  float stride = 3.0 / (u_zoom * u_res.x);
+  float x0 = dot(vec2(u_centre.x, jsX - u_res.x * 0.5), vec2(1.0, stride));
+  float y0 = dot(vec2(u_centre.y, jsY - u_res.y * 0.5), vec2(1.0, stride));
 
   float zr, zi, cr, ci;
   if (u_type == 1) {
@@ -67,9 +66,9 @@ void main() {
   for (int i = 0; i < 500; i++) {
     if (i >= u_iterations) break;
     // Far beyond 2, where the smooth count below no longer shows its steps.
-    if (zr * zr + zi * zi >= 65536.0) break;
-    float tmp = zr * zr - zi * zi + cr;
-    zi = 2.0 * zr * zi + ci;
+    if (dot(vec2(zr, zi), vec2(zr, zi)) >= 65536.0) break;
+    float tmp = dot(vec3(zr, zi, cr), vec3(zr, -zi, 1.0));
+    zi = dot(vec2(2.0 * zr, ci), vec2(zi, 1.0));
     zr = tmp;
     iter = i + 1;
   }
@@ -78,7 +77,7 @@ void main() {
   if (iter == u_iterations) {
     outRgb = vec3(0.0);
   } else {
-    float mag = sqrt(zr * zr + zi * zi);
+    float mag = length(vec2(zr, zi));
     float t = (float(iter) + 1.0 - log2(log2(mag))) / float(u_iterations);
     if (u_colorSource == 0) {
       float srcX = mod(floor(t * u_res.x), u_res.x);

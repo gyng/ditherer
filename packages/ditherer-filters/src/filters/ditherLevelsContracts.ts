@@ -1,7 +1,16 @@
 import { reducePaletteToCap } from "../utils/index";
 import { srgbToLinear } from "./opticalConvolutionContracts";
 
-const SPREAD_COST = 0.02;
+export const SPREAD_COST = 0.02;
+
+export const hash32 = (value: number) => {
+  let x = value >>> 0;
+  x = Math.imul(x ^ (x >>> 16), 0x7feb352d);
+  x = Math.imul(x ^ (x >>> 15), 0x846ca68b);
+  return (x ^ (x >>> 16)) >>> 0;
+};
+
+export const triangleSeed = (seed: number, frame: number) => hash32(seed + frame * 0x9e3779b1) || 1;
 
 /**
  * Shared level choice for the noise and threshold dithers.

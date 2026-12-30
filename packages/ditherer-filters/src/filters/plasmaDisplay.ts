@@ -9,6 +9,9 @@ vec3 shade(vec2 p) {
   vec2 cell = floor(p / u_cell);
   vec2 at = (cell + 0.5) * u_cell;
   float frame = floor(u_time * 25.0);
+  // Bound the product before adding the cell coordinates. Contracting
+  // both operations can move a grain sample across a lighting threshold.
+  float phase = clamp(mod(frame, 64.0) * 7.3, 0.0, 64.0 * 7.3);
   // The eye follows what moves, so each pulse lands on another place of the retina.
   vec2 follow = vec2(1.0, 0.25) * u_motion;
   vec3 sum = vec3(0.0);
@@ -17,7 +20,7 @@ vec3 shade(vec2 p) {
     vec2 q = at + follow * (passed / 255.0 - 0.5);
     vec3 light = pow(src(q), vec3(2.2)) * 255.0;
     // What is between two levels is dithered, which is seen in the dark parts.
-    float grain = hash(floor(q / u_cell) + mod(frame, 64.0) * 7.3);
+    float grain = hash(floor(q / u_cell) + phase);
     sum += pulse(min(floor(light + mix(0.5, grain, u_noise)), vec3(255.0)), weight) * weight;
     passed += weight;
     weight *= 0.5;

@@ -12,7 +12,7 @@ const OPERATION = {
 };
 const SHAPE = { CIRCLE: "CIRCLE", BOX: "BOX", DIAMOND: "DIAMOND", CAPSULE: "CAPSULE" };
 
-const FS = `#version 300 es
+export const FS = `#version 300 es
 precision highp float;
 precision highp sampler2D;
 in vec2 v_uv;
@@ -196,14 +196,14 @@ export const defaults = Object.fromEntries(
   Object.entries(optionTypes).map(([key, option]) => [key, option.default]),
 ) as { [K in keyof typeof optionTypes]: (typeof optionTypes)[K]["default"] };
 
-const OPERATION_ID: Record<string, number> = {
+export const OPERATION_ID: Record<string, number> = {
   UNION: 0,
   INTERSECTION: 1,
   SUBTRACT_PRIMITIVE: 2,
   SUBTRACT_SOURCE: 3,
   SMOOTH_UNION: 4,
 };
-const SHAPE_ID: Record<string, number> = { CIRCLE: 0, BOX: 1, DIAMOND: 2, CAPSULE: 3 };
+export const SHAPE_ID: Record<string, number> = { CIRCLE: 0, BOX: 1, DIAMOND: 2, CAPSULE: 3 };
 
 const sdfBooleanSculpt = (input: HTMLCanvasElement | OffscreenCanvas, options = defaults) => {
   const rendered = renderSdfEffect({

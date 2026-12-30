@@ -73,7 +73,7 @@ export const defaults = {
   highlight: optionTypes.highlight.default,
 };
 
-const FS = `#version 300 es
+export const FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;
@@ -133,7 +133,7 @@ const getProg = (gl: WebGL2RenderingContext): Program => {
   ] as const);
   return _prog;
 };
-const surfaceId: Record<string, number> = { LUMINANCE: 0, EDGES: 1, FROSTED: 2 };
+export const surfaceId: Record<string, number> = { LUMINANCE: 0, EDGES: 1, FROSTED: 2 };
 
 const refractiveGlass = (input: any, options = defaults) => {
   const W = input.width,

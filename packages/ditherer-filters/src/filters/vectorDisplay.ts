@@ -115,7 +115,17 @@ export const defaults = {
   trail: optionTypes.trail.default,
 };
 
+// Worker-local only. The compute trial must see the very same strokes
+// and downsampled glow as the reference draw. Rasterizing them twice is
+// expensive and the two canvas backing stores can antialias differently.
+export const vectorCapture = Symbol("vectorCapture");
+export type VectorRaster = {
+  beam: ArrayBuffer;
+  glow: { pixels: ArrayBuffer; width: number; height: number; amount: number }[];
+};
+
 type VectorDisplayOptions = Partial<typeof defaults> & {
+  [vectorCapture]?: { read: (layers: VectorRaster) => void; only?: boolean };
   _frameIndex?: number;
   _isAnimating?: boolean;
   _prevOutput?: Uint8ClampedArray | null;
@@ -163,11 +173,29 @@ const lengthOf = (line: Polyline) => {
   return length;
 };
 
-const vectorDisplay = (input: FilterCanvas, options: VectorDisplayOptions = defaults) => {
+// Both reduced images are made from the original beam. Keep each
+// additive draw separate so the renderer rounds to bytes between them.
+export function applyVectorGlow(
+  context: Context,
+  layers: { canvas: FilterCanvas; amount: number }[],
+) {
+  context.imageSmoothingQuality = "high";
+  context.globalCompositeOperation = "lighter";
+  for (const { canvas, amount } of layers) {
+    for (let left = amount; left > 0; left -= 1) {
+      context.globalAlpha = Math.min(1, left);
+      context.drawImage(canvas, 0, 0, context.canvas.width, context.canvas.height);
+    }
+  }
+  context.globalAlpha = 1;
+  context.globalCompositeOperation = "source-over";
+}
+
+export const vectorDisplay = (input: FilterCanvas, options: VectorDisplayOptions = defaults) => {
   const o = { ...defaults, ...options };
   const { width, height } = input;
   const output = cloneCanvas(input, false);
-  const context = output.getContext("2d", { willReadFrequently: false }) as Context | null;
+  const context = output.getContext("2d", { willReadFrequently: true }) as Context | null;
   if (!context) return input;
 
   const scale = Math.min(1, o.detail / Math.max(width, height));
@@ -269,27 +297,46 @@ const vectorDisplay = (input: FilterCanvas, options: VectorDisplayOptions = defa
 
   if (o.glow > 0) {
     // Shrinking and enlarging blurs, once near the line and once far around it.
-    const sharp = cloneCanvas(output, true);
-    context.imageSmoothingQuality = "high";
-    for (const [shrink, share] of [
-      [3, 0.75],
-      [12, 0.6],
-    ]) {
-      const by = Math.max(1, line * shrink);
-      const blurred = takePooledCanvas(
-        Math.max(1, Math.round(width / by)),
-        Math.max(1, Math.round(height / by)),
-      );
-      const blurredContext = blurred.getContext("2d") as Context;
-      blurredContext.imageSmoothingQuality = "high";
-      blurredContext.drawImage(sharp, 0, 0, blurred.width, blurred.height);
-      for (let left = o.glow * share * 2; left > 0; left -= 1) {
-        context.globalAlpha = Math.min(1, left);
-        context.drawImage(blurred, 0, 0, width, height);
+    // Finish both reductions before compositing, so the sharp beam
+    // itself is the source and needs no full-size duplicate.
+    const layers: { canvas: FilterCanvas; amount: number }[] = [];
+    const capture = o[vectorCapture];
+    try {
+      context.imageSmoothingQuality = "high";
+      for (const [shrink, share] of [
+        [3, 0.75],
+        [12, 0.6],
+      ]) {
+        const by = Math.max(1, line * shrink);
+        const blurred = takePooledCanvas(
+          Math.max(1, Math.round(width / by)),
+          Math.max(1, Math.round(height / by)),
+        );
+        layers.push({ canvas: blurred, amount: o.glow * share * 2 });
+        // Avoid a change of sampler after the browser notices readback.
+        const target = blurred.getContext("2d", { willReadFrequently: true }) as Context;
+        target.imageSmoothingQuality = "high";
+        target.drawImage(output, 0, 0, blurred.width, blurred.height);
       }
-      releasePooledCanvas(blurred);
+      if (capture) {
+        const pixels = (canvas: FilterCanvas) =>
+          (canvas.getContext("2d") as Context).getImageData(0, 0, canvas.width, canvas.height).data
+            .buffer as ArrayBuffer;
+        capture.read({
+          beam: pixels(output),
+          glow: layers.map(({ canvas, amount }) => ({
+            pixels: pixels(canvas),
+            width: canvas.width,
+            height: canvas.height,
+            amount,
+          })),
+        });
+        if (capture.only) return output;
+      }
+      applyVectorGlow(context, layers);
+    } finally {
+      for (const { canvas } of layers) releasePooledCanvas(canvas);
     }
-    context.globalAlpha = 1;
   }
 
   // A still has no motion, so its last picture only holds settings since changed.

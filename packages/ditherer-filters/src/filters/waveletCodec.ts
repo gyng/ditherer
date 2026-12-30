@@ -1,18 +1,7 @@
 import { ENUM, RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
-import { logFilterBackend } from "../utils/index";
-import {
-  drawPass,
-  ensureTexture,
-  getGLCtx,
-  getQuadVAO,
-  glUnavailableStub,
-  linkProgram,
-  readoutToCanvas,
-  resizeGLCanvas,
-  uploadSourceTexture,
-  type Program,
-} from "../gl/index";
+import { fragmentFilter } from "../utils/fragmentFilter";
+import { glUnavailableStub } from "../gl/index";
 
 const CHANNELS = { RGB: "RGB", LUMA: "LUMA", CHROMA: "CHROMA" };
 const TRANSFORM = { REVERSIBLE_53: "REVERSIBLE_53", IRREVERSIBLE_97: "IRREVERSIBLE_97" };
@@ -201,26 +190,6 @@ void main() {
 }
 `;
 
-let _prog: Program | null = null;
-const getProg = (gl: WebGL2RenderingContext): Program => {
-  if (_prog) return _prog;
-  _prog = linkProgram(gl, FS, [
-    "u_source",
-    "u_res",
-    "u_scale",
-    "u_quantStep",
-    "u_detailKeep",
-    "u_ringing",
-    "u_channels",
-    "u_transform",
-    "u_levels",
-    "u_bitplaneDrop",
-    "u_codeblockLoss",
-    "u_seed",
-    "u_lossless",
-  ] as const);
-  return _prog;
-};
 const channelId: Record<string, number> = { RGB: 0, LUMA: 1, CHROMA: 2 };
 
 type WaveletOptions = FilterOptionValues & Partial<typeof defaults>;
@@ -230,72 +199,55 @@ const finiteClamp = (value: unknown, fallback: number, low: number, high: number
   return Math.max(low, Math.min(high, Number.isFinite(numeric) ? numeric : fallback));
 };
 
-const waveletCodec = (input: any, options: WaveletOptions = defaults) => {
-  const W = input.width,
-    H = input.height;
-  if (W < 1 || H < 1) return input;
-  const ctx = getGLCtx();
-  if (!ctx) return glUnavailableStub(W, H);
-  const { gl, canvas } = ctx;
-  const prog = getProg(gl);
-  const vao = getQuadVAO(gl);
-  resizeGLCanvas(canvas, W, H);
-  const sourceTex = ensureTexture(gl, "waveletCodec:source", W, H);
-  uploadSourceTexture(gl, sourceTex, input);
-  const transform =
-    String(options.transform) === TRANSFORM.REVERSIBLE_53
-      ? TRANSFORM.REVERSIBLE_53
-      : TRANSFORM.IRREVERSIBLE_97;
-  const scale = [2, 4, 8].includes(Number(options.scale)) ? Number(options.scale) : defaults.scale;
-  const levels = Math.round(finiteClamp(options.levels, defaults.levels, 1, 4));
-  const quality = Math.round(finiteClamp(options.quality, defaults.quality, 1, 100));
-  const detailLoss = finiteClamp(options.detailLoss, defaults.detailLoss, 0, 1);
-  const bitplaneDrop = Math.round(finiteClamp(options.bitplaneDrop, defaults.bitplaneDrop, 0, 7));
-  const codeblockLoss = finiteClamp(options.codeblockLoss, defaults.codeblockLoss, 0, 1);
-  const ringing = finiteClamp(options.ringing, defaults.ringing, 0, 1);
-  const randomSeed = finiteClamp(options.randomSeed, defaults.randomSeed, 0, 9999);
-  const lossless =
-    transform === TRANSFORM.REVERSIBLE_53 &&
-    quality === 100 &&
-    detailLoss === 0 &&
-    bitplaneDrop === 0 &&
-    codeblockLoss === 0 &&
-    ringing === 0;
-  const quantStep = 0.002 + Math.pow((101 - quality) / 100, 1.6) * 0.28;
-  drawPass(
-    gl,
-    null,
-    W,
-    H,
-    prog,
-    () => {
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
-      gl.uniform1i(prog.uniforms.u_source, 0);
-      gl.uniform2f(prog.uniforms.u_res, W, H);
-      gl.uniform1f(prog.uniforms.u_scale, scale);
-      gl.uniform1f(prog.uniforms.u_quantStep, quantStep);
-      gl.uniform1f(prog.uniforms.u_detailKeep, 1 - detailLoss);
-      gl.uniform1f(prog.uniforms.u_ringing, ringing);
-      gl.uniform1i(prog.uniforms.u_channels, channelId[String(options.channels)] ?? 1);
-      gl.uniform1i(prog.uniforms.u_transform, transform === TRANSFORM.REVERSIBLE_53 ? 0 : 1);
-      gl.uniform1i(prog.uniforms.u_levels, levels);
-      gl.uniform1f(prog.uniforms.u_bitplaneDrop, bitplaneDrop);
-      gl.uniform1f(prog.uniforms.u_codeblockLoss, codeblockLoss);
-      gl.uniform1f(prog.uniforms.u_seed, randomSeed);
-      gl.uniform1i(prog.uniforms.u_lossless, lossless ? 1 : 0);
-    },
-    vao,
-  );
-  const output = readoutToCanvas(canvas, W, H);
-  if (!output) return glUnavailableStub(W, H);
-  logFilterBackend(
-    "Wavelet Codec",
-    "WebGL2",
-    `${transform} levels=${levels} quality=${quality}${lossless ? " lossless" : ""}`,
-  );
-  return output;
-};
+const waveletCodec = fragmentFilter<WaveletOptions>({
+  name: "Wavelet Codec",
+  key: "waveletCodec",
+  defaults,
+  source: FS,
+  unavailable: glUnavailableStub,
+  uniforms: (options) => {
+    const transform =
+      String(options.transform) === TRANSFORM.REVERSIBLE_53
+        ? TRANSFORM.REVERSIBLE_53
+        : TRANSFORM.IRREVERSIBLE_97;
+    const scale = [2, 4, 8].includes(Number(options.scale))
+      ? Number(options.scale)
+      : defaults.scale;
+    const levels = Math.round(finiteClamp(options.levels, defaults.levels, 1, 4));
+    const quality = Math.round(finiteClamp(options.quality, defaults.quality, 1, 100));
+    const detailLoss = finiteClamp(options.detailLoss, defaults.detailLoss, 0, 1);
+    const bitplaneDrop = Math.round(finiteClamp(options.bitplaneDrop, defaults.bitplaneDrop, 0, 7));
+    const codeblockLoss = finiteClamp(options.codeblockLoss, defaults.codeblockLoss, 0, 1);
+    const ringing = finiteClamp(options.ringing, defaults.ringing, 0, 1);
+    const randomSeed = finiteClamp(options.randomSeed, defaults.randomSeed, 0, 9999);
+    const lossless =
+      transform === TRANSFORM.REVERSIBLE_53 &&
+      quality === 100 &&
+      detailLoss === 0 &&
+      bitplaneDrop === 0 &&
+      codeblockLoss === 0 &&
+      ringing === 0;
+    const quantStep = 0.002 + Math.pow((101 - quality) / 100, 1.6) * 0.28;
+    return {
+      u_scale: scale,
+      u_quantStep: quantStep,
+      u_detailKeep: 1 - detailLoss,
+      u_ringing: ringing,
+      u_channels: channelId[String(options.channels)] ?? 1,
+      u_transform: transform === TRANSFORM.REVERSIBLE_53 ? 0 : 1,
+      u_levels: levels,
+      u_bitplaneDrop: bitplaneDrop,
+      u_codeblockLoss: codeblockLoss,
+      u_seed: randomSeed,
+      u_lossless: lossless ? 1 : 0,
+    };
+  },
+  details: (options, u) => {
+    const quality = Math.round(finiteClamp(options.quality, defaults.quality, 1, 100));
+    const transform = u.u_transform === 0 ? TRANSFORM.REVERSIBLE_53 : TRANSFORM.IRREVERSIBLE_97;
+    return `${transform} levels=${u.u_levels} quality=${quality}${u.u_lossless ? " lossless" : ""}`;
+  },
+});
 
 export default defineFilter({
   name: "Wavelet Codec",

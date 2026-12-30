@@ -22,7 +22,7 @@ import {
 // regions get shadowed. A second octave of finer distortion adds the
 // characteristic shimmering web.
 
-const CAUSTIC_FS = `#version 300 es
+export const CAUSTIC_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;

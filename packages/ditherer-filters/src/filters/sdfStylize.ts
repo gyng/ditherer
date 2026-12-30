@@ -19,7 +19,7 @@ import { defineFilter } from "./types";
 
 const MODE = { ISOLINES: "ISOLINES", OFFSET: "OFFSET", BEVEL: "BEVEL" };
 
-const RENDER_FS = `#version 300 es
+export const RENDER_FS = `#version 300 es
 precision highp float;
 precision highp sampler2D;
 in vec2 v_uv;
@@ -140,7 +140,7 @@ export const defaults = {
   palette: { ...optionTypes.palette.default, options: { levels: 256 } },
 };
 
-const MODE_ID: Record<string, number> = { ISOLINES: 0, OFFSET: 1, BEVEL: 2 };
+export const MODE_ID: Record<string, number> = { ISOLINES: 0, OFFSET: 1, BEVEL: 2 };
 
 const sdfStylize = (input: HTMLCanvasElement | OffscreenCanvas, options = defaults) => {
   const width = input.width;

@@ -25,7 +25,7 @@ import {
 // accumulation across several variations produces the characteristic
 // layered look.
 
-const FLAME_FS = `#version 300 es
+export const FLAME_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;
@@ -106,7 +106,7 @@ const VAR = {
   DISC: "DISC",
   HYPERBOLIC: "HYPERBOLIC",
 };
-const VAR_ID: Record<string, number> = {
+export const VAR_ID: Record<string, number> = {
   SINUSOIDAL: 0,
   SPHERICAL: 1,
   SWIRL: 2,

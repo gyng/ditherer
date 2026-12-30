@@ -1,9 +1,7 @@
 import { COLOR, PALETTE, RANGE } from "../constants/controlTypes";
 import { defineFilter } from "./types";
 import { nearest } from "../palettes/index";
-import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
-import { logFilterBackend } from "../utils/index";
-import { renderGLSinglePass } from "../utils/glSinglePass";
+import { fragmentFilter } from "../utils/fragmentFilter";
 import { SRGB_GLSL } from "./opticalConvolutionContracts";
 
 // Ray-marched light shafts are a linear-light phenomenon: emitter brightness is
@@ -132,48 +130,23 @@ export const defaults = {
   palette: { ...optionTypes.palette.default, options: { levels: 256 } },
 };
 
-const volumetricLight = (input: HTMLCanvasElement | OffscreenCanvas, options = defaults) => {
-  const runtime = options as typeof defaults & { _frameIndex?: number };
-  const W = input.width,
-    H = input.height;
-  const rendered = renderGLSinglePass({
-    source: input,
-    width: W,
-    height: H,
-    key: "volumetricLight",
-    fragmentShader: FS,
-    uniformNames: [
-      "u_lightPos",
-      "u_density",
-      "u_decay",
-      "u_exposure",
-      "u_threshold",
-      "u_noise",
-      "u_time",
-      "u_tint",
-    ],
-    setUniforms: (gl, u) => {
-      gl.uniform2f(u.u_lightPos, options.lightX, 1 - options.lightY);
-      gl.uniform1f(u.u_density, options.density);
-      gl.uniform1f(u.u_decay, options.decay);
-      gl.uniform1f(u.u_exposure, options.exposure);
-      gl.uniform1f(u.u_threshold, options.threshold);
-      gl.uniform1f(u.u_noise, options.noise);
-      gl.uniform1f(u.u_time, (runtime._frameIndex ?? 0) * options.animateSpeed * 0.07);
-      gl.uniform3f(u.u_tint, options.tint[0], options.tint[1], options.tint[2]);
-    },
-  });
-  if (!rendered) return input;
-  const identity = paletteIsIdentity(options.palette);
-  logFilterBackend(
-    "Volumetric Light",
-    "WebGL2",
-    `density=${options.density} linear-shafts${identity ? "" : "+palettePass"}`,
-  );
-  return identity
-    ? rendered
-    : (applyPalettePassToCanvas(rendered, W, H, options.palette) ?? rendered);
-};
+const volumetricLight = fragmentFilter({
+  name: "Volumetric Light",
+  key: "volumetricLight",
+  source: FS,
+  defaults,
+  uniforms: (options, frame) => ({
+    u_lightPos: [options.lightX, 1 - options.lightY],
+    u_density: options.density,
+    u_decay: options.decay,
+    u_exposure: options.exposure,
+    u_threshold: options.threshold,
+    u_noise: options.noise,
+    u_time: frame * options.animateSpeed * 0.07,
+    u_tint: [options.tint[0], options.tint[1], options.tint[2]],
+  }),
+  details: (options) => `density=${options.density} linear-shafts`,
+});
 
 export default defineFilter({
   name: "Volumetric Light",

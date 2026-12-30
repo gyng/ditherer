@@ -1,3 +1,4 @@
+import { sourcePixels } from "../utils/sourcePixels";
 import { COLOR, ENUM, RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { logFilterBackend } from "../utils/index";
@@ -13,6 +14,7 @@ import {
   uploadSourceTexture,
   type Program,
 } from "../gl/index";
+import { createEntryState } from "../utils/entryState";
 import { uploadEma } from "../utils/emaTexture";
 
 const MODE = { FOREGROUND: "FOREGROUND", BACKGROUND: "BACKGROUND", FREEZE_STILL: "FREEZE_STILL" };
@@ -105,6 +107,7 @@ type BackgroundSubtractionOptions = FilterOptionValues & {
   learnRate?: number;
   frozenFrame?: string;
   _ema?: Float32Array | null;
+  _inputPixels?: Uint8ClampedArray | null;
   _frameIndex?: number;
   _chainIndex?: number;
 };
@@ -165,7 +168,43 @@ void main() {
 `;
 
 let _prog: Program | null = null;
-const _frozenAt = new Map<number, string>();
+// Keep one portable frame per active slot so switching renderer never
+// freezes a second, later pose. CPU and GPU use it only after a real draw.
+const freezeAt = createEntryState<{
+  width?: number;
+  height?: number;
+  pixels?: Uint8ClampedArray<ArrayBuffer> | undefined;
+  texture?: WebGLTexture | undefined;
+}>(() => ({}));
+
+export function frozenScene(
+  width: number,
+  height: number,
+  first: boolean,
+  frame: number,
+  slot: number,
+) {
+  const state = freezeAt({ _chainIndex: slot });
+  const pixels =
+    first && state.width === width && state.height === height && frame !== 0
+      ? state.pixels
+      : undefined;
+  return {
+    pixels,
+    texture: state.texture,
+    commit: (input?: Uint8ClampedArray, texture?: WebGLTexture) => {
+      if (!first) {
+        state.pixels = undefined;
+        state.texture = undefined;
+      } else if (!pixels && input) {
+        state.pixels = input.slice();
+        state.width = width;
+        state.height = height;
+        state.texture = texture;
+      } else if (texture) state.texture = texture;
+    },
+  };
+}
 
 const getProg = (gl: WebGL2RenderingContext): Program => {
   if (_prog) return _prog;
@@ -222,10 +261,16 @@ const sceneSeparation = (input: any, options: BackgroundSubtractionOptions = def
   const chainIndex = Number(options._chainIndex ?? 0);
   const frozenTex = ensureTexture(gl, `backgroundSubtraction:frozen:${chainIndex}`, W, H);
   const freezesFirst = mode === MODE.FREEZE_STILL && frozenMode === FROZEN.FIRST;
-  if (freezesFirst && (_frozenAt.get(chainIndex) !== `${W}x${H}` || frameIndex === 0)) {
-    uploadSourceTexture(gl, frozenTex, input);
+  const line = frozenScene(W, H, freezesFirst, frameIndex, chainIndex);
+  const still = line.pixels;
+  if (freezesFirst) {
+    if (!still) uploadSourceTexture(gl, frozenTex, input);
+    else if (line.texture !== frozenTex.tex) {
+      gl.bindTexture(gl.TEXTURE_2D, frozenTex.tex);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, still);
+    }
   }
-  _frozenAt.set(chainIndex, freezesFirst ? `${W}x${H}` : "");
 
   const bgBlend = Math.max(0, Math.min(1, learnRate * 12));
 
@@ -260,6 +305,10 @@ const sceneSeparation = (input: any, options: BackgroundSubtractionOptions = def
 
   const rendered = readoutToCanvas(canvas, W, H);
   if (rendered) {
+    line.commit(
+      freezesFirst && !still ? (options._inputPixels ?? sourcePixels(input)) : undefined,
+      frozenTex.tex,
+    );
     logFilterBackend("Scene Separation", "WebGL2", `mode=${mode} thr=${threshold}`);
     return rendered;
   }

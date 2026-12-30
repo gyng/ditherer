@@ -17,7 +17,7 @@ import {
 // at float64 precision mid-multiply; we use exact uint32 wrap in GLSL,
 // so the noise field is similar in character but the exact advection
 // path differs slightly.
-const FS = `#version 300 es
+export const FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;

@@ -17,10 +17,31 @@ import {
 // how far a shape bulges, how much a place belongs to the background, its light without
 // texture, and how much it is sky. A coarse copy settles first and starts the next finer one.
 
-/** The longer side of each copy. */
-const SIDES = [16, 32, 64, 128, 256];
-// Few rounds for the fine ones, or every highlight would become a dent.
-const ROUNDS = [40, 24, 12, 5, 2];
+// Longer side and rounds of spreading. Use fewer rounds on fine copies,
+// or every highlight would become a dent.
+const LEVELS = [
+  [16, 40],
+  [32, 24],
+  [64, 12],
+  [128, 5],
+  [256, 2],
+] as const;
+
+/** Both renderers start with one small copy and stop before enlarging the picture. */
+export function shapeLevels(width: number, height: number) {
+  const longest = Math.max(width, height);
+  const levels: [number, number, number][] = [];
+  for (const [side, rounds] of LEVELS) {
+    if (levels.length && side > longest) break;
+    const scale = Math.min(1, side / longest);
+    levels.push([
+      Math.max(1, Math.round(width * scale)),
+      Math.max(1, Math.round(height * scale)),
+      rounds,
+    ]);
+  }
+  return levels;
+}
 
 const HEAD = `#version 300 es
 precision highp float;
@@ -134,7 +155,6 @@ export const shapeTexture = (
   };
   const { copy, spread, sharpen } = programs;
   const vao = getQuadVAO(gl);
-  const longest = Math.max(width, height);
   const target = (name: string, w: number, h: number) => {
     const texture = ensureFloatTexture(gl, `shape:${name}`, w, h);
     if (!texture) return null;
@@ -147,7 +167,7 @@ export const shapeTexture = (
     into: TexEntry,
     program: Program,
     [w, h]: [number, number],
-    inputs: Record<string, TexEntry | null>,
+    inputs: Record<string, TexEntry>,
     isFirst = false,
   ) =>
     drawPass(
@@ -158,7 +178,6 @@ export const shapeTexture = (
       program,
       () => {
         for (const [unit, [name, texture]] of Object.entries(inputs).entries()) {
-          if (!texture) continue;
           gl.activeTexture(gl.TEXTURE0 + unit);
           gl.bindTexture(gl.TEXTURE_2D, texture.tex);
           gl.uniform1i(program.uniforms[name] ?? null, unit);
@@ -172,22 +191,22 @@ export const shapeTexture = (
   let state: TexEntry | null = null;
   let guide: TexEntry | null = null;
   let size: [number, number] = [1, 1];
-  for (const [level, side] of SIDES.entries()) {
-    if (level > 0 && side > longest) break;
-    const scale = Math.min(1, side / longest);
-    size = [Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale))];
+  for (const [level, [w, h, rounds]] of shapeLevels(width, height).entries()) {
+    size = [w, h];
     guide = target(`copy${level}`, ...size);
     const pair = [target(`state${level}a`, ...size), target(`state${level}b`, ...size)] as const;
     if (!guide || !pair[0] || !pair[1]) return null;
     draw(guide, copy, size, { u_source: source });
-    for (let round = 0; round < ROUNDS[level]; round++) {
+    for (let round = 0; round < rounds; round++) {
       const into: TexEntry = pair[round % 2]!;
-      draw(into, spread, size, { u_copy: guide, u_state: state }, !state);
+      // GL validates both samplers even when the first round ignores
+      // u_state. A motion search can leave an integer texture on its unit.
+      draw(into, spread, size, { u_copy: guide, u_state: state ?? guide }, !state);
       state = into;
     }
   }
   const shape = target("result", width, height);
-  if (!shape) return null;
+  if (!shape || !guide || !state) return null;
   draw(shape, sharpen, size, { u_source: source, u_copy: guide, u_state: state });
   return shape;
 };

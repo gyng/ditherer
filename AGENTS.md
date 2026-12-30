@@ -253,9 +253,17 @@ Validate custom GLSL automatically and keep it in workers, including previews an
 
 ### GPU color passes
 
-WebGPU is a browser preference in Settings. Library callers opt in with `webgpu: true`. Add fixed WGSL passes in `gpu/`, register supported settings and extend the parity cases in `scripts/bench-webgpu.mjs`. Return null for unsupported variants. Register discontinuous thresholds in `hardDecisions` so the worker checks upstream samples exactly. Keep editable shaders outside the compute path. Run `npm run report:webgpu` to check catalog and preset eligibility, then run `npm run bench:webgpu`, `WEBGPU_LOOKS=1 npm run bench:webgpu`, `WEBGPU_TRANSITIONS=1 npm run bench:webgpu` and `npm run bench:color` on real hardware. Keep playback comparisons after the frame reply and allow only one at a time. Use `WEBGPU_HD=1 WEBGPU_LOOKS=1 npm run bench:webgpu` to check cuts at 720p. Check startup and steady timings with `WEBGPU_PLAYBACK=1 npm run bench:webgpu`. Check WebGL fallback with `npm run test:gl`. See [coverage and selection](docs/plan/166-webgpu.md).
+WebGPU is a browser preference in Settings. Library callers opt in with `webgpu: true`. Add fixed WGSL passes in `gpu/`, register supported settings and extend the parity cases in `scripts/bench-webgpu.mjs`. Return null for unsupported variants. Register discontinuous thresholds in `hardDecisions` so the worker checks upstream samples exactly. Keep playback comparisons after the frame reply and allow only one at a time. Keep editable shaders outside the compute path.
 
-Playback omits intermediate outputs by default. Honor each entry’s `previewSize` without changing later pixels. Keep those display images separate from the still cache and the buffers used by temporal effects. When `shareFinalOutput` is set, treat the final buffer as read-only and transfer it only once. A bitmap response replaces the final pixel buffer. Close it even when the frame is superseded.
+Run `npm run report:webgpu` to check catalog and preset eligibility, then run `npm run bench:webgpu`, `WEBGPU_LOOKS=1 npm run bench:webgpu`, `WEBGPU_TRANSITIONS=1 npm run bench:webgpu` and `npm run bench:color` on real hardware. Use `WEBGPU_HD=1 WEBGPU_LOOKS=1 npm run bench:webgpu` to check cuts at 720p.
+
+Check manual CRT Degauss pulses and camera sizing with `WEBGPU_CAMERAS=1 npm run bench:webgpu`. For Motion Vectors compare the actual fields and the rendered frames with `WEBGPU_MOTION=1 npm run bench:webgpu`. Check startup and steady timings with `WEBGPU_PLAYBACK=1 npm run bench:webgpu`. Add `WEBGPU_UHD=1` for 1080p and 4K. Check WebGL fallback with `npm run test:gl`. The browser coverage gate also runs `npx playwright test test/e2e/webgpu.smoke.spec.ts` on SwiftShader for pixel checks and device recovery. See [coverage and selection](docs/plan/167-webgpu-coverage.md).
+
+For specialized playback checks, run `npm run bench:webgpu` with one of `WEBGPU_LIVE=1`, `WEBGPU_PALETTES=1`, `WEBGPU_PIXELSORT=1`, `WEBGPU_SCOPE=1`, `WEBGPU_JPEG=1` or `WEBGPU_VECTOR=1`. Add `WEBGPU_HD=1` for 720p. Use `WEBGPU_SOFTWARE=1` and `WEBGPU_FALLBACK=1` in separate runs to check software and missing adapters. Run benchmarks one at a time so their timings are meaningful.
+
+Use `WEBGPU_CATALOG=1 npm run bench:webgpu` to compare changing frames for every eligible picker default. For dithering changes, use `WEBGPU_DITHERS=1 WEBGPU_HD=1 npm run bench:webgpu` for default playback decisions, reduced working sizes and pinned previews. Use `WEBGPU_DIFFUSION=1 WEBGPU_HD=1 npm run bench:webgpu` for repeatability, custom palettes and gradient checks. Parallel feedback is for video playback only. Check exact palette membership and alpha, local tone and edge contrast. Keep original scan order for stills and frame-by-frame exports. Screenshots and real-time recording use the displayed result. Test temporal changes across skipped frames, discarded trials and device loss, committing history only after a successful draw.
+
+Playback omits intermediate outputs by default. Honor each entry’s `previewSize` without changing later pixels. Keep those display images separate from the still cache and the buffers used by temporal effects. When `shareFinalOutput` is set, treat the final buffer as read-only and transfer it only once. A bitmap response replaces the final pixel buffer. Close it even when the frame is superseded. For temporal feedback, use the worker’s `worked` pixels when present so strength, branch compositing and resizing cannot feed back into the next frame.
 
 For a stateless, alpha-preserving point transform, declare `colorOperation` on the filter. Return a typed `ColorOperation` or undefined when its settings require a separate pass. Keep shader code and numeric packing in `utils/colorPass.ts` and eligibility rules in `utils/colorFusion.ts`. Never fold a mask, temporal effect, branch, resolution change or nonidentity palette into these passes. Compare actual pixels with separate draws in the GL smoke suite. Run `npm run bench:color` to compare worker throughput, including readback, and report the renderer. New picker defaults that differ from legacy defaults must serialize explicitly.
 
@@ -274,9 +282,11 @@ Filters can read state from previous frames via injected options:
 | `_isAnimating`      | `boolean`                   | Whether the animation loop is running                                |
 | `_linearize`        | `boolean`                   | User has gamma-correct mode on                                       |
 | `_wasmAcceleration` | `boolean`                   | User has WASM accel on                                               |
-| `_chainIndex`       | `number`                    | Place in the chain: key module-level state by it                     |
+| `_chainIndex`       | `number`                    | Current place in the chain                                           |
+| `_chainEntryId`     | `string`                    | Entry ID. Check before reusing state when a slot changes owner       |
 
 Declare the buffers a filter reads in `history` (`prevOutput`, `prevInput`, `ema`).
+For conditional buffers, use `usesHistory(options)` to skip them all or `historyFor(options)` to select a subset. Keep the full static declaration for callers without options.
 The runtime uses `getFilterHistory`. The editor carries history across worker
 frames and only commits it with a successful result. A built-in with no history
 declaration gets no history buffers. See Motion Detect and Custom shader.
@@ -340,7 +350,7 @@ exit in shader; keep that connectivity invariant if its wall logic changes.
   passes; filters continue to own their shader, controls, and uniforms.
 - Filters that evolve procedural samples set `temporal` and `autoAnimate`.
   Path-Traced Diorama accumulates through its per-entry `_prevOutput` history.
-- These filters are WebGL2-only and must pass `npm run test:gl`; the browser gate
+- These filters use WebGL2 as their reference renderer and must pass `npm run test:gl`. The browser gate
   is the authoritative shader compile, enum-branch, and real-draw validation.
 
 ### Filter Chains

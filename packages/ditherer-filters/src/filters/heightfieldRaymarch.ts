@@ -1,10 +1,8 @@
 import { PALETTE, RANGE } from "../constants/controlTypes";
-import { SURFACE, SURFACE_OPTION } from "../utils/shape";
+import { SURFACE_OPTION } from "../utils/shape";
 import { defineFilter } from "./types";
 import { nearest } from "../palettes/index";
-import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
-import { logFilterBackend } from "../utils/index";
-import { renderGLSinglePass } from "../utils/glSinglePass";
+import { fragmentFilter } from "../utils/fragmentFilter";
 
 const FS = `#version 300 es
 precision highp float;
@@ -134,47 +132,24 @@ export const defaults = {
   palette: { ...optionTypes.palette.default, options: { levels: 256 } },
 };
 
-const heightfieldRaymarch = (input: HTMLCanvasElement | OffscreenCanvas, options = defaults) => {
-  const W = input.width,
-    H = input.height;
-  const rendered = renderGLSinglePass({
-    source: input,
-    width: W,
-    height: H,
-    key: "heightfieldRaymarch",
-    fragmentShader: FS,
-    shape: options.surface === SURFACE.SHAPE,
-    smooth: true,
-    uniformNames: [
-      "u_depth",
-      "u_viewAngle",
-      "u_viewTilt",
-      "u_lightAngle",
-      "u_specular",
-      "u_shadow",
-      "u_steps",
-    ],
-    setUniforms: (gl, u) => {
-      gl.uniform1f(u.u_depth, options.depth);
-      gl.uniform1f(u.u_viewAngle, options.viewAngle);
-      gl.uniform1f(u.u_viewTilt, options.viewTilt);
-      gl.uniform1f(u.u_lightAngle, options.lightAngle);
-      gl.uniform1f(u.u_specular, options.specular);
-      gl.uniform1f(u.u_shadow, options.shadow);
-      gl.uniform1f(u.u_steps, options.steps);
-    },
-  });
-  if (!rendered) return input;
-  const identity = paletteIsIdentity(options.palette);
-  logFilterBackend(
-    "Heightfield Raymarch",
-    "WebGL2",
-    `${options.steps} steps${identity ? "" : "+palettePass"}`,
-  );
-  return identity
-    ? rendered
-    : (applyPalettePassToCanvas(rendered, W, H, options.palette) ?? rendered);
-};
+const heightfieldRaymarch = fragmentFilter({
+  name: "Heightfield Raymarch",
+  key: "heightfieldRaymarch",
+  source: FS,
+  defaults,
+  smooth: true,
+  shape: true,
+  uniforms: (options) => ({
+    u_depth: options.depth,
+    u_viewAngle: options.viewAngle,
+    u_viewTilt: options.viewTilt,
+    u_lightAngle: options.lightAngle,
+    u_specular: options.specular,
+    u_shadow: options.shadow,
+    u_steps: options.steps,
+  }),
+  details: (options) => `${options.steps} steps`,
+});
 
 export default defineFilter({
   name: "Heightfield Raymarch",

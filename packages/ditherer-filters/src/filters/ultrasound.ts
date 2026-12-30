@@ -118,7 +118,7 @@ const valueNoise = (x: number, y: number, seed: number): number => {
   return top * (1 - sy) + bottom * sy;
 };
 
-const US_FS = `#version 300 es
+export const US_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;
@@ -149,10 +149,13 @@ float valueNoise(vec2 p, float seed) {
   vec2 cell = floor(p);
   vec2 f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
-  float a = hash2(cell + vec2(seed, seed * 0.37));
-  float b = hash2(cell + vec2(1.0, 0.0) + vec2(seed, seed * 0.37));
-  float c = hash2(cell + vec2(0.0, 1.0) + vec2(seed, seed * 0.37));
-  float d = hash2(cell + vec2(1.0, 1.0) + vec2(seed, seed * 0.37));
+  // Round the nonnegative seed offset before adding the cell coordinate.
+  // A fused multiply-add at this point changes the speckle field.
+  vec2 offset = vec2(seed, max(0.0, seed * 0.37));
+  float a = hash2(cell + offset);
+  float b = hash2(cell + vec2(1.0, 0.0) + offset);
+  float c = hash2(cell + vec2(0.0, 1.0) + offset);
+  float d = hash2(cell + vec2(1.0, 1.0) + offset);
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
@@ -258,7 +261,7 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
   return _cache;
 };
 
-const ultrasound = (input: any, options: UltrasoundOptions = defaults) => {
+export const resolveUltrasound = (options: UltrasoundOptions, W: number, H: number) => {
   const supplied = { ...defaults, ...options };
   const resolved = {
     ...supplied,
@@ -273,8 +276,6 @@ const ultrasound = (input: any, options: UltrasoundOptions = defaults) => {
   const { fanAngle, speckle, brightness, scanLines, markers: showMarkers, palette } = resolved;
 
   const frameIndex = resolved._frameIndex || 0;
-  const W = input.width,
-    H = input.height;
   const halfAngleRad = ((fanAngle / 2) * Math.PI) / 180;
   const minRadius = H * 0.08;
   const maxRenderedRadius = H * 0.95;
@@ -286,6 +287,42 @@ const ultrasound = (input: any, options: UltrasoundOptions = defaults) => {
     [Math.floor(W * 0.5), Math.floor(H * 0.7)],
   ];
 
+  return {
+    resolved,
+    fanAngle,
+    speckle,
+    brightness,
+    scanLines,
+    showMarkers,
+    palette,
+    frameIndex,
+    halfAngleRad,
+    minRadius,
+    maxRenderedRadius,
+    numBeams,
+    markerSize,
+    markers,
+  };
+};
+const ultrasound = (input: any, options: UltrasoundOptions = defaults) => {
+  const W = input.width,
+    H = input.height;
+  const {
+    resolved,
+    fanAngle,
+    speckle,
+    brightness,
+    scanLines,
+    showMarkers,
+    palette,
+    frameIndex,
+    halfAngleRad,
+    minRadius,
+    maxRenderedRadius,
+    numBeams,
+    markerSize,
+    markers,
+  } = resolveUltrasound(options, W, H);
   if (glAvailable() && resolved._webglAcceleration !== false) {
     const ctx = getGLCtx();
     if (ctx) {

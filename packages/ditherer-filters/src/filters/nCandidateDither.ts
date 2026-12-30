@@ -30,7 +30,7 @@ export const NC_BAYER_8X8 = "NC_BAYER_8X8";
 // Defined locally rather than imported from ordered.ts — filters stay
 // self-contained (AGENTS.md), and these need raw integers + a level count so
 // the threshold can be built as the article's (raw + 0.5) / levels.
-const thresholdMaps = {
+export const thresholdMaps = {
   [NC_BAYER_2X2]: {
     raw: [
       [0, 2],

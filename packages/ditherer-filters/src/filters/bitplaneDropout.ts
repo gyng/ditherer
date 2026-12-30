@@ -1,3 +1,4 @@
+import { createEntryState } from "../utils/entryState";
 import { ACTION, BOOL, ENUM, PALETTE, RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { nearest } from "../palettes/index";
@@ -11,7 +12,12 @@ const MODE = {
 };
 
 /** The burst that is running, for each place in the chain. */
-const bursts = new Map<number, { framesLeft: number; mask: number }>();
+const burstAt = createEntryState<{
+  entry: string | undefined;
+  burst?: { framesLeft: number; mask: number };
+  lastFrame?: number;
+  active: number;
+}>(() => ({ entry: undefined, active: 0 }));
 
 const mulberry32 = (seed: number) => {
   let s = seed | 0;
@@ -120,39 +126,30 @@ type BitplaneDropoutOptions = FilterOptionValues & {
   } & Record<string, unknown>;
   _frameIndex?: number;
   _chainIndex?: number;
+  _chainEntryId?: string;
   _isAnimating?: boolean;
   _prevOutput?: Uint8ClampedArray | null;
   _wasmAcceleration?: boolean;
 };
 
-const bitplaneDropout = (input: any, options: BitplaneDropoutOptions = defaults) => {
-  const mode = String(options.mode ?? defaults.mode);
+export function bitplaneBurst(options: BitplaneDropoutOptions, trial = false) {
+  const frameIndex = Number(options._frameIndex ?? 0);
   const targetBits = Number(options.targetBits ?? defaults.targetBits);
   const perChannel = Boolean(options.perChannel ?? defaults.perChannel);
   const burstChance = Number(options.burstChance ?? defaults.burstChance);
   const burstLength = Number(options.burstLength ?? defaults.burstLength);
   const recoverRate = Number(options.recoverRate ?? defaults.recoverRate);
-  const palette = options.palette ?? defaults.palette;
-  const frameIndex = Number(options._frameIndex ?? 0);
-  const prevOutput = options._prevOutput ?? null;
-
-  const output = cloneCanvas(input, false);
-  const inputCtx = input.getContext("2d");
-  const outputCtx = output.getContext("2d");
-  if (!inputCtx || !outputCtx) return input;
-
-  const w = input.width;
-  const h = input.height;
-  const src = inputCtx.getImageData(0, 0, w, h).data;
-  const outBuf = new Uint8ClampedArray(src.length);
-
   const rng = mulberry32(frameIndex * 3571 + 9001);
 
   const place = options._chainIndex ?? 0;
-  let burst = bursts.get(place);
+  const state = burstAt({ _chainIndex: place });
+  const entry = options._chainEntryId;
+  const same = state.entry === entry;
+  if (same && trial && state.lastFrame === frameIndex)
+    return { mask: state.active, commit: () => {} };
+  let burst = same && state.burst ? { ...state.burst } : undefined;
   if (!burst || frameIndex === 0) {
     burst = { framesLeft: 0, mask: 0 };
-    bursts.set(place, burst);
   }
 
   // A still picture, or a paused video, has no other frame to wait for, so it always shows a burst.
@@ -173,11 +170,37 @@ const bitplaneDropout = (input: any, options: BitplaneDropoutOptions = defaults)
 
   const baseMask = burstActive ? burst.mask : 0;
 
+  let mask = 0;
   if (baseMask !== 0) {
     const mr = perChannel ? ((baseMask << 1) | (baseMask >>> 7)) & 0xff : baseMask;
     const mb = perChannel ? ((baseMask >>> 1) | (baseMask << 7)) & 0xff : baseMask;
     // Whole pixels at a time. The mask is laid out in memory as a pixel is.
-    const [mask] = new Uint32Array(new Uint8Array([mr, baseMask, mb, 0]).buffer);
+    [mask] = new Uint32Array(new Uint8Array([mr, baseMask, mb, 0]).buffer);
+  }
+  return {
+    mask,
+    commit: () => {
+      if (!trial) Object.assign(state, { entry, burst, active: mask, lastFrame: frameIndex });
+    },
+  };
+}
+const bitplaneDropout = (input: any, options: BitplaneDropoutOptions = defaults) => {
+  const mode = String(options.mode ?? defaults.mode);
+  const palette = options.palette ?? defaults.palette;
+  const prevOutput = options._prevOutput ?? null;
+
+  const output = cloneCanvas(input, false);
+  const inputCtx = input.getContext("2d");
+  const outputCtx = output.getContext("2d");
+  if (!inputCtx || !outputCtx) return input;
+
+  const w = input.width;
+  const h = input.height;
+  const src = inputCtx.getImageData(0, 0, w, h).data;
+  const outBuf = new Uint8ClampedArray(src.length);
+
+  const { mask, commit } = bitplaneBurst(options);
+  if (mask !== 0) {
     const pixels = new Uint32Array(src.buffer, src.byteOffset, w * h);
     if (mode === MODE.FLIP) {
       for (let i = 0; i < pixels.length; i += 1) pixels[i] ^= mask;
@@ -193,6 +216,7 @@ const bitplaneDropout = (input: any, options: BitplaneDropoutOptions = defaults)
   applyPaletteToBuffer(src, outBuf, w, h, palette, options._wasmAcceleration !== false);
 
   outputCtx.putImageData(new ImageData(outBuf, w, h), 0, 0);
+  commit();
   return output;
 };
 

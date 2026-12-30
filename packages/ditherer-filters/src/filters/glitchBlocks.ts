@@ -10,7 +10,7 @@ import {
   logFilterBackend,
   logFilterWasmStatus,
 } from "../utils/index";
-import { defineFilter } from "./types";
+import { defineFilter, type FilterOptionValues } from "./types";
 import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
 import {
   drawPass,
@@ -169,11 +169,10 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
   return _cache;
 };
 
-const glitchBlocks = (input: any, options = defaults) => {
-  const { blockCount, maxBlockSize, corruption, palette } = options;
-  const W = input.width,
-    H = input.height;
-
+export function glitchRegions(W: number, H: number, options: FilterOptionValues) {
+  const blockCount = Number(options.blockCount),
+    maxBlockSize = Number(options.maxBlockSize),
+    corruption = Number(options.corruption);
   // Precompute block list — same RNG order as the original CPU path, so
   // the GL output lines up with the reference frame for reproducibility.
   const rng = damageRandom(options);
@@ -208,6 +207,14 @@ const glitchBlocks = (input: any, options = defaults) => {
     blockB[b * 4 + 2] = chOff;
   }
 
+  return { blockA, blockB, blocks, n };
+}
+
+const glitchBlocks = (input: any, options = defaults) => {
+  const { palette } = options;
+  const W = input.width,
+    H = input.height;
+  const { blockA, blockB, blocks, n } = glitchRegions(W, H, options);
   if (glAvailable() && (options as { _webglAcceleration?: boolean })._webglAcceleration !== false) {
     const ctx = getGLCtx();
     if (ctx) {

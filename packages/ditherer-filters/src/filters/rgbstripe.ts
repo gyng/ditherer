@@ -19,7 +19,9 @@ export const LADDER = "LADDER";
 export const TILED = "TILED";
 export const HEX_GAP = "HEX_GAP";
 
-const masks = {
+export const DEGAUSS_DURATION = 45;
+
+export const masks = {
   [VERTICAL]: (e: number) => [
     [
       [1, e, e, 1],
@@ -389,6 +391,38 @@ type RgbStripeOptions = FilterOptionValues & {
   _degaussFrame?: number;
 };
 
+export function crtUsesHistory(options: FilterOptionValues): boolean {
+  const profile = options.tubeProfile ?? defaults.tubeProfile;
+  return (
+    Number(options.persistence ?? defaults.persistence) > 0 ||
+    (profile === CRT_PROFILE.CUSTOM ? !!options.interlace : crtProfileDefaults(profile).interlaced)
+  );
+}
+
+// Compensation uses the original transmission before the mask is stored as RGBA8.
+export function crtMask(resolvedMask: string, strength: number) {
+  const effect = 1 - strength;
+  const maskTbl = masks[resolvedMask as keyof typeof masks](effect);
+  const mH = maskTbl.length;
+  const mW = maskTbl[0].length;
+  const flat = new Float32Array(mH * mW * 3);
+  for (let y = 0; y < mH; y += 1) {
+    for (let x = 0; x < mW; x += 1) {
+      const cell = maskTbl[y][x];
+      flat[(y * mW + x) * 3] = cell[0];
+      flat[(y * mW + x) * 3 + 1] = cell[1];
+      flat[(y * mW + x) * 3 + 2] = cell[2];
+    }
+  }
+  const maskCompensation: [number, number, number] = [0, 1, 2].map((channel) => {
+    let total = 0;
+    for (let index = channel; index < flat.length; index += 3) total += flat[index]!;
+    const mean = total / (mH * mW);
+    return Math.min(2.25, 1 / Math.max(0.01, mean));
+  }) as [number, number, number];
+  return { flat, mW, mH, maskCompensation };
+}
+
 const rgbStripe = (input: any, options: RgbStripeOptions = defaults) => {
   const {
     tubeProfile = defaults.tubeProfile,
@@ -428,7 +462,6 @@ const rgbStripe = (input: any, options: RgbStripeOptions = defaults) => {
   const degaussFrame = Number(options._degaussFrame ?? -Infinity);
 
   // Degauss: decaying wobble over 45 frames (~1.5s)
-  const DEGAUSS_DURATION = 45;
   const degaussAge = frameIndex - degaussFrame;
   const isDegaussing = degaussAge >= 0 && degaussAge < DEGAUSS_DURATION;
   const degaussT = isDegaussing ? 1 - degaussAge / DEGAUSS_DURATION : 0;
@@ -467,25 +500,7 @@ const rgbStripe = (input: any, options: RgbStripeOptions = defaults) => {
     profile.curvature,
   );
   const resolvedOverscan = resolveCrtProfileSetting(overscan, defaults.overscan, profile.overscan);
-  const effect = 1 - strength;
-  const maskTbl = masks[resolvedMask as keyof typeof masks](effect);
-  const mH = maskTbl.length;
-  const mW = maskTbl[0].length;
-  const flat = new Float32Array(mH * mW * 3);
-  for (let y = 0; y < mH; y += 1) {
-    for (let x = 0; x < mW; x += 1) {
-      const cell = maskTbl[y][x];
-      flat[(y * mW + x) * 3] = cell[0];
-      flat[(y * mW + x) * 3 + 1] = cell[1];
-      flat[(y * mW + x) * 3 + 2] = cell[2];
-    }
-  }
-  const maskCompensation: [number, number, number] = [0, 1, 2].map((channel) => {
-    let total = 0;
-    for (let index = channel; index < flat.length; index += 3) total += flat[index]!;
-    const mean = total / (mH * mW);
-    return Math.min(2.25, 1 / Math.max(0.01, mean));
-  }) as [number, number, number];
+  const { flat, mW, mH, maskCompensation } = crtMask(resolvedMask, strength);
 
   const degaussWobbleX = isDegaussing
     ? Math.sin(degaussAge * 1.7) * degaussT * 30 +
@@ -566,6 +581,7 @@ const rgbStripe = (input: any, options: RgbStripeOptions = defaults) => {
 
 export default defineFilter({
   history: { prevOutput: true },
+  usesHistory: crtUsesHistory,
   name: "rgbStripe",
   func: rgbStripe,
   optionTypes,

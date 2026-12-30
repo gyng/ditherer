@@ -8,11 +8,12 @@ import { areasOf, onResult, drawLayers, type Layer } from "utils/layers";
 import { mixAt, optionsAt } from "utils/keyframes";
 import { changeMapping, editMix, listMappings } from "./mappings";
 import { withoutOff } from "@gyng/ditherer-filters";
-import type { ChainEntry } from "reducers/filters";
+import type { ChainEntry, StepTime as Timing } from "reducers/filters";
+import { budgetTime } from "utils/frameTiming";
 import { applyAudioModulationToOptions } from "utils/autoViz";
 import { getActiveAudioVizSnapshot } from "utils/audioVizBridge";
 import { serializeOptions } from "utils/serializeOptions";
-import { liveRenderer, type PreviewHistory } from "utils/renderPreview";
+import { liveRenderer, stagePreviewHistory, type PreviewHistory } from "utils/renderPreview";
 import {
   stopAgentRamps,
   supersedes,
@@ -28,7 +29,6 @@ import { MediaBin, type Playing } from "./media";
 import { thumbnail, usableFrame } from "./output";
 import { position, type Show, type Request, type Result } from "./show";
 
-type Timing = { id?: string; name: string; ms: number; backend?: string };
 export type Frame = {
   canvas: HTMLCanvasElement | null;
   source: unknown;
@@ -53,6 +53,7 @@ type Scene = {
   lookKey?: string;
   look: Look;
   media: Playing | null;
+  editorSource?: unknown;
   id: number;
   fade: number | undefined;
   effect?: Effect;
@@ -61,6 +62,26 @@ type Scene = {
   loads: Map<string, Load>;
   failures: number;
 };
+type EditorLoad = Load & { filterName: string };
+
+// A new source can have the same dimensions, and replacing a filter can
+// keep its slot ID. Only carry feedback across edits to the same chain.
+function matchesEditor(mirror: Scene, { source, chain }: Frame) {
+  const { steps } = mirror.look;
+  return (
+    mirror.editorSource === source &&
+    chain?.length === steps.length &&
+    steps.every((step, i) => {
+      const entry = chain[i];
+      return (
+        step.id === entry.id &&
+        step.filter.name === entry.filter.name &&
+        step.enabled === entry.enabled
+      );
+    })
+  );
+}
+
 export const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 function modulate(look: Look) {
@@ -194,24 +215,35 @@ export class Program {
   private live: Scene | null = null;
   private pending: Scene | null = null;
   private mirror: Scene | null = null;
-  private editorLoads = new Map<string, Load>();
+  private editorLoads = new Map<string, EditorLoad>();
   private lastSample: Timing[] | null = null;
   // While following a slow editor, render a separate copy. The full editor
   // chain continues to supply recovery measurements and remains exportable.
   follow(frame: Frame, now: number) {
     const { chain, steps } = frame;
-    if (!chain || !steps || !frame.input) return false;
+    if (!chain || !steps || !frame.input) {
+      this.mirror = null;
+      this.editorLoads.clear();
+      this.lastSample = null;
+      return false;
+    }
+    if (this.mirror && !matchesEditor(this.mirror, frame)) this.mirror = null;
     if (steps === this.lastSample) return !!this.mirror;
     this.lastSample = steps;
-    const next = new Map<string, Load>();
+    const next = new Map<string, EditorLoad>();
     for (const step of steps) {
-      if (
-        !step.id ||
-        !chain.some((e) => e.id === step.id && e.enabled && e.displayName === step.name)
-      )
-        continue;
-      const load = this.editorLoads.get(step.id);
-      next.set(step.id, bypass(load, now) ? load! : measure(load, step.ms, now));
+      const entry = chain.find((e) => e.id === step.id);
+      if (!entry?.enabled || entry.displayName !== step.name) continue;
+      const filterName = entry.filter.name;
+      if (step.filterName && step.filterName !== filterName) continue;
+      const previous = this.editorLoads.get(entry.id);
+      const load = previous?.filterName === filterName ? previous : undefined;
+      next.set(
+        entry.id,
+        load && bypass(load, now)
+          ? load
+          : { ...measure(load, budgetTime(step), now, step.calibrating), filterName },
+      );
     }
     this.editorLoads = next;
     if (!Array.from(next.values()).some((load) => load.delay)) {
@@ -221,6 +253,7 @@ export class Program {
     const look = editorLook(chain);
     if (!this.mirror)
       this.mirror = {
+        editorSource: frame.source,
         look,
         media: null,
         id: -1,
@@ -452,6 +485,7 @@ export class Program {
       lookKey: r.action === "look" ? lookKey(r) : (previous?.lookKey ?? ""),
       look,
       media,
+      editorSource: media ? undefined : previous?.editorSource,
       id: cue.id,
       ...(r.effect || this.pending?.effect ? { effect: r.effect ?? this.pending!.effect! } : {}),
       fade: r.transition ?? this.pending?.fade,
@@ -557,14 +591,25 @@ export class Program {
     const started = performance.now();
     this.drawing = true;
     const pending = this.pending;
-    const current = () =>
-      !this.ended &&
-      pending === this.pending &&
-      (scene === this.live || scene === this.pending || (scene === this.mirror && !this.live));
+    const current = () => {
+      if (this.ended || pending !== this.pending) return false;
+      if (scene === this.mirror) return !this.live && matchesEditor(scene, this.editor());
+      return (
+        (scene === this.live || scene === this.pending) &&
+        (!!scene.media || scene.editorSource === this.editor().source)
+      );
+    };
     let running: { id: string; filter: { name: string } }[] = [];
     try {
       const { media, look } = scene;
       const editor = this.editor();
+      if (scene === this.mirror && !matchesEditor(this.mirror, editor)) return;
+      if (!media && scene.editorSource !== editor.source) {
+        scene.editorSource = editor.source;
+        scene.history = new Map();
+        scene.frame = 0;
+        if (scene.samples) scene.samples.length = 0;
+      }
       const source = media?.slot.picture ?? (editor.input?.width ? editor.input : editor.canvas);
       if (!source) throw new Error("Open or cue a picture first");
       if (media?.ended && scene === this.live && !this.pending) return;
@@ -591,11 +636,12 @@ export class Program {
         modulate(look),
       );
       running = steps;
+      const history = steps.length ? stagePreviewHistory(scene.history) : scene.history;
       const result = steps.length
         ? await (this.renderer ??= liveRenderer()).draw({
             input,
             steps,
-            history: scene.history,
+            history,
             ...frameTiming(source),
             frameIndex: scene.frame++,
             isAnimating: true,
@@ -610,7 +656,10 @@ export class Program {
         // right on the bar. Keep these frames private too.
         scene.samples.push(result.steps);
         const verdict = trialBudget(scene.samples);
-        if (verdict === "testing") return;
+        if (verdict === "testing") {
+          scene.history = history;
+          return;
+        }
         if (verdict === "slow") throw new Error("Skipped slow automatic choice");
         delete scene.samples;
       }
@@ -618,14 +667,15 @@ export class Program {
       if ("textures" in result && typeof result.textures === "number")
         this.textures = result.textures;
       let failedProbe = false;
-      result.steps.forEach(({ ms }, i) => {
+      result.steps.forEach((step, i) => {
+        const ms = budgetTime(step);
         const id = steps[i].id;
         const last = loads.get(id);
         if (this.contested && ms > filterBudgetMs && !last?.delay) {
           this.soloUntil = show.now + Math.max(filterBudgetMs * 3, ms * 3);
           return;
         }
-        const load = measure(last, ms, show.now);
+        const load = measure(last, ms, show.now, step.calibrating);
         if (last?.delay && load.delay) failedProbe = true;
         loads.set(id, load);
       });
@@ -642,6 +692,7 @@ export class Program {
         scene.effect,
         scene.since?.id,
       );
+      scene.history = history;
       this.timings = result.steps;
       if (this.pending === scene) {
         this.mirror = null;

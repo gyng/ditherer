@@ -1,3 +1,4 @@
+import { sourcePixels } from "../utils/sourcePixels";
 import { PALETTE, RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { nearest } from "../palettes/index";
@@ -66,14 +67,12 @@ const riemersma = (
 
   if (options._wasmAcceleration !== false && wasmIsLoaded() && paletteMode !== null) {
     const output = cloneCanvas(input, false);
-    const inputCtx = input.getContext("2d");
     const outputCtx = output.getContext("2d");
-    if (!inputCtx || !outputCtx) return input;
+    const buf = sourcePixels(input, output);
+    if (!buf || !outputCtx) return input;
 
     const width = input.width;
     const height = input.height;
-    const image = inputCtx.getImageData(0, 0, width, height);
-    const buf = image.data;
     const out = new Uint8ClampedArray(buf.length);
     const memoryLength = Math.max(1, Math.round(options.memoryLength ?? defaults.memoryLength));
     const errorStrength = options.errorStrength ?? defaults.errorStrength;

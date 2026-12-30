@@ -61,6 +61,34 @@ describe("Palette Index Drift palette control", () => {
     expect(optionTypes.palette).toBeDefined();
   });
 
+  it("repeats a paused pose and drops later color swaps when seeking back", () => {
+    const pixels = Uint8ClampedArray.from([0, 0, 0, 255, 120, 120, 120, 255, 251, 251, 251, 255]);
+    const input = {
+      width: 3,
+      height: 1,
+      getContext: () => ({
+        getImageData: () => ({ data: pixels.slice() }),
+        putImageData: () => {},
+      }),
+    };
+    const frame = (_frameIndex: number, _chainIndex = 28) =>
+      runAndCapture(paletteIndexDrift.func, input, {
+        ...paletteIndexDrift.defaults,
+        driftRate: 1,
+        ditherBeforeIndex: false,
+        lockLuma: false,
+        _chainIndex,
+        _frameIndex,
+        _isAnimating: true,
+      });
+    const first = frame(1);
+    expect(first).not.toEqual(pixels);
+    expect(frame(1)).toEqual(first);
+    frame(2);
+    frame(3);
+    expect(frame(1)).toEqual(frame(1, 29));
+  });
+
   it("uses the provided palette for indexed colors", () => {
     const input = makeFakeInputCanvas(1, 1, [200, 10, 10, 255]);
     const forceGreenPalette = {

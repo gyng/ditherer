@@ -1,3 +1,4 @@
+import type { WorkerStepTime } from "@gyng/ditherer-filters/client";
 import { readPreference } from "utils/preferences";
 import { blockedCode, filterCode } from "@gyng/ditherer-filters";
 const LOAD_IMAGE = "LOAD_IMAGE";
@@ -72,7 +73,7 @@ import { arrangeBranches, trackAt, withBranch, type BranchChange } from "./branc
 
 type FilterOptionMap = FilterOptionValues;
 type PaletteColor = number[];
-export type StepTime = { id?: string; name: string; ms: number; backend?: string };
+export type StepTime = WorkerStepTime;
 type ScalingAlgorithm = (typeof SCALING_ALGORITHM)[keyof typeof SCALING_ALGORITHM];
 type PaletteOptionState = SerializedPaletteState & { options?: FilterOptionMap };
 type DrawableImage = CanvasImageSource & { width: number; height: number };
@@ -331,6 +332,8 @@ export const initialState = {
   time: null as number | null,
   inputFrameToken: 0,
   outputFrameToken: 0,
+  /** Each completed render, including multiple edits to one input frame. */
+  outputSequence: 0,
   /** Whether a filter worked at less than was chosen for it, to keep up. */
   outputReduced: false,
   /** The chain as it was when the result was made. */
@@ -596,6 +599,7 @@ type ImageAction =
   | {
       type: typeof FILTER_IMAGE;
       image: HTMLCanvasElement;
+      sequence?: number;
       frameToken?: number;
       time?: number | null;
       frameTime?: number | null;
@@ -1239,6 +1243,7 @@ const filterReducer = (
       return {
         ...state,
         outputImage: action.image,
+        outputSequence: action.sequence ?? state.outputSequence,
         outputFrameToken: action.frameToken ?? state.outputFrameToken,
         outputTime: action.time ?? state.outputTime,
         outputReduced: action.reduced ?? false,

@@ -581,8 +581,7 @@ test("a person can cycle a signal and keep automatic pads playing through takeov
   await live.getByRole("spinbutton", { name: "Every (bars)" }).fill("1");
   await button(page, "Play in order").click();
   await button(page, "Take over").click();
-  await expect(live).toContainText("Automatic · person");
-  await expect(live).toContainText(/every 1 bar\b/);
+  await expect(live.getByText(/^Automatic · person · .*every 1 bar\b/)).toBeVisible();
   await expectNoSidewaysScroll(page, "Live automatic play");
   await button(page, "Hold picture").click();
   await expect(button(page, "Hold picture")).toHaveCount(0);

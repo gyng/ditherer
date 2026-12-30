@@ -22,3 +22,21 @@ it("names the slowest first, and leaves out what hardly counts", () => {
     "Video is not smooth. Slowest filters, per frame:\n- f2\t62 ms\n- f0\t30 ms",
   );
 });
+
+it("names a GPU group together and marks the step that can lower its cost", () => {
+  const cpu = trackSlowStep(null, steps(70, 1, 1, 2));
+  const gpu = trackSlowStep(cpu, [
+    { name: "Invert", backend: "WebGPU", groupSize: 2, ms: 38, budgetMs: 0 },
+    { name: "Bloom", backend: "Fused", ms: 0, budgetMs: 38 },
+    { name: "Curves", backend: "Fused", ms: 0 },
+    { name: "Sepia", backend: "WebGL2", ms: 2 },
+  ]);
+  expect(gpu.culprit).toBe(1);
+  const tip = describeSlowSteps(gpu);
+  expect(tip).toContain("Invert + Bloom\t38 ms");
+  expect(tip).not.toContain("Curves");
+});
+
+it("does not blame a filter on a fully cached frame", () => {
+  expect(trackSlowStep(null, steps(0, 0, 0)).culprit).toBeNull();
+});

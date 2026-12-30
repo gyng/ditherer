@@ -224,7 +224,7 @@ export const buildTrackingRowShift = (
   return rowShift;
 };
 
-const vhs = (input: any, options: VhsOptions = defaults) => {
+export function vhsRows(W: number, H: number, options: VhsOptions) {
   const {
     tracking = defaults.tracking,
     trackingSpread = defaults.trackingSpread,
@@ -246,16 +246,6 @@ const vhs = (input: any, options: VhsOptions = defaults) => {
 
   const prevOutput = options._prevOutput ?? null;
   const frameIndex = Number(options._frameIndex ?? 0);
-
-  let output = cloneCanvas(input, false);
-  const inputCtx = input.getContext("2d");
-  const outputCtx = output.getContext("2d");
-  if (!inputCtx || !outputCtx) return input;
-
-  const W = input.width;
-  const H = input.height;
-  const buf = inputCtx.getImageData(0, 0, W, H).data;
-  const outBuf = new Uint8ClampedArray(buf.length);
 
   // Per-frame seeded random for consistent-looking noise within a frame.
   const rng = mulberry32(frameIndex * 7919 + 31337);
@@ -325,24 +315,24 @@ const vhs = (input: any, options: VhsOptions = defaults) => {
     }
   }
 
-  // GL fast path — hand the pre-computed row state to the shader. Ghosting
-  // needs the previous output; we pass it along as a texture and the
-  // shader does the final blend. Palette is applied post-readout.
-  if (options._webglAcceleration !== false && vhsGLAvailable()) {
-    const staticBar = new Uint8Array(H);
-    const dropoutPacked = new Float32Array(H);
-    for (const bar of noiseBars) {
-      for (let dy = 0; dy < bar.h; dy++) {
-        const row = bar.y + dy;
-        if (row >= 0 && row < H) staticBar[row] = 1;
-      }
+  const staticBar = new Uint8Array(H);
+  const dropoutPacked = new Float32Array(H);
+  for (const bar of noiseBars) {
+    for (let dy = 0; dy < bar.h; dy++) {
+      const row = bar.y + dy;
+      if (row >= 0 && row < H) staticBar[row] = 1;
     }
-    for (const drop of dropouts) {
-      // One packed streak per scanline: integer = start + 1, fraction = width.
-      // Multiple generated streaks on one row coalesce to the latest one.
-      dropoutPacked[drop.y] = drop.x + 1 + drop.w / (W + 1);
-    }
-    const rendered = renderVHSGL(input, W, H, {
+  }
+  for (const drop of dropouts) {
+    // One packed streak per scanline: integer = start + 1, fraction = width.
+    // Multiple generated streaks on one row coalesce to the latest one.
+    dropoutPacked[drop.y] = drop.x + 1 + drop.w / (W + 1);
+  }
+  return {
+    palette,
+    rng,
+    dropouts,
+    params: {
       rowShift,
       rowNoise,
       staticBar,
@@ -358,7 +348,33 @@ const vhs = (input: any, options: VhsOptions = defaults) => {
       frameIndex,
       prevOutput,
       doBlur,
-    });
+    },
+  };
+}
+
+const vhs = (input: any, options: VhsOptions = defaults) => {
+  const W = input.width;
+  const H = input.height;
+  const { palette, rng, dropouts, params } = vhsRows(W, H, options);
+  const {
+    rowShift,
+    rowNoise,
+    staticBar,
+    vJitter,
+    chromaOffX,
+    chromaOffY,
+    chromaBandwidth,
+    saturation,
+    brightness,
+    ghosting,
+    prevOutput,
+    doBlur,
+  } = params;
+  // GL fast path — hand the pre-computed row state to the shader. Ghosting
+  // needs the previous output; we pass it along as a texture and the
+  // shader does the final blend. Palette is applied post-readout.
+  if (options._webglAcceleration !== false && vhsGLAvailable()) {
+    const rendered = renderVHSGL(input, W, H, params);
     if (rendered) {
       const identity = paletteIsIdentity(palette);
       const out = identity ? rendered : applyPalettePassToCanvas(rendered, W, H, palette);
@@ -373,18 +389,19 @@ const vhs = (input: any, options: VhsOptions = defaults) => {
     }
   }
 
+  let output = cloneCanvas(input, false);
+  const inputCtx = input.getContext("2d");
+  const outputCtx = output.getContext("2d");
+  if (!inputCtx || !outputCtx) return input;
+
+  const buf = inputCtx.getImageData(0, 0, W, H).data;
+  const outBuf = new Uint8ClampedArray(buf.length);
+
   for (let y = 0; y < H; y++) {
     const shift = rowShift[y];
     const noise = rowNoise[y];
 
-    // Check if this row is in a noise bar
-    let inNoiseBar = false;
-    for (const bar of noiseBars) {
-      if (y >= bar.y && y < bar.y + bar.h) {
-        inNoiseBar = true;
-        break;
-      }
-    }
+    const inNoiseBar = staticBar[y] === 1;
 
     for (let x = 0; x < W; x++) {
       const i = getBufferIndex(x, y, W);

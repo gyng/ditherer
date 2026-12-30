@@ -326,7 +326,14 @@ export const __testing = {
   sampleBitmapAlpha,
 };
 
-const matrixRain = (input: any, options: MatrixRainOptions = defaults) => {
+// The picture and the previous mean are optional. WebGPU applies
+// motion to this same character grid before rasterising the glyphs.
+export function rainLayout(
+  W: number,
+  H: number,
+  options: MatrixRainOptions,
+  readInput?: () => Uint8ClampedArray,
+) {
   const columnWidth = Number(options.columnWidth ?? defaults.columnWidth);
   const columnSizeVariation = Number(options.columnSizeVariation ?? defaults.columnSizeVariation);
   const characterSizeVariation = Number(
@@ -347,14 +354,6 @@ const matrixRain = (input: any, options: MatrixRainOptions = defaults) => {
   const palette = options.palette ?? defaults.palette;
   const frameIndex = Number(options._frameIndex ?? 0);
   const ema = options._ema ?? null;
-  const output = cloneCanvas(input, false);
-  const inputCtx = input.getContext("2d");
-  const outputCtx = output.getContext("2d");
-  if (!inputCtx || !outputCtx) return input;
-
-  const W = input.width,
-    H = input.height;
-  const readInput = () => inputCtx.getImageData(0, 0, W, H).data;
   const chars =
     charset === CUSTOM_CHARSET
       ? String(customCharset || "").trim() || getCharsetString(CHARSET.MATRIX_FILM)
@@ -368,7 +367,7 @@ const matrixRain = (input: any, options: MatrixRainOptions = defaults) => {
     Math.round(columnWidth * (1 + columnSizeVariation + characterSizeVariation)),
   );
   const charBitmaps = getCharBitmaps(bitmapCellSize, chars);
-  if (charBitmaps.length === 0) return input;
+  if (charBitmaps.length === 0) return null;
   const laneCount = Math.max(1, Math.round(cols * density * (1 + columnOverlap)));
   const laneInset = Math.min(0.45, 0.18 + columnOverlap * 0.22);
   const laneSpan = Math.max(0.1, cols - 1 - laneInset * 2);
@@ -412,7 +411,7 @@ const matrixRain = (input: any, options: MatrixRainOptions = defaults) => {
 
   // Pre-compute per-cell motion from EMA
   let motionMap: Float32Array | null = null;
-  if (ema && motionSensitivity > 0) {
+  if (readInput && ema && motionSensitivity > 0) {
     const buf = readInput();
     motionMap = new Float32Array(laneCount * rows);
     for (let lane = 0; lane < laneCount; lane++) {
@@ -521,6 +520,128 @@ const matrixRain = (input: any, options: MatrixRainOptions = defaults) => {
     }
   }
 
+  return {
+    columnWidth,
+    characterSizeVariation,
+    characterFlip,
+    sourceInfluence,
+    classicGreen,
+    palette,
+    frameIndex,
+    charH,
+    rows,
+    bitmapCellSize,
+    charBitmaps,
+    laneCount,
+    laneInset,
+    laneSpacing,
+    laneGrid,
+    cyclePeriod,
+    laneSeeds,
+    illumination,
+  };
+}
+
+type RainLayout = NonNullable<ReturnType<typeof rainLayout>>;
+export function rainCells(layout: RainLayout) {
+  const {
+    columnWidth,
+    characterSizeVariation,
+    characterFlip,
+    sourceInfluence,
+    classicGreen,
+    frameIndex,
+    charH,
+    rows,
+    bitmapCellSize,
+    charBitmaps,
+    laneCount,
+    laneInset,
+    laneSpacing,
+    laneGrid,
+    cyclePeriod,
+    laneSeeds,
+    illumination,
+  } = layout;
+  const laneInfo = new Float32Array(laneCount * 4);
+  const cellData = new Float32Array(laneCount * rows * 4);
+
+  for (let lane = 0; lane < laneCount; lane++) {
+    const { center, widthScale } = laneSeeds[lane] ?? { center: 0, widthScale: 1 };
+    const laneWidthPx = Math.max(3, Math.round(columnWidth * widthScale));
+    const laneCenterPx = center * columnWidth + laneWidthPx * 0.5;
+    laneInfo[lane * 4] = laneCenterPx;
+    laneInfo[lane * 4 + 1] = laneWidthPx;
+    laneInfo[lane * 4 + 2] = Math.round(laneCenterPx);
+  }
+
+  for (let lane = 0; lane < laneCount; lane++) {
+    for (let row = 0; row < rows; row++) {
+      const cellIdx = lane + laneCount * row;
+      const illum = illumination[cellIdx];
+      let charIdx = laneGrid[cellIdx];
+      const period = cyclePeriod[cellIdx];
+      if (period > 0) {
+        charIdx = (charIdx + Math.floor(frameIndex / period)) % charBitmaps.length;
+      }
+      const cellRng = mulberry32((lane + 1) * 13007 + (row + 1) * 17011);
+      const glyphScale = 1 + (cellRng() - 0.5) * 2 * characterSizeVariation;
+      const flipRoll = cellRng();
+      const transformMode = flipRoll < characterFlip ? 1 + Math.floor(cellRng() * 5) : 0;
+      const di = (row * laneCount + lane) * 4;
+      cellData[di] = charIdx;
+      cellData[di + 1] = transformMode;
+      cellData[di + 2] = illum;
+      cellData[di + 3] = glyphScale;
+    }
+  }
+
+  return {
+    charBitmaps,
+    bitmapCellSize,
+    laneCount,
+    rows,
+    charH,
+    laneInfo,
+    laneOrigin: laneInset * columnWidth,
+    laneSpacing: laneSpacing * columnWidth,
+    largestGlyph: 1 + characterSizeVariation,
+    cellData,
+    sourceInfluence,
+    classicGreen,
+  };
+}
+
+const matrixRain = (input: any, options: MatrixRainOptions = defaults) => {
+  const output = cloneCanvas(input, false);
+  const inputCtx = input.getContext("2d");
+  const outputCtx = output.getContext("2d");
+  if (!inputCtx || !outputCtx) return input;
+
+  const W = input.width,
+    H = input.height;
+  const readInput = () => inputCtx.getImageData(0, 0, W, H).data;
+  const layout = rainLayout(W, H, options, readInput);
+  if (!layout) return input;
+  const {
+    columnWidth,
+    characterSizeVariation,
+    characterFlip,
+    sourceInfluence,
+    classicGreen,
+    palette,
+    frameIndex,
+    charH,
+    rows,
+    bitmapCellSize,
+    charBitmaps,
+    laneCount,
+    laneSpacing,
+    laneGrid,
+    cyclePeriod,
+    laneSeeds,
+    illumination,
+  } = layout;
   // GL fast path — package the already-computed lane/illum state into
   // textures and let the shader handle the final per-pixel glyph
   // rasterisation. CPU (worker or main) keeps all temporal state.
@@ -528,52 +649,7 @@ const matrixRain = (input: any, options: MatrixRainOptions = defaults) => {
     (options as { _webglAcceleration?: boolean })._webglAcceleration !== false &&
     matrixRainGLAvailable()
   ) {
-    const laneInfo = new Float32Array(laneCount * 4);
-    const cellData = new Float32Array(laneCount * rows * 4);
-
-    for (let lane = 0; lane < laneCount; lane++) {
-      const { center, widthScale } = laneSeeds[lane] ?? { center: 0, widthScale: 1 };
-      const laneWidthPx = Math.max(3, Math.round(columnWidth * widthScale));
-      const laneCenterPx = center * columnWidth + laneWidthPx * 0.5;
-      laneInfo[lane * 4] = laneCenterPx;
-      laneInfo[lane * 4 + 1] = laneWidthPx;
-    }
-
-    for (let lane = 0; lane < laneCount; lane++) {
-      for (let row = 0; row < rows; row++) {
-        const cellIdx = lane + laneCount * row;
-        const illum = illumination[cellIdx];
-        let charIdx = laneGrid[cellIdx];
-        const period = cyclePeriod[cellIdx];
-        if (period > 0) {
-          charIdx = (charIdx + Math.floor(frameIndex / period)) % charBitmaps.length;
-        }
-        const cellRng = mulberry32((lane + 1) * 13007 + (row + 1) * 17011);
-        const glyphScale = 1 + (cellRng() - 0.5) * 2 * characterSizeVariation;
-        const flipRoll = cellRng();
-        const transformMode = flipRoll < characterFlip ? 1 + Math.floor(cellRng() * 5) : 0;
-        const di = (row * laneCount + lane) * 4;
-        cellData[di] = charIdx;
-        cellData[di + 1] = transformMode;
-        cellData[di + 2] = illum;
-        cellData[di + 3] = glyphScale;
-      }
-    }
-
-    const rendered = renderMatrixRainGL(input, W, H, {
-      charBitmaps,
-      bitmapCellSize,
-      laneCount,
-      rows,
-      charH,
-      laneInfo,
-      laneOrigin: laneInset * columnWidth,
-      laneSpacing: laneSpacing * columnWidth,
-      largestGlyph: 1 + characterSizeVariation,
-      cellData,
-      sourceInfluence,
-      classicGreen,
-    });
+    const rendered = renderMatrixRainGL(input, W, H, rainCells(layout));
     if (rendered) {
       const identity = paletteIsIdentity(palette);
       const out = identity ? rendered : applyPalettePassToCanvas(rendered, W, H, palette);

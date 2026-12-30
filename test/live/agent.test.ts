@@ -196,9 +196,14 @@ it("reports a skipped filter through liveState and restores the same step when a
   const canvas = document.createElement("canvas");
   let now = 0;
   const seen: string[][] = [];
+  let feedback: number | undefined;
   const renderer = vi.spyOn(render, "liveRenderer").mockReturnValue({
     draw: async (frame) => {
       seen.push(frame.steps.map((s) => s.name));
+      // Mark the afterglow of frames rendered with the expensive step.
+      const id = frame.steps.at(-1)!.id!;
+      feedback = frame.history.get(id)?.output?.[0];
+      frame.history.set(id, { output: Uint8ClampedArray.of(frame.steps.length === 2 ? 255 : 0) });
       return {
         canvas: frame.input,
         steps: frame.steps.map((s) => ({
@@ -215,23 +220,75 @@ it("reports a skipped filter through liveState and restores the same step when a
   );
   const state = createTools({ live } as WebMCPBindings).find((t) => t.name.endsWith(".liveState"))!;
   try {
-    live.cue({ action: "look", filters: [{ name: "Posterize" }, { name: "Invert" }] }, "agent");
+    live.cue(
+      { action: "look", filters: [{ name: "Posterize" }, { name: "Phosphor decay" }] },
+      "agent",
+    );
     await vi.advanceTimersByTimeAsync(100);
-    expect(seen.at(-1)).toEqual(["Invert"]);
+    expect(seen.at(-1)).toEqual(["Phosphor decay"]);
     expect(await state.execute({})).toMatchObject({ skipped: [{ index: 0, name: "Posterize" }] });
     now = 3000;
     // A slow probe must not make the missing effect flash back for one frame.
     const presented = vi.spyOn(live.output!, "frame");
     await vi.advanceTimersByTimeAsync(16);
-    expect(seen.at(-1)).toEqual(["Posterize", "Invert"]);
+    expect(seen.at(-1)).toEqual(["Posterize", "Phosphor decay"]);
     expect(presented).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(16);
-    expect(seen.at(-1)).toEqual(["Invert"]);
+    expect(seen.at(-1)).toEqual(["Phosphor decay"]);
     expect(presented).toHaveBeenCalled();
+    expect(feedback).toBe(0);
     now = 8000;
     await vi.advanceTimersByTimeAsync(40);
-    expect(seen.at(-1)).toEqual(["Posterize", "Invert"]);
+    expect(seen.at(-1)).toEqual(["Posterize", "Phosphor decay"]);
     expect(await state.execute({})).toMatchObject({ skipped: [] });
+    expect(feedback).toBe(255);
+  } finally {
+    live.end();
+    renderer.mockRestore();
+    vi.useRealTimers();
+  }
+});
+
+it("lets a bypassed manual look finish a renderer check without flashing the slow probes", async () => {
+  vi.useFakeTimers();
+  const canvas = document.createElement("canvas");
+  let now = 0;
+  let draws = 0;
+  const renderer = vi.spyOn(render, "liveRenderer").mockReturnValue({
+    draw: async (frame) => {
+      draws++;
+      const ready = draws >= 7;
+      return {
+        canvas: frame.input,
+        steps: frame.steps.map(({ name }) => ({
+          name,
+          ms: ready ? 8 : 65,
+          calibrating: draws >= 3 && !ready,
+        })),
+      };
+    },
+    dispose: vi.fn(),
+  });
+  const live = new LiveSession(
+    () => ({ canvas, source: canvas, steps: [] }),
+    () => now,
+  );
+  try {
+    live.cue({ action: "look", filters: [{ name: "Posterize" }] }, "person");
+    await vi.advanceTimersByTimeAsync(100);
+    expect(live.read().skipped).toMatchObject([{ name: "Posterize" }]);
+    const present = vi.spyOn(live.output!, "frame");
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const [skipped] = live.read().skipped;
+      expect(skipped.retry).toBeGreaterThan(now);
+      now = skipped.retry;
+      present.mockClear();
+      await vi.advanceTimersByTimeAsync(16);
+      if (attempt < 3) expect(present).not.toHaveBeenCalled();
+    }
+    expect(present).toHaveBeenCalled();
+    expect(live.read().skipped).toEqual([]);
+    expect(now).toBeLessThanOrEqual(2500);
   } finally {
     live.end();
     renderer.mockRestore();

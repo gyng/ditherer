@@ -8,6 +8,26 @@ export type PictureColors = {
   sampleAlphas: Uint8Array;
 };
 
+// A worker can compare two matchers on the same frame. Retain only
+// swatches or the bounded K-means samples for the duration of this trial.
+export const paletteTrial = Symbol("palette trial");
+export type PaletteTrial = {
+  colors?: number[][];
+  initial?: NonNullable<ReturnType<typeof import("../filters/kmeans").seedKMeans>>;
+  ms: number;
+};
+export function trialOf(options: object) {
+  return (options as { [paletteTrial]?: PaletteTrial })[paletteTrial];
+}
+export function choosePalette(options: object, read: () => number[][]) {
+  const trial = trialOf(options);
+  if (!trial) return read();
+  const start = performance.now();
+  trial.colors = read();
+  trial.ms = performance.now() - start;
+  return trial.colors;
+}
+
 /**
  * The colors of the visible pixels, looking at every `step`th one across and down. Filters that
  * choose a palette work on these, as a picture has far fewer colors than pixels.

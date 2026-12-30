@@ -111,7 +111,7 @@ export const defaults = {
 
 type MoireOptions = FilterOptionValues & Partial<typeof defaults> & { _frameIndex?: number };
 
-const FS = `#version 300 es
+export const FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;
@@ -148,10 +148,11 @@ vec4 sampleBilinear(vec2 p) {
 }
 
 float halftoneDot(vec2 p, float angle, float coverage) {
-  if (coverage <= 0.0) return 0.0;
   vec2 local = fract(rotate2(p, angle) / max(u_sourcePitch, 1.0)) - 0.5;
-  float radius = sqrt(clamp(coverage, 0.0, 1.0) * 0.5);
+  // Evaluate derivatives across the entire quad, including blank dots.
   float antialias = max(fwidth(length(local)), 0.015);
+  if (coverage <= 0.0) return 0.0;
+  float radius = sqrt(clamp(coverage, 0.0, 1.0) * 0.5);
   return 1.0 - smoothstep(radius - antialias, radius + antialias, length(local));
 }
 
@@ -236,7 +237,7 @@ const getProg = (gl: WebGL2RenderingContext): Program => {
   return _prog;
 };
 
-const patternId: Record<string, number> = { SENSOR: 0, SCREEN: 1, PRINT: 2 };
+export const patternId: Record<string, number> = { SENSOR: 0, SCREEN: 1, PRINT: 2 };
 
 const moireAliasing = (input: any, options: MoireOptions = defaults) => {
   const resolved = { ...defaults, ...options };

@@ -213,7 +213,7 @@ export const defaults = {
 
 // Pass 1 — Beer–Lambert attenuation. The source is linearized first because
 // attenuation acts on radiant power, not on gamma-encoded code values.
-const XRAY_ATTENUATE_FS = `#version 300 es
+export const XRAY_ATTENUATE_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;
@@ -236,7 +236,7 @@ void main() {
 
 // Pass 2 — separable Gaussian, run once per axis, to form the broad
 // low-frequency scatter pedestal (mirrors the blur pass in bloom.ts).
-const XRAY_BLUR_FS = `#version 300 es
+export const XRAY_BLUR_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;
@@ -359,8 +359,7 @@ const initGLCache = (gl: WebGL2RenderingContext): GLCache => {
   return _glCache;
 };
 
-const xray = (input: any, options: Partial<typeof defaults> = defaults) => {
-  const runtime = options as Partial<typeof defaults> & { _frameIndex?: number };
+export const resolveRadiograph = (options: Partial<typeof defaults> & { _frameIndex?: number }) => {
   const densitySource = normalizeEnumOption(
     options.densitySource,
     [DENSITY_SOURCE.LUMA, DENSITY_SOURCE.INVERSE_LUMA],
@@ -384,7 +383,42 @@ const xray = (input: any, options: Partial<typeof defaults> = defaults) => {
   const mottle = normalizeRangeOption(options.mottle, defaults.mottle, 0, 1);
   const tint = normalizeColorOption(options.tint, defaults.tint);
   const tintStrength = normalizeRangeOption(options.tintStrength, defaults.tintStrength, 0, 1);
-  const frameIndex = normalizeRangeOption(runtime._frameIndex, 0, 0, 1e9, true);
+  const frameIndex = normalizeRangeOption(options._frameIndex, 0, 0, 1e9, true);
+  // A 3σ support is exactly scatterRadius pixels. No slider setting
+  // truncates the tail of the Gaussian beyond this support.
+  const sigma = sigmaForRadius(scatterRadius);
+  const loopRadius = Math.min(MAX_SCATTER_TAPS, Math.max(1, Math.ceil(sigma * 3)));
+  return {
+    attenuation,
+    inverse: densitySource === DENSITY_SOURCE.INVERSE_LUMA ? 1 : 0,
+    scatter,
+    sigma,
+    loopRadius,
+    dose,
+    mottle,
+    seed: frameIndex * 1.618,
+    positive: display === DISPLAY.POSITIVE ? 1 : 0,
+    tint,
+    tintStrength,
+    display,
+  };
+};
+
+const xray = (input: any, options: Partial<typeof defaults> = defaults) => {
+  const {
+    attenuation,
+    inverse,
+    scatter,
+    sigma,
+    loopRadius,
+    dose,
+    mottle,
+    seed,
+    positive,
+    tint,
+    tintStrength,
+    display,
+  } = resolveRadiograph(options);
 
   const W = input.width,
     H = input.height;
@@ -417,19 +451,11 @@ const xray = (input: any, options: Partial<typeof defaults> = defaults) => {
       gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
       gl.uniform1i(cache.attenuate.uniforms.u_source, 0);
       gl.uniform1f(cache.attenuate.uniforms.u_attenuation, attenuation);
-      gl.uniform1i(
-        cache.attenuate.uniforms.u_densitySource,
-        densitySource === DENSITY_SOURCE.INVERSE_LUMA ? 1 : 0,
-      );
+      gl.uniform1i(cache.attenuate.uniforms.u_densitySource, inverse);
     },
     vao,
   );
 
-  // sigma = r/3, so the 3σ support is exactly scatterRadius pixels and the tap
-  // bound below never truncates: every setting on the slider delivers its full
-  // nominal spread, at the cost of one tap per pixel of radius.
-  const sigma = sigmaForRadius(scatterRadius);
-  const loopRadius = Math.min(MAX_SCATTER_TAPS, Math.max(1, Math.ceil(sigma * 3)));
   const gaussianPass = (src: TexEntry, dst: TexEntry, axisX: number, axisY: number): void => {
     drawPass(
       gl,
@@ -472,8 +498,8 @@ const xray = (input: any, options: Partial<typeof defaults> = defaults) => {
       gl.uniform1f(cache.develop.uniforms.u_scatterMix, scatter);
       gl.uniform1f(cache.develop.uniforms.u_dose, dose);
       gl.uniform1f(cache.develop.uniforms.u_mottle, mottle);
-      gl.uniform1f(cache.develop.uniforms.u_seed, frameIndex * 1.618);
-      gl.uniform1i(cache.develop.uniforms.u_positive, display === DISPLAY.POSITIVE ? 1 : 0);
+      gl.uniform1f(cache.develop.uniforms.u_seed, seed);
+      gl.uniform1i(cache.develop.uniforms.u_positive, positive);
       gl.uniform3f(cache.develop.uniforms.u_tint, tint[0], tint[1], tint[2]);
       gl.uniform1f(cache.develop.uniforms.u_tintStrength, tintStrength);
     },

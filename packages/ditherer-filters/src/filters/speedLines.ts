@@ -34,7 +34,12 @@ vec3 shade(vec2 p) {
     float a = along * (1.0 + float(layer) * 0.73) + float(layer) * 11.0;
     float ray = floor(a);
     if (u_shape < 0.5) ray = mod(ray, floor(u_count * (1.0 + float(layer) * 0.73)));
-    vec2 chance = hash2(vec2(ray + 3.0, drawing * 1.7 + float(layer) * 29.0));
+    // A tiny rounding change in this seed can turn a whole ray on or off.
+    // Accumulate tenths on a fixed grid. The hash repeats after 100000
+    // drawings, keeping the scaled seed within a signed integer.
+    int tenths = int(mod(drawing, 100000.0)) * 17 + layer * 290;
+    float phase = float((tenths * 1024 + 5) / 10) / 1024.0;
+    vec2 chance = hash2(vec2(ray + 3.0, phase));
     if (chance.x > 0.75) continue;
     float start = u_clear * (0.75 + 0.9 * chance.y);
     // A pen line begins as a point and grows thicker towards the edge.

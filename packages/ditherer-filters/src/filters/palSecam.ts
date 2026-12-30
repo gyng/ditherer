@@ -1,8 +1,6 @@
 import { ACTION, BOOL, ENUM, PALETTE, RANGE } from "../constants/controlTypes";
-import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
 import { nearest } from "../palettes/index";
-import { renderGLSinglePass } from "../utils/glSinglePass";
-import { logFilterBackend } from "../utils/index";
+import { fragmentFilter } from "../utils/fragmentFilter";
 import { defineFilter, type FilterOptionValues } from "./types";
 
 const SYSTEM = { PAL: "PAL", SECAM: "SECAM" } as const;
@@ -239,72 +237,47 @@ const finiteClamp = (value: unknown, fallback: number, low: number, high: number
   return Math.max(low, Math.min(high, Number.isFinite(numeric) ? numeric : fallback));
 };
 
-const palSecam = (input: HTMLCanvasElement | OffscreenCanvas, options: Options = defaults) => {
-  const width = input.width,
-    height = input.height;
-  if (width < 1 || height < 1) return input;
-  const system = String(options.system) === SYSTEM.SECAM ? 1 : 0;
-  const chromaBandwidth = finiteClamp(options.chromaBandwidth, defaults.chromaBandwidth, 0.1, 1.3);
-  const lumaBandwidth = finiteClamp(options.lumaBandwidth, defaults.lumaBandwidth, 2, 6);
-  const chromaRadius = Math.max(0.35, 1.3 / chromaBandwidth);
-  const lumaRadius = Math.max(0.35, 3.8 / lumaBandwidth);
-  const phaseError = finiteClamp(options.phaseError, defaults.phaseError, -45, 45);
-  const tuningError = finiteClamp(options.tuningError, defaults.tuningError, -1, 1);
-  const crossColor = finiteClamp(options.crossColor, defaults.crossColor, 0, 1);
-  const crossLuma = finiteClamp(options.crossLuma, defaults.crossLuma, 0, 1);
-  const channelNoise = finiteClamp(options.channelNoise, defaults.channelNoise, 0, 1);
-  const randomSeed = finiteClamp(options.randomSeed, defaults.randomSeed, 0, 9999);
-  const frame = Math.max(
-    0,
-    Math.floor(finiteClamp(options._frameIndex, 0, 0, Number.MAX_SAFE_INTEGER)),
-  );
-  const palette = options.palette ?? defaults.palette;
-  const rendered = renderGLSinglePass({
-    source: input,
-    width,
-    height,
-    key: "pal-secam-bt1700",
-    fragmentShader: FS,
-    uniformNames: [
-      "u_system",
-      "u_chromaRadius",
-      "u_lumaRadius",
-      "u_phaseError",
-      "u_tuningError",
-      "u_delayLine",
-      "u_crossColor",
-      "u_crossLuma",
-      "u_noise",
-      "u_seed",
-      "u_frame",
-      "u_interlace",
-    ],
-    setUniforms: (gl, u) => {
-      gl.uniform1i(u.u_system, system);
-      gl.uniform1f(u.u_chromaRadius, chromaRadius);
-      gl.uniform1f(u.u_lumaRadius, lumaRadius);
-      gl.uniform1f(u.u_phaseError, (phaseError * Math.PI) / 180);
-      gl.uniform1f(u.u_tuningError, tuningError);
-      gl.uniform1f(u.u_delayLine, options.delayLine === false ? 0 : 1);
-      gl.uniform1f(u.u_crossColor, crossColor);
-      gl.uniform1f(u.u_crossLuma, crossLuma);
-      gl.uniform1f(u.u_noise, channelNoise);
-      gl.uniform1f(u.u_seed, randomSeed);
-      // Wrapped, as a large seed leaves the hash no precision and the noise stands still.
-      gl.uniform1f(u.u_frame, frame % 256);
-      gl.uniform1f(u.u_interlace, options.interlace === false ? 0 : 1);
-    },
-  });
-  if (!rendered) return input;
-  const identity = paletteIsIdentity(palette);
-  const output = identity ? rendered : applyPalettePassToCanvas(rendered, width, height, palette);
-  logFilterBackend(
-    "PAL / SECAM",
-    "WebGL2",
-    `${system === 1 ? SYSTEM.SECAM : SYSTEM.PAL} 625/50${identity ? "" : "+palettePass"}`,
-  );
-  return output ?? input;
-};
+const palSecam = fragmentFilter<Options>({
+  name: "PAL / SECAM",
+  key: "pal-secam-bt1700",
+  source: FS,
+  defaults,
+  uniforms: (options, time) => {
+    const system = String(options.system) === SYSTEM.SECAM ? 1 : 0;
+    const chromaBandwidth = finiteClamp(
+      options.chromaBandwidth,
+      defaults.chromaBandwidth,
+      0.1,
+      1.3,
+    );
+    const lumaBandwidth = finiteClamp(options.lumaBandwidth, defaults.lumaBandwidth, 2, 6);
+    const chromaRadius = Math.max(0.35, 1.3 / chromaBandwidth);
+    const lumaRadius = Math.max(0.35, 3.8 / lumaBandwidth);
+    const phaseError = finiteClamp(options.phaseError, defaults.phaseError, -45, 45);
+    const tuningError = finiteClamp(options.tuningError, defaults.tuningError, -1, 1);
+    const crossColor = finiteClamp(options.crossColor, defaults.crossColor, 0, 1);
+    const crossLuma = finiteClamp(options.crossLuma, defaults.crossLuma, 0, 1);
+    const channelNoise = finiteClamp(options.channelNoise, defaults.channelNoise, 0, 1);
+    const randomSeed = finiteClamp(options.randomSeed, defaults.randomSeed, 0, 9999);
+    const frame = Math.max(0, Math.floor(finiteClamp(time, 0, 0, Number.MAX_SAFE_INTEGER)));
+
+    return {
+      u_system: system,
+      u_chromaRadius: chromaRadius,
+      u_lumaRadius: lumaRadius,
+      u_phaseError: (phaseError * Math.PI) / 180,
+      u_tuningError: tuningError,
+      u_delayLine: options.delayLine === false ? 0 : 1,
+      u_crossColor: crossColor,
+      u_crossLuma: crossLuma,
+      u_noise: channelNoise,
+      u_seed: randomSeed,
+      u_frame: frame % 256,
+      u_interlace: options.interlace === false ? 0 : 1,
+    };
+  },
+  details: (_options, values) => `${values.u_system === 1 ? SYSTEM.SECAM : SYSTEM.PAL} 625/50`,
+});
 
 export default defineFilter({
   name: "PAL / SECAM",

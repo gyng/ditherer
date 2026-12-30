@@ -11,11 +11,8 @@ import {
   type Program,
 } from "../gl/index";
 
-// Scan-line horizontal shift. Each block of `blockHeight` rows either shifts
-// by a per-block random amount (if `chance` roll passes) or passes through.
-// Optional per-block R-channel offset for colour separation. Hash-based
-// per-block RNG (won't match JS mulberry32 sequence bit-for-bit but visually
-// equivalent — same distribution and seed on frameIndex).
+import { ensureWholeTexture } from "../gl/motionSearch";
+
 const SCANLINE_SHIFT_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
@@ -24,16 +21,9 @@ out vec4 fragColor;
 uniform sampler2D u_source;
 uniform vec2  u_res;
 uniform int   u_blockHeight;
-uniform int   u_maxShift;
-uniform float u_chance;
-uniform int   u_colorShift;
+uniform highp isampler2D u_offsets;
 uniform int   u_wrap;
-uniform float u_frameSeed;
 uniform float u_levels;
-
-float hash1(float key, float seed) {
-  return fract(sin(key * 12.9898 + seed * 78.233) * 43758.5453);
-}
 
 void main() {
   vec2 px = v_uv * u_res;
@@ -41,24 +31,8 @@ void main() {
   // JS-y so the block-index math matches the CPU reference.
   int yo = int(u_res.y) - 1 - int(floor(px.y));
 
-  int blockY = (yo / u_blockHeight) * u_blockHeight;
-  float bk = float(blockY);
-
-  // Per-block random: first draw decides whether to shift, second draws are
-  // the main shift + optional R-channel shift (same order as the CPU path).
-  bool shouldShift = hash1(bk, u_frameSeed) < u_chance;
-  int shift = 0;
-  int rShift = 0;
-  if (shouldShift) {
-    float s = hash1(bk + 1.0, u_frameSeed) * 2.0 - 1.0;
-    shift = int(floor(s * float(u_maxShift) + 0.5));
-    if (u_colorShift == 1) {
-      float rsMax = min(float(u_maxShift), 10.0);
-      float rs = hash1(bk + 2.0, u_frameSeed) * 2.0 - 1.0;
-      rShift = int(floor(rs * rsMax + 0.5));
-    }
-  }
-
+  ivec2 offsets=texelFetch(u_offsets,ivec2(yo/u_blockHeight,0),0).rg;
+  int shift=offsets.r, rShift=offsets.g;
   int srcX  = xo - shift;
   int srcXR = xo - shift - rShift;
   int W = int(u_res.x);
@@ -86,7 +60,7 @@ void main() {
   vec2 rUV    = vec2((float(srcXR) + 0.5) / u_res.x, 1.0 - (float(yo) + 0.5) / u_res.y);
   vec4 main = texture(u_source, mainUV);
   float r = main.r;
-  if (u_colorShift == 1 && rShift != 0 && srcXR >= 0 && srcXR < W) {
+  if (rShift != 0 && srcXR >= 0 && srcXR < W) {
     r = texture(u_source, rUV).r;
   }
 
@@ -109,11 +83,8 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
       "u_source",
       "u_res",
       "u_blockHeight",
-      "u_maxShift",
-      "u_chance",
-      "u_colorShift",
+      "u_offsets",
       "u_wrap",
-      "u_frameSeed",
       "u_levels",
     ] as const),
   };
@@ -126,12 +97,9 @@ export const renderScanLineShiftGL = (
   source: HTMLCanvasElement | OffscreenCanvas,
   width: number,
   height: number,
-  maxShift: number,
   blockHeight: number,
-  chance: number,
-  colorShift: boolean,
+  offsets: Int32Array,
   wrap: boolean,
-  frameIndex: number,
   levels: number,
 ): HTMLCanvasElement | OffscreenCanvas | null => {
   const ctx = getGLCtx();
@@ -143,6 +111,14 @@ export const renderScanLineShiftGL = (
   resizeGLCanvas(canvas, width, height);
   const sourceTex = ensureTexture(gl, "scanLineShift:source", width, height);
   uploadSourceTexture(gl, sourceTex, source);
+  const bands = ensureWholeTexture(gl, "scanLineShift:bands", offsets.length / 4, 1, "ivec4");
+  gl.bindTexture(gl.TEXTURE_2D, bands.tex);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  try {
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, bands.w, 1, gl.RGBA_INTEGER, gl.INT, offsets);
+  } finally {
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+  }
 
   drawPass(
     gl,
@@ -155,15 +131,11 @@ export const renderScanLineShiftGL = (
       gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
       gl.uniform1i(cache.prog.uniforms.u_source, 0);
       gl.uniform2f(cache.prog.uniforms.u_res, width, height);
-      gl.uniform1i(cache.prog.uniforms.u_blockHeight, Math.max(1, Math.round(blockHeight)));
-      gl.uniform1i(cache.prog.uniforms.u_maxShift, Math.max(0, Math.round(maxShift)));
-      gl.uniform1f(cache.prog.uniforms.u_chance, chance);
-      gl.uniform1i(cache.prog.uniforms.u_colorShift, colorShift ? 1 : 0);
+      gl.uniform1i(cache.prog.uniforms.u_blockHeight, blockHeight);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, bands.tex);
+      gl.uniform1i(cache.prog.uniforms.u_offsets, 1);
       gl.uniform1i(cache.prog.uniforms.u_wrap, wrap ? 1 : 0);
-      gl.uniform1f(
-        cache.prog.uniforms.u_frameSeed, // Kept small: sin() has too few digits left for a large one.
-        ((frameIndex + 1) * 0.618034) % 1,
-      );
       gl.uniform1f(cache.prog.uniforms.u_levels, levels);
     },
     vao,

@@ -1,7 +1,6 @@
 import { ENUM, RANGE } from "../constants/controlTypes";
 import { defineFilter } from "./types";
-import { logFilterBackend } from "../utils/index";
-import { renderGLSinglePass } from "../utils/glSinglePass";
+import { fragmentFilter } from "../utils/fragmentFilter";
 
 const LASER = { RGB: "RGB", RED: "RED", GREEN: "GREEN", BLUE: "BLUE" } as const;
 
@@ -180,49 +179,34 @@ const boundedOption = (
   return Math.max(minimum, Math.min(maximum, Number.isFinite(numeric) ? numeric : fallback));
 };
 
-const laserSpeckleProjector = (input: HTMLCanvasElement | OffscreenCanvas, options = defaults) => {
-  const runtime = options as typeof defaults & { _frameIndex?: number };
-  const W = input.width,
-    H = input.height;
-  const grain = boundedOption(options.grain, defaults.grain, 0.5, 16);
-  const coherence = boundedOption(options.coherence, defaults.coherence, 0, 1);
-  const diversity = Math.round(boundedOption(options.diversity, defaults.diversity, 1, 8));
-  const scanPitch = boundedOption(options.scanPitch, defaults.scanPitch, 1, 24);
-  const scanStrength = boundedOption(options.scanStrength, defaults.scanStrength, 0, 1);
-  const bloom = boundedOption(options.bloom, defaults.bloom, 0, 1);
-  const motion = boundedOption(options.motion, defaults.motion, 0, 2);
-  const frameIndex = boundedOption(runtime._frameIndex, 0, 0, Number.MAX_SAFE_INTEGER);
-  const rendered = renderGLSinglePass({
-    source: input,
-    width: W,
-    height: H,
-    key: "laserSpeckleProjector",
-    fragmentShader: FS,
-    uniformNames: [
-      "u_laser",
-      "u_grain",
-      "u_coherence",
-      "u_diversity",
-      "u_scanPitch",
-      "u_scanStrength",
-      "u_bloom",
-      "u_time",
-    ],
-    setUniforms: (gl, u) => {
-      gl.uniform1i(u.u_laser, laserId[String(options.laser)] ?? 0);
-      gl.uniform1f(u.u_grain, grain);
-      gl.uniform1f(u.u_coherence, coherence);
-      gl.uniform1i(u.u_diversity, diversity);
-      gl.uniform1f(u.u_scanPitch, scanPitch);
-      gl.uniform1f(u.u_scanStrength, scanStrength);
-      gl.uniform1f(u.u_bloom, bloom);
-      gl.uniform1f(u.u_time, frameIndex * motion * 0.04);
-    },
-  });
-  if (!rendered) return input;
-  logFilterBackend("Laser Speckle Projector", "WebGL2", `${options.laser} M=${diversity}`);
-  return rendered;
-};
+const laserSpeckleProjector = fragmentFilter({
+  name: "Laser Speckle Projector",
+  key: "laserSpeckleProjector",
+  source: FS,
+  defaults,
+  uniforms: (options, time) => {
+    const grain = boundedOption(options.grain, defaults.grain, 0.5, 16);
+    const coherence = boundedOption(options.coherence, defaults.coherence, 0, 1);
+    const diversity = Math.round(boundedOption(options.diversity, defaults.diversity, 1, 8));
+    const scanPitch = boundedOption(options.scanPitch, defaults.scanPitch, 1, 24);
+    const scanStrength = boundedOption(options.scanStrength, defaults.scanStrength, 0, 1);
+    const bloom = boundedOption(options.bloom, defaults.bloom, 0, 1);
+    const motion = boundedOption(options.motion, defaults.motion, 0, 2);
+    const frameIndex = boundedOption(time, 0, 0, Number.MAX_SAFE_INTEGER);
+
+    return {
+      u_laser: laserId[String(options.laser)] ?? 0,
+      u_grain: grain,
+      u_coherence: coherence,
+      u_diversity: diversity,
+      u_scanPitch: scanPitch,
+      u_scanStrength: scanStrength,
+      u_bloom: bloom,
+      u_time: frameIndex * motion * 0.04,
+    };
+  },
+  details: (options, values) => `${options.laser} M=${values.u_diversity}`,
+});
 
 export default defineFilter({
   name: "Laser Speckle Projector",

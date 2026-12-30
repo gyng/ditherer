@@ -1,13 +1,16 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from "vitest";
-import { canPresent, render } from "../../packages/ditherer-filters/src/gpu/route";
-import { computeChain } from "../../packages/ditherer-filters/src/gpu/chain";
+import { canPresent, mixedSpans, render } from "../../packages/ditherer-filters/src/gpu/route";
+import { computeChain, planChain } from "../../packages/ditherer-filters/src/gpu/chain";
 import type {
   WorkerFilterRequest,
   WorkerFilterResult,
 } from "../../packages/ditherer-filters/src/workers/types";
 
-vi.mock("../../packages/ditherer-filters/src/gpu/chain", () => ({ computeChain: vi.fn() }));
+vi.mock(import("../../packages/ditherer-filters/src/gpu/chain"), async (original) => ({
+  ...(await original()),
+  computeChain: vi.fn(),
+}));
 afterEach(() => {
   vi.restoreAllMocks();
   vi.clearAllMocks();
@@ -16,7 +19,13 @@ afterEach(() => {
 it.each([
   ["Sharpen", 4, 1, true, "still"],
   ["Pixelate", 10, 0, false, "still"],
-  ["Vignette", 2, 2, false, "still"],
+  ["Vignette", 2, 2, true, "still"],
+  ["rgbStripe", 2, 3, true, "still"],
+  ["Rotate", 2, 4, false, "still"],
+  ["Random", 2, 1, false, "still"],
+  ["Threshold Map", 2, 2, false, "still"],
+  ["Night vision", 2, 1, false, "alpha"],
+  ["Relight", 2, 2, false, "many"],
   ["Bloom", 1, 0, false, "missing preview"],
   ["Flip", 1, 32, false, "preview"],
   ["Sepia", 1, 1, true, "preview"],
@@ -44,7 +53,7 @@ it.each([
       prevInputs: {},
       prevOutputs: {},
       emaMaps: {},
-      degaussFrame: -1,
+      degaussFrame: -2147483648,
     };
     const preview = mode === "preview" || mode === "missing preview";
     if (preview) {
@@ -64,7 +73,11 @@ it.each([
     const frame = preview ? imageData.slice(0, 4) : imageData;
     const reference = result(frame);
     const pixels = frame.slice(0);
-    new Uint8Array(pixels)[0] -= error;
+    const bytes = new Uint8Array(pixels);
+    bytes[mode === "alpha" ? 3 : 0] -= error;
+    if (mode === "many") {
+      for (let i = 4; i < bytes.length; i += 20) bytes[i] -= error;
+    }
     const candidate = result(pixels);
     if (mode === "missing preview") delete candidate.previews;
     if (mode === "shape") candidate.prevOutputs.a = { imageData, width: 64, height: 256 };
@@ -115,13 +128,66 @@ function videoRequest(filterName: string, width: number): WorkerFilterRequest {
     prevInputs: {},
     prevOutputs: {},
     emaMaps: {},
-    degaussFrame: -1,
+    degaussFrame: -2147483648,
   };
 }
 
 function frame({ width, height, imageData }: WorkerFilterRequest): WorkerFilterResult {
   return { width, height, imageData, prevInputs: {}, prevOutputs: {}, emaMaps: {}, stepTimes: [] };
 }
+
+it.each([
+  { trial: [9, 9, 9], ordinary: [11, 10, 12], keep: false },
+  { trial: [7, 6, 13], ordinary: [11, 11, 7], keep: false },
+  { trial: [9, 9, 9], ordinary: [7, 12, 7], keep: true },
+])(
+  "verifies a narrow or inconsistent win on single-render frames ($ordinary)",
+  async ({ trial, ordinary, keep }) => {
+    const req = videoRequest("Bloom", 400 + ordinary[0] + trial[0]);
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const run = vi.fn(async (r: WorkerFilterRequest) => {
+      now += 10;
+      return frame(r);
+    });
+    const timings = [55, ...trial];
+    vi.mocked(computeChain).mockImplementation(async (r) => {
+      now += timings.shift() ?? 9;
+      return frame(r);
+    });
+    for (let i = 0; i < 6; i++) await render(req, run);
+    expect(canPresent(req)).toBe(false);
+    run.mockClear();
+    vi.mocked(computeChain).mockClear();
+    timings.push(...ordinary);
+    for (let i = 0; i < 3; i++) await render(req, run);
+    expect(run).not.toHaveBeenCalled();
+    expect(computeChain).toHaveBeenCalledTimes(3);
+    expect(canPresent(req)).toBe(keep);
+    await render(req, run);
+    expect(run).toHaveBeenCalledTimes(keep ? 0 : 1);
+  },
+);
+
+it("does not mistake slow reference draws during contention for a sustained win", async () => {
+  const req = videoRequest("Halation", 415);
+  let now = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  const times = [80, 6, 6, 13, 17, 12];
+  const run = vi.fn(async (r: WorkerFilterRequest) => {
+    now += times.shift() ?? 6;
+    return frame(r);
+  });
+  vi.mocked(computeChain).mockImplementation(async (r) => {
+    now += 8;
+    return frame(r);
+  });
+  for (let i = 0; i < 10; i++) await render(req, run);
+  expect(canPresent(req)).toBe(false);
+  run.mockClear();
+  await render(req, run);
+  expect(run).toHaveBeenCalledOnce();
+});
 
 async function onAdapter(
   fallback: boolean,
@@ -152,11 +218,15 @@ async function onAdapter(
   }
 }
 
-it.each([false, true])(
-  "offers bitmap trials only on a measured hardware adapter and rechecks after device loss (fallback %s)",
-  async (fallback) => {
+it.each([
+  [false, "Gaussian Blur", true],
+  [true, "Gaussian Blur", false],
+  [false, "Chroma key", false],
+] as const)(
+  "limits automatic bitmap trials to opaque output on hardware (fallback %s, %s) and rechecks after loss",
+  async (fallback, name, offered) => {
     await onAdapter(fallback, async (disconnect) => {
-      const req = videoRequest("Gaussian Blur", 179);
+      const req = videoRequest(name, 179);
       let time = 0;
       vi.spyOn(performance, "now").mockImplementation(() => time);
       const run = vi.fn(async (r: WorkerFilterRequest) => {
@@ -168,9 +238,11 @@ it.each([false, true])(
         return frame(r);
       });
       for (let i = 0; i < 6; i++) expect((await render(req, run)).bitmapEligible).toBeFalsy();
-      expect(!!(await render(req, run)).bitmapEligible).toBe(!fallback);
-      // Explicit requests still work on software.
-      expect(canPresent(req)).toBe(true);
+      run.mockClear();
+      expect(!!(await render(req, run)).bitmapEligible).toBe(offered);
+      expect(run).not.toHaveBeenCalled();
+      // Even an explicit request must preserve transparency.
+      expect(canPresent(req)).toBe(name !== "Chroma key");
       await disconnect();
       run.mockClear();
       expect(canPresent(req)).toBe(false);
@@ -181,7 +253,7 @@ it.each([false, true])(
 );
 
 it.each([
-  ["LUT", "Levels", 1, false],
+  ["LUT", "Levels", 1, true],
   ["Pixelate", "Ordered", 0, false],
   ["Invert", "Ordered", 0, true],
   ["Vignette", "Sharpen", 0, true],
@@ -267,9 +339,6 @@ it.each([3, 13])(
 );
 
 it("keeps byte and bitmap playback on the original renderer for invalid or unsupported packed options", async () => {
-  const { planChain } = await vi.importActual<
-    typeof import("../../packages/ditherer-filters/src/gpu/chain")
-  >("../../packages/ditherer-filters/src/gpu/chain");
   const request = (filterName: string, options: WorkerFilterRequest["chain"][number]["options"]) =>
     ({
       width: 640,
@@ -299,7 +368,7 @@ it("keeps byte and bitmap playback on the original renderer for invalid or unsup
 
 it.each([
   { names: ["Edge Trace"], error: 3 },
-  { names: ["Bloom", "Gaussian Blur", "Sepia"], error: 3 },
+  { names: ["Bloom", "Gaussian Blur", "Sepia"], error: 4 },
   { names: ["Spherize", "Ripple"], error: 1 },
 ])(
   "keeps the reference for $names that only matches a nearly flat opening frame",
@@ -326,7 +395,7 @@ it.each([
       prevInputs: {},
       prevOutputs: {},
       emaMaps: {},
-      degaussFrame: -1,
+      degaussFrame: -2147483648,
     };
     let now = 0;
     vi.spyOn(performance, "now").mockImplementation(() => now);
@@ -374,7 +443,7 @@ it("waits for a detailed frame before trusting a multi-step video after a plain 
   vi.mocked(computeChain).mockImplementation(async (r) => {
     now += 2;
     const output = new Uint8Array(r.imageData.slice(0));
-    if (r.width === req.width && output[0] === 64) output[0] += 3;
+    if (r.width === req.width && output[0] === 64) output[0] += 4;
     return { ...frame(r), imageData: output.buffer };
   });
   for (let i = 0; i < 10; i++) await render(req, run);
@@ -447,7 +516,7 @@ it("keeps transparent mixed inputs intact and out of timing decisions", async ()
     prevInputs: {},
     prevOutputs: {},
     emaMaps: {},
-    degaussFrame: -1,
+    degaussFrame: -2147483648,
   };
   const run = vi.fn(async (part: WorkerFilterRequest) => ({
     ...part,
@@ -457,4 +526,628 @@ it("keeps transparent mixed inputs intact and out of timing decisions", async ()
   await render(req, run);
   expect(run).toHaveBeenCalledTimes(1);
   expect(run.mock.calls[0][0].chain).toEqual(req.chain);
+});
+
+it.each([8, 18])(
+  "rechecks an accepted GPU after sustained slowdown against a fresh %i ms baseline",
+  async (cpu) => {
+    const req = videoRequest("Bloom", 500 + cpu);
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    let reference = 10,
+      gpu = 4;
+    const run = vi.fn(async (r: WorkerFilterRequest) => {
+      now += reference;
+      return frame(r);
+    });
+    vi.mocked(computeChain).mockImplementation(async (r) => {
+      now += gpu;
+      return frame(r);
+    });
+    for (let i = 0; i < 10; i++) await render(req, run);
+    expect(canPresent(req)).toBe(true);
+    run.mockClear();
+    vi.mocked(computeChain).mockClear();
+    // Spikes between ordinary frames should not trigger new comparisons.
+    for (let i = 0; i < 10; i++) {
+      gpu = i % 4 === 0 ? 35 : 5;
+      await render(req, run);
+    }
+    expect(run).not.toHaveBeenCalled();
+    reference = cpu;
+    gpu = 13;
+    for (let i = 0; i < 20; i++) await render(req, run);
+    expect(run).toHaveBeenCalled();
+    // Changing renderers must not advance a new frame twice.
+    expect(run.mock.calls.length + vi.mocked(computeChain).mock.calls.length).toBe(30);
+    expect(canPresent(req)).toBe(cpu > gpu);
+    run.mockClear();
+    for (let i = 0; i < 12; i++) await render(req, run);
+    expect(run).toHaveBeenCalledTimes(cpu > gpu ? 0 : 12);
+  },
+);
+
+it.each([
+  { busyCPU: 10, cpu: 10, gpu: 2, keep: true },
+  { busyCPU: 20, cpu: 10, gpu: 2, keep: true },
+  { busyCPU: 20, cpu: 10, gpu: 13, keep: false },
+  { busyCPU: 20, cpu: 20, gpu: 13, keep: true },
+  { busyCPU: 10, cpu: 10, gpu: 80, keep: false },
+])(
+  "settles after contention at $busyCPU ms on a $cpu ms reference and a $gpu ms GPU",
+  async ({ busyCPU, cpu, gpu, keep }) => {
+    const req = videoRequest("Bloom", 740 + busyCPU + cpu + gpu);
+    let now = 0,
+      reference = 10,
+      graphics = 2;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const run = vi.fn(async (r: WorkerFilterRequest) => {
+      now += reference;
+      return frame(r);
+    });
+    const draw = vi.mocked(computeChain).mockImplementation(async (r) => {
+      now += graphics;
+      return frame(r);
+    });
+    const play = async () => {
+      let trial: (() => Promise<void>) | undefined;
+      await render(req, run, undefined, (check) => {
+        trial = check;
+      });
+      await trial?.();
+    };
+    for (let i = 0; i < 10; i++) await play();
+    expect(canPresent(req)).toBe(true);
+    run.mockClear();
+    draw.mockClear();
+    // The GPU can recover as soon as the renderer switches back, or the
+    // reference itself can be slow only for the duration of its timing run.
+    for (let i = 0; i < 20; i++) {
+      graphics = i < 5 ? 13 : gpu;
+      reference = i < 9 ? busyCPU : cpu;
+      await play();
+    }
+    expect(run.mock.calls.length + draw.mock.calls.length).toBe(20);
+    if (gpu === 80) expect(draw.mock.calls.length).toBeLessThanOrEqual(6);
+    expect(canPresent(req)).toBe(keep);
+    run.mockClear();
+    draw.mockClear();
+    for (let i = 0; i < 100; i++) await play();
+    expect(run).toHaveBeenCalledTimes(keep ? 0 : 100);
+    expect(draw).toHaveBeenCalledTimes(keep ? 100 : 0);
+    // A shared stall must not raise the threshold for all later frames.
+    if (keep) {
+      graphics = cpu * 1.3;
+      for (let i = 0; i < 20; i++) await play();
+      expect(canPresent(req)).toBe(false);
+    }
+  },
+);
+
+it("keeps a comparison from a lost device off its successor when the reference is still drawing", async () => {
+  await onAdapter(false, async (disconnect) => {
+    const req = videoRequest("Bloom", 791);
+    const run = async () => frame(req);
+    await render(req, run);
+    await render(req, run);
+    const checks: (() => Promise<void>)[] = [];
+    await render(
+      req,
+      async () => {
+        await disconnect();
+        return frame(req);
+      },
+      undefined,
+      (check) => checks.push(check),
+    );
+    for (const check of checks) await check();
+    expect(computeChain).not.toHaveBeenCalled();
+    expect(canPresent(req)).toBe(false);
+  });
+});
+
+it.each([3, 14])(
+  "measures a packed %i ms worker path, including actual thumbnail requests",
+  async (gpu) => {
+    const req = videoRequest("Invert", 480 + gpu);
+    req.chain[0].previewSize = 48;
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const run = vi.fn(async (r: WorkerFilterRequest) => {
+      now += 9;
+      return frame(r);
+    });
+    vi.mocked(computeChain).mockImplementation(async (r) => {
+      now += gpu;
+      return frame(r);
+    });
+    const deferred: (() => Promise<void>)[] = [];
+    for (let i = 0; i < 10; i++) {
+      const result = await render(req, run, undefined, (check) => deferred.push(check));
+      if (i === 0) {
+        expect(run).toHaveBeenCalled();
+        expect(computeChain).not.toHaveBeenCalled();
+        expect(result.bitmapEligible).toBeFalsy();
+      }
+      for (const work of deferred.splice(0)) await work();
+    }
+    expect(canPresent(req, true)).toBe(gpu < 9);
+    run.mockClear();
+    await render(req, run, undefined, () => {});
+    expect(run).toHaveBeenCalledTimes(gpu < 9 ? 0 : 1);
+    // Explicit packed use with WebGL off still works.
+    run.mockClear();
+    const onlyGpu = { ...req, webglAcceleration: false };
+    await render(onlyGpu, run, undefined, () => {});
+    expect(run).not.toHaveBeenCalled();
+    expect(canPresent(onlyGpu, true)).toBe(true);
+  },
+);
+
+it("requires an exact mixed prefix even after the same complete chain won calibration with a rounded pixel", async () => {
+  const req = videoRequest("Invert", 382);
+  req.chain.push({ id: "b", displayName: "Flip", filterName: "Flip", options: {} });
+  new Uint8Array(req.imageData)[0] = 50;
+  let now = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  const run = vi.fn(async (r: WorkerFilterRequest) => {
+    now += 10;
+    return frame(r);
+  });
+  vi.mocked(computeChain).mockImplementation(async (r) => {
+    now += 2;
+    const out = frame(r);
+    out.imageData = r.imageData.slice(0);
+    new Uint8Array(out.imageData)[0] ^= 1;
+    return out;
+  });
+  for (let i = 0; i < 8; i++) await render(req, run);
+  expect(canPresent(req)).toBe(true);
+  const mixed = {
+    ...req,
+    chain: [
+      ...req.chain,
+      { id: "c", displayName: "Unsupported", filterName: "Unsupported", options: {} },
+    ],
+  };
+  for (let i = 0; i < 8; i++) {
+    const result = await render(mixed, run);
+    expect(new Uint8Array(result.imageData)[0]).toBe(50);
+  }
+  run.mockClear();
+  await render(mixed, run);
+  expect(run).toHaveBeenCalledOnce();
+  expect(run.mock.calls[0][0].chain).toHaveLength(3);
+  expect(canPresent(req)).toBe(true);
+});
+
+it("does not reuse a playback calibration for a still from the same source", async () => {
+  const req = videoRequest("Vignette", 391);
+  let now = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  const run = vi.fn(async (r: WorkerFilterRequest) => {
+    now += 10;
+    return frame(r);
+  });
+  vi.mocked(computeChain).mockImplementation(async (r) => {
+    now += 2;
+    return frame(r);
+  });
+  for (let i = 0; i < 8; i++) await render(req, run);
+  expect(canPresent(req)).toBe(true);
+  run.mockClear();
+  await render({ ...req, isAnimating: false }, run);
+  expect(run).toHaveBeenCalledOnce();
+});
+
+it("recovers from repeated slow WebGPU frames interrupted by occasional fast ones", async () => {
+  const req = videoRequest("Bloom", 577);
+  let now = 0,
+    gpu = 3;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  const run = vi.fn(async (r: WorkerFilterRequest) => {
+    now += 5;
+    return frame(r);
+  });
+  vi.mocked(computeChain).mockImplementation(async (r) => {
+    now += gpu;
+    return frame(r);
+  });
+  for (let i = 0; i < 9; i++) await render(req, run);
+  expect(canPresent(req)).toBe(true);
+  for (let i = 0; i < 20; i++) {
+    gpu = i % 4 === 0 ? 4 : 6;
+    await render(req, run);
+  }
+  expect(canPresent(req)).toBe(false);
+});
+
+it("exposes pending calibration and keeps a grouped draw's budget on the expensive warm step", async () => {
+  const req = videoRequest("Invert", 615);
+  req.chain.push({ id: "b", displayName: "Bloom", filterName: "Bloom", options: {} });
+  new Uint8Array(req.imageData)[0] = 12;
+  let now = 0,
+    n = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  const run = async (r: WorkerFilterRequest) => {
+    const first = n++ < 2 ? 160 : 2;
+    now += first + 48;
+    return {
+      ...frame(r),
+      stepTimes: [
+        { name: "Invert", ms: first },
+        { name: "Bloom", ms: 48 },
+      ],
+    };
+  };
+  vi.mocked(computeChain).mockImplementation(async (r) => {
+    now += 11;
+    return {
+      ...frame(r),
+      stepTimes: [
+        { name: "Invert", ms: 11, backend: "WebGPU" },
+        { name: "Bloom", ms: 0, backend: "Fused" },
+      ],
+    };
+  });
+  const statuses = [];
+  const work: (() => Promise<void>)[] = [];
+  for (let i = 0; i < 7; i++) {
+    const result = await render(req, run, undefined, (fn) => work.push(fn));
+    statuses.push(!!result.stepTimes[0].calibrating);
+    for (const compare of work.splice(0)) await compare();
+  }
+  expect(statuses).toEqual([false, false, true, true, true, true, false]);
+  const check = (result: WorkerFilterResult) => {
+    expect(result.stepTimes.map((s) => s.ms)).toEqual([11, 0]);
+    expect(result.stepTimes[0].groupSize).toBe(2);
+    expect(result.stepTimes.map((s) => s.budgetMs ?? s.ms)).toEqual([0, 11]);
+  };
+  check(await render(req, run));
+  const { present } = await import("../../packages/ditherer-filters/src/gpu/route");
+  check((await present(req))!);
+});
+
+function step(filterName: string, options: Record<string, unknown> = {}) {
+  return { id: filterName, displayName: filterName, filterName, options };
+}
+// CRT quantizes levels before rounding, so it must stay on the original renderer.
+const customColor = step("rgbStripe", {
+  palette: { name: "nearest", options: { levels: 4 } },
+});
+it.each([false, true])(
+  "calibrates a supported suffix after a non-identity palette, even with an unsupported prefix (%s)",
+  async (withUnknown) => {
+    const req = videoRequest("Sepia", 647 + Number(withUnknown));
+    req.chain = [
+      ...(withUnknown ? [step("External")] : []),
+      customColor,
+      step("Vignette"),
+      step("Sharpen"),
+    ];
+    new Uint8Array(req.imageData)[0] = 32;
+    expect(planChain(req)).toBeNull();
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const calls: string[][] = [];
+    const run = async (r: WorkerFilterRequest) => {
+      now += 10;
+      calls.push(r.chain.map((e) => e.filterName));
+      return frame(r);
+    };
+    vi.mocked(computeChain).mockImplementation(async (r) => {
+      now += 1;
+      if (!planChain(r)) return null;
+      return {
+        ...frame(r),
+        stepTimes: r.chain.map(({ filterName }) => ({
+          name: filterName,
+          ms: 1,
+          backend: "WebGPU",
+        })),
+      };
+    });
+    for (let i = 0; i < 7; i++) await render(req, run);
+    calls.length = 0;
+    const result = await render(req, run);
+    expect(result.stepTimes.map((s) => s.name)).toEqual(["Vignette", "Sharpen"]);
+    expect(calls).toEqual([withUnknown ? ["External", "rgbStripe"] : ["rgbStripe"]]);
+    expect(canPresent(req)).toBe(false);
+  },
+);
+it("finds a suffix within the frame storage limit without splitting a high-precision grade", () => {
+  const req = { ...videoRequest("Vignette", 2048), height: 3420, stepOutputs: true };
+  const fits = (chain: WorkerFilterRequest["chain"]) => !!planChain({ ...req, chain });
+  const tail = [step("Sepia"), step("Sharpen")];
+  const fitsTail = [step("Vignette"), ...tail];
+  expect(fits(fitsTail)).toBe(false);
+  expect(fits(tail)).toBe(true);
+  expect(mixedSpans(fitsTail, false, fits)).toEqual([{ from: 1, end: 3 }]);
+  const grade = [step("Brightness/Contrast", { highPrecision: true }), ...tail];
+  expect(mixedSpans(grade, false, fits)).toEqual([]);
+});
+it("stops splitting a losing suffix when the reference prefix changes dimensions", async () => {
+  const req = videoRequest("Pixel Art Upscale", 287);
+  req.chain.push(step("Bloom"), step("Sepia"));
+  new Uint8Array(req.imageData)[0] = 12;
+  let now = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  const calls: string[][] = [];
+  const run = async (r: WorkerFilterRequest) => {
+    now += 5;
+    calls.push(r.chain.map((e) => e.filterName));
+    if (r.chain[0].filterName !== "Pixel Art Upscale") return frame(r);
+    const width = r.width * 2,
+      height = r.height * 2;
+    const imageData = new Uint8Array(width * height * 4).fill(255);
+    imageData[0] = 12;
+    return { ...frame(r), width, height, imageData: imageData.buffer };
+  };
+  vi.mocked(computeChain).mockImplementation(async (r) => {
+    now += 15;
+    return frame(r);
+  });
+  for (let i = 0; i < 10; i++) await render(req, run);
+  expect(computeChain).toHaveBeenCalled();
+  calls.length = 0;
+  const result = await render(req, run);
+  expect(result.width).toBe(req.width * 2);
+  expect(calls).toEqual([["Pixel Art Upscale", "Bloom", "Sepia"]]);
+});
+
+it("does not separate a fallback from a mask, branch or history", () => {
+  const tail = [step("Vignette"), step("Sharpen")];
+  for (const entry of [
+    { ...customColor, mix: { strength: 0.5 } },
+    { ...customColor, branch: { id: "b" } },
+  ]) {
+    expect(mixedSpans([entry, ...tail], false)).toEqual([]);
+  }
+  expect(mixedSpans([customColor, step("Long Exposure"), ...tail], false)).toEqual([]);
+});
+
+it.each([true, false])(
+  "measures a moving video grade across frames and keeps it only when faster (%s)",
+  async (win) => {
+    const req = videoRequest("Vignette", 739 + Number(win));
+    new Uint8Array(req.imageData)[0] = 12;
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const run = vi.fn(async (r: WorkerFilterRequest) => {
+      now += 10;
+      return frame(r);
+    });
+    vi.mocked(computeChain).mockImplementation(async (r) => {
+      now += win ? 2 : 21;
+      return frame(r);
+    });
+    for (let i = 0; i < 9; i++) {
+      req.chain = [
+        step("Brightness/Contrast", { brightness: i, gamma: 1 }),
+        step("Vignette", { strength: i / 10 }),
+      ];
+      const result = await render(req, run);
+      if (i < 6) expect(result.bitmapEligible).toBeFalsy();
+    }
+    expect(computeChain).toHaveBeenCalled();
+    expect(canPresent(req)).toBe(win);
+    if (!win) return;
+    for (const change of [
+      [
+        step("Brightness/Contrast", { brightness: 10, gamma: 0.7 }),
+        step("Vignette", { strength: 1 }),
+      ],
+      [
+        step("Brightness/Contrast", { brightness: 10, gamma: 1 }),
+        step("Vignette", { strength: 4 }),
+      ],
+      [
+        step("Brightness/Contrast", { brightness: 10, gamma: 1 }),
+        step("Vignette", { strength: 1, palette: { options: { levels: 4 } } }),
+      ],
+    ])
+      expect(canPresent({ ...req, chain: change })).toBe(false);
+    expect(canPresent({ ...req, stepOutputs: true })).toBe(false);
+  },
+);
+it("does not assume a safe grade before a subsequent threshold", async () => {
+  const req = videoRequest("Brightness/Contrast", 747);
+  new Uint8Array(req.imageData)[0] = 12;
+  const run = async (r: WorkerFilterRequest) => frame(r);
+  for (let i = 0; i < 12; i++) {
+    req.chain = [step("Brightness/Contrast", { brightness: i }), step("Posterize", { levels: 3 })];
+    await render(req, run);
+  }
+  expect(computeChain).not.toHaveBeenCalled();
+});
+
+it.each(["null", "reject"])(
+  "stops paying for recurring %s draws but recovers after a transient miss",
+  async (mode) => {
+    const req = videoRequest("Sharpen", mode === "null" ? 529 : 530);
+    let now = 0,
+      failing = false;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const run = vi.fn(async (r: WorkerFilterRequest) => {
+      now += 10;
+      return frame(r);
+    });
+    const gpu = vi.mocked(computeChain).mockImplementation(async (r) => {
+      now += 2;
+      if (new Uint8Array(r.imageData)[3] !== 255) return null;
+      if (failing) {
+        if (mode === "reject") throw Error("frame unavailable");
+        return null;
+      }
+      return frame(r);
+    });
+    for (let i = 0; i < 8; i++) await render(req, run);
+    expect(canPresent(req)).toBe(true);
+    failing = true;
+    await render(req, run);
+    failing = false;
+    // A long transparent overlay should not blacklist the next opaque frame.
+    const overlay = { ...req, imageData: req.imageData.slice(0) };
+    new Uint8Array(overlay.imageData)[3] = 0;
+    for (let i = 0; i < 6; i++) await render(overlay, run);
+    run.mockClear();
+    await render(req, run);
+    expect(run).not.toHaveBeenCalled();
+    // A cut now repeatedly fails the shader's precision guard.
+    failing = true;
+    for (let i = 0; i < 8; i++) await render(req, run);
+    expect(canPresent(req)).toBe(false);
+    gpu.mockClear();
+    run.mockClear();
+    await render(req, run);
+    expect(run).toHaveBeenCalledOnce();
+    expect(gpu).not.toHaveBeenCalled();
+  },
+);
+
+it("skips trial snapshots on ordinary frames while the background slot is occupied", async () => {
+  const req = videoRequest("Echo Combiner", 538);
+  const prepared: boolean[] = [];
+  const run = async (
+    r: WorkerFilterRequest,
+    _offset: number,
+    _silent?: boolean,
+    trial?: boolean,
+  ) => {
+    prepared.push(!!trial);
+    return frame(r);
+  };
+  let busy = true;
+  const defer = Object.assign(vi.fn(), { busy: () => busy });
+  for (let i = 0; i < 8; i++) await render(req, run, undefined, defer);
+  expect(prepared.some(Boolean)).toBe(false);
+  expect(defer).not.toHaveBeenCalled();
+  busy = false;
+  await render(req, run, undefined, defer);
+  expect(prepared.at(-1)).toBe(true);
+  expect(defer).toHaveBeenCalledOnce();
+});
+
+it.each(["Median Cut", "Octree Quantize"])(
+  "shares only the sampled frame's %s swatches with a deferred matcher",
+  async (name) => {
+    const { filterIndex } = await import("filters/index");
+    const gl = await import("../../packages/ditherer-filters/src/utils/adaptivePaletteGL");
+    vi.spyOn(gl, "renderAdaptivePaletteGL").mockImplementation((input) => input);
+    const filter = filterIndex[name];
+    const req = videoRequest(name, 171);
+    req.chain[0].options = { ...filter.defaults };
+    const run = async (r: WorkerFilterRequest) => {
+      const pixels = new Uint8ClampedArray(r.imageData);
+      const source = {
+        width: r.width,
+        height: r.height,
+        getContext: () => ({ getImageData: () => ({ data: pixels }) }),
+      } as unknown as HTMLCanvasElement;
+      await filter.func(source, r.chain[0].options);
+      return frame(r);
+    };
+    const pending: Array<() => Promise<void>> = [];
+    const defer = Object.assign((check: () => Promise<void>) => pending.push(check), {
+      busy: () => pending.length > 0,
+    });
+    for (let i = 0; i < 3; i++) await render(req, run, undefined, defer);
+    // Another frame can reach the same worker while the match is waiting.
+    const next = { ...req, imageData: req.imageData.slice(0), frameIndex: 4 };
+    new Uint32Array(next.imageData).fill(0xff000000);
+    await render(next, run, undefined, defer);
+    const read = (r: WorkerFilterRequest) => {
+      const pass = planChain(r)!.stages[0].passes[0];
+      // Only the deferred matcher can use the completed palette without
+      // scanning a source again. Ordinary draws must read the current bytes.
+      return pass.inputArgs!(next.imageData, r.width, r.height, pass.args);
+    };
+    let sampled: number[] | null | undefined;
+    vi.mocked(computeChain).mockImplementationOnce(async (r) => {
+      sampled = read(r);
+      return frame(r);
+    });
+    await pending[0]();
+    expect(sampled).toEqual([1, 255, 255, 255]);
+    expect(read(next)).toEqual([1, 0, 0, 0]);
+  },
+);
+
+it.each([false, true])(
+  "requires a consistent phase direction on periodic signals before switching FFT dephase (different=%s)",
+  async (different) => {
+    const req = videoRequest("FFT Dephase", different ? 321 : 322);
+    req.chain[0].options = { amount: 0.35 };
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const reference = async (r: WorkerFilterRequest) => {
+      now += 10;
+      return frame(r);
+    };
+    vi.mocked(computeChain).mockImplementation(async (r) => {
+      now += 2;
+      const pixels = new Uint8Array(r.imageData);
+      const periodic =
+        pixels[0] !== pixels[4] &&
+        pixels.every((v, i) => i < 4 * r.width || v === pixels[i % (2 * r.width * 4)]);
+      if (different && periodic)
+        return { ...frame(r), imageData: pixels.map((v, i) => (i % 4 === 3 ? v : 255 - v)).buffer };
+      return frame(r);
+    });
+    for (let i = 0; i < 11; i++) await render(req, reference);
+    expect(canPresent(req)).toBe(!different);
+  },
+);
+
+it("still accelerates detailed video if a uniform Jarvis field needs the original scan", async () => {
+  const { filterIndex } = await import("filters/index");
+  const slate = videoRequest("Jarvis", 701);
+  slate.chain[0].options = { ...filterIndex.Jarvis.defaults };
+  new Uint32Array(slate.imageData).fill(0xff555555);
+  const video = { ...slate, imageData: slate.imageData.slice(0) };
+  new Uint32Array(video.imageData).fill(0xff999999, 0, video.width * 20);
+  let now = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  const paper = (r: WorkerFilterRequest) => ({
+    ...frame(r),
+    imageData: new Uint8Array(r.imageData.byteLength).fill(255).buffer,
+  });
+  const run = async (r: WorkerFilterRequest) => {
+    now += 10;
+    return paper(r);
+  };
+  vi.mocked(computeChain).mockImplementation(async (r) => {
+    now += 1;
+    return r.imageData === slate.imageData ? null : paper(r);
+  });
+  expect(planChain(video)).toBeTruthy();
+  for (let i = 0; i < 7; i++) await render(slate, run);
+  for (let i = 0; i < 11; i++) await render(video, run);
+  expect(canPresent(video)).toBe(true);
+  for (let i = 0; i < 5; i++) await render(slate, run);
+  expect(canPresent(video)).toBe(true);
+});
+
+it("keeps the current Stained Glass panes when checking a faster video renderer", async () => {
+  const { filterIndex } = await import("filters/index");
+  const req = videoRequest("Stained Glass", 301);
+  req.chain[0].options = { ...filterIndex["Stained Glass"].defaults };
+  new Uint8Array(req.imageData)[0] = 25;
+  let now = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  // A new reference scene replaces the panes retained by the next video frame.
+  let paneColor = 0;
+  const reference = async (r: WorkerFilterRequest) => {
+    now += 10;
+    paneColor = new Uint8Array(r.imageData)[0];
+    return frame(r);
+  };
+  vi.mocked(computeChain).mockImplementation(async (r) => {
+    now += 1;
+    return frame(r);
+  });
+  for (let i = 0; i < 10; i++) {
+    await render({ ...req, frameIndex: i }, reference);
+    expect(paneColor).toBe(25);
+  }
 });

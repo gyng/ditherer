@@ -1,6 +1,7 @@
+import { updateAverage } from "./average";
 import type { DeferTrial } from "../gpu/route";
 import { opaqueRGBA } from "../utils/opaque";
-import { previewDimensions } from "./preview";
+import { canvasPreview } from "./preview";
 import { spatialIO } from "../utils/glSinglePass";
 import { paletteIsIdentity } from "../palettes/backend";
 import { colorRun } from "../utils/colorFusion";
@@ -9,6 +10,7 @@ import { allowCode, type SourceCode } from "../utils/codePolicy";
 import { graphicsFrame, checkGraphics, onGraphicsRestored } from "../gl/lifetime";
 import { releaseIdleEntries } from "../utils/entryState";
 import { filterIndex, getFilterHistory } from "../filters/index";
+import { optionTypes as diffusionOptions } from "../filters/errorDiffusingFilterFactory";
 import type { FilterCanvas, FilterDefinition } from "../filters/types";
 import { deserializeOptions, getOptionObject } from "./options";
 import { grayscale } from "../filters/index";
@@ -17,6 +19,7 @@ import {
   getFilterWasmStatuses,
   releasePooledCanvas,
   logFilterBackend,
+  wasmReady,
 } from "../utils/index";
 import { trimUploadPool, getGLPoolSizes, glAvailable, glUnavailableStub } from "../gl/index";
 import { ofSize, restoreFromFilter, shrinkForFilter, validResolution } from "../utils/resolution";
@@ -65,6 +68,41 @@ function gpuRouter(background = false) {
   return background ? readyRouter : loadingRouter;
 }
 
+// A large JS scan can occupy the worker for a second and prevent the
+// module from finishing. Riemersma has no JS scan at all. Give the first
+// eligible video draws one shared deadline before timing either renderer.
+const WASM_GRACE_MS = 80;
+let wasmPending = true;
+let wasmWait: Promise<void> | undefined;
+const stopWaiting = () => {
+  wasmPending = false;
+};
+const initialized = wasmReady.then(stopWaiting, stopWaiting);
+function diffusionStartup(request: WorkerFilterRequest) {
+  if (!wasmPending || !request.hasVideoInput || !request.wasmAcceleration) return;
+  const { width, height, chain } = request;
+  // All row scans share this control from the diffusion factory. A
+  // perceptual scan uses its own JS matcher even when WASM is available.
+  const largeScan = chain.some(
+    ({ filterName, options, resolution }) =>
+      width * height * validResolution(resolution) ** 2 >= 512 * 512 &&
+      (filterName === "Riemersma" ||
+        (!options?.perceptual &&
+          filterIndex[filterName]?.optionTypes?.errorStrategy === diffusionOptions.errorStrategy)),
+  );
+  if (!largeScan) return;
+  return (wasmWait ??= new Promise<void>((resolve) => {
+    const timer = setTimeout(() => {
+      stopWaiting();
+      resolve();
+    }, WASM_GRACE_MS);
+    void initialized.then(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  }));
+}
+
 export const runWorkerFilterRequest = async (
   request: WorkerFilterRequest,
   createCanvas: WorkerCanvasFactory = defaultCanvasFactory,
@@ -84,11 +122,17 @@ export const runWorkerFilterRequest = async (
       !request.convertGrayscale &&
       request.chain.length <= 16
     ) {
-      const route = await gpuRouter();
-      if (route?.canPresent(request)) {
+      // A new source can reuse a bitmap route after replacing its worker.
+      // Start automatic playback while the optional chunk loads. Explicit
+      // packed requests without WebGL still get their first direct draw.
+      const route = await gpuRouter(!!defer && request.webglAcceleration);
+      if (route?.canPresent(request, !!defer)) {
         progress?.(0);
         const rendered = await route.present(request).catch(() => null);
-        if (rendered) return rendered;
+        if (rendered) {
+          releaseIdleEntries();
+          return rendered;
+        }
       }
     }
     // The snapshot still represents this exact frame after a settings change,
@@ -104,6 +148,11 @@ export const runWorkerFilterRequest = async (
     }
     return runWorkerFilterRequest(bytes, createCanvas, progress, defer);
   }
+  const startup = diffusionStartup(request);
+  if (startup) await startup;
+  // Age history once per picture, including complete WebGPU draws. A
+  // mixed chain can enter the canvas runner more than once in one frame.
+  releaseIdleEntries();
   if (
     request.webgpu &&
     typeof navigator !== "undefined" &&
@@ -118,11 +167,12 @@ export const runWorkerFilterRequest = async (
     if (route)
       return route.render(
         request,
-        (part, offset, silent) =>
+        (part, offset, silent, trial) =>
           runExisting(
             { ...part, webgpu: false },
             createCanvas,
             progress && !silent ? (i) => progress(offset + i) : undefined,
+            trial,
           ),
         progress,
         defer,
@@ -159,6 +209,7 @@ const runExisting = async (
   }: WorkerFilterRequest,
   createCanvas: WorkerCanvasFactory = defaultCanvasFactory,
   progress?: (index: number) => void,
+  trial = false,
 ): Promise<WorkerFilterResult> => {
   const ticket = graphicsFrame();
   checkGraphics(ticket);
@@ -189,23 +240,11 @@ const runExisting = async (
     let sharedOutput: ArrayBuffer | undefined;
     let previews: Record<string, WorkerPrevOutputFrame> | undefined;
     function capturePreview(id: string, source: FilterCanvas, limit?: number) {
-      const size = previewDimensions(source.width, source.height, limit);
-      if (!size) return;
-      const small = createCanvas(size.width, size.height);
-      try {
-        const ctx = small.getContext("2d", { willReadFrequently: true });
-        if (!ctx) return;
-        ctx.drawImage(source, 0, 0, size.width, size.height);
-        const { data } = ctx.getImageData(0, 0, size.width, size.height);
-        (previews ??= Object.create(null))[id] = { ...size, imageData: data.buffer as ArrayBuffer };
-      } finally {
-        releasePooledCanvas(small);
-      }
+      const preview = canvasPreview(source, limit, createCanvas);
+      if (preview) (previews ??= Object.create(null))[id] = preview;
     }
     const newPrevInputs: Record<string, ArrayBuffer> = {};
     const newEmaMaps: Record<string, ArrayBuffer> = {};
-    // Matches FilterContext's main-thread EMA alpha — ~10-frame window.
-    const EMA_ALPHA = 0.1;
 
     const known = chain.filter(
       (entry) => typeof filterIndex[entry.filterName]?.func === "function",
@@ -220,7 +259,6 @@ const runExisting = async (
           ?.putImageData(new ImageData(new Uint8ClampedArray(sourceData), across, down), 0, 0);
       }
     }
-    releaseIdleEntries();
     const areas = trackAreas(known, source ?? canvas, webglAcceleration);
     const release = (spent: WorkerCanvasLike) => {
       if (spent !== source && !areas.waiting().includes(spent)) releasePooledCanvas(spent);
@@ -279,6 +317,7 @@ const runExisting = async (
       opaqueSource,
       displayP3,
     );
+    let singleStart: number | undefined;
     for (const [index, entry] of known.entries()) {
       progress?.(index);
       const filter: FilterDefinition = filterIndex[entry.filterName];
@@ -297,6 +336,7 @@ const runExisting = async (
       const opts = colors.options(index);
       const history = getFilterHistory(filter, opts);
       const shrinkStarted = performance.now();
+      if (known.length === 1) singleStart = shrinkStarted;
       const work = shrinkForFilter(canvas, validResolution(entry.resolution)) as WorkerCanvasLike;
       const shrinkMs = performance.now() - shrinkStarted;
       const group = colors.plan(index, opts, webglAcceleration !== false);
@@ -331,6 +371,7 @@ const runExisting = async (
         continue;
       }
       opts._chainIndex = entry.place ?? index;
+      opts._chainEntryId = entry.id;
       opts._frameIndex = frameIndex;
       opts._mediaTime = mediaTime;
       opts._playbackTime = playbackTime;
@@ -339,6 +380,9 @@ const runExisting = async (
       opts._linearize = linearize;
       opts._wasmAcceleration = wasmAcceleration;
       opts._webglAcceleration = webglAcceleration;
+      // Keep a replayable field only for actual renderer comparisons.
+      if (entry.filterName === "Reaction-Diffusion" || entry.filterName === "Stable Fluids")
+        opts._simulationTrial = trial;
       opts._prevOutput =
         history.prevOutput && prevOutputs?.[entry.id]
           ? new Uint8ClampedArray(prevOutputs[entry.id])
@@ -468,20 +512,8 @@ const runExisting = async (
       if (inputSnapshot && history.prevInput) {
         newPrevInputs[entry.id] = inputSnapshot.buffer as ArrayBuffer;
       }
-      if (inputSnapshot && history.ema) {
-        const prevEmaBuf = emaMaps?.[entry.id];
-        let ema: Float32Array;
-        if (prevEmaBuf && prevEmaBuf.byteLength === inputSnapshot.length * 4) {
-          ema = new Float32Array(prevEmaBuf);
-          const oneMinusAlpha = 1 - EMA_ALPHA;
-          for (let j = 0; j < ema.length; j++) {
-            ema[j] = ema[j] * oneMinusAlpha + inputSnapshot[j] * EMA_ALPHA;
-          }
-        } else {
-          ema = new Float32Array(inputSnapshot);
-        }
-        newEmaMaps[entry.id] = ema.buffer as ArrayBuffer;
-      }
+      if (inputSnapshot && history.ema)
+        newEmaMaps[entry.id] = updateAverage(inputSnapshot, emaMaps?.[entry.id], trial);
     }
 
     const resultCtx = canvas.getContext("2d", { willReadFrequently: true }) as
@@ -491,6 +523,12 @@ const runExisting = async (
     if (!resultCtx) throw new Error("Failed to get result context");
     const resultData =
       sharedOutput ?? resultCtx.getImageData(0, 0, canvas.width, canvas.height).data.buffer;
+
+    // A WebGL draw can finish only when we read its pixels. For a lone
+    // step, report through that read just as WebGPU does. In longer chains
+    // the wait may belong to several steps, so don't charge it to the last.
+    if (singleStart !== undefined && stepTimes[0])
+      stepTimes[0].ms = performance.now() - singleStart;
 
     checkGraphics(ticket);
     return {
@@ -547,6 +585,7 @@ if (typeof self !== "undefined") {
       checking = true;
       afterReply = check;
     };
+    defer.busy = () => checking;
     try {
       const render = () =>
         runWorkerFilterRequest(

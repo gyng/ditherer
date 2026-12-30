@@ -13,7 +13,7 @@ import {
 
 // Resolution-independent lens flare. Energy is added in linear light and
 // ghost interreflections span the source/centre/reflected optical axis.
-const FS = `#version 300 es
+export const FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;

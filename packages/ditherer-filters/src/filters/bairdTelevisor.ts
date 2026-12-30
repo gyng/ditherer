@@ -1,8 +1,7 @@
 import { ACTION, BOOL, ENUM, RANGE } from "../constants/controlTypes";
-import { renderGLSinglePass } from "../utils/glSinglePass";
-import { logFilterBackend } from "../utils/index";
+import { fragmentFilter } from "../utils/fragmentFilter";
 import { bairdFrameIndex } from "./unusualDisplayContracts";
-import { defineFilter, type FilterCanvas, type FilterOptionValues } from "./types";
+import { defineFilter, type FilterOptionValues } from "./types";
 
 const TINT_AMBER = "AMBER";
 const TINT_RED = "RED";
@@ -157,45 +156,29 @@ const clamp = (value: unknown, fallback: number, low: number, high: number): num
   return Math.max(low, Math.min(high, Number.isFinite(parsed) ? parsed : fallback));
 };
 
-const bairdTelevisor = (input: FilterCanvas, options: BairdOptions = defaults): FilterCanvas => {
-  const speed = clamp(options.animSpeed, defaults.animSpeed, 13, 60);
-  const picture = bairdFrameIndex(Number(options._frameIndex), speed);
-  const tint = options.tint === TINT_RED ? 1 : options.tint === TINT_MONO ? 2 : 0;
-  const output = renderGLSinglePass({
-    source: input,
-    width: input.width,
-    height: input.height,
-    key: "baird-televisor:v2",
-    fragmentShader: FS,
-    uniformNames: [
-      "u_frame",
-      "u_spotSize",
-      "u_bandwidth",
-      "u_wobble",
-      "u_syncDrift",
-      "u_flicker",
-      "u_originalAspect",
-      "u_tint",
-    ],
-    setUniforms: (gl, uniforms) => {
-      gl.uniform1f(uniforms.u_frame, picture);
-      gl.uniform1f(uniforms.u_spotSize, clamp(options.spotSize, defaults.spotSize, 0.25, 1.5));
-      gl.uniform1f(uniforms.u_bandwidth, clamp(options.bandwidth, defaults.bandwidth, 0.15, 1));
-      gl.uniform1f(uniforms.u_wobble, clamp(options.discWobble, defaults.discWobble, 0, 1.5));
-      gl.uniform1f(uniforms.u_syncDrift, clamp(options.syncDrift, defaults.syncDrift, 0, 2));
-      gl.uniform1f(uniforms.u_flicker, clamp(options.flicker, defaults.flicker, 0, 0.6));
-      gl.uniform1i(uniforms.u_originalAspect, options.originalAspect === false ? 0 : 1);
-      gl.uniform1i(uniforms.u_tint, tint);
-    },
-  });
-  if (!output) return input;
-  logFilterBackend(
-    "Baird Televisor",
-    "WebGL2",
-    "30 vertical lines at 12.5 pictures/s + neon Nipkow aperture",
-  );
-  return output;
-};
+const bairdTelevisor = fragmentFilter<BairdOptions>({
+  name: "Baird Televisor",
+  key: "baird-televisor:v2",
+  source: FS,
+  defaults,
+  uniforms: (options, time) => {
+    const speed = clamp(options.animSpeed, defaults.animSpeed, 13, 60);
+    const picture = bairdFrameIndex(Number(time), speed);
+    const tint = options.tint === TINT_RED ? 1 : options.tint === TINT_MONO ? 2 : 0;
+
+    return {
+      u_frame: picture,
+      u_spotSize: clamp(options.spotSize, defaults.spotSize, 0.25, 1.5),
+      u_bandwidth: clamp(options.bandwidth, defaults.bandwidth, 0.15, 1),
+      u_wobble: clamp(options.discWobble, defaults.discWobble, 0, 1.5),
+      u_syncDrift: clamp(options.syncDrift, defaults.syncDrift, 0, 2),
+      u_flicker: clamp(options.flicker, defaults.flicker, 0, 0.6),
+      u_originalAspect: options.originalAspect === false ? 0 : 1,
+      u_tint: tint,
+    };
+  },
+  details: () => "30 vertical lines at 12.5 pictures/s + neon Nipkow aperture",
+});
 
 export default defineFilter({
   name: "Baird Televisor",

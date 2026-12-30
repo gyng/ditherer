@@ -1,18 +1,7 @@
 import { ACTION, BOOL, RANGE } from "../constants/controlTypes";
-import {
-  drawPass,
-  ensureTexture,
-  getGLCtx,
-  getQuadVAO,
-  linkProgram,
-  readoutToCanvas,
-  resizeGLCanvas,
-  uploadSourceTexture,
-  type Program,
-} from "../gl/index";
-import { logFilterBackend } from "../utils/index";
+import { fragmentFilter } from "../utils/fragmentFilter";
 import { pxlTiming } from "./retroHardwareCodecs";
-import { defineFilter, type FilterCanvas, type FilterOptionValues } from "./types";
+import { defineFilter, type FilterOptionValues } from "./types";
 
 export const optionTypes = {
   autoIris: {
@@ -177,113 +166,40 @@ void main() {
 }
 `;
 
-let program: Program | null = null;
-
 const clamp = (value: unknown, fallback: number, low: number, high: number): number => {
   const number = Number(value);
   return Math.max(low, Math.min(high, Number.isFinite(number) ? number : fallback));
 };
 
-const pxl2000 = (input: FilterCanvas, options: PxlOptions = defaults): FilterCanvas => {
-  const context = getGLCtx();
-  if (!context || input.width < 1 || input.height < 1) return input;
-  const { gl, canvas } = context;
-  program ??= linkProgram(gl, FS, [
-    "u_source",
-    "u_history",
-    "u_res",
-    "u_haveHistory",
-    "u_newCapture",
-    "u_autoIris",
-    "u_exposure",
-    "u_contrast",
-    "u_bandwidth",
-    "u_noise",
-    "u_dropout",
-    "u_tracking",
-    "u_capture",
-  ]);
-  const source = ensureTexture(gl, "pxl-2000:source", input.width, input.height);
-  const history = ensureTexture(gl, "pxl-2000:history", input.width, input.height);
-  uploadSourceTexture(gl, source, input);
-  const previous = options._prevOutput ?? null;
-  // A still always captures anew, or changed settings would not show in every other frame.
-  const haveHistory =
-    options._isAnimating !== false && previous?.length === input.width * input.height * 4;
-  if (haveHistory) {
-    gl.bindTexture(gl.TEXTURE_2D, history.tex);
-    gl.texSubImage2D(
-      gl.TEXTURE_2D,
-      0,
-      0,
-      0,
-      input.width,
-      input.height,
-      gl.RGBA,
-      gl.UNSIGNED_BYTE,
-      previous!,
-    );
-  }
-  const frame = Math.max(0, Math.floor(Number(options._frameIndex) || 0));
-  const speed = clamp(options.animSpeed, defaults.animSpeed, 15, 60);
-  const timing = pxlTiming(frame, speed);
-  resizeGLCanvas(canvas, input.width, input.height);
-  const vao = getQuadVAO(gl);
-  drawPass(
-    gl,
-    null,
-    input.width,
-    input.height,
-    program,
-    () => {
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, source.tex);
-      gl.uniform1i(program?.uniforms.u_source ?? null, 0);
-      gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D, haveHistory ? history.tex : source.tex);
-      gl.uniform1i(program?.uniforms.u_history ?? null, 1);
-      gl.uniform2f(program?.uniforms.u_res ?? null, input.width, input.height);
-      gl.uniform1i(program?.uniforms.u_haveHistory ?? null, haveHistory ? 1 : 0);
-      gl.uniform1i(program?.uniforms.u_newCapture ?? null, timing.newCapture ? 1 : 0);
-      gl.uniform1i(program?.uniforms.u_autoIris ?? null, options.autoIris === false ? 0 : 1);
-      gl.uniform1f(
-        program?.uniforms.u_exposure ?? null,
-        clamp(options.exposure, defaults.exposure, -2, 2),
-      );
-      gl.uniform1f(
-        program?.uniforms.u_contrast ?? null,
-        clamp(options.contrast, defaults.contrast, 0.5, 2.5),
-      );
-      gl.uniform1f(
-        program?.uniforms.u_bandwidth ?? null,
-        clamp(options.signalBandwidth, defaults.signalBandwidth, 0.25, 1),
-      );
-      gl.uniform1f(
-        program?.uniforms.u_noise ?? null,
-        clamp(options.cassetteNoise, defaults.cassetteNoise, 0, 0.3),
-      );
-      gl.uniform1f(
-        program?.uniforms.u_dropout ?? null,
-        clamp(options.dropout, defaults.dropout, 0, 0.15),
-      );
-      gl.uniform1f(
-        program?.uniforms.u_tracking ?? null,
-        clamp(options.tracking, defaults.tracking, 0, 6),
-      );
-      // Wrapped, as a large seed leaves the hash no precision and the noise stands still.
-      gl.uniform1f(program?.uniforms.u_capture ?? null, timing.captureIndex % 256);
-    },
-    vao,
-  );
-  const output = readoutToCanvas(canvas, input.width, input.height);
-  if (!output) return input;
-  logFilterBackend(
-    "PXL-2000",
-    "WebGL2",
-    `120x90 CCD capture ${timing.captureIndex} at 15 Hz + FM cassette`,
-  );
-  return output;
-};
+const captureAt = (frame: number, speed: unknown) =>
+  pxlTiming(frame, clamp(speed, defaults.animSpeed, 15, 60));
+
+const pxl2000 = fragmentFilter<PxlOptions>({
+  name: "PXL-2000",
+  key: "pxl-2000",
+  defaults,
+  source: FS,
+  // A fresh capture, including any still, never needs the prior picture.
+  previousOutput: (index, animating, options) =>
+    animating && !captureAt(index, options.animSpeed).newCapture,
+  uniforms(options, index, _width, _height, previous) {
+    const timing = captureAt(index, options.animSpeed);
+    return {
+      u_haveHistory: previous ? 1 : 0,
+      u_newCapture: timing.newCapture ? 1 : 0,
+      u_autoIris: options.autoIris === false ? 0 : 1,
+      u_exposure: clamp(options.exposure, defaults.exposure, -2, 2),
+      u_contrast: clamp(options.contrast, defaults.contrast, 0.5, 2.5),
+      u_bandwidth: clamp(options.signalBandwidth, defaults.signalBandwidth, 0.25, 1),
+      u_noise: clamp(options.cassetteNoise, defaults.cassetteNoise, 0, 0.3),
+      u_dropout: clamp(options.dropout, defaults.dropout, 0, 0.15),
+      u_tracking: clamp(options.tracking, defaults.tracking, 0, 6),
+      // Wrap before the hash runs out of precision.
+      u_capture: timing.captureIndex % 256,
+    };
+  },
+  details: (_, u) => "120x90 CCD capture " + u.u_capture + " at 15 Hz + FM cassette",
+});
 
 export default defineFilter({
   history: { prevOutput: true },

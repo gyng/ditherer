@@ -1,7 +1,6 @@
 import { COLOR, RANGE } from "../constants/controlTypes";
 import { defineFilter } from "./types";
-import { logFilterBackend } from "../utils/index";
-import { renderGLSinglePass } from "../utils/glSinglePass";
+import { fragmentFilter } from "../utils/fragmentFilter";
 
 const FS = `#version 300 es
 precision highp float;
@@ -159,53 +158,27 @@ export const defaults = {
   paper: optionTypes.paper.default,
 };
 
-const suminagashiMarbling = (input: HTMLCanvasElement | OffscreenCanvas, options = defaults) => {
-  const runtime = options as typeof defaults & { _frameIndex?: number };
-  const W = input.width,
-    H = input.height;
-  const rendered = renderGLSinglePass({
-    source: input,
-    width: W,
-    height: H,
-    key: "suminagashiMarbling",
-    fragmentShader: FS,
-    uniformNames: [
-      "u_ringSpacing",
-      "u_drops",
-      "u_flowStrength",
-      "u_combScale",
-      "u_combStrength",
-      "u_inkDensity",
-      "u_sourceMix",
-      "u_paperGrain",
-      "u_time",
-      "u_inkA",
-      "u_inkB",
-      "u_paper",
-    ],
-    setUniforms: (gl, u) => {
-      gl.uniform1f(u.u_ringSpacing, Number(options.ringSpacing));
-      gl.uniform1f(u.u_drops, Number(options.drops));
-      gl.uniform1f(u.u_flowStrength, Number(options.flowStrength));
-      gl.uniform1f(u.u_combScale, Number(options.combScale));
-      gl.uniform1f(u.u_combStrength, Number(options.combStrength));
-      gl.uniform1f(u.u_inkDensity, Number(options.inkDensity));
-      gl.uniform1f(u.u_sourceMix, Number(options.sourceMix));
-      gl.uniform1f(u.u_paperGrain, Number(options.paperGrain));
-      gl.uniform1f(u.u_time, Number(runtime._frameIndex ?? 0) * Number(options.motion) * 0.025);
-      gl.uniform3f(u.u_inkA, options.inkA[0]!, options.inkA[1]!, options.inkA[2]!);
-      gl.uniform3f(u.u_inkB, options.inkB[0]!, options.inkB[1]!, options.inkB[2]!);
-      gl.uniform3f(u.u_paper, options.paper[0]!, options.paper[1]!, options.paper[2]!);
-    },
-  });
-  if (!rendered) return input;
-  logFilterBackend(
-    "Suminagashi Marbling",
-    "WebGL2",
-    `${options.drops} drops spacing=${options.ringSpacing}`,
-  );
-  return rendered;
-};
+const suminagashiMarbling = fragmentFilter({
+  name: "Suminagashi Marbling",
+  key: "suminagashiMarbling",
+  source: FS,
+  defaults,
+  uniforms: (options, time) => ({
+    u_ringSpacing: Number(options.ringSpacing),
+    u_drops: Number(options.drops),
+    u_flowStrength: Number(options.flowStrength),
+    u_combScale: Number(options.combScale),
+    u_combStrength: Number(options.combStrength),
+    u_inkDensity: Number(options.inkDensity),
+    u_sourceMix: Number(options.sourceMix),
+    u_paperGrain: Number(options.paperGrain),
+    u_time: time * Number(options.motion) * 0.025,
+    u_inkA: [options.inkA[0]!, options.inkA[1]!, options.inkA[2]!],
+    u_inkB: [options.inkB[0]!, options.inkB[1]!, options.inkB[2]!],
+    u_paper: [options.paper[0]!, options.paper[1]!, options.paper[2]!],
+  }),
+  details: (options) => `${options.drops} drops spacing=${options.ringSpacing}`,
+});
 
 export default defineFilter({
   name: "Suminagashi Marbling",

@@ -1,9 +1,9 @@
+import { abaPhase, abaTextures } from "../utils/aba";
 import { RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
 import { cloneCanvas, logFilterBackend } from "../utils/index";
 import {
   drawPass,
-  ensureTexture,
   getGLCtx,
   getQuadVAO,
   glUnavailableStub,
@@ -49,9 +49,6 @@ type AbaReboundOptions = FilterOptionValues &
     _chainIndex?: number;
   };
 
-/** The size at which A and B were last stored, for each place in the chain. */
-const stored = new Map<number, { a: string; b: string }>();
-
 const FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
@@ -78,18 +75,6 @@ const getProg = (gl: WebGL2RenderingContext): Program => {
   return _prog;
 };
 
-const computeEffectivePhase = (frameIndex: number, cadenceDrift: number) => {
-  const phase = ((frameIndex % 3) + 3) % 3;
-  const cadenceOffset =
-    cadenceDrift <= 0
-      ? 0
-      : (Math.sin(frameIndex * 0.91) + Math.sin(frameIndex * 0.37 + 1.7)) * 0.25 + 0.5 <
-          cadenceDrift
-        ? 1
-        : 0;
-  return (phase + cadenceOffset) % 3;
-};
-
 const abaRebound = (input: any, options: AbaReboundOptions = defaults) => {
   const strength = Math.max(0, Number(options.strength ?? defaults.strength));
   const threshold = Math.max(0, Number(options.threshold ?? defaults.threshold));
@@ -105,34 +90,19 @@ const abaRebound = (input: any, options: AbaReboundOptions = defaults) => {
   if (!ctx) return glUnavailableStub(W, H);
 
   const { gl, canvas } = ctx;
-  const place = options._chainIndex ?? 0;
-  const aTex = ensureTexture(gl, `abaRebound:A${place}`, W, H);
-  const bTex = ensureTexture(gl, `abaRebound:B${place}`, W, H);
-  let has = stored.get(place);
-  if (!has || frameIndex === 0) {
-    has = { a: "", b: "" };
-    stored.set(place, has);
-  }
-  const size = `${W}x${H}`;
-  const phase = computeEffectivePhase(frameIndex, cadenceDrift);
-
-  if (phase === 0) {
-    has.a = size;
-    gl.bindTexture(gl.TEXTURE_2D, aTex.tex);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, input as TexImageSource);
+  const phase = abaPhase(frameIndex, cadenceDrift);
+  const { aTex, bTex, render, commit } = abaTextures(
+    gl,
+    "ABA Rebound",
+    input,
+    options,
+    frameIndex,
+    phase,
+  );
+  if (!render) {
+    commit();
     return cloneCanvas(input, true);
   }
-  if (phase === 1) {
-    has.b = size;
-    gl.bindTexture(gl.TEXTURE_2D, bTex.tex);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, input as TexImageSource);
-    return cloneCanvas(input, true);
-  }
-
-  // There is nothing to rebound from yet, as at the start or after a new size.
-  if (has.a !== size || has.b !== size) return cloneCanvas(input, true);
 
   const prog = getProg(gl);
   const vao = getQuadVAO(gl);
@@ -159,6 +129,7 @@ const abaRebound = (input: any, options: AbaReboundOptions = defaults) => {
 
   const rendered = readoutToCanvas(canvas, W, H);
   if (rendered) {
+    commit();
     logFilterBackend("ABA Rebound", "WebGL2", `strength=${strength}`);
     return rendered;
   }

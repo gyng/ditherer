@@ -47,7 +47,7 @@ export async function paletteChecks() {
     const actual = new Uint8Array(gpu.imageData);
     const expected = new Uint8Array(ref.imageData);
     for (let i = 0; i < actual.length; i++) {
-      if (Math.abs(actual[i] - expected[i]) > tolerance)
+      if (Math.abs(actual[i] - expected[i]) > (i % 4 === 3 ? 0 : tolerance))
         throw Error(tag + " byte " + i + ": " + actual[i] + " instead of " + expected[i]);
     }
     count++;
@@ -58,6 +58,27 @@ export async function paletteChecks() {
     thresholdMapScaleY: 3,
     temporalPhases: 7,
   };
+  // The last search group can overlap the previous one. Check partial
+  // groups and the full palette against the original first-match order.
+  for (const [colors, algo] of [
+    [THEMES.WPLACE_SIMPLE.slice(0, 17), "KNOLL"],
+    [THEMES.WPLACE_SIMPLE, "EMA_EXACT"],
+    [THEMES.WPLACE_COMPLETE.slice(0, 33), "EMA_CONSTANT"],
+    [THEMES.WPLACE_COMPLETE.slice(0, 63), "EMA_SWEEP"],
+    [THEMES.WPLACE_COMPLETE, "EMA_EXACT"],
+  ]) {
+    await compare("N-Candidate " + algo + " " + colors.length, {
+      ...request,
+      linearize: false,
+      chain: [
+        step("N-Candidate", {
+          algo,
+          palette: palette(colors, "RGB"),
+          ...(algo === "EMA_SWEEP" ? { candidates: 4, sweepTests: 4 } : {}),
+        }),
+      ],
+    });
+  }
   const large = [...THEMES.WPLACE_COMPLETE, ...THEMES.CGA];
   // These nearly equidistant CGA samples expose different float rounding
   // on different renderers. Use each browser's own WebGL result as the reference.
@@ -77,6 +98,40 @@ export async function paletteChecks() {
   });
   for (const linearize of [false, true]) {
     const req = { ...request, linearize };
+    // A palette samples the completed effect before strength or the next stage.
+    const ink = palette(THEMES.ANIME_NINETIES_CEL, "OKLAB");
+    for (const name of [
+      "Anime Tone Bands",
+      "Sepia",
+      "Emboss",
+      "Gradient Map",
+      "Mirror",
+      "Flip",
+      "Dot Matrix",
+      "Kuwahara",
+    ]) {
+      await compare(name + " custom inks", {
+        ...req,
+        chain: [step(name, { palette: ink, ...(name === "Mirror" ? { mode: "BOTH" } : {}) })],
+      });
+    }
+    const mirror = { ...req, chain: [step("Mirror", { mode: "KALEIDOSCOPE", palette: ink })] };
+    const { fallbackAdapter } = await import("/packages/ditherer-filters/src/gpu/device.ts");
+    if (fallbackAdapter) {
+      if (await computeChain(mirror)) throw Error("Software kaleidoscope changed ink");
+    } else await compare("Kaleidoscope custom inks", mirror);
+    await compare(
+      "Masked output palette inside a chain",
+      {
+        ...req,
+        chain: [
+          step("Invert", {}, "left"),
+          { ...step("Sepia", { palette: levels(4) }, "middle"), mix: { strength: 0.6 } },
+          step("Flip", {}, "end"),
+        ],
+      },
+      1,
+    );
     for (const name of ["Ordered", "Quantize"]) {
       const settings = name === "Ordered" ? ordered : {};
       for (const algorithm of ["RGB", "RGB_APPROX", "HSV", "LAB", "OKLAB"]) {
@@ -138,6 +193,10 @@ export async function paletteChecks() {
       i % 4 === 3 ? 255 : (Math.imul(i + 3, 2654435761) >>> 12) & 255,
     ).buffer,
   });
+  // Alternate single-scale, multiscale and depth textures at the same
+  // size. A stale attachment can change the colors fed to a later palette.
+  for (const name of ["Gaussian Blur", "Bloom", "Relight", "Gaussian Blur"])
+    await compare(name + " texture reuse", { ...seeded(96, 72), chain: [step(name, {})] }, 1);
   // Integer row boundaries in a bottom-up texture pick the row just above.
   const dots = step("Halftone", { size: 64, levels: 256, sizeMultiplier: 1.5 });
   await compare("Halftone sampling", { ...seeded(128, 128), chain: [dots] }, 1);
@@ -226,4 +285,110 @@ export async function paletteChecks() {
     }
   }
   console.log("bench: " + count + " palette parity cases passed");
+}
+
+// Sampled palettes exercise shared first-stage analysis, late palette
+// readback, and the GPU assignment and reduction of large Lab samples.
+export async function sampledPaletteChecks(hd = false) {
+  const { runWorkerFilterRequest: run } =
+    await import("/packages/ditherer-filters/src/workers/filterWorker.ts");
+  const { computeChain } = await import("/packages/ditherer-filters/src/gpu/chain.ts");
+  const { compatibleOutput } = await import("/packages/ditherer-filters/src/gpu/precision.ts");
+  const { filterIndex } = await import("/packages/ditherer-filters/src/filters/index.ts");
+  const { serializeOptions } = await import("/src/utils/serializeOptions.ts");
+  const [width, height] = hd ? [1280, 720] : [385, 241];
+  const images = [];
+  for (const name of [
+    "pepper",
+    "BoatsColor",
+    "airplane",
+    "baboon",
+    "barbara",
+    "fruits",
+    "goldhill",
+    "monarch",
+    "sailboat",
+    "soccer",
+  ]) {
+    const picture = new Image();
+    picture.src = "/test-assets/image/" + name + ".png";
+    await picture.decode();
+    const cx = new OffscreenCanvas(width, height).getContext("2d");
+    cx.drawImage(picture, 0, 0, width, height);
+    images.push(cx.getImageData(0, 0, width, height).data.buffer);
+  }
+  const make = (name, options = {}) => ({
+    id: name,
+    displayName: name,
+    filterName: name,
+    options: serializeOptions({ ...filterIndex[name].defaults, ...options }),
+  });
+  const median = (times) => times.sort((a, b) => a - b)[times.length >> 1].toFixed(1);
+  const request = {
+    width,
+    height,
+    webglAcceleration: true,
+    wasmAcceleration: true,
+    degaussFrame: -2147483648,
+    stepOutputs: false,
+    isAnimating: true,
+    hasVideoInput: true,
+    linearize: false,
+    prevInputs: {},
+    prevOutputs: {},
+    emaMaps: {},
+  };
+  const failed = [];
+  for (const chain of [
+    [make("K-means")],
+    [make("K-means", { k: 16, seed: 9191, sampleRate: hd ? 4 : 2 })],
+    [
+      make("Levels", { blackPoint: 12, whitePoint: 235 }),
+      make("Pixelate", { scale: 0.25 }),
+      make("K-means", { k: 16 }),
+    ],
+    [make("Octree Quantize")],
+    [make("Median Cut")],
+  ]) {
+    let gpu = 0,
+      close = 0;
+    const baseline = [],
+      actual = [];
+    const tag = chain.map((s) => s.displayName).join(" + ");
+    for (let frameIndex = 0; frameIndex < 16; frameIndex++) {
+      const frame = {
+        ...request,
+        chain,
+        frameIndex,
+        imageData: images[frameIndex % images.length],
+      };
+      const start = performance.now();
+      const ref = await run(frame);
+      const cut = performance.now();
+      const output = await run({ ...frame, webgpu: true });
+      const end = performance.now();
+      if (frameIndex >= 10) {
+        baseline.push(cut - start);
+        actual.push(end - cut);
+        if (output.stepTimes[0].backend === "WebGPU") gpu++;
+      }
+      const matches = (result) =>
+        result && compatibleOutput(chain, width, height, result.imageData, ref.imageData);
+      if (!matches(output)) failed.push([tag, frameIndex, output.stepTimes[0].backend]);
+      if (frameIndex < images.length && matches(await computeChain(frame, true))) close++;
+    }
+    console.log(
+      "bench: sampled",
+      tag,
+      width,
+      "trials",
+      close + "/10",
+      "selected",
+      gpu + "/6",
+      "ms",
+      median(baseline),
+      median(actual),
+    );
+  }
+  if (failed.length) throw Error("Changed palette " + JSON.stringify(failed));
 }

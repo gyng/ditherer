@@ -1,4 +1,4 @@
-import { resetWithGL } from "../gl/lifetime";
+import { frameTurn, frameDepth, updateFrameTexture } from "./frameRing";
 import { RANGE, ENUM } from "../constants/controlTypes";
 import { cloneCanvas, getBufferIndex, logFilterBackend, logFilterWasmStatus } from "../utils/index";
 import { defineFilter } from "./types";
@@ -25,11 +25,6 @@ const DIRECTION = {
 };
 
 const SOURCE_ID: Record<string, number> = { LUMINANCE: 0, X: 1, Y: 2 };
-
-const MAX_BYTES = 256 * 1024 * 1024; // cap on the array texture, 30 frames of 1080p
-
-/** The recent frames, for each place in the chain. */
-const ringBufs = new Map<number, { frames: Uint8ClampedArray[]; head: number; size: string }>();
 
 export const optionTypes = {
   depth: {
@@ -118,61 +113,21 @@ const getProg = (gl: WebGL2RenderingContext): Program => {
   return _prog;
 };
 
-type Ring = {
-  tex: WebGLTexture;
-  /** Width, height and depth that the texture was made with. */
-  size: string;
-  head: number;
-  filled: number;
-  lastFrame: number;
-};
-const rings = new Map<number, Ring>();
-
-const ringFor = (
-  gl: WebGL2RenderingContext,
-  place: number,
-  frame: number,
-  w: number,
-  h: number,
-  depth: number,
-): Ring | null => {
-  // A ring is large, so let go of those of filters that have left the chain.
-  for (const [at, { tex, lastFrame }] of rings)
-    if (at !== place && Math.abs(frame - lastFrame) > 1) {
-      gl.deleteTexture(tex);
-      rings.delete(at);
-    }
-  const size = `${w}x${h}x${depth}`;
-  const kept = rings.get(place);
-  if (kept && kept.size === size) {
-    if (frame === 0) kept.head = kept.filled = 0;
-    kept.lastFrame = frame;
-    return kept;
-  }
-  if (kept) gl.deleteTexture(kept.tex);
-  rings.delete(place);
-  const tex = gl.createTexture();
-  if (!tex) return null;
-  gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
-  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, w, h, depth, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-  const ring = { tex, size, head: 0, filled: 0, lastFrame: frame };
-  rings.set(place, ring);
-  return ring;
-};
-
 const timeWarpDisplacement = (input: any, options = defaults) => {
   const { source, direction } = options;
-  const { _frameIndex: frameIndex = 0, _chainIndex: place = 0 } = options as {
+  const {
+    _frameIndex: frameIndex = 0,
+    _chainIndex: place = 0,
+    _chainEntryId: entry,
+  } = options as {
     _frameIndex?: number;
     _chainIndex?: number;
+    _chainEntryId?: string;
   };
   const W = input.width,
     H = input.height;
-  const depth = Math.min(options.depth, Math.max(2, Math.floor(MAX_BYTES / (W * H * 4))));
+  const depth = frameDepth("Time-warp Displacement", W, H, options.depth);
+  const turn = frameTurn("Time-warp Displacement", W, H, depth, frameIndex, place, 1, entry);
   const invert = direction === DIRECTION.BRIGHT_OLDEST;
 
   if (glAvailable() && (options as { _webglAcceleration?: boolean })._webglAcceleration !== false) {
@@ -182,27 +137,8 @@ const timeWarpDisplacement = (input: any, options = defaults) => {
       const prog = getProg(gl);
       const vao = getQuadVAO(gl);
       resizeGLCanvas(canvas, W, H);
-      const ring = ringFor(gl, place, frameIndex, W, H, depth);
-      if (ring) {
-        const layer = ring.head % depth;
-        gl.bindTexture(gl.TEXTURE_2D_ARRAY, ring.tex);
-        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-        gl.texSubImage3D(
-          gl.TEXTURE_2D_ARRAY,
-          0,
-          0,
-          0,
-          layer,
-          W,
-          H,
-          1,
-          gl.RGBA,
-          gl.UNSIGNED_BYTE,
-          input as TexImageSource,
-        );
-        ring.head++;
-        ring.filled = Math.min(ring.filled + 1, depth);
-
+      const tex = updateFrameTexture(gl, turn, input, W, H, depth);
+      if (tex) {
         drawPass(
           gl,
           null,
@@ -211,11 +147,11 @@ const timeWarpDisplacement = (input: any, options = defaults) => {
           prog,
           () => {
             gl.activeTexture(gl.TEXTURE0);
-            gl.bindTexture(gl.TEXTURE_2D_ARRAY, ring.tex);
+            gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
             gl.uniform1i(prog.uniforms.u_frames, 0);
             gl.uniform2f(prog.uniforms.u_res, W, H);
-            gl.uniform1i(prog.uniforms.u_filled, ring.filled);
-            gl.uniform1i(prog.uniforms.u_head, ring.head);
+            gl.uniform1i(prog.uniforms.u_filled, turn.count);
+            gl.uniform1i(prog.uniforms.u_head, turn.newest + 1 + depth);
             gl.uniform1i(prog.uniforms.u_depth, depth);
             gl.uniform1i(prog.uniforms.u_source, SOURCE_ID[source] ?? 0);
             gl.uniform1i(prog.uniforms.u_invert, invert ? 1 : 0);
@@ -225,10 +161,11 @@ const timeWarpDisplacement = (input: any, options = defaults) => {
 
         const rendered = readoutToCanvas(canvas, W, H);
         if (rendered) {
+          turn.commit();
           logFilterBackend(
             "Time-warp Displacement",
             "WebGL2",
-            `${source} depth=${depth} filled=${ring.filled}`,
+            `${source} depth=${depth} filled=${turn.count}`,
           );
           return rendered;
         }
@@ -244,17 +181,8 @@ const timeWarpDisplacement = (input: any, options = defaults) => {
 
   const buf = inputCtx.getImageData(0, 0, W, H).data;
 
-  const size = `${W}x${H}x${depth}`;
-  let ring = ringBufs.get(place);
-  if (!ring || ring.size !== size || frameIndex === 0) {
-    ring = { frames: [], head: 0, size };
-    ringBufs.set(place, ring);
-  }
-  const { frames } = ring;
-  frames[ring.head % depth] = new Uint8ClampedArray(buf);
-  ring.head++;
-  const { head } = ring;
-  const filled = Math.min(head, depth);
+  const frames = [buf, ...(turn.read() ?? []).map(({ pixels }) => new Uint8ClampedArray(pixels))];
+  const filled = frames.length;
   const outBuf = new Uint8ClampedArray(buf.length);
 
   for (let y = 0; y < H; y++) {
@@ -270,7 +198,7 @@ const timeWarpDisplacement = (input: any, options = defaults) => {
       if (invert) t = 1 - t;
 
       const frameOffset = Math.min(filled - 1, Math.round(t * (filled - 1)));
-      const frame = frames[(((head - 1 - frameOffset) % depth) + depth) % depth] || buf;
+      const frame = frames[frameOffset] ?? buf;
       outBuf[i] = frame[i];
       outBuf[i + 1] = frame[i + 1];
       outBuf[i + 2] = frame[i + 2];
@@ -279,6 +207,7 @@ const timeWarpDisplacement = (input: any, options = defaults) => {
   }
 
   outputCtx.putImageData(new ImageData(outBuf, W, H), 0, 0);
+  turn.commit(buf.buffer);
   return output;
 };
 
@@ -291,8 +220,4 @@ export default defineFilter({
   description:
     "Sample different moments from recent history on a per-pixel basis for surreal time-sliced motion warping",
   temporal: true,
-});
-
-resetWithGL(() => {
-  rings.clear();
 });

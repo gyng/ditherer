@@ -324,8 +324,8 @@ export const transformRepeat = (
 };
 
 /** A place in the data with room for a run of `length` bytes after the header. */
-const runStart = (header: number, bytes: Uint8Array, length: number, random: Random) =>
-  header + Math.floor(random() * Math.max(0, bytes.length - header - length));
+const runStart = (header: number, total: number, length: number, random: Random) =>
+  header + Math.floor(random() * Math.max(0, total - header - length));
 
 /** Leaves a run out. Everything after it moves up. */
 export const transformDrop = (
@@ -336,7 +336,7 @@ export const transformDrop = (
 ): Uint8Array => {
   const room = Math.max(0, input.length - header - 1);
   const length = Math.min(room, 1 + Math.floor(random() * longest));
-  const start = runStart(header, input, length, random);
+  const start = runStart(header, input.length, length, random);
   const shorter = new Uint8Array(input.length - length);
   shorter.set(input.subarray(0, start));
   shorter.set(input.subarray(start + length), start);
@@ -356,25 +356,47 @@ export const damageRun = (
   random: Random,
   longest: number,
 ): Uint8Array => {
+  return applyDamage(bytes, chooseDamage(header, bytes.length, kind, random, longest));
+};
+
+function chooseDamage(
+  header: number,
+  total: number,
+  kind: RunDamage,
+  random: Random,
+  longest: number,
+) {
   // Mostly short runs, with a few long ones.
-  const length = Math.min(bytes.length - header, 3 + Math.floor(random() ** 2 * longest));
-  const start = runStart(header, bytes, length, random);
+  const length = Math.min(total - header, 3 + Math.floor(random() ** 2 * longest));
+  const start = runStart(header, total, length, random);
+  const value =
+    kind === "move"
+      ? runStart(header, total, length, random)
+      : kind === "mask"
+        ? 1 + Math.floor(random() * 255)
+        : kind === "shift"
+          ? Math.floor(random() * length)
+          : 0;
+  return { kind, start, length, value };
+}
+
+function applyDamage(
+  bytes: Uint8Array,
+  { kind, start, length, value }: ReturnType<typeof chooseDamage>,
+) {
   const run = bytes.subarray(start, start + length);
   if (kind === "move") {
-    const from = runStart(header, bytes, length, random);
-    bytes.copyWithin(start, from, from + length);
+    bytes.copyWithin(start, value, value + length);
   } else if (kind === "mask") {
-    const mask = 1 + Math.floor(random() * 255);
-    for (let i = 0; i < length; i += 1) run[i] ^= mask;
+    for (let i = 0; i < length; i += 1) run[i] ^= value;
   } else if (kind === "stick") {
     for (let i = 3; i < length; i += 1) run[i] = run[i - 3];
   } else if (kind === "drop") {
     run.fill(0);
   } else if (kind === "shift") {
-    const by = Math.floor(random() * length);
-    const head = run.slice(0, by);
-    run.copyWithin(0, by);
-    run.set(head, length - by);
+    const head = run.slice(0, value);
+    run.copyWithin(0, value);
+    run.set(head, length - value);
   } else {
     for (let i = 0; i + 2 < length; i += 3) {
       const first = run[i];
@@ -384,7 +406,7 @@ export const damageRun = (
     }
   }
   return bytes;
-};
+}
 
 /** The part of the picture that gets hit, as fractions from the top. */
 const hitArea = (area: string, random: Random): [number, number] => {
@@ -397,6 +419,31 @@ const hitArea = (area: string, random: Random): [number, number] => {
   }
   return [0, 1];
 };
+
+const randomFor = (o: FilterOptionValues) =>
+  o.hold ? mulberry32(Number(o.seed ?? defaults.seed)) : damageRandom(o);
+
+// Raw BMP corruption never changes the file length, so the same seeded
+// sequence can be replayed over bytes or sampled directly from source pixels.
+export function* bmpRuns(size: number, options: FilterOptionValues, random = randomFor(options)) {
+  const longest = size * 0.002 * Number(options.hitSize ?? defaults.hitSize);
+  const kinds: RunDamage[] = [];
+  if (options.errTranspose) kinds.push("move");
+  if (options.errSubstitute) kinds.push("mask");
+  if (options.errRepeat) kinds.push("stick");
+  if (options.errDrop) kinds.push("drop");
+  if (options.errShift) kinds.push("shift");
+  if (options.errSwap) kinds.push("swap");
+  const [top, bottom] = hitArea(String(options.area ?? defaults.area), random);
+  // BMP stores the bottom row first. Offsets exclude its header.
+  const from = Math.floor(size * (1 - bottom)),
+    to = Math.ceil(size * (1 - top));
+  if (!kinds.length || to - from < 2) return;
+  for (let i = 0; i < Number(options.errors); i++) {
+    const kind = kinds[Math.floor(random() * kinds.length)];
+    yield chooseDamage(from, to, kind, random, longest);
+  }
+}
 
 export const setU32 = (data: Uint8Array, value: number) => {
   const tmpBuf = new ArrayBuffer(4);
@@ -651,12 +698,10 @@ const glitchblob = async (
   input: HTMLCanvasElement | OffscreenCanvas,
   options: GlitchblobOptions = defaults,
 ): Promise<HTMLCanvasElement | OffscreenCanvas> => {
-  const { errRepeat, errSubstitute, errTranspose, errDrop, errShift, errSwap, errors } = options;
+  const { errRepeat, errSubstitute, errTranspose, errDrop, errors } = options;
   const area = options.area ?? defaults.area;
   const hitSize = options.hitSize ?? defaults.hitSize;
-  const random: Random = options.hold
-    ? mulberry32(options.seed ?? defaults.seed)
-    : damageRandom(options);
+  const random = randomFor(options);
   // Chains saved with a format that never worked get a real one.
   const format = options.format in formatMap ? options.format : IMAGE_BMP;
   const quality = options.jpegQuality ?? defaults.jpegQuality;
@@ -665,6 +710,11 @@ const glitchblob = async (
   if (!outputCtx) return output;
 
   const corruptor = (corruptedArg: Uint8Array, fmt: string): Uint8Array => {
+    if (fmt === IMAGE_BMP) {
+      const body = corruptedArg.subarray(BMP_HEADER_SIZE);
+      for (const run of bmpRuns(body.length, options, random)) applyDamage(body, run);
+      return corruptedArg;
+    }
     let corrupted = corruptedArg;
     let context: PngContext | undefined;
     const webp = fmt === IMAGE_WEBP ? findWebpPicture(corrupted) : null;
@@ -680,29 +730,12 @@ const glitchblob = async (
     }
 
     const corruptors: Array<(from: number, data: Uint8Array) => Uint8Array> = [];
-    if (fmt === IMAGE_BMP) {
-      header = BMP_HEADER_SIZE;
-      const longest = (corrupted.length - header) * 0.002 * hitSize;
-      const kinds: Array<[boolean, RunDamage]> = [
-        [errTranspose, "move"],
-        [errSubstitute, "mask"],
-        [errRepeat, "stick"],
-        [errDrop, "drop"],
-        [errShift, "shift"],
-        [errSwap, "swap"],
-      ];
-      for (const [on, kind] of kinds)
-        if (on) corruptors.push((from, data) => damageRun(from, data, kind, random, longest));
-    } else {
-      if (errTranspose) corruptors.push((from, data) => transformTranspose(from, data, random));
-      if (errSubstitute) corruptors.push((from, data) => transformSubstitute(from, data, random));
-      if (errRepeat) corruptors.push((from, data) => transformRepeat(from, data, random));
-      if (errDrop) corruptors.push((from, data) => transformDrop(from, data, random, hitSize));
-    }
+    if (errTranspose) corruptors.push((from, data) => transformTranspose(from, data, random));
+    if (errSubstitute) corruptors.push((from, data) => transformSubstitute(from, data, random));
+    if (errRepeat) corruptors.push((from, data) => transformRepeat(from, data, random));
+    if (errDrop) corruptors.push((from, data) => transformDrop(from, data, random, hitSize));
 
-    const [top, bottom] = hitArea(area, random);
-    // BMP stores the bottom of the picture first.
-    const [start, end] = fmt === IMAGE_BMP ? [1 - bottom, 1 - top] : [top, bottom];
+    const [start, end] = hitArea(area, random);
     for (let i = 0; corruptors.length > 0 && i < errors; i += 1) {
       const body = corrupted.length - header;
       const from = header + Math.floor(body * start);

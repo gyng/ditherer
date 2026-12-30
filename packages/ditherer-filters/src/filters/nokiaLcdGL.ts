@@ -15,7 +15,7 @@ import {
 // palette → upscale back, with optional cell-boundary grid darkening.
 // The JS reference samples the downscaled grid with nearest-neighbour
 // lookups; in GL each fragment maps once to its source cell.
-const FS = `#version 300 es
+export const FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;

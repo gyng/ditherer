@@ -179,6 +179,8 @@ export interface FilterDefinition<TOptions extends FilterOptionValues = FilterOp
   history?: Readonly<FilterHistory>;
   /** Skip history allocation when an optional temporal effect is disabled. */
   usesHistory?: (options: FilterOptionValues) => boolean;
+  /** Select the history buffers for the active mode. Without options we use history. */
+  historyFor?: (options: FilterOptionValues) => Readonly<FilterHistory>;
   func: FilterFunction<TOptions>;
   optionTypes?: FilterOptionDefinitions<TOptions>;
   options?: TOptions;

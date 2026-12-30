@@ -142,7 +142,7 @@ vec3 normalAt(vec2 p, float size, float strength) {
 }
 `;
 
-const FLOW_MAIN = `
+export const FLOW_MAIN = `
 void main() {
   vec2 p = vec2(v_uv.x, 1.0 - v_uv.y) * u_res;
   float s = max(2.0, min(u_res.x, u_res.y) / 180.0);
@@ -168,6 +168,37 @@ export const numberOr = (value: unknown, usual: unknown) => {
     ["number", "string", "boolean"].includes(typeof value) && value !== "" ? Number(value) : NaN;
   return Number.isFinite(number) ? number : Number(usual) || 0;
 };
+
+// The WebGPU registry opts built-ins in by name. Dynamic source and
+// caller-provided texture tables never enter this translation path.
+type Source = {
+  shape: boolean;
+  flow: boolean;
+  finish: string | undefined;
+  shader: string;
+  uniforms: [string, FilterOptionDefinition][];
+  speed: unknown;
+};
+const sources = new WeakMap<object, Source>();
+export const fixedSource = (fn: object) => sources.get(fn);
+
+export function uniformValue(definition: FilterOptionDefinition, value: unknown) {
+  if (definition.type === COLOR) {
+    const [r, g, b] = (
+      Array.isArray(value) && value.slice(0, 3).every(Number.isFinite) && value.length > 2
+        ? value
+        : definition.default
+    ) as number[];
+    return [r / 255, g / 255, b / 255] as const;
+  }
+  if (definition.type === ENUM) {
+    const choices = (definition as { options: EnumOption[] }).options;
+    const placeOf = (wanted: unknown) => choices.findIndex((c) => c.value === wanted);
+    const chosen = placeOf(value);
+    return chosen < 0 ? Math.max(0, placeOf(definition.default)) : chosen;
+  }
+  return numberOr(value, definition.default);
+}
 
 const uniformType = (type: string) => (type === COLOR ? "vec3" : "float");
 
@@ -282,23 +313,10 @@ void main() {
             gl.uniform1f(at["u_" + name] ?? null, numberOr(values?.[name], 0));
         }
         for (const [key, definition] of uniforms) {
-          const value: unknown = options[key];
+          const value = uniformValue(definition, options[key]);
           const place = at[`u_${key}`] ?? null;
-          if (definition.type === COLOR) {
-            const [r, g, b] = (
-              Array.isArray(value) && value.slice(0, 3).every(Number.isFinite) && value.length > 2
-                ? value
-                : definition.default
-            ) as number[];
-            gl.uniform3f(place, r / 255, g / 255, b / 255);
-          } else if (definition.type === ENUM) {
-            const choices = (definition as { options: EnumOption[] }).options;
-            const placeOf = (wanted: unknown) => choices.findIndex((c) => c.value === wanted);
-            const chosen = placeOf(value);
-            gl.uniform1f(place, chosen < 0 ? Math.max(0, placeOf(definition.default)) : chosen);
-          } else {
-            gl.uniform1f(place, numberOr(value, definition.default));
-          }
+          if (typeof value === "number") gl.uniform1f(place, value);
+          else gl.uniform3f(place, value[0], value[1], value[2]);
         }
       },
     });
@@ -309,6 +327,9 @@ void main() {
       ? rendered
       : (applyPalettePassToCanvas(rendered, width, height, options.palette) ?? rendered);
   };
+
+  if (typeof shader === "string" && !table && !smooth && !(shape && flow))
+    sources.set(func, { shape, flow, finish, shader, uniforms, speed: types.speed?.default });
 
   return {
     name,

@@ -139,6 +139,30 @@ describe("FilterProvider cache dependency invalidation", () => {
     expect(seen).toEqual([[0.04, 0.045]]);
   });
 
+  it("keeps a queued output drawable when a picture changes before React commits it", async () => {
+    const stage = filter("Queued output", () => takePooledCanvas(237, 33));
+    await flush(() => latest.actions.selectFilter(stage.name, stage));
+    const id = latest.state.chain[0].id;
+    const nextInput = makeCanvas(11);
+    let queued: HTMLCanvasElement | null = null;
+    await flush(async () => {
+      latest.actions.filterImageAsync(makeCanvas(10));
+      await vi.waitFor(() => {
+        queued = latest.actions.getIntermediatePreview(id);
+        expect(queued).toBeTruthy();
+      });
+      expect(latest.state.outputImage).toBeNull();
+      // Resetting for a different picture empties the pool before the
+      // pending FILTER_IMAGE reaches the drawing layout effect.
+      latest.actions.loadImage(nextInput);
+    });
+    expect(latest.state.outputImage).toBe(queued);
+    expect(latest.state.outputImage).toMatchObject({ width: 237, height: 33 });
+    await render(nextInput);
+    expect(latest.state.outputImage).not.toBe(queued);
+    expect(takePooledCanvas(237, 33)).toBe(queued);
+  });
+
   it("defers a displayed aliased cache canvas until output handoff", async () => {
     const width = 227;
     const height = 31;

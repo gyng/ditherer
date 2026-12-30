@@ -145,12 +145,13 @@ const ensureMapTex = (gl: WebGL2RenderingContext, cache: Cache, len: number) => 
   return tex;
 };
 
-const jitterFilter = (input: any, options = defaults) => {
-  const { jitterX, jitterXSpread, jitterY, jitterYSpread, palette } = options;
-  const frameIndex = (options as { _frameIndex?: number })._frameIndex || 0;
-  const W = input.width;
-  const H = input.height;
-
+export function jitterOffsets(
+  W: number,
+  H: number,
+  frameIndex: number,
+  options: Pick<typeof defaults, "jitterX" | "jitterY" | "jitterXSpread" | "jitterYSpread">,
+) {
+  const { jitterX, jitterXSpread, jitterY, jitterYSpread } = options;
   // Build both jitter maps — sequential dependency forces CPU.
   const rng = mulberry32(frameIndex * 7919 + 31337);
   const jitterYMap = new Int32Array(W);
@@ -167,6 +168,17 @@ const jitterFilter = (input: any, options = defaults) => {
     jitterXMap[i] = Math.round(jitterFactor);
     jitterFactor *= jitterXSpread;
   }
+
+  return { jitterXMap, jitterYMap };
+}
+
+const jitterFilter = (input: any, options = defaults) => {
+  const { jitterX, jitterY, palette } = options;
+  const frameIndex = (options as { _frameIndex?: number })._frameIndex || 0;
+  const W = input.width;
+  const H = input.height;
+
+  const { jitterXMap, jitterYMap } = jitterOffsets(W, H, frameIndex, options);
 
   if (glAvailable() && (options as { _webglAcceleration?: boolean })._webglAcceleration !== false) {
     const ctx = getGLCtx();

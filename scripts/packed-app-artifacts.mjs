@@ -3,6 +3,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const workerModulePattern = /(^|\/)filterWorker-[^/]+\.js$/;
+// The package worker has to be able to fetch the optional renderer from
+// its own directory when mounted below a site's root.
+const lazyRenderer = /\bimport\(\s*[`'"](\.\/route-[^/`'"]+\.js)[`'"]\s*\)/;
 const inlineWasmMarker = "data:application/wasm;base64,";
 // The largest chunk is the worker, which holds every filter: 2.18 MB with 360 of them.
 export const PACKED_APP_CHUNK_BUDGET_BYTES = 2_500_000;
@@ -16,6 +19,11 @@ const largestJavaScriptArtifact = (files) =>
 export const summarizePackedAppArtifacts = (files) => ({
   hasHtmlEntry: files.has("index.html"),
   hasWorkerModule: [...files.keys()].some((name) => workerModulePattern.test(name)),
+  hasLazyRenderer: [...files].some(([name, source]) => {
+    if (!workerModulePattern.test(name)) return false;
+    const route = source.match(lazyRenderer)?.[1];
+    return !!route && files.has(path.posix.join(path.posix.dirname(name), route));
+  }),
   hasWasmPayload: [...files.entries()].some(
     ([name, contents]) =>
       name.includes("rgba2laba") &&
@@ -28,6 +36,7 @@ export const assertPackedAppArtifacts = (files) => {
   const missing = [];
   if (!summary.hasHtmlEntry) missing.push("HTML entry");
   if (!summary.hasWorkerModule) missing.push("filter worker module");
+  else if (!summary.hasLazyRenderer) missing.push("lazy WebGPU renderer");
   if (!summary.hasWasmPayload) missing.push("WASM payload");
   if (missing.length > 0) {
     throw new Error(`packed Ditherer build is missing ${missing.join(", ")}`);
@@ -68,7 +77,7 @@ if (isCommand) {
   const summary = assertPackedAppArtifacts(files);
   console.log(
     `Packed Ditherer artifacts verified: ${files.size} files, ` +
-      `worker=${summary.hasWorkerModule}, wasm=${summary.hasWasmPayload}, ` +
+      `worker=${summary.hasWorkerModule}, lazy-gpu=${summary.hasLazyRenderer}, wasm=${summary.hasWasmPayload}, ` +
       `largest-js=${summary.largestJavaScript?.bytes ?? 0} bytes`,
   );
 }

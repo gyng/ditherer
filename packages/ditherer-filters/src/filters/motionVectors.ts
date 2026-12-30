@@ -13,12 +13,11 @@ import {
   decodeVectorState,
   directionColor,
   drawVectorGlyph,
-  encodeVectorState,
   encodeVectorStateGroups,
   fadeBuffer,
   neutralMotionBackground,
 } from "../utils/motionVectors";
-import { estimateMotionField } from "../utils/motionField";
+import { estimateMotionField, unpackMotionField } from "../utils/motionField";
 
 const DISPLAY = {
   ARROWS: "ARROWS",
@@ -139,7 +138,7 @@ const isOverlayDisplay = (display: string) =>
   display === DISPLAY.HSV_SPLIT_OVERLAY ||
   display === DISPLAY.HSL_SPLIT_OVERLAY;
 
-const isTrailDisplay = (display: string) =>
+const isTrailDisplay = (display: unknown) =>
   display === DISPLAY.TRAILS || display === DISPLAY.RGB_SPLIT_TRAILS;
 
 const confidenceColor = (confidence: number): [number, number, number] => {
@@ -393,7 +392,7 @@ export const defaults = {
   animSpeed: optionTypes.animSpeed.default,
 };
 
-type MotionVectorsOptions = FilterOptionValues & {
+export type MotionVectorsOptions = FilterOptionValues & {
   cellSize?: number;
   searchRadius?: number;
   threshold?: number;
@@ -410,21 +409,51 @@ type MotionVectorsOptions = FilterOptionValues & {
   backgroundDim?: number;
   trailDecay?: number;
   animSpeed?: number;
+  _chainEntryId?: string;
   _prevInput?: Uint8ClampedArray | null;
   _prevOutput?: Uint8ClampedArray | null;
   _webglAcceleration?: boolean;
 };
 
-const motionVectors = (input: any, options: MotionVectorsOptions = defaults) => {
-  const prevInput = options._prevInput ?? null;
-  const prevOutput = options._prevOutput ?? null;
+const vectorGrid = (options: MotionVectorsOptions, width: number, height: number) => {
   const {
     cellSize = defaults.cellSize,
     searchRadius = defaults.searchRadius,
-    threshold = defaults.threshold,
-    gain = defaults.gain,
     display = defaults.display,
     sourceMode = defaults.sourceMode,
+  } = options;
+  // Quote IDs so even IDs containing ":" cannot overlap another entry or a legacy numeric slot.
+  const owner = `${JSON.stringify(options._chainEntryId ?? chainSlot(options))}:`;
+  const splitDisplay = isSplitDisplay(display);
+  const cacheMode = splitDisplay ? display : sourceMode;
+  const cacheKey = `${owner}${width}x${height}:${cellSize}:${searchRadius}:${cacheMode}`;
+  return { cellSize, searchRadius, display, sourceMode, splitDisplay, owner, cacheKey };
+};
+
+/** Cache entries are replaced, never mutated, so a trial can retain its starting state. */
+export const captureMotionVectors = (
+  options: MotionVectorsOptions,
+  width: number,
+  height: number,
+) => vectorStateCache.get(vectorGrid(options, width, height).cacheKey);
+
+export const paintMotionVectors = (
+  buf: Uint8ClampedArray,
+  width: number,
+  height: number,
+  options: MotionVectorsOptions,
+  field?: { vectors: Int32Array; previous: Float32Array | undefined },
+) => {
+  const { cellSize, searchRadius, display, sourceMode, splitDisplay, owner, cacheKey } = vectorGrid(
+    options,
+    width,
+    height,
+  );
+  const {
+    _prevInput: prevInput,
+    _prevOutput: prevOutput,
+    threshold = defaults.threshold,
+    gain = defaults.gain,
     colorMode = defaults.colorMode,
     glyphMode = defaults.glyphMode,
     minMagnitude = defaults.minMagnitude,
@@ -435,19 +464,11 @@ const motionVectors = (input: any, options: MotionVectorsOptions = defaults) => 
     backgroundDim = defaults.backgroundDim,
     trailDecay = defaults.trailDecay,
   } = options;
-  const splitDisplay = isSplitDisplay(display);
   const heatDisplay = isHeatDisplay(display);
   const overlayDisplay = isOverlayDisplay(display);
   const trailDisplay = isTrailDisplay(display);
+  const reset = !field && (!prevInput || prevInput.length !== buf.length);
 
-  const output = cloneCanvas(input, false);
-  const inputCtx = input.getContext("2d");
-  const outputCtx = output.getContext("2d");
-  if (!inputCtx || !outputCtx) return input;
-
-  const width = input.width;
-  const height = input.height;
-  const buf = inputCtx.getImageData(0, 0, width, height).data;
   const outBuf = new Uint8ClampedArray(buf.length);
 
   if (overlayDisplay) {
@@ -458,25 +479,16 @@ const motionVectors = (input: any, options: MotionVectorsOptions = defaults) => 
     if (backgroundDim > 0) blendSourceIntoBuffer(outBuf, buf, backgroundDim * 0.18);
   } else {
     neutralMotionBackground(outBuf);
-    if (heatDisplay && backgroundDim > 0) {
-      blendSourceIntoBuffer(outBuf, buf, backgroundDim * 0.15);
-    }
+    if (backgroundDim > 0 && (heatDisplay || (reset && !trailDisplay)))
+      blendSourceIntoBuffer(outBuf, buf, backgroundDim * (reset ? 0.35 : 0.15));
   }
 
-  if (!prevInput || prevInput.length !== buf.length) {
-    // Another run begins, which must not go on from the last one.
-    for (const key of vectorStateCache.keys())
-      if (key.startsWith(`${chainSlot(options)}:`)) vectorStateCache.delete(key);
-    if (!trailDisplay) {
-      if (overlayDisplay) {
-        outBuf.set(buf);
-      } else {
-        neutralMotionBackground(outBuf);
-        if (backgroundDim > 0) blendSourceIntoBuffer(outBuf, buf, backgroundDim * 0.35);
-      }
-    }
-    outputCtx.putImageData(new ImageData(outBuf, width, height), 0, 0);
-    return output;
+  if (reset) {
+    const commit = () => {
+      for (const key of vectorStateCache.keys())
+        if (key.startsWith(owner)) vectorStateCache.delete(key);
+    };
+    return { pixels: outBuf, commit, backend: "JS" };
   }
 
   const cols = Math.ceil(width / cellSize);
@@ -494,14 +506,25 @@ const motionVectors = (input: any, options: MotionVectorsOptions = defaults) => 
       : display === DISPLAY.HSL_SPLIT_ARROWS || display === DISPLAY.HSL_SPLIT_OVERLAY
         ? HSL_SPLIT_COLORS
         : RGB_SPLIT_COLORS;
-  const cacheMode = splitDisplay ? display : sourceMode;
-  const cacheKey = `${chainSlot(options)}:${width}x${height}:${cellSize}:${searchRadius}:${cacheMode}`;
   const needsSourceColor = colorMode === COLOR.SOURCE && !splitDisplay;
 
   let backend = "JS";
   const estimate = (mode: MotionSourceMode) => {
+    const grid = { width, height, cellSize, searchRadius, mode };
+    if (field) {
+      if (
+        splitDisplay ||
+        mode !== MOTION_SOURCE.LUMA ||
+        cellSize !== 12 ||
+        searchRadius !== 6 ||
+        field.vectors.length !== cellCount * 4
+      )
+        throw new Error("Incompatible Motion Vectors field");
+      backend = "WebGPU";
+      return unpackMotionField(field.vectors, grid, threshold);
+    }
     const { vectors, onGPU } = estimateMotionField(
-      { current: buf, previous: prevInput, width, height, cellSize, searchRadius, mode },
+      { ...grid, current: buf, previous: prevInput! },
       threshold,
       options._webglAcceleration !== false,
     );
@@ -509,38 +532,17 @@ const motionVectors = (input: any, options: MotionVectorsOptions = defaults) => 
     return vectors;
   };
 
-  let vectorFields: MotionVector[][];
-
-  if (splitDisplay) {
-    const previousCombined = decodeVectorState(
-      vectorStateCache.get(cacheKey) || null,
-      cellCount * splitChannels.length,
-    );
-    const previousFields = previousCombined
-      ? splitChannels.map((_, channelIndex) =>
-          previousCombined.slice(channelIndex * cellCount, (channelIndex + 1) * cellCount),
-        )
-      : [];
-
-    vectorFields = splitChannels.map((channelMode, channelIndex) => {
-      const estimated = estimate(channelMode);
-      let vectors = blurVectorGrid(estimated, cols, rows, spatialSmoothing, searchRadius);
-      vectors = blendVectorFields(vectors, previousFields[channelIndex], temporalSmoothing);
-      return vectors;
-    });
-
-    setCachedVectors(cacheKey, encodeVectorStateGroups(vectorFields));
-  } else {
-    const estimated = estimate(sourceMode);
-    const previousVectors = decodeVectorState(
-      vectorStateCache.get(cacheKey) || null,
-      estimated.length,
-    );
-    let vectors = blurVectorGrid(estimated, cols, rows, spatialSmoothing, searchRadius);
-    vectors = blendVectorFields(vectors, previousVectors, temporalSmoothing);
-    setCachedVectors(cacheKey, encodeVectorState(vectors));
-    vectorFields = [vectors];
-  }
+  const modes = splitDisplay ? splitChannels : [sourceMode];
+  // Even an empty snapshot must win over a reference draw that completed in the meantime.
+  const previous = decodeVectorState(
+    field ? field.previous : vectorStateCache.get(cacheKey),
+    cellCount * modes.length,
+  );
+  const vectorFields = modes.map((mode, i) => {
+    const old = splitDisplay ? previous?.slice(i * cellCount, (i + 1) * cellCount) : previous;
+    const vectors = blurVectorGrid(estimate(mode), cols, rows, spatialSmoothing, searchRadius);
+    return blendVectorFields(vectors, old, temporalSmoothing);
+  });
 
   let vectorIndex = 0;
   for (let y = 0; y < height; y += cellSize) {
@@ -641,13 +643,31 @@ const motionVectors = (input: any, options: MotionVectorsOptions = defaults) => 
     }
   }
 
-  logFilterBackend("Motion Vectors", backend, `cell=${cellSize} radius=${searchRadius}`);
-  outputCtx.putImageData(new ImageData(outBuf, width, height), 0, 0);
+  const next = encodeVectorStateGroups(vectorFields);
+  return { pixels: outBuf, commit: () => setCachedVectors(cacheKey, next), backend };
+};
+
+const motionVectors = (input: any, options: MotionVectorsOptions = defaults) => {
+  const output = cloneCanvas(input, false);
+  const inputCtx = input.getContext("2d");
+  const outputCtx = output.getContext("2d");
+  if (!inputCtx || !outputCtx) return input;
+  const { width, height } = input;
+  const buf = inputCtx.getImageData(0, 0, width, height).data;
+  const { pixels, commit, backend } = paintMotionVectors(buf, width, height, options);
+  outputCtx.putImageData(new ImageData(pixels, width, height), 0, 0);
+  commit();
+  if (options._prevInput?.length === buf.length) {
+    const { cellSize = defaults.cellSize, searchRadius = defaults.searchRadius } = options;
+    logFilterBackend("Motion Vectors", backend, `cell=${cellSize} radius=${searchRadius}`);
+  }
   return output;
 };
 
 export default defineFilter({
   history: { prevInput: true, prevOutput: true },
+  historyFor: ({ display }) =>
+    isTrailDisplay(display) ? { prevInput: true, prevOutput: true } : { prevInput: true },
   name: "Motion Vectors",
   func: motionVectors,
   optionTypes,

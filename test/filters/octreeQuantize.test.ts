@@ -71,6 +71,14 @@ const distinctColors = (buf: Uint8ClampedArray) => {
 };
 
 describe("Octree Quantize", () => {
+  it("keeps the default sampling grid and palette bound for omitted or invalid options", () => {
+    const { canvas, written } = makeCanvas(rainbow);
+    octreeQuantize.func(canvas, {});
+    expect(written()).toEqual(run());
+    expect(run({ levels: NaN, sampleRate: Infinity })).toEqual(run());
+    expect(run({ levels: 1e8, sampleRate: 1 })).toEqual(run({ levels: 64, sampleRate: 1 }));
+  });
+
   // Regression: this used to hang the tab, not fail.
   //
   // reduceTree() merges one node per call and the root is never registered as

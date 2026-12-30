@@ -15,6 +15,7 @@ import {
   DITHER_COLORS_GLSL,
   DITHER_LEVELS_GLSL,
   ditherColorsOf,
+  hash32,
   pickDitherColor,
   pickDitherLevel,
   uploadDitherColors,
@@ -107,13 +108,6 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
     ] as const),
   };
   return _cache;
-};
-
-const hash32 = (value: number) => {
-  let x = value >>> 0;
-  x = Math.imul(x ^ (x >>> 16), 0x7feb352d);
-  x = Math.imul(x ^ (x >>> 15), 0x846ca68b);
-  return (x ^ (x >>> 16)) >>> 0;
 };
 
 const random = (input: any, options: RandomOptions = defaults) => {

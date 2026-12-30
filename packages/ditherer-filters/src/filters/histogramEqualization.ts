@@ -45,6 +45,7 @@ const buildCdf = (hist: Uint32Array): Uint8Array => {
 
 const HEQ_FS = `#version 300 es
 precision highp float;
+precision highp int;
 in vec2 v_uv;
 out vec4 fragColor;
 
@@ -64,8 +65,9 @@ vec3 lutLookup(vec3 v) {
   );
 }
 
-float lumaLut(float v) {
-  int idx = int(clamp(floor(v * 255.0 + 0.5), 0.0, 255.0));
+float lumaLut(vec3 c) {
+  ivec3 v=ivec3(floor(c*255.0+0.5));
+  int idx=(v.r*2126+v.g*7152+v.b*722+5000)/10000;
   return texelFetch(u_lut, ivec2(idx, 0), 0).r;
 }
 
@@ -76,7 +78,7 @@ void main() {
     rgb = lutLookup(c.rgb);
   } else {
     float lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
-    float mapped = lumaLut(lum);
+    float mapped = lumaLut(c.rgb);
     vec3 scaled = clamp(c.rgb * (mapped / max(lum, 1e-6)), 0.0, 1.0);
     // Black has no color to scale, so near it the lifted value is a gray.
     rgb = mix(vec3(mapped), scaled, clamp(lum * 50.0, 0.0, 1.0));
@@ -141,7 +143,7 @@ const histogramEqualization = (input: any, options: typeof defaults = defaults) 
     const histL = new Uint32Array(256);
     for (let i = 0; i < buf.length; i += 4) {
       if (buf[i + 3] === 0) continue;
-      const lum = Math.round(buf[i] * 0.2126 + buf[i + 1] * 0.7152 + buf[i + 2] * 0.0722);
+      const lum = Math.floor((buf[i] * 2126 + buf[i + 1] * 7152 + buf[i + 2] * 722 + 5000) / 10000);
       histL[lum] += 1;
     }
     const cdfL = buildCdf(histL);

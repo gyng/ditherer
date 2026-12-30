@@ -1,10 +1,8 @@
 import { COLOR, PALETTE, RANGE } from "../constants/controlTypes";
-import { SURFACE, SURFACE_OPTION } from "../utils/shape";
+import { SURFACE_OPTION } from "../utils/shape";
 import { defineFilter } from "./types";
 import { nearest } from "../palettes/index";
-import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
-import { logFilterBackend } from "../utils/index";
-import { renderGLSinglePass } from "../utils/glSinglePass";
+import { fragmentFilter } from "../utils/fragmentFilter";
 
 const FS = `#version 300 es
 precision highp float;
@@ -16,12 +14,15 @@ uniform float u_radius; uniform float u_translucency; uniform float u_lightAngle
 uniform float u_backlight; uniform vec3 u_waxColor;
 float lum(vec3 c){return dot(c,vec3(0.2126,0.7152,0.0722));}
 void main(){
-  vec2 px=1.0/max(u_res,vec2(1.0));float a=radians(u_lightAngle);vec2 dir=vec2(cos(a),sin(a));
+  vec2 px=1.0/max(u_res,vec2(1.0));float a=radians(mod(u_lightAngle,360.0));vec2 dir=vec2(cos(a),sin(a));
+  dir *= step(vec2(1e-6), abs(dir));
   vec4 src=texture(u_source,v_uv);float localThickness=(u_hasShape>0.5?texture(u_shape,v_uv).r:1.0-lum(src.rgb))*u_thickness+0.15;
   vec3 transmitted=vec3(0.0);float weight=0.0;
   for(int i=1;i<=32;i++){float t=float(i)/32.0;float w=exp(-t*t*4.0/localThickness);
-    vec2 offset=dir*px*u_radius*t+vec2(-dir.y,dir.x)*px*sin(float(i)*2.399)*u_radius*t*0.22;
-    transmitted+=texture(u_source,clamp(v_uv+offset,0.0,1.0)).rgb*w;weight+=w;}
+    vec2 offset=dir*u_radius*t+vec2(-dir.y,dir.x)*sin(float(i)*2.399)*u_radius*t*0.22;
+    // Snap the displacement before adding the pixel center. At cardinal
+    // angles many taps land on a tie in every row or column.
+    transmitted+=texture(u_source,clamp(v_uv+floor(offset+0.5)*px,0.0,1.0)).rgb*w;weight+=w;}
   transmitted/=max(weight,0.001);
   float edge=length(vec2(lum(texture(u_source,v_uv+vec2(px.x,0)).rgb)-lum(texture(u_source,v_uv-vec2(px.x,0)).rgb),
                          lum(texture(u_source,v_uv+vec2(0,px.y)).rgb)-lum(texture(u_source,v_uv-vec2(0,px.y)).rgb)));
@@ -84,44 +85,23 @@ export const defaults = {
   waxColor: optionTypes.waxColor.default,
   palette: { ...optionTypes.palette.default, options: { levels: 256 } },
 };
-const subsurfaceWax = (input: HTMLCanvasElement | OffscreenCanvas, options = defaults) => {
-  const W = input.width,
-    H = input.height;
-  const rendered = renderGLSinglePass({
-    source: input,
-    width: W,
-    height: H,
-    key: "subsurfaceWax",
-    fragmentShader: FS,
-    shape: options.surface === SURFACE.SHAPE,
-    uniformNames: [
-      "u_thickness",
-      "u_radius",
-      "u_translucency",
-      "u_lightAngle",
-      "u_backlight",
-      "u_waxColor",
-    ],
-    setUniforms: (gl, u) => {
-      gl.uniform1f(u.u_thickness, options.thickness);
-      gl.uniform1f(u.u_radius, options.radius);
-      gl.uniform1f(u.u_translucency, options.translucency);
-      gl.uniform1f(u.u_lightAngle, options.lightAngle);
-      gl.uniform1f(u.u_backlight, options.backlight);
-      gl.uniform3f(u.u_waxColor, options.waxColor[0], options.waxColor[1], options.waxColor[2]);
-    },
-  });
-  if (!rendered) return input;
-  const identity = paletteIsIdentity(options.palette);
-  logFilterBackend(
-    "Subsurface Wax",
-    "WebGL2",
-    `radius=${options.radius}${identity ? "" : "+palettePass"}`,
-  );
-  return identity
-    ? rendered
-    : (applyPalettePassToCanvas(rendered, W, H, options.palette) ?? rendered);
-};
+const subsurfaceWax = fragmentFilter({
+  name: "Subsurface Wax",
+  key: "subsurfaceWax",
+  source: FS,
+  defaults,
+  shape: true,
+  uniforms: (options) => ({
+    u_thickness: options.thickness,
+    u_radius: options.radius,
+    u_translucency: options.translucency,
+    u_lightAngle: options.lightAngle,
+    u_backlight: options.backlight,
+    u_waxColor: [options.waxColor[0], options.waxColor[1], options.waxColor[2]],
+  }),
+  details: (options) => `radius=${options.radius}`,
+});
+
 export default defineFilter({
   name: "Subsurface Wax",
   func: subsurfaceWax,

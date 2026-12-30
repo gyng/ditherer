@@ -14,7 +14,7 @@ import {
 // Perlin / Simplex / Worley FBM noise generator mixed over the source.
 // The hash uses exact uint32 wrap (vs JS float64 mid-multiply precision
 // loss), which shifts the exact pattern but keeps the noise character.
-const FS = `#version 300 es
+export const FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;

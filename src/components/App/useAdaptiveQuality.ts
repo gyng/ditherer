@@ -1,3 +1,4 @@
+import { budgetTime } from "utils/frameTiming";
 import { readPreference, writePreference } from "utils/preferences";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FilterState } from "context/filterContextValue";
@@ -91,8 +92,9 @@ export const useAdaptiveQuality = (
       const current = latest.current;
       if (!current.inputImage || current.inputImage.width * current.scale < NARROWEST * 2) return;
       const next: Record<string, number> = {};
-      for (const { id, ms } of current.stepTimes ?? []) {
-        if (!id || ms < 1000 / settings.fps) continue;
+      for (const step of current.stepTimes ?? []) {
+        const { id } = step;
+        if (!id || budgetTime(step) < 1000 / settings.fps) continue;
         const entry = current.chain.find((one) => one.id === id);
         if (entry?.enabled && entry.resolution === undefined && !entry.filter.history)
           next[id] = 0.5;
@@ -137,9 +139,23 @@ export const useAdaptiveQuality = (
 
   useEffect(() => {
     if (!active || !state.inputImage) return;
-    const steps = (state.stepTimes ?? []).flatMap(({ id, name, ms }) => {
+    const times = state.stepTimes ?? [];
+    const steps = times.flatMap((step) => {
+      const { id, name } = step;
+      const ms = budgetTime(step);
       const entry = state.chain.find((one) => one.id === id);
-      return entry ? [{ id: entry.id, name, ms, auto: entry.resolution === undefined }] : [];
+      return entry
+        ? [
+            {
+              id: entry.id,
+              name,
+              ms,
+              auto: entry.resolution === undefined,
+              ...(step.groupSize && { groupSize: step.groupSize }),
+              ...(step.resizeMs && { resizeMs: step.resizeMs }),
+            },
+          ]
+        : [];
     });
     if (steps.length === 0) return;
     const filtering = steps.reduce((sum, { ms }) => sum + ms, 0);
@@ -151,7 +167,11 @@ export const useAdaptiveQuality = (
     setResolutions(
       controlRef.current.frame({
         steps,
+        calibrating: times.some((step) => step.calibrating),
+        webgpu: times.some((step) => step.backend === "WebGPU"),
+        reduced: state.outputReduced,
         now: performance.now(),
+        interval: time,
         budget: Math.max(time * LEAST_FOR_FILTERS, time - copyingRef.current),
         lowest: NARROWEST / (state.inputImage.width * state.scale),
       }),

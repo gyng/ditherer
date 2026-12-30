@@ -28,7 +28,10 @@ fn process(@builtin(global_invocation_id) gid: vec3u) {
   textureStore(picture, vec2i(i32(i % w), i32(i / w)), unpack4x8unorm(pixels[i]));
 }`;
 
-export const surfaceShaders = [load, show];
+// The compute buffer is already RGBA8. Aligned rows can be copied
+// directly to the canvas texture, avoiding another full-screen dispatch.
+const aligned = (width: number) => (width * 4) % 256 === 0;
+export const surfaceShaders = (width: number) => (aligned(width) ? [load] : [load, show]);
 
 class Surface {
   readonly input: GPUTexture;
@@ -47,7 +50,9 @@ class Surface {
     context.configure({
       device,
       format: "rgba8unorm",
-      usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT,
+      usage:
+        GPUTextureUsage.RENDER_ATTACHMENT |
+        (aligned(width) ? GPUTextureUsage.COPY_DST : GPUTextureUsage.STORAGE_BINDING),
       alphaMode: "opaque",
     });
     this.input = device.createTexture({
@@ -79,8 +84,14 @@ class Surface {
     this.dispatch(encoder, pipeline, this.input, target, flag);
   }
 
-  write(encoder: GPUCommandEncoder, pipeline: GPUComputePipeline, source: GPUBuffer) {
-    this.dispatch(encoder, pipeline, this.context.getCurrentTexture(), source);
+  write(encoder: GPUCommandEncoder, pipeline: GPUComputePipeline | undefined, source: GPUBuffer) {
+    const texture = this.context.getCurrentTexture();
+    if (pipeline) this.dispatch(encoder, pipeline, texture, source);
+    else
+      encoder.copyBufferToTexture({ buffer: source, bytesPerRow: this.width * 4 }, { texture }, [
+        this.width,
+        this.height,
+      ]);
   }
 
   private dispatch(

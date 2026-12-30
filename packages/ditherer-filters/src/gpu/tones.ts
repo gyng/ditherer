@@ -175,3 +175,84 @@ function thresholdMap(o: FilterOptionValues, frame: number) {
       : cells),
   ];
 }
+
+// A thread per input pixel would contend on a single counter for a flat
+// image. Count in shared memory, then combine a bounded set of histograms.
+// The source pixels and the final CDF never have to leave the device.
+export function equalize(o: FilterOptionValues, w: number, h: number): Pass[] {
+  const channels = o.perChannel ? 3 : 1;
+  const groups = Math.min(512, Math.ceil((w * h) / 2048));
+  const scratch = (groups + 1) * channels * 256 * 4;
+  const args = [channels, groups];
+  return [
+    {
+      group: true,
+      count: groups * 256,
+      scratch,
+      args,
+      extra: histogramBin + "\nvar<workgroup> partial:array<atomic<u32>,768>;",
+      body: `
+    let lane=i%256u;
+    let group=i/256u;
+    let channels=u32(arg(0));
+    let groups=u32(arg(1));
+    for(var pos=i;pos<u32(size.x*size.y);pos+=groups*256u){
+     let x=src[pos];
+     if(channels==1u){
+      atomicAdd(&partial[bin(unpack4x8unorm(x).rgb)],1u);
+     }else{
+      atomicAdd(&partial[x&255u],1u);
+      atomicAdd(&partial[256u+((x>>8u)&255u)],1u);
+      atomicAdd(&partial[512u+((x>>16u)&255u)],1u);
+     }
+    }
+    workgroupBarrier();
+    for(var j=0u;j<channels;j++){
+     tmp[((group+1u)*channels+j)*256u+lane]=atomicLoad(&partial[j*256u+lane]);
+    }`,
+    },
+    {
+      group: true,
+      count: channels * 256,
+      args,
+      extra: "var<workgroup> combined:array<u32,256>;",
+      body: `
+    let lane=i%256u;
+    let channel=i/256u;
+    let stride=u32(arg(0))*256u;
+    var total=0u;
+    for(var j=1u;j<=u32(arg(1));j++){
+     total+=tmp[j*stride+i];
+    }
+    combined[lane]=total;
+    workgroupBarrier();
+    if(lane==0u){
+     let pixels=u32(size.x*size.y);
+     var prefix=0u;
+     var first=0u;
+     for(var j=0u;j<256u;j++){
+      prefix+=combined[j];
+      if(first==0u){first=prefix;}
+      let span=pixels-first;
+      var mapped=j;
+      if(span>0u){mapped=((prefix-first)*255u+span/2u)/span;}
+      tmp[channel*256u+j]=mapped;
+     }
+    }`,
+    },
+    {
+      args,
+      extra: histogramBin,
+      body: `
+    if(arg(0)==3.0){
+     let rgb=vec3u(round(c*255.0));
+     c=vec3f(f32(tmp[rgb.x]),f32(tmp[256u+rgb.y]),f32(tmp[512u+rgb.z]))/255.0;
+    }else{
+     let y=lum(c);
+     let mapped=f32(tmp[bin(c)])/255.0;
+     let scaled=clamp(c*(mapped/max(y,1e-6)),vec3f(0),vec3f(1));
+     c=mix(vec3f(mapped),scaled,clamp(y*50.0,0.0,1.0));
+    }`,
+    },
+  ];
+}

@@ -55,7 +55,7 @@
 
 import { BOOL, COLOR, ENUM, RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
-import { logFilterBackend } from "../utils/index";
+import { fragmentFilter } from "../utils/fragmentFilter";
 import {
   normalizeBooleanOption,
   normalizeColorOption,
@@ -63,19 +63,7 @@ import {
   normalizeRangeOption,
 } from "../utils/filterOptions";
 import { SRGB_GLSL } from "./opticalConvolutionContracts";
-import {
-  drawPass,
-  ensureTexture,
-  getGLCtx,
-  glAvailable,
-  glUnavailableStub,
-  getQuadVAO,
-  linkProgram,
-  readoutToCanvas,
-  resizeGLCanvas,
-  uploadSourceTexture,
-  type Program,
-} from "../gl/index";
+import { glUnavailableStub } from "../gl/index";
 
 const TWO_PI = Math.PI * 2;
 const DEG = Math.PI / 180;
@@ -487,109 +475,56 @@ export const defaults = {
 
 type RadarPpiOptions = FilterOptionValues & Partial<typeof defaults> & { _frameIndex?: number };
 
-let _prog: Program | null = null;
+const radarPpi = fragmentFilter<RadarPpiOptions>({
+  name: "Radar PPI",
+  key: "radarPpi",
+  defaults,
+  source: FS,
+  unavailable: glUnavailableStub,
+  uniforms: (options, frame) => {
+    const gain = normalizeRangeOption(options.gain, defaults.gain, 0, 6);
+    const stc = normalizeRangeOption(options.stc, defaults.stc, 0, 1);
+    const sweepSpeed = normalizeRangeOption(options.sweepSpeed, defaults.sweepSpeed, 0, 45);
+    const persistence = normalizeRangeOption(options.persistence, defaults.persistence, 2, 360);
+    const beamWidth = normalizeRangeOption(options.beamWidth, defaults.beamWidth, 0.2, 30);
+    const clutterMode = normalizeEnumOption(
+      options.clutterMode,
+      CLUTTER_VALUES,
+      defaults.clutterMode,
+    );
+    const clutter = normalizeRangeOption(options.clutter, defaults.clutter, 0, 2);
+    const clutterRange = normalizeRangeOption(options.clutterRange, defaults.clutterRange, 0.02, 1);
+    const clutterBoil = normalizeBooleanOption(options.clutterBoil, defaults.clutterBoil);
+    const rings = normalizeRangeOption(options.rings, defaults.rings, 0, 12, true);
+    const spokes = normalizeRangeOption(options.spokes, defaults.spokes, 0, 36, true);
+    const graticule = normalizeRangeOption(options.graticule, defaults.graticule, 0, 1);
+    const scopeScale = normalizeRangeOption(options.scopeScale, defaults.scopeScale, 0.2, 1.4);
+    const phosphor = normalizeColorOption(options.phosphor, defaults.phosphor);
+    const background = normalizeColorOption(options.background, defaults.background);
+    const frameIndex = normalizeRangeOption(frame, 0, 0, Number.MAX_SAFE_INTEGER, true);
 
-const getProg = (gl: WebGL2RenderingContext): Program => {
-  if (_prog) return _prog;
-  _prog = linkProgram(gl, FS, [
-    "u_source",
-    "u_res",
-    "u_sweep",
-    "u_tau",
-    "u_beam",
-    "u_gain",
-    "u_stc",
-    "u_clutter",
-    "u_clutterRange",
-    "u_clutterMode",
-    "u_clutterSeed",
-    "u_rings",
-    "u_spokes",
-    "u_graticule",
-    "u_scope",
-    "u_phosphor",
-    "u_background",
-  ] as const);
-  return _prog;
-};
-
-const radarPpi = (input: any, options: RadarPpiOptions = defaults) => {
-  const W = input.width,
-    H = input.height;
-  if (!glAvailable()) return glUnavailableStub(W, H);
-
-  const gain = normalizeRangeOption(options.gain, defaults.gain, 0, 6);
-  const stc = normalizeRangeOption(options.stc, defaults.stc, 0, 1);
-  const sweepSpeed = normalizeRangeOption(options.sweepSpeed, defaults.sweepSpeed, 0, 45);
-  const persistence = normalizeRangeOption(options.persistence, defaults.persistence, 2, 360);
-  const beamWidth = normalizeRangeOption(options.beamWidth, defaults.beamWidth, 0.2, 30);
-  const clutterMode = normalizeEnumOption(
-    options.clutterMode,
-    CLUTTER_VALUES,
-    defaults.clutterMode,
-  );
-  const clutter = normalizeRangeOption(options.clutter, defaults.clutter, 0, 2);
-  const clutterRange = normalizeRangeOption(options.clutterRange, defaults.clutterRange, 0.02, 1);
-  const clutterBoil = normalizeBooleanOption(options.clutterBoil, defaults.clutterBoil);
-  const rings = normalizeRangeOption(options.rings, defaults.rings, 0, 12, true);
-  const spokes = normalizeRangeOption(options.spokes, defaults.spokes, 0, 36, true);
-  const graticule = normalizeRangeOption(options.graticule, defaults.graticule, 0, 1);
-  const scopeScale = normalizeRangeOption(options.scopeScale, defaults.scopeScale, 0.2, 1.4);
-  const phosphor = normalizeColorOption(options.phosphor, defaults.phosphor);
-  const background = normalizeColorOption(options.background, defaults.background);
-  const frameIndex = normalizeRangeOption(options._frameIndex, 0, 0, Number.MAX_SAFE_INTEGER, true);
-
-  const sweep = sweepBearing(frameIndex, sweepSpeed);
-
-  const ctx = getGLCtx();
-  if (!ctx) return glUnavailableStub(W, H);
-  const { gl, canvas } = ctx;
-  const prog = getProg(gl);
-  const vao = getQuadVAO(gl);
-  resizeGLCanvas(canvas, W, H);
-
-  const sourceTex = ensureTexture(gl, "radarPpi:source", W, H);
-  uploadSourceTexture(gl, sourceTex, input);
-
-  drawPass(
-    gl,
-    null,
-    W,
-    H,
-    prog,
-    () => {
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, sourceTex.tex);
-      gl.uniform1i(prog.uniforms.u_source, 0);
-      gl.uniform2f(prog.uniforms.u_res, W, H);
-      gl.uniform1f(prog.uniforms.u_sweep, sweep);
-      gl.uniform1f(prog.uniforms.u_tau, persistence * DEG);
-      gl.uniform1f(prog.uniforms.u_beam, beamWidth * DEG);
-      gl.uniform1f(prog.uniforms.u_gain, gain);
-      gl.uniform1f(prog.uniforms.u_stc, stc);
-      gl.uniform1f(prog.uniforms.u_clutter, clutter);
-      gl.uniform1f(prog.uniforms.u_clutterRange, clutterRange);
-      gl.uniform1i(prog.uniforms.u_clutterMode, clutterId[clutterMode] ?? 1);
-      gl.uniform1f(prog.uniforms.u_clutterSeed, clutterBoil ? frameIndex % 512 : 0);
-      gl.uniform1f(prog.uniforms.u_rings, rings);
-      gl.uniform1f(prog.uniforms.u_spokes, spokes);
-      gl.uniform1f(prog.uniforms.u_graticule, graticule);
-      gl.uniform1f(prog.uniforms.u_scope, scopeScale);
-      gl.uniform3f(prog.uniforms.u_phosphor, phosphor[0]!, phosphor[1]!, phosphor[2]!);
-      gl.uniform3f(prog.uniforms.u_background, background[0]!, background[1]!, background[2]!);
-    },
-    vao,
-  );
-
-  const output = readoutToCanvas(canvas, W, H);
-  if (!output) return glUnavailableStub(W, H);
-  logFilterBackend(
-    "Radar PPI",
-    "WebGL2",
-    `bearing=${(sweep / DEG).toFixed(1)}° tau=${persistence}°`,
-  );
-  return output;
-};
+    const sweep = sweepBearing(frameIndex, sweepSpeed);
+    return {
+      u_sweep: sweep,
+      u_tau: persistence * DEG,
+      u_beam: beamWidth * DEG,
+      u_gain: gain,
+      u_stc: stc,
+      u_clutter: clutter,
+      u_clutterRange: clutterRange,
+      u_clutterMode: clutterId[clutterMode] ?? 1,
+      u_clutterSeed: clutterBoil ? frameIndex % 512 : 0,
+      u_rings: rings,
+      u_spokes: spokes,
+      u_graticule: graticule,
+      u_scope: scopeScale,
+      u_phosphor: [phosphor[0]!, phosphor[1]!, phosphor[2]!],
+      u_background: [background[0]!, background[1]!, background[2]!],
+    };
+  },
+  details: (_, u) =>
+    `bearing=${(Number(u.u_sweep) / DEG).toFixed(1)}° tau=${Number(u.u_tau) / DEG}°`,
+});
 
 export default defineFilter({
   name: "Radar PPI",

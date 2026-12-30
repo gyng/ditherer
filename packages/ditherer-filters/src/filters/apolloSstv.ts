@@ -1,19 +1,7 @@
 import { ACTION, BOOL, ENUM, PALETTE, RANGE } from "../constants/controlTypes";
-import {
-  drawPass,
-  ensureTexture,
-  getGLCtx,
-  getQuadVAO,
-  glUnavailableStub,
-  linkProgram,
-  readoutToCanvas,
-  resizeGLCanvas,
-  uploadSourceTexture,
-  type Program,
-} from "../gl/index";
-import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
+import { fragmentFilter } from "../utils/fragmentFilter";
+import { glUnavailableStub } from "../gl/index";
 import { nearest } from "../palettes/index";
-import { logFilterBackend } from "../utils/index";
 import { defineFilter, type FilterOptionValues } from "./types";
 
 const previewRate = (value: unknown, fallback: number): number => {
@@ -195,32 +183,6 @@ void main() {
 }
 `;
 
-let program: Program | null = null;
-const getProgram = (gl: WebGL2RenderingContext): Program => {
-  if (program) return program;
-  program = linkProgram(gl, FS, [
-    "u_source",
-    "u_history",
-    "u_res",
-    "u_haveHistory",
-    "u_virtualLines",
-    "u_bandwidth",
-    "u_persistence",
-    "u_vidiconLag",
-    "u_bloom",
-    "u_hold",
-    "u_interlace",
-    "u_frame",
-    "u_picturePhase",
-    "u_pictureIndex",
-    "u_newPicture",
-    "u_noise",
-    "u_syncError",
-    "u_seed",
-  ] as const);
-  return program;
-};
-
 type ApolloOptions = FilterOptionValues &
   Partial<typeof defaults> & {
     _frameIndex?: number;
@@ -268,84 +230,36 @@ export const apolloTiming = (
   };
 };
 
-const apolloSstv = (
-  input: HTMLCanvasElement | OffscreenCanvas,
-  options: ApolloOptions = defaults,
-) => {
-  const width = input.width,
-    height = input.height;
-  if (width < 1 || height < 1) return input;
-  const context = getGLCtx();
-  if (!context) return glUnavailableStub(width, height);
-  const { gl, canvas } = context;
-  const prog = getProgram(gl);
-  const vao = getQuadVAO(gl);
-  resizeGLCanvas(canvas, width, height);
-  const source = ensureTexture(gl, "apolloSstv:source", width, height);
-  uploadSourceTexture(gl, source, input);
-  const history = ensureTexture(gl, "apolloSstv:history", width, height);
-  const previous = options._prevOutput ?? null;
-  const frame = Math.floor(finiteClamp(options._frameIndex, 0, 0, Number.MAX_SAFE_INTEGER));
-  const haveHistory =
-    frame > 0 && previous instanceof Uint8ClampedArray && previous.length === width * height * 4;
-  if (haveHistory) {
-    gl.bindTexture(gl.TEXTURE_2D, history.tex);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, previous);
-  }
-  const highResolution = String(options.mode) === "1280_0625";
-  const timing = apolloTiming(options.mode, options.animSpeed, frame);
-  const bandwidth = finiteClamp(options.bandwidth, defaults.bandwidth, 0.1, 0.8);
-  const persistence = finiteClamp(options.phosphorPersistence, defaults.phosphorPersistence, 0, 1);
-  const vidiconLag = finiteClamp(options.vidiconLag, defaults.vidiconLag, 0, 1);
-  const bloom = finiteClamp(options.vidiconBloom, defaults.vidiconBloom, 0, 1);
-  const noise = finiteClamp(options.rfNoise, defaults.rfNoise, 0, 1);
-  const syncError = finiteClamp(options.syncError, defaults.syncError, 0, 1);
-  const seed = finiteClamp(options.randomSeed, defaults.randomSeed, 0, 9999);
-  drawPass(
-    gl,
-    null,
-    width,
-    height,
-    prog,
-    () => {
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, source.tex);
-      gl.uniform1i(prog.uniforms.u_source, 0);
-      gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D, haveHistory ? history.tex : source.tex);
-      gl.uniform1i(prog.uniforms.u_history, 1);
-      gl.uniform2f(prog.uniforms.u_res, width, height);
-      gl.uniform1f(prog.uniforms.u_haveHistory, haveHistory ? 1 : 0);
-      gl.uniform1f(prog.uniforms.u_virtualLines, highResolution ? 1280 : 320);
-      gl.uniform1f(prog.uniforms.u_bandwidth, bandwidth);
-      gl.uniform1f(prog.uniforms.u_persistence, persistence);
-      gl.uniform1f(prog.uniforms.u_vidiconLag, vidiconLag);
-      gl.uniform1f(prog.uniforms.u_bloom, bloom);
-      gl.uniform1f(prog.uniforms.u_hold, options.discHold === false ? 0 : 1);
-      gl.uniform1f(prog.uniforms.u_interlace, options.interlace === false ? 0 : 1);
-      gl.uniform1f(prog.uniforms.u_frame, frame);
-      gl.uniform1f(prog.uniforms.u_picturePhase, timing.picturePhase);
-      gl.uniform1f(prog.uniforms.u_pictureIndex, timing.pictureIndex);
-      gl.uniform1f(prog.uniforms.u_newPicture, timing.newPicture ? 1 : 0);
-      gl.uniform1f(prog.uniforms.u_noise, noise);
-      gl.uniform1f(prog.uniforms.u_syncError, syncError);
-      gl.uniform1f(prog.uniforms.u_seed, seed);
-    },
-    vao,
-  );
-  const rendered = readoutToCanvas(canvas, width, height);
-  if (!rendered) return glUnavailableStub(width, height);
-  const palette = options.palette ?? defaults.palette;
-  const identity = paletteIsIdentity(palette);
-  const output = identity ? rendered : applyPalettePassToCanvas(rendered, width, height, palette);
-  logFilterBackend(
-    "Apollo Slow-Scan TV",
-    "WebGL2",
-    `${highResolution ? "1280/0.625" : "320/10"} NASA converter${identity ? "" : "+palettePass"}`,
-  );
-  return output ?? rendered;
-};
+const apolloSstv = fragmentFilter<ApolloOptions>({
+  name: "Apollo Slow-Scan TV",
+  key: "apolloSstv",
+  defaults,
+  source: FS,
+  unavailable: glUnavailableStub,
+  previousOutput: (frame) => Math.floor(frame) > 0,
+  uniforms(options, index, _width, _height, previous) {
+    const frame = Math.floor(finiteClamp(index, 0, 0, Number.MAX_SAFE_INTEGER));
+    const timing = apolloTiming(options.mode, options.animSpeed, frame);
+    return {
+      u_haveHistory: previous ? 1 : 0,
+      u_virtualLines: String(options.mode) === "1280_0625" ? 1280 : 320,
+      u_bandwidth: finiteClamp(options.bandwidth, defaults.bandwidth, 0.1, 0.8),
+      u_persistence: finiteClamp(options.phosphorPersistence, defaults.phosphorPersistence, 0, 1),
+      u_vidiconLag: finiteClamp(options.vidiconLag, defaults.vidiconLag, 0, 1),
+      u_bloom: finiteClamp(options.vidiconBloom, defaults.vidiconBloom, 0, 1),
+      u_hold: options.discHold === false ? 0 : 1,
+      u_interlace: options.interlace === false ? 0 : 1,
+      u_frame: frame,
+      u_picturePhase: timing.picturePhase,
+      u_pictureIndex: timing.pictureIndex,
+      u_newPicture: timing.newPicture ? 1 : 0,
+      u_noise: finiteClamp(options.rfNoise, defaults.rfNoise, 0, 1),
+      u_syncError: finiteClamp(options.syncError, defaults.syncError, 0, 1),
+      u_seed: finiteClamp(options.randomSeed, defaults.randomSeed, 0, 9999),
+    };
+  },
+  details: (_, u) => (u.u_virtualLines === 1280 ? "1280/0.625" : "320/10") + " NASA converter",
+});
 
 export default defineFilter({
   history: { prevOutput: true },

@@ -1,11 +1,19 @@
 import { BOOL, ENUM, RANGE } from "../constants/controlTypes";
-import { cloneCanvas, logFilterBackend } from "../utils/index";
-import { drawTrace, sampleImage, scopePoint, SCOPE_TARGETS } from "../utils/vectorscope";
+import { takeReadbackContext } from "../utils/readbackContext";
+import { logFilterBackend } from "../utils/index";
+import {
+  drawTrace,
+  scopeLayout,
+  scopeTint,
+  type PreparedScope,
+  sampleImage,
+  scopePoint,
+  SCOPE_TARGETS,
+} from "../utils/vectorscope";
 import { defineFilter, type FilterCanvas } from "./types";
 
 const LAYOUT = { FULL: "FULL", CORNER: "CORNER" };
 const TRACE = { IMAGE: "IMAGE", GREEN: "GREEN" };
-const GREEN = [70, 255, 130];
 
 export const optionTypes = {
   layout: {
@@ -66,37 +74,41 @@ export const defaults = {
 
 type ScopeOptions = Partial<typeof defaults> & { _webglAcceleration?: boolean };
 
-const vectorscope = (input: FilterCanvas, options: ScopeOptions = defaults) => {
+export const paintVectorscope = (
+  input: FilterCanvas,
+  options: ScopeOptions = defaults,
+  prepared?: PreparedScope,
+) => {
   const { layout, size, trace, zoom, intensity, skinLine } = { ...defaults, ...options };
-  const corner = layout === LAYOUT.CORNER;
-  const output = cloneCanvas(input, corner);
-  const context = output.getContext("2d");
+  const {
+    corner,
+    side,
+    cx,
+    cy,
+    radius,
+    left,
+    top,
+    w: panelWidth,
+    h: panelHeight,
+  } = scopeLayout(input.width, input.height, layout, size, false);
+  const context = takeReadbackContext(input.width, input.height);
   if (!context) return input;
-  const { width, height } = input;
-  const short = Math.min(width, height);
-  const side = corner ? short * size : short;
-  const margin = corner ? short * 0.03 : 0;
-  const left = corner ? width - side - margin : 0;
-  const top = corner ? height - side - margin : 0;
-  const panelWidth = corner ? side : width;
-  const panelHeight = corner ? side : height;
-  const cx = left + panelWidth / 2;
-  const cy = top + panelHeight / 2;
-  const radius = side * 0.44;
+  if (corner) context.drawImage(input, 0, 0);
   const line = Math.max(1, side / 480);
 
   context.fillStyle = corner ? "rgba(6, 8, 7, 0.88)" : "#060807";
   context.fillRect(left, top, panelWidth, panelHeight);
   drawTrace(
     context,
-    sampleImage(input),
+    prepared?.pixels ?? sampleImage(input),
     { cx, cy, radius },
     {
       zoom,
       intensity,
-      tint: trace === TRACE.GREEN ? GREEN : null,
+      tint: scopeTint(false, trace),
       useGL: options._webglAcceleration !== false,
     },
+    prepared?.beam,
   );
 
   const ink = (alpha: number) => `rgba(196, 214, 200, ${alpha})`;
@@ -148,12 +160,12 @@ const vectorscope = (input: FilterCanvas, options: ScopeOptions = defaults) => {
   }
 
   logFilterBackend("Vectorscope", "JS", `zoom=${zoom}`);
-  return output;
+  return context.canvas;
 };
 
 export default defineFilter({
   name: "Vectorscope",
-  func: vectorscope,
+  func: (input: FilterCanvas, options: ScopeOptions = defaults) => paintVectorscope(input, options),
   optionTypes,
   options: defaults,
   defaults,

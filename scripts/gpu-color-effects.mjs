@@ -1,5 +1,42 @@
 // Non-default settings exercise the parts that are neutral at picker defaults.
 export default [
+  [
+    "Metadata Mismatch Decode",
+    {
+      matrixAssumption: "REC601",
+      rangeAssumption: "FULL",
+      chromaPlacement: "CENTER",
+      gammaAssumption: 0.8,
+    },
+  ],
+  [
+    "Metadata Mismatch Decode",
+    { matrixAssumption: "REC2020", recoveryMix: 0, gammaAssumption: 2.6 },
+  ],
+  ["Pixel Art Upscale", { algorithm: "EAGLE", pixelSize: 1, tolerance: 0.2 }],
+  ["Pixel Art Upscale", { algorithm: "NEAREST", pixelSize: 7 }],
+  [
+    "Flip-Dot Display",
+    { cellSize: 9, gap: 0, responseFrames: 4, flipPriority: "random", jitter: 0.6 },
+  ],
+  [
+    "Flip-Dot Display",
+    { cellSize: 12, gap: 1, flipPriority: "scanline", specular: 0.75, maxFlipRate: 0.2 },
+  ],
+  ["ASCII", { charset: "BLOCK", cellSize: 10, color: false, background: "#265587" }],
+  [
+    "ASCII",
+    {
+      charset: "BRAILLE",
+      cellSize: 17,
+      sourceInfluence: 0.65,
+      textDensity: 1.4,
+      classicGreen: true,
+    },
+  ],
+  ...["MULTIPLY", "SCREEN", "OVERLAY", "SOFT_LIGHT", "HARD_LIGHT", "DIFFERENCE", "EXCLUSION"].map(
+    (mode) => ["Blend", { mode, color: [11, 127, 216], opacity: 0.65 }],
+  ),
   ["Color Halftone Separate", { dotSize: 4, offsetR: 10, offsetG: 7, offsetB: 8 }],
   ["Color Halftone Separate", { dotSize: 14, offsetR: 0, offsetG: 2.5, offsetB: 0 }],
   ["Anime Tone Bands", { edgeSoftness: 0.01 }],

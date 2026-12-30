@@ -207,7 +207,7 @@ const getRenderProg = (gl: WebGL2RenderingContext): Program => {
 const styleId = (s: string) => (s === "BRUSH_INK" ? 1 : s === "MARKER_BLEED" ? 2 : 0);
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 
-const temporalInkDrying = (input: any, options: TemporalInkDryingOptions = defaults) => {
+export function inkSettings(options: TemporalInkDryingOptions) {
   const style = options.style ?? defaults.style;
   const inkThreshold = Number(options.inkThreshold ?? defaults.inkThreshold);
   const styleDryRate =
@@ -224,6 +224,28 @@ const temporalInkDrying = (input: any, options: TemporalInkDryingOptions = defau
   const edgeShrink = clamp01(Number(options.edgeShrink ?? styleEdgeShrink));
   const paperBleed = clamp01(Number(options.paperBleed ?? stylePaperBleed));
   const paperWarmth = clamp01(Number(options.paperWarmth ?? stylePaperWarmth));
+  return {
+    style,
+    styleId: styleId(style),
+    inkThreshold,
+    dryRate,
+    darkenAmount,
+    edgeShrink,
+    paperBleed,
+    paperWarmth,
+  };
+}
+const temporalInkDrying = (input: any, options: TemporalInkDryingOptions = defaults) => {
+  const {
+    style,
+    styleId: mode,
+    inkThreshold,
+    dryRate,
+    darkenAmount,
+    edgeShrink,
+    paperBleed,
+    paperWarmth,
+  } = inkSettings(options);
   const W = input.width,
     H = input.height;
 
@@ -243,6 +265,7 @@ const temporalInkDrying = (input: any, options: TemporalInkDryingOptions = defau
     read: readState,
     write: writeState,
     fresh: isFirst,
+    commit,
   } = statePair(gl, "temporalInkDrying:state", W, H, options);
 
   drawPass(
@@ -286,13 +309,14 @@ const temporalInkDrying = (input: any, options: TemporalInkDryingOptions = defau
       gl.uniform1f(renderProg.uniforms.u_edgeShrink, edgeShrink);
       gl.uniform1f(renderProg.uniforms.u_paperBleed, paperBleed);
       gl.uniform1f(renderProg.uniforms.u_paperWarmth, paperWarmth);
-      gl.uniform1i(renderProg.uniforms.u_style, styleId(style));
+      gl.uniform1i(renderProg.uniforms.u_style, mode);
     },
     vao,
   );
 
   const rendered = readoutToCanvas(canvas, W, H);
   if (rendered) {
+    commit();
     logFilterBackend("Ink Drying", "WebGL2", `style=${style} dry=${dryRate}`);
     return rendered;
   }

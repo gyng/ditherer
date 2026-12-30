@@ -1,4 +1,5 @@
 import { createEntryState } from "../utils/entryState";
+import { restoreTexture, type SavedTexture } from "../utils/temporalTextures";
 import { chainSlot } from "../utils/simulation";
 import { RANGE } from "../constants/controlTypes";
 import { defineFilter, type FilterOptionValues } from "./types";
@@ -15,7 +16,6 @@ import {
   resizeGLCanvas,
   uploadSourceTexture,
   type Program,
-  type TexEntry,
 } from "../gl/index";
 
 export const optionTypes = {
@@ -44,6 +44,8 @@ type KeyframeSmearOptions = FilterOptionValues & {
   keyframeInterval?: number;
   smear?: number;
   _frameIndex?: number;
+  _chainIndex?: number;
+  _chainEntryId?: string;
 };
 
 const FS = `#version 300 es
@@ -60,21 +62,56 @@ void main() {
 `;
 
 let _prog: Program | null = null;
-type State = {
-  intervalCache: number;
-  framesSinceCapture: number;
-  lastKey: TexEntry | null;
+type Keyframe = {
+  entry: string | undefined;
+  w: number;
+  h: number;
+  frame: number;
+  interval: number;
+  elapsed: number;
+  image: SavedTexture;
+  topDown: boolean;
 };
-const createState = (): State => ({
-  intervalCache: 0,
-  framesSinceCapture: 0,
-  lastKey: null,
-});
-const stateOf = createEntryState(createState, (_, slot) => {
-  releasePooledTexture(`keyframeSmear:keyframe:${slot}`);
-});
-// That of the entry which is drawn now.
-let state = createState();
+const stateOf = createEntryState<{ key?: Keyframe }>(
+  () => ({}),
+  (_, slot) => {
+    releasePooledTexture(`keyframeSmear:keyframe:${slot}`);
+  },
+);
+
+// The held picture is either a GL texture or a portable byte snapshot.
+// A retry reuses the same phase. A seek or size change captures a new key.
+export function heldKeyframe(
+  w: number,
+  h: number,
+  interval: number,
+  smear: number,
+  frame: number,
+  slot: number,
+  entry?: string,
+) {
+  const holder = stateOf({ _chainIndex: slot });
+  const old = holder.key;
+  const elapsed =
+    old &&
+    old.entry === entry &&
+    old.w === w &&
+    old.h === h &&
+    old.interval === interval &&
+    frame !== 0 &&
+    frame >= old.frame
+      ? (old.elapsed + Number(frame !== old.frame)) % interval
+      : 0;
+  const key = elapsed ? old : undefined;
+  return {
+    image: key?.image,
+    topDown: key?.topDown ?? false,
+    weight: smear * (1 - (elapsed / interval) * 0.45),
+    commit(image: SavedTexture, topDown = false) {
+      holder.key = { entry, w, h, interval, frame, elapsed, image, topDown };
+    },
+  };
+}
 
 const getProg = (gl: WebGL2RenderingContext): Program => {
   if (_prog) return _prog;
@@ -83,7 +120,6 @@ const getProg = (gl: WebGL2RenderingContext): Program => {
 };
 
 const keyframeSmear = (input: any, options: KeyframeSmearOptions = defaults) => {
-  state = stateOf(options);
   const keyframeInterval = Math.max(
     2,
     Math.round(Number(options.keyframeInterval ?? defaults.keyframeInterval)),
@@ -105,21 +141,17 @@ const keyframeSmear = (input: any, options: KeyframeSmearOptions = defaults) => 
   uploadSourceTexture(gl, sourceTex, input);
 
   const keyTex = ensureTexture(gl, `keyframeSmear:keyframe:${chainSlot(options)}`, W, H);
-  // A new texture is black, and an old one may be from another video.
-  if (state.intervalCache !== keyframeInterval || state.lastKey !== keyTex || frameIndex === 0) {
-    state.intervalCache = keyframeInterval;
-    state.lastKey = keyTex;
-    state.framesSinceCapture = keyframeInterval; // force capture this frame
-  }
-  if (state.framesSinceCapture >= keyframeInterval) {
-    gl.bindTexture(gl.TEXTURE_2D, keyTex.tex);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, input as TexImageSource);
-    state.framesSinceCapture = 0;
-  }
-
-  const phase = Math.min(1, state.framesSinceCapture / Math.max(1, keyframeInterval));
-  const smearMix = smear * (1 - phase * 0.45);
+  const key = heldKeyframe(
+    W,
+    H,
+    keyframeInterval,
+    smear,
+    frameIndex,
+    chainSlot(options),
+    options._chainEntryId,
+  );
+  if (key.image instanceof ArrayBuffer) restoreTexture(gl, keyTex, key.image, key.topDown);
+  else if (key.image !== keyTex) uploadSourceTexture(gl, keyTex, input);
 
   drawPass(
     gl,
@@ -134,15 +166,14 @@ const keyframeSmear = (input: any, options: KeyframeSmearOptions = defaults) => 
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, keyTex.tex);
       gl.uniform1i(prog.uniforms.u_keyframe, 1);
-      gl.uniform1f(prog.uniforms.u_smearMix, smearMix);
+      gl.uniform1f(prog.uniforms.u_smearMix, key.weight);
     },
     vao,
   );
 
-  state.framesSinceCapture++;
-
   const rendered = readoutToCanvas(canvas, W, H);
   if (rendered) {
+    key.commit(keyTex);
     logFilterBackend("Keyframe Smear", "WebGL2", `interval=${keyframeInterval} smear=${smear}`);
     return rendered;
   }

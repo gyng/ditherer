@@ -4,6 +4,7 @@ import { cloneCanvas, getBufferIndex } from "../utils/index";
 import { defineFilter } from "./types";
 
 type State = {
+  entry: string | undefined;
   stateBits: Uint8Array | null;
   flipFromBits: Uint8Array | null;
   flipToBits: Uint8Array | null;
@@ -19,6 +20,7 @@ type State = {
   lastFrameIndex: number;
 };
 const createState = (): State => ({
+  entry: undefined,
   stateBits: null,
   flipFromBits: null,
   flipToBits: null,
@@ -34,8 +36,6 @@ const createState = (): State => ({
   lastFrameIndex: -1,
 });
 const stateOf = createEntryState(createState);
-// That of the entry which is drawn now.
-let state = createState();
 
 const BASE_SEED = 0x7f4a7c15;
 const DEFAULT_ON_COLOR: [number, number, number] = [242, 194, 48];
@@ -176,7 +176,7 @@ export const defaults = {
   jitter: optionTypes.jitter.default,
 };
 
-const resetGridState = (cols: number, rows: number, stuckDotRate: number) => {
+const resetGridState = (state: State, cols: number, rows: number, stuckDotRate: number) => {
   const n = cols * rows;
   state.stateBits = new Uint8Array(n);
   state.flipFromBits = new Uint8Array(n);
@@ -197,8 +197,32 @@ const resetGridState = (cols: number, rows: number, stuckDotRate: number) => {
   state.cachedStuckDotRate = stuckDotRate;
 };
 
-const flipDotDisplay = (input: any, options = defaults) => {
-  state = stateOf(options);
+// The mechanical state and flip order are shared between renderers.
+// Only drawing the faces is parallel. A tentative frame advances a copy.
+export function stageDots(options: typeof defaults) {
+  const live = stateOf(options);
+  const draft = {
+    ...live,
+    stateBits: live.stateBits?.slice() ?? null,
+    flipFromBits: live.flipFromBits?.slice() ?? null,
+    flipToBits: live.flipToBits?.slice() ?? null,
+    flipProgress: live.flipProgress?.slice() ?? null,
+    // Stuck masks and jitter are immutable between grid resets.
+  };
+  return {
+    prepare: (input: Uint8ClampedArray, width: number, height: number) =>
+      advanceDots(draft, input, width, height, options),
+    commit: () => Object.assign(live, draft),
+  };
+}
+
+function advanceDots(
+  state: State,
+  inBuf: Uint8ClampedArray,
+  W: number,
+  H: number,
+  options: typeof defaults,
+) {
   const cellSize = Math.max(1, Math.round(options.cellSize ?? defaults.cellSize));
   const threshold = Number(options.threshold ?? defaults.threshold);
   // A still, or a paused video, has no next frame to turn the rest of its dots in.
@@ -221,22 +245,14 @@ const flipDotDisplay = (input: any, options = defaults) => {
   const offColor = toColor(options.offColor, defaults.offColor);
   const boardColor = toColor(options.boardColor, defaults.boardColor);
 
-  const output = cloneCanvas(input, false);
-  const inputCtx = input.getContext("2d");
-  const outputCtx = output.getContext("2d");
-  if (!inputCtx || !outputCtx) return input;
-
-  const W = input.width;
-  const H = input.height;
-  const inBuf = inputCtx.getImageData(0, 0, W, H).data;
-  const outBuf = new Uint8ClampedArray(inBuf.length);
-
   const cols = Math.ceil(W / cellSize);
   const rows = Math.ceil(H / cellSize);
   const cellCount = cols * rows;
 
+  const entry = (options as { _chainEntryId?: string })._chainEntryId;
   const newAnimationCycle = isStill || (frameIndex === 0 && state.lastFrameIndex > 0);
   const needsReset =
+    state.entry !== entry ||
     !state.stateBits ||
     !state.stuckMask ||
     !state.jitterMap ||
@@ -249,7 +265,8 @@ const flipDotDisplay = (input: any, options = defaults) => {
     newAnimationCycle;
 
   if (needsReset) {
-    resetGridState(cols, rows, stuckDotRate);
+    resetGridState(state, cols, rows, stuckDotRate);
+    state.entry = entry;
     state.cachedW = W;
     state.cachedH = H;
     state.cachedCellSize = cellSize;
@@ -331,6 +348,70 @@ const flipDotDisplay = (input: any, options = defaults) => {
     }
   }
 
+  const faceSize = Math.max(1, cellSize - gap);
+  const radius = Math.max(0.5, faceSize * 0.5);
+  const squareRadius = Math.max(1, Math.ceil(radius));
+
+  function shadeAt(ox: number, oy: number) {
+    const nx = ox / radius;
+    const ny = oy / radius;
+    const radial = nx * nx + ny * ny;
+    const box = Math.max(Math.abs(nx), Math.abs(ny));
+    const shapeMetric = radial * dotRoundness + box * (1 - dotRoundness);
+    if (shapeMetric > 1) return 0;
+
+    const edgeDarken = 1 - clamp01(Math.sqrt(radial)) * 0.3;
+    const highlight =
+      specular * Math.max(0, 1 - ((nx + 0.35) * (nx + 0.35) + (ny + 0.35) * (ny + 0.35)) / 0.2);
+    return Math.max(0, edgeDarken + highlight);
+  }
+  function tint(idx: number) {
+    const p = state.flipProgress![idx];
+    let stateMix = state.stateBits![idx];
+    let transitionDim = 1;
+    if (p > 0) {
+      const eased = p * p * (3 - 2 * p);
+      stateMix =
+        state.flipFromBits![idx] + (state.flipToBits![idx] - state.flipFromBits![idx]) * eased;
+      transitionDim = 1 - 0.35 * (1 - Math.abs(2 * p - 1));
+    }
+    const baseR = offColor[0] + (onColor[0] - offColor[0]) * stateMix;
+    const baseG = offColor[1] + (onColor[1] - offColor[1]) * stateMix;
+    const baseB = offColor[2] + (onColor[2] - offColor[2]) * stateMix;
+    const jitterScale = 1 + state.jitterMap![idx] * jitter * 0.25;
+
+    return { baseR, baseG, baseB, jitterScale, transitionDim };
+  }
+  return {
+    cellSize,
+    cols,
+    rows,
+    boardColor,
+    squareRadius,
+    edge: Math.floor(radius),
+    shadeAt,
+    tint,
+  };
+}
+
+const flipDotDisplay = (input: any, options = defaults) => {
+  const output = cloneCanvas(input, false);
+  const inputCtx = input.getContext("2d");
+  const outputCtx = output.getContext("2d");
+  if (!inputCtx || !outputCtx) return input;
+
+  const W = input.width;
+  const H = input.height;
+  const inBuf = inputCtx.getImageData(0, 0, W, H).data;
+  const outBuf = new Uint8ClampedArray(inBuf.length);
+
+  const { cellSize, cols, rows, boardColor, squareRadius, shadeAt, tint } = advanceDots(
+    stateOf(options),
+    inBuf,
+    W,
+    H,
+    options,
+  );
   for (let i = 0; i < outBuf.length; i += 4) {
     outBuf[i] = boardColor[0];
     outBuf[i + 1] = boardColor[1];
@@ -338,50 +419,34 @@ const flipDotDisplay = (input: any, options = defaults) => {
     outBuf[i + 3] = inBuf[i + 3];
   }
 
-  const faceSize = Math.max(1, cellSize - gap);
-  const radius = Math.max(0.5, faceSize * 0.5);
-  const squareRadius = Math.max(1, Math.ceil(radius));
-
+  // The face and its highlight repeat on every dot. Rasterize that
+  // geometry once, keeping storage bounded for old hand-edited links.
+  const side = 2 * squareRadius + 1;
+  const face = side <= 65 ? new Float64Array(side * side) : null;
+  if (face) {
+    for (let i = 0; i < face.length; i++)
+      face[i] = shadeAt((i % side) - squareRadius, Math.floor(i / side) - squareRadius);
+  }
+  const centerOffset = Math.ceil(cellSize * 0.5);
   for (let cy = 0; cy < rows; cy++) {
     for (let cx = 0; cx < cols; cx++) {
       const idx = cx + cy * cols;
-      const centerX = cx * cellSize + cellSize * 0.5;
-      const centerY = cy * cellSize + cellSize * 0.5;
-      const p = state.flipProgress![idx];
-      let stateMix = state.stateBits![idx];
-      let transitionDim = 1;
-      if (p > 0) {
-        const eased = p * p * (3 - 2 * p);
-        stateMix =
-          state.flipFromBits![idx] + (state.flipToBits![idx] - state.flipFromBits![idx]) * eased;
-        transitionDim = 1 - 0.35 * (1 - Math.abs(2 * p - 1));
-      }
-      const baseR = offColor[0] + (onColor[0] - offColor[0]) * stateMix;
-      const baseG = offColor[1] + (onColor[1] - offColor[1]) * stateMix;
-      const baseB = offColor[2] + (onColor[2] - offColor[2]) * stateMix;
-      const jitterScale = 1 + state.jitterMap![idx] * jitter * 0.25;
-
+      const centerX = cx * cellSize + centerOffset;
+      const centerY = cy * cellSize + centerOffset;
+      const { baseR, baseG, baseB, jitterScale, transitionDim } = tint(idx);
       for (let oy = -squareRadius; oy <= squareRadius; oy++) {
-        const py = Math.round(centerY + oy);
+        const py = centerY + oy;
         if (py < 0 || py >= H) continue;
         for (let ox = -squareRadius; ox <= squareRadius; ox++) {
-          const px = Math.round(centerX + ox);
+          const px = centerX + ox;
           if (px < 0 || px >= W) continue;
 
-          const nx = ox / radius;
-          const ny = oy / radius;
-          const radial = nx * nx + ny * ny;
-          const box = Math.max(Math.abs(nx), Math.abs(ny));
-          const shapeMetric = radial * dotRoundness + box * (1 - dotRoundness);
-          if (shapeMetric > 1) continue;
-
+          const intensity = face
+            ? face[(oy + squareRadius) * side + ox + squareRadius]
+            : shadeAt(ox, oy);
+          if (!intensity) continue;
+          const shade = intensity * jitterScale * transitionDim;
           const p = getBufferIndex(px, py, W);
-          const edgeDarken = 1 - clamp01(Math.sqrt(radial)) * 0.3;
-          const highlight =
-            specular *
-            Math.max(0, 1 - ((nx + 0.35) * (nx + 0.35) + (ny + 0.35) * (ny + 0.35)) / 0.2);
-          const shade = Math.max(0, edgeDarken + highlight) * jitterScale * transitionDim;
-
           outBuf[p] = clampByte(baseR * shade);
           outBuf[p + 1] = clampByte(baseG * shade);
           outBuf[p + 2] = clampByte(baseB * shade);

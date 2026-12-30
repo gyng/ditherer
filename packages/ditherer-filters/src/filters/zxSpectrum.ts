@@ -61,7 +61,7 @@ export const defaults = {
 
 type ZxOptions = FilterOptionValues & Partial<typeof defaults> & { _frameIndex?: number };
 
-const ATTRIBUTE_FS = `#version 300 es
+export const ATTRIBUTE_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;
@@ -115,7 +115,7 @@ void main() {
 }
 `;
 
-const OUTPUT_FS = `#version 300 es
+export const OUTPUT_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;

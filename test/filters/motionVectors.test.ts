@@ -1,5 +1,10 @@
-import { describe, expect, it } from "vitest";
-import motionVectorsFilter from "filters/motionVectors";
+import { describe, expect, it, vi } from "vitest";
+import { getFilterHistory } from "filters/index";
+import motionVectorsFilter, {
+  captureMotionVectors,
+  clearMotionVectorsState,
+  paintMotionVectors,
+} from "filters/motionVectors";
 import {
   MOTION_SOURCE,
   averageBlockError,
@@ -193,6 +198,131 @@ describe("motion vector helpers", () => {
 });
 
 describe("Motion Vectors filter", () => {
+  it("only retains previous output for trails when the display is known", () => {
+    const trails = { prevInput: true, prevOutput: true };
+    expect(getFilterHistory(motionVectorsFilter)).toEqual(trails);
+    expect(getFilterHistory(motionVectorsFilter, {})).toEqual({ prevInput: true });
+    for (const display of ["TRAILS", "RGB_SPLIT_TRAILS"])
+      expect(getFilterHistory(motionVectorsFilter, { display })).toEqual(trails);
+    for (const display of ["OVERLAY", "RGB_SPLIT_OVERLAY", "HEAT", "HSV_SPLIT_ARROWS"])
+      expect(getFilterHistory(motionVectorsFilter, { display })).toEqual({ prevInput: true });
+  });
+
+  it("paints packed luma blocks like a CPU search and only advances smoothing on commit", () => {
+    // The right block is only 5×10. Every matched pixel is two levels brighter.
+    const width = 17;
+    const height = 10;
+    const previous = makeBuffer(width, height);
+    const current = makeBuffer(width, height, [2, 2, 2, 255]);
+    for (const [x, shift] of [
+      [2, 2],
+      [14, -1],
+    ]) {
+      drawBlock(previous, width, x, 4, 2, [253, 253, 253, 255]);
+      drawBlock(current, width, x + shift, 4, 2, [255, 255, 255, 255]);
+    }
+    const options = {
+      ...motionVectorsFilter.defaults,
+      colorMode: "CONFIDENCE",
+      _chainEntryId: "packed",
+      _webglAcceleration: false,
+    };
+    const input = makeFakeCanvas(width, height, current);
+    const capture = () => captureMotionVectors(options, width, height);
+    const reference = (prev: Uint8ClampedArray) =>
+      runAndCapture(motionVectorsFilter.func, input, { ...options, _prevInput: prev });
+    clearMotionVectorsState();
+    try {
+      const moving = reference(previous);
+      const snapshot = capture();
+      const stopped = reference(current);
+      const live = capture();
+      expect(live).not.toEqual(snapshot);
+
+      const trial = paintMotionVectors(current, width, height, options, {
+        vectors: new Int32Array([-2, 0, 2_400_000, 0, 1, 0, 1_000_000, 0]),
+        previous: undefined,
+      });
+      expect(trial.pixels).toEqual(moving);
+      const replay = paintMotionVectors(current, width, height, options, {
+        vectors: new Int32Array(8),
+        previous: snapshot,
+      });
+      expect(replay.pixels).toEqual(stopped);
+      expect(capture()).toEqual(live);
+      trial.commit();
+      expect(capture()).toEqual(snapshot);
+
+      const reset = paintMotionVectors(current, width, height, options);
+      expect(capture()).toEqual(snapshot);
+      reset.commit();
+      expect(capture()).toBeUndefined();
+    } finally {
+      clearMotionVectorsState();
+    }
+  });
+
+  it("discards smoothing when the canvas draw fails", () => {
+    const pixels = makeBuffer(12, 12);
+    const options = { _chainEntryId: "failed", _prevInput: pixels, _webglAcceleration: false };
+    const input = makeFakeCanvas(12, 12, pixels);
+    vi.stubGlobal(
+      "ImageData",
+      class {
+        constructor() {
+          throw new Error("draw failed");
+        }
+      },
+    );
+    try {
+      expect(() => motionVectorsFilter.func(input as any, options)).toThrow("draw failed");
+      expect(captureMotionVectors(options, 12, 12)).toBeUndefined();
+    } finally {
+      vi.unstubAllGlobals();
+      clearMotionVectorsState();
+    }
+  });
+
+  it.each(["ARROWS", "RGB_SPLIT_ARROWS"])(
+    "keeps %s smoothing with a moved step or a direct caller's slot",
+    (display) => {
+      const previous = makeBuffer(12, 12);
+      const current = makeBuffer(12, 12);
+      drawBlock(previous, 12, 2, 4, 3, [255, 255, 255, 255]);
+      drawBlock(current, 12, 4, 4, 3, [255, 255, 255, 255]);
+      const input = makeFakeCanvas(12, 12, current);
+      const render = (id: string | undefined, index: number, prev: Uint8ClampedArray | null) =>
+        runAndCapture(motionVectorsFilter.func, input, {
+          ...motionVectorsFilter.defaults,
+          display,
+          glyphMode: "ARROW",
+          temporalSmoothing: 0.8,
+          _webglAcceleration: false,
+          _chainEntryId: id,
+          _chainIndex: index,
+          _prevInput: prev,
+        })!;
+
+      clearMotionVectorsState();
+      try {
+        render("moving", 0, previous);
+        const still = render("still", 1, current);
+        expect(render("still", 0, current)).toEqual(still);
+        expect(render("moving", 1, current)).not.toEqual(still);
+
+        render("moving", 1, null);
+        expect(render("moving", 1, current)).toEqual(still);
+
+        render(undefined, 0, previous);
+        render("0", 0, null);
+        expect(render(undefined, 1, current)).toEqual(still);
+        expect(render(undefined, 0, current)).not.toEqual(still);
+      } finally {
+        clearMotionVectorsState();
+      }
+    },
+  );
+
   it("renders visible output for a translated block using the new filter", () => {
     const width = 12;
     const height = 12;

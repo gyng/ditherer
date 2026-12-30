@@ -31,7 +31,7 @@ import {
 
 const COLORMAP = { TOPOGRAPHIC: "TOPOGRAPHIC", BATHYMETRIC: "BATHYMETRIC", THERMAL: "THERMAL" };
 
-const COLORMAPS: Record<string, number[][]> = {
+export const COLORMAPS: Record<string, number[][]> = {
   [COLORMAP.TOPOGRAPHIC]: [
     [0, 100, 0],
     [34, 139, 34],
@@ -130,14 +130,20 @@ uniform int   u_bands;
 uniform int   u_stopCount;
 uniform vec3  u_stops[${MAX_STOPS}];
 uniform float u_levels;
-uniform vec2  u_texel;       // 1 / resolution, for neighbourhood smoothing
 uniform vec3  u_lineColor;   // 0..255
 uniform float u_lineWidth;   // contour line thickness in pixels
 uniform float u_lineOpacity; // 0..1
 
-float lumAt(vec2 uv) {
-  vec4 s = texture(u_source, uv);
-  return 0.2126 * s.r + 0.7152 * s.g + 0.0722 * s.b;
+float lumAt(ivec2 point) {
+  ivec2 pixel = clamp(point, ivec2(0), textureSize(u_source, 0) - 1);
+  return dot(texelFetch(u_source, pixel, 0).rgb, vec3(0.2126, 0.7152, 0.0722));
+}
+
+// Five samples form the elevation of a point. Define the same neighbouring
+// points on every backend, even at the edge of an odd-sized picture.
+float elevation(ivec2 p) {
+  ivec2 x = ivec2(1, 0), y = ivec2(0, 1);
+  return (lumAt(p) + lumAt(p+x) + lumAt(p-x) + lumAt(p+y) + lumAt(p-y)) / 5.0;
 }
 
 vec3 sampleGradient(float t) {
@@ -163,16 +169,8 @@ vec3 sampleGradient(float t) {
 
 void main() {
   vec4 c = texture(u_source, v_uv);
-  // Smoothed luminance as the elevation proxy: a 5-tap plus average over
-  // neighbouring pixels decouples elevation from per-pixel noise so contour
-  // lines are clean rather than jagged.
-  float h = (
-    lumAt(v_uv) +
-    lumAt(v_uv + vec2(u_texel.x, 0.0)) +
-    lumAt(v_uv - vec2(u_texel.x, 0.0)) +
-    lumAt(v_uv + vec2(0.0, u_texel.y)) +
-    lumAt(v_uv - vec2(0.0, u_texel.y))
-  ) / 5.0;
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  float h = elevation(p);
 
   // Hypsometric fill: colormap band from the smoothed height.
   float band = floor(h * float(u_bands)) / float(u_bands);
@@ -181,7 +179,10 @@ void main() {
   // Iso-contour lines at each elevation level via screen-space derivatives.
   float scaled = clamp(h, 0.0, 1.0) * float(u_bands);
   float dist = min(fract(scaled), 1.0 - fract(scaled));
-  float aa = fwidth(scaled);
+  // A coarse fwidth can put a different line across the same band.
+  float right = elevation(p ^ ivec2(1, 0)) * float(u_bands);
+  float above = elevation(p ^ ivec2(0, 1)) * float(u_bands);
+  float aa = abs(scaled - right) + abs(scaled - above);
   float line = 1.0 - smoothstep(0.0, max(u_lineWidth * aa, 1e-6), dist);
   line *= step(1e-5, aa);
   // Lines lie between bands, so there is none at the lowest and the highest level.
@@ -210,7 +211,6 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
       "u_stopCount",
       "u_stops",
       "u_levels",
-      "u_texel",
       "u_lineColor",
       "u_lineWidth",
       "u_lineOpacity",
@@ -260,7 +260,6 @@ const contourMap = (input: any, options: Partial<typeof defaults> = defaults) =>
           gl.uniform1i(cache.cm.uniforms.u_bands, bands);
           gl.uniform1i(cache.cm.uniforms.u_stopCount, Math.min(stops.length, MAX_STOPS));
           gl.uniform3fv(cache.cm.uniforms.u_stops, stopArr);
-          gl.uniform2f(cache.cm.uniforms.u_texel, 1 / W, 1 / H);
           gl.uniform3f(cache.cm.uniforms.u_lineColor, lineColor[0], lineColor[1], lineColor[2]);
           gl.uniform1f(cache.cm.uniforms.u_lineWidth, lineWidth);
           gl.uniform1f(cache.cm.uniforms.u_lineOpacity, lineOpacity);

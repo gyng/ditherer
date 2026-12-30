@@ -152,6 +152,19 @@ const CASES: Record<string, () => boolean> = {
     });
     return near(r, 200) && a === 255;
   },
+  "Scene Separation freezes the first picture from a bitmap renderer": () => {
+    const frame = new OffscreenCanvas(SIZE, SIZE);
+    frame.getContext("2d")!.drawImage(solid(grey(72).color), 0, 0);
+    const source = document.createElement("canvas");
+    source.width = source.height = SIZE;
+    source.getContext("bitmaprenderer")!.transferFromImageBitmap(frame.transferToImageBitmap());
+    const filter = filterIndex["Scene Separation"];
+    const options = { mode: "FREEZE_STILL", frozenFrame: "FIRST" };
+    draw(filter, source, { ...options, _frameIndex: 0 });
+    const next = grey(180).color;
+    const [r] = draw(filter, solid(next), { ...options, _frameIndex: 1, _ema: floats(next) });
+    return near(r, 72);
+  },
   "Scene Separation finds the background": () => {
     const [[r, g, b]] = play("Scene Separation", [grey(220)], {
       mode: "BACKGROUND",
@@ -210,6 +223,20 @@ const CASES: Record<string, () => boolean> = {
       { _frameIndex: 0, _isAnimating: false },
       { _frameIndex: 3, _isAnimating: true, triggerMode: "MANUAL" },
     ].every((options) => draw(filterIndex["CRT Degauss"], input, options).join() === before);
+  },
+  "A manual CRT pulse changes the picture only for the requested frames": () => {
+    const input = gradient();
+    const before = pixels(input).join();
+    const at = (frame: number) =>
+      draw(filterIndex["CRT Degauss"], input, {
+        _frameIndex: frame,
+        _isAnimating: true,
+        _crtBurstFrame: 7,
+        triggerMode: "MANUAL",
+        duration: 6,
+      }).join();
+    const burst = at(7);
+    return burst !== before && at(7) === burst && at(13) === before;
   },
   "Motion vectors are the same from the GPU and the CPU": () =>
     Object.values(MOTION_SOURCE).every((mode, i) => {

@@ -63,6 +63,7 @@ export interface FilterActions {
   ) => Promise<void>;
   filterImageAsync: (input: HTMLCanvasElement | OffscreenCanvas | null) => void;
   triggerDegauss: (inputCanvas: HTMLCanvasElement | null) => void;
+  triggerCrtDegauss: (inputCanvas: HTMLCanvasElement | null, frames: number) => void;
   triggerBurst: (inputCanvas: HTMLCanvasElement | null, frames: number, fps?: number) => void;
   startAnimLoop: (inputCanvas: HTMLCanvasElement | null, fps?: number) => void;
   stopAnimLoop: () => void;
@@ -175,6 +176,7 @@ export const FRAME_KEYS = [
   "inputFrameToken",
   "outputImage",
   "outputFrameToken",
+  "outputSequence",
   "outputReduced",
   "outputChain",
   "outputLayers",

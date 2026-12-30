@@ -1,0 +1,27 @@
+// Include a partial row and a partial column transform, non-square
+// padding, alternate map lengths and a motion kernel with negative lobes.
+export default [
+  ["FFT Bandpass", { mode: "BAND", cutoff: 0.15, bandWidth: 0.19, softness: 0 }],
+  ["FFT Bandpass", { mode: "LOW", cutoff: 0.2, gain: 1 }],
+  ["FFT Angular Wedge", { angle: 36, invert: true, gain: 1.75 }],
+  ["FFT Deconvolve", { kernel: "MOTION", motionAngle: 27, motionLen: 18, noise: 0.04 }],
+  ["FFT Homomorphic", { amount: 0.38 }],
+  ["FFT Spectral Gate", { softness: 0.01, threshold: 0.013 }],
+  ["FFT Radial Notch", { depth: 0.47 }],
+  ["FFT Phase Only", { amount: 0.23, gain: 22 }],
+  ["FFT Phase Scramble", { amount: 0.59 }],
+  ["FFT Dephase", { amount: 0 }],
+  ["FFT Dephase", { amount: 0.35 }],
+  ["FFT Magnitude Plot", { scale: 239, colormap: "GRAYSCALE", centred: false }],
+  ["FFT Component Plot", { component: "BOTH" }],
+  ["FFT Component Plot", { component: "IMAGINARY", centred: false }],
+  ["FFT Phase Plot", { weightByMagnitude: false, centred: false }],
+  ["FFT Butterfly Plot", { stage: 0 }],
+  ["FFT Butterfly Plot", { stage: 10, mode: "IMAGINARY" }],
+  ["FFT Butterfly Plot", { stage: 18, mode: "REAL" }],
+  ["FFT Cepstrum", { centred: false, suppressDC: false }],
+  ["FFT Log-Polar", { fullTurn: true, rMin: 1.25, rMax: 33 }],
+  ["FFT Polar Heatmap", { logRadius: true }],
+  ["FFT Radial Profile", { samples: 13, showGrid: false }],
+  ["FFT Radial Profile", { samples: 64, logScale: false }],
+];

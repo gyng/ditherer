@@ -14,6 +14,7 @@ type SmokeResult = {
   pixels?: number[];
   workerSteps?: string[];
   workerPixels?: number[];
+  workerBackend?: string;
   wasmInitialized?: boolean;
   disposed?: boolean;
   error?: string;
@@ -70,6 +71,8 @@ try {
       ],
       frameIndex: 0,
       isAnimating: false,
+      // Visit with ?webgpu=1 to try the optional compute renderer.
+      webgpu: new URLSearchParams(location.search).get("webgpu") === "1",
       linearize: false,
       wasmAcceleration: false,
       webglAcceleration: false,
@@ -107,6 +110,7 @@ try {
     pixels: Array.from(pixels),
     workerSteps: workerResult.stepTimes.map((step) => step.filterName ?? step.name),
     workerPixels: Array.from(workerPixels),
+    workerBackend: workerResult.stepTimes[0]?.backend,
     wasmInitialized: await wasmReady,
     disposed,
   };

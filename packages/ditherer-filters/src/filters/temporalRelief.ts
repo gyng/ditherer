@@ -204,6 +204,7 @@ const temporalRelief = (input: any, options: TemporalReliefOptions = defaults) =
     read: readEnergy,
     write: writeEnergy,
     fresh,
+    commit,
   } = statePair(gl, "temporalRelief:energy", W, H, options);
 
   // Pass 1 — write new energy.
@@ -254,6 +255,7 @@ const temporalRelief = (input: any, options: TemporalReliefOptions = defaults) =
 
   const rendered = readoutToCanvas(canvas, W, H);
   if (rendered) {
+    commit();
     logFilterBackend("Motion Relief", "WebGL2", `depth=${depth} decay=${decay}`);
     return rendered;
   }

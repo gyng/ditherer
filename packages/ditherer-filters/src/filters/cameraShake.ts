@@ -246,7 +246,7 @@ const getStateKey = (width: number, height: number, options: CameraShakeOptions)
 // Reverse-map sample, smoothly and with the edge clamped, then optionally
 // quantize via the shared `nearest` palette GLSL (no-op when levels >= 256).
 // Color-distance palettes are handled by the post-pass below.
-const FS = `#version 300 es
+export const SHAKE_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;
@@ -280,7 +280,7 @@ void main() {
 let _prog: Program | null = null;
 const getProg = (gl: WebGL2RenderingContext): Program => {
   if (_prog) return _prog;
-  _prog = linkProgram(gl, FS, [
+  _prog = linkProgram(gl, SHAKE_FS, [
     "u_source",
     "u_resolution",
     "u_centerPx",
@@ -293,34 +293,43 @@ const getProg = (gl: WebGL2RenderingContext): Program => {
   return _prog;
 };
 
+export function cameraRig(
+  width: number,
+  height: number,
+  options: CameraShakeOptions,
+  place: number,
+  frameIndex: number,
+) {
+  const frame = Number.isSafeInteger(frameIndex) ? frameIndex : 0;
+  const key = getStateKey(width, height, options);
+  const old = rigs.get(place);
+  const prior =
+    old && old.key === key && frame > old.frame && frame <= old.frame + WARM_UP ? old : undefined;
+  const rig = prior ? { ...prior.rig } : restingRig();
+  const start = prior?.frame ?? Math.max(-1, frame - WARM_UP);
+  for (let i = start + 1; i <= frame; i++) stepRig(rig, i, options);
+  return {
+    rig,
+    commit() {
+      rigs.set(place, { rig, key, frame });
+    },
+  };
+}
+
 const cameraShake = (input: any, options: CameraShakeOptions = defaults) => {
-  const frameIndex = typeof options._frameIndex === "number" ? options._frameIndex : 0;
   const W = input.width,
     H = input.height;
 
   const ctx = getGLCtx();
   if (!ctx) return glUnavailableStub(W, H);
   const { gl, canvas } = ctx;
-
-  const currentStateKey = getStateKey(W, H, options);
-  const place = options._chainIndex ?? 0;
-  let state = rigs.get(place);
-  if (
-    !state ||
-    currentStateKey !== state.key ||
-    frameIndex <= state.frame ||
-    frameIndex > state.frame + WARM_UP
-  ) {
-    state = {
-      rig: restingRig(),
-      key: currentStateKey,
-      frame: Math.max(-1, Math.floor(frameIndex) - WARM_UP),
-    };
-    rigs.set(place, state);
-  }
-  const rigState = state.rig;
-  for (let i = state.frame + 1; i <= frameIndex; i++) stepRig(rigState, i, options);
-  state.frame = frameIndex;
+  const { rig: rigState, commit } = cameraRig(
+    W,
+    H,
+    options,
+    options._chainIndex ?? 0,
+    options._frameIndex ?? 0,
+  );
 
   const palette = options.palette ?? defaults.palette;
   const pOpts = (palette as { options?: { levels?: number } }).options;
@@ -369,6 +378,7 @@ const cameraShake = (input: any, options: CameraShakeOptions = defaults) => {
 
   const rendered = readoutToCanvas(canvas, W, H);
   if (!rendered) return glUnavailableStub(W, H);
+  commit();
 
   // Color-distance palettes (User/Adaptive/etc.) need a CPU-side post-pass.
   // No-op when the palette is identity or already handled in-shader.

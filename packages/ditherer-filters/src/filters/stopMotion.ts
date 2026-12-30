@@ -4,7 +4,8 @@ import { cloneCanvas } from "../utils/index";
 import { defineFilter } from "./types";
 
 type State = {
-  heldFrame: Uint8ClampedArray | null;
+  heldFrame: Uint8ClampedArray<ArrayBuffer> | null;
+  lastFrame: number;
   heldW: number;
   heldH: number;
   lastHoldFrames: number;
@@ -12,14 +13,13 @@ type State = {
 };
 const createState = (): State => ({
   heldFrame: null,
+  lastFrame: -1,
   heldW: 0,
   heldH: 0,
   lastHoldFrames: 0,
   holdCounter: 0,
 });
 const stateOf = createEntryState(createState);
-// That of the entry which is drawn now.
-let state = createState();
 
 export const optionTypes = {
   holdFrames: {
@@ -35,40 +35,63 @@ export const defaults = {
   holdFrames: optionTypes.holdFrames.default,
 };
 
+// A calibration draw follows the canvas draw of that same frame. Read the
+// held pose again without consuming another tick or replacing the snapshot.
+export function heldSource(
+  width: number,
+  height: number,
+  holdFrames: number,
+  frameIndex: number,
+  slot: number,
+  trial = false,
+) {
+  const state = stateOf({ _chainIndex: slot });
+  const valid =
+    state.heldW === width && state.heldH === height && state.lastHoldFrames === holdFrames;
+  const repeat = trial && state.lastFrame === frameIndex;
+  const pixels =
+    valid && (repeat || (frameIndex !== 0 && state.holdCounter < holdFrames - 1))
+      ? (state.heldFrame ?? undefined)
+      : undefined;
+  return {
+    pixels,
+    commit: (input: Uint8ClampedArray) => {
+      if (trial) return;
+      state.lastFrame = frameIndex;
+      if (pixels) {
+        state.holdCounter++;
+        return;
+      }
+      state.heldFrame = input.slice();
+      state.heldW = width;
+      state.heldH = height;
+      state.lastHoldFrames = holdFrames;
+      state.holdCounter = 0;
+    },
+  };
+}
+
 const stopMotion = (input: any, options = defaults) => {
-  state = stateOf(options);
-  const { holdFrames } = options;
-  const frameIndex = Number((options as { _frameIndex?: number })._frameIndex ?? 0);
+  const { _frameIndex = 0, _chainIndex = 0 } = options as {
+    _frameIndex?: number;
+    _chainIndex?: number;
+  };
   const output = cloneCanvas(input, false);
   const inputCtx = input.getContext("2d");
   const outputCtx = output.getContext("2d");
   if (!inputCtx || !outputCtx) return input;
 
-  const W = input.width,
-    H = input.height;
-  const capture = () => new Uint8ClampedArray(inputCtx.getImageData(0, 0, W, H).data);
-
-  // Frame 0 is a new video or a still, which must not show what was held before.
-  if (
-    !state.heldFrame ||
-    frameIndex === 0 ||
-    state.heldW !== W ||
-    state.heldH !== H ||
-    state.lastHoldFrames !== holdFrames
-  ) {
-    state.heldFrame = capture();
-    state.heldW = W;
-    state.heldH = H;
-    state.lastHoldFrames = holdFrames;
-    state.holdCounter = 0;
-  } else if (state.holdCounter >= holdFrames - 1) {
-    state.heldFrame = capture();
-    state.holdCounter = 0;
-  } else {
-    state.holdCounter++;
-  }
-
-  outputCtx.putImageData(new ImageData(new Uint8ClampedArray(state.heldFrame), W, H), 0, 0);
+  const { width, height } = input;
+  const frame = heldSource(
+    width,
+    height,
+    options.holdFrames,
+    Number(_frameIndex),
+    Number(_chainIndex),
+  );
+  const pixels = frame.pixels ?? inputCtx.getImageData(0, 0, width, height).data;
+  outputCtx.putImageData(new ImageData(pixels, width, height), 0, 0);
+  frame.commit(pixels);
   return output;
 };
 

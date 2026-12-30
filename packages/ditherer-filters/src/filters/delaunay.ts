@@ -135,27 +135,35 @@ const triangulate = (points: Point[], W: number, H: number) => {
   return { triangles: triangles.filter((t) => t.a > 2 && t.b > 2 && t.c > 2), points: allPts };
 };
 
-const delaunay = (input: any, options = defaults) => {
+// Rows are inclusive, so both triangles touching a shared edge use its
+// pixels in their mean. The last triangle owns the final pixel. Consume
+// the row bounds immediately as they are reused for the next triangle.
+type TriangleRows = {
+  minY: number;
+  maxY: number;
+  starts: Int32Array;
+  ends: Int32Array;
+  ax: number;
+  ay: number;
+  bx: number;
+  by: number;
+  cx: number;
+  cy: number;
+  area: number;
+};
+export function eachTriangle(
+  buf: Uint8ClampedArray,
+  W: number,
+  H: number,
+  options: Partial<typeof defaults>,
+  visit: (rows: TriangleRows) => void,
+  report = false,
+) {
   const normalized = { ...defaults, ...options };
   const pointCount = Number(normalized.pointCount) || defaults.pointCount;
   const edgeWeight = Math.max(0, Math.min(1, Number(normalized.edgeWeight) || 0));
-  const showEdges = Boolean(normalized.showEdges);
   const seed = Number(normalized.seed) || 0;
-  const palette = normalized.palette ?? defaults.palette;
-  const output = cloneCanvas(input, false);
-  const inputCtx = input.getContext("2d");
-  const outputCtx = output.getContext("2d");
-  if (!inputCtx || !outputCtx) return input;
-
-  const W = input.width,
-    H = input.height;
-  const buf = inputCtx.getImageData(0, 0, W, H).data;
   const rng = mulberry32(seed);
-
-  if (W <= 1 || H <= 1) {
-    outputCtx.putImageData(new ImageData(new Uint8ClampedArray(buf), W, H), 0, 0);
-    return output;
-  }
 
   // Performance guard: cap points for large images, and clamp against the
   // module-level ceiling in case audio modulation pushed the raw pointCount
@@ -165,7 +173,7 @@ const delaunay = (input: any, options = defaults) => {
   const effectivePoints = Math.max(4, Math.min(pointCount | 0, cap));
   // The slider still reads 800 while we quietly render 500, so say so rather
   // than leaving the user to wonder why the control stopped doing anything.
-  if (effectivePoints < (pointCount | 0)) {
+  if (report && effectivePoints < (pointCount | 0)) {
     logFilterBackend(
       "Delaunay",
       "JS",
@@ -234,18 +242,6 @@ const delaunay = (input: any, options = defaults) => {
 
   const { triangles, points: allPts } = triangulate(points, W, H);
 
-  // Corner hull sites should cover every pixel. Starting from the source keeps a pixel that no
-  // triangle reaches from turning into a transparent crack.
-  const outBuf = new Uint8ClampedArray(buf);
-  const outPixels = new Uint32Array(outBuf.buffer);
-  const paint = new Uint8ClampedArray(4);
-  const paintPixel = new Uint32Array(paint.buffer);
-  const asPixel = (r: number, g: number, b: number) => {
-    paint.set([r, g, b, 0]);
-    return paintPixel[0];
-  };
-  const alphaBits = 0xff000000;
-  const outline = asPixel(30, 30, 30);
   // Where each row of the triangle at hand starts and ends.
   const starts = new Int32Array(H);
   const ends = new Int32Array(H);
@@ -266,11 +262,6 @@ const delaunay = (input: any, options = defaults) => {
     const sign = Math.sign(area);
     const slopes = [(by - cy) * sign, (cy - ay) * sign, (ay - by) * sign];
 
-    // Alpha-weighted visible mean: hidden RGB must not steer a pane color.
-    let sr = 0,
-      sg = 0,
-      sb = 0,
-      weight = 0;
     for (let y = minY; y <= maxY; y++) {
       const u = ((cx - bx) * (y - cy) - (by - cy) * cx) * sign;
       const v = ((ax - cx) * (y - cy) - (cy - ay) * cx) * sign;
@@ -286,36 +277,86 @@ const delaunay = (input: any, options = defaults) => {
       }
       starts[y] = from;
       ends[y] = to;
-      for (let i = getBufferIndex(from, y, W); i <= getBufferIndex(to, y, W); i += 4) {
-        const alphaWeight = buf[i + 3] / 255;
-        sr += buf[i] * alphaWeight;
-        sg += buf[i + 1] * alphaWeight;
-        sb += buf[i + 2] * alphaWeight;
-        weight += alphaWeight;
-      }
     }
-
-    const avgR = weight > 0 ? Math.round(sr / weight) : 0;
-    const avgG = weight > 0 ? Math.round(sg / weight) : 0;
-    const avgB = weight > 0 ? Math.round(sb / weight) : 0;
-    const mapped = paletteGetColor(palette, rgba(avgR, avgG, avgB, 255), palette.options, false);
-    const fill = asPixel(mapped[0], mapped[1], mapped[2]);
-
-    // Fill triangle
-    for (let y = minY; y <= maxY; y++) {
-      for (let x = starts[y]; x <= ends[y]; x++) {
-        const pixel = y * W + x;
-        let color = fill;
-        if (showEdges) {
-          // Edge detection: near triangle boundary
-          const u = ((by - cy) / area) * (x - cx) + ((cx - bx) / area) * (y - cy);
-          const v = ((cy - ay) / area) * (x - cx) + ((ax - cx) / area) * (y - cy);
-          if (u < 0.02 || v < 0.02 || 1 - u - v < 0.02) color = outline;
-        }
-        outPixels[pixel] = (outPixels[pixel] & alphaBits) | color;
-      }
-    }
+    visit({ minY, maxY, starts, ends, ax, ay, bx, by, cx, cy, area });
   }
+}
+
+const delaunay = (input: any, options = defaults) => {
+  const normalized = { ...defaults, ...options };
+  const showEdges = Boolean(normalized.showEdges);
+  const palette = normalized.palette ?? defaults.palette;
+  const output = cloneCanvas(input, false);
+  const inputCtx = input.getContext("2d");
+  const outputCtx = output.getContext("2d");
+  if (!inputCtx || !outputCtx) return input;
+
+  const W = input.width,
+    H = input.height;
+  const buf = inputCtx.getImageData(0, 0, W, H).data;
+  if (W <= 1 || H <= 1) {
+    outputCtx.putImageData(new ImageData(new Uint8ClampedArray(buf), W, H), 0, 0);
+    return output;
+  }
+
+  // Corner hull sites should cover every pixel. Starting from the source keeps a pixel that no
+  // triangle reaches from turning into a transparent crack.
+  const outBuf = new Uint8ClampedArray(buf);
+  const outPixels = new Uint32Array(outBuf.buffer);
+  const paint = new Uint8ClampedArray(4);
+  const paintPixel = new Uint32Array(paint.buffer);
+  const asPixel = (r: number, g: number, b: number) => {
+    paint.set([r, g, b, 0]);
+    return paintPixel[0];
+  };
+  const alphaBits = 0xff000000;
+  const outline = asPixel(30, 30, 30);
+  eachTriangle(
+    buf,
+    W,
+    H,
+    normalized,
+    ({ minY, maxY, starts, ends, ax, ay, bx, by, cx, cy, area }) => {
+      // Alpha-weighted visible mean: hidden RGB must not steer a pane color.
+      let sr = 0,
+        sg = 0,
+        sb = 0,
+        weight = 0;
+      for (let y = minY; y <= maxY; y++) {
+        const from = starts[y],
+          to = ends[y];
+        for (let i = getBufferIndex(from, y, W); i <= getBufferIndex(to, y, W); i += 4) {
+          const alphaWeight = buf[i + 3] / 255;
+          sr += buf[i] * alphaWeight;
+          sg += buf[i + 1] * alphaWeight;
+          sb += buf[i + 2] * alphaWeight;
+          weight += alphaWeight;
+        }
+      }
+
+      const avgR = weight > 0 ? Math.round(sr / weight) : 0;
+      const avgG = weight > 0 ? Math.round(sg / weight) : 0;
+      const avgB = weight > 0 ? Math.round(sb / weight) : 0;
+      const mapped = paletteGetColor(palette, rgba(avgR, avgG, avgB, 255), palette.options, false);
+      const fill = asPixel(mapped[0], mapped[1], mapped[2]);
+
+      // Fill triangle
+      for (let y = minY; y <= maxY; y++) {
+        for (let x = starts[y]; x <= ends[y]; x++) {
+          const pixel = y * W + x;
+          let color = fill;
+          if (showEdges) {
+            // Edge detection: near triangle boundary
+            const u = ((by - cy) / area) * (x - cx) + ((cx - bx) / area) * (y - cy);
+            const v = ((cy - ay) / area) * (x - cx) + ((ax - cx) / area) * (y - cy);
+            if (u < 0.02 || v < 0.02 || 1 - u - v < 0.02) color = outline;
+          }
+          outPixels[pixel] = (outPixels[pixel] & alphaBits) | color;
+        }
+      }
+    },
+    true,
+  );
 
   outputCtx.putImageData(new ImageData(outBuf, W, H), 0, 0);
   return output;

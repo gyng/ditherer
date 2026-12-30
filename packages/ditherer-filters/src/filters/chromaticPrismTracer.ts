@@ -1,9 +1,7 @@
 import { PALETTE, RANGE } from "../constants/controlTypes";
 import { defineFilter } from "./types";
 import { nearest } from "../palettes/index";
-import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
-import { logFilterBackend } from "../utils/index";
-import { renderGLSinglePass } from "../utils/glSinglePass";
+import { fragmentFilter } from "../utils/fragmentFilter";
 
 const FS = `#version 300 es
 precision highp float;
@@ -84,46 +82,24 @@ export const defaults = {
   blend: optionTypes.blend.default,
   palette: { ...optionTypes.palette.default, options: { levels: 256 } },
 };
-const chromaticPrismTracer = (input: HTMLCanvasElement | OffscreenCanvas, options = defaults) => {
-  const W = input.width,
-    H = input.height;
-  const rendered = renderGLSinglePass({
-    source: input,
-    width: W,
-    height: H,
-    key: "chromaticPrismTracer",
-    fragmentShader: FS,
-    smooth: true,
-    uniformNames: [
-      "u_center",
-      "u_size",
-      "u_angle",
-      "u_ior",
-      "u_dispersion",
-      "u_reflections",
-      "u_blend",
-    ],
-    setUniforms: (gl, u) => {
-      gl.uniform2f(u.u_center, options.centerX, 1 - options.centerY);
-      gl.uniform1f(u.u_size, options.size);
-      gl.uniform1f(u.u_angle, options.angle);
-      gl.uniform1f(u.u_ior, options.ior);
-      gl.uniform1f(u.u_dispersion, options.dispersion);
-      gl.uniform1f(u.u_reflections, options.reflections);
-      gl.uniform1f(u.u_blend, options.blend);
-    },
-  });
-  if (!rendered) return input;
-  const identity = paletteIsIdentity(options.palette);
-  logFilterBackend(
-    "Chromatic Prism Tracer",
-    "WebGL2",
-    `ior=${options.ior}${identity ? "" : "+palettePass"}`,
-  );
-  return identity
-    ? rendered
-    : (applyPalettePassToCanvas(rendered, W, H, options.palette) ?? rendered);
-};
+const chromaticPrismTracer = fragmentFilter({
+  name: "Chromatic Prism Tracer",
+  key: "chromaticPrismTracer",
+  source: FS,
+  defaults,
+  smooth: true,
+  uniforms: (options) => ({
+    u_center: [options.centerX, 1 - options.centerY],
+    u_size: options.size,
+    u_angle: options.angle,
+    u_ior: options.ior,
+    u_dispersion: options.dispersion,
+    u_reflections: options.reflections,
+    u_blend: options.blend,
+  }),
+  details: (options) => `ior=${options.ior}`,
+});
+
 export default defineFilter({
   name: "Chromatic Prism Tracer",
   func: chromaticPrismTracer,

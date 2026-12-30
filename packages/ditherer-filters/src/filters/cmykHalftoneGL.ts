@@ -1,3 +1,4 @@
+import { screenAxis, turnPlateGL } from "../utils/screenAxis";
 import {
   drawPass,
   ensureTexture,
@@ -16,27 +17,24 @@ import {
 // holes shrink to full coverage. Each screen samples its source cell.
 const FS = `#version 300 es
 precision highp float;
+precision highp int;
 in vec2 v_uv;
 out vec4 fragColor;
 uniform sampler2D u_source;
 uniform vec2  u_res;
 uniform float u_dotSize;
-uniform float u_angleC;   // radians
-uniform float u_angleM;
-uniform float u_angleY;
-uniform float u_angleK;
+uniform vec3 u_angleC;   // fixed-point cosine, sine, scale
+uniform vec3 u_angleM;
+uniform vec3 u_angleY;
+uniform vec3 u_angleK;
 uniform vec3  u_paperColor; // 0..255
 
 vec4 sourceAt(vec2 p) {
   p = clamp(p, vec2(0.0), u_res - vec2(1.0));
-  return texture(u_source, vec2((p.x + 0.5) / u_res.x, 1.0 - (p.y + 0.5) / u_res.y));
+  return texelFetch(u_source, ivec2(floor(p.x + 0.5), u_res.y - 1.0 - ceil(p.y - 0.5)), 0);
 }
 
-vec2 rotatePoint(vec2 point, float angle) {
-  float c = cos(angle);
-  float s = sin(angle);
-  return vec2(point.x * c + point.y * s, -point.x * s + point.y * c);
-}
+${turnPlateGL}
 
 float separation(vec3 rgb, int channel) {
   float k = 1.0 - max(rgb.r, max(rgb.g, rgb.b));
@@ -56,12 +54,12 @@ float circularSpotRank(vec2 local) {
   return clamp(3.14159265359 * radius * radius - 4.0 * outsideSegment, 0.0, 1.0);
 }
 
-float screenAt(vec2 position, float angle, int channel) {
+float screenAt(vec2 position, vec3 angle, int channel) {
   vec2 imageCentre = u_res * 0.5;
-  vec2 screened = rotatePoint(position - imageCentre, angle);
+  vec2 screened = rotatePoint(position - imageCentre, angle, 8.0);
   vec2 cell = floor(screened / u_dotSize);
   vec2 screenCentre = (cell + 0.5) * u_dotSize;
-  vec2 sourceCentre = rotatePoint(screenCentre, -angle) + imageCentre;
+  vec2 sourceCentre = rotatePoint(screenCentre, angle * vec3(1,-1,1), 8.0) + imageCentre;
   float plateSum = 0.0;
   float alphaSum = 0.0;
   for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
@@ -75,7 +73,7 @@ float screenAt(vec2 position, float angle, int channel) {
   float coverage = 0.0;
   for (int sy = 0; sy < 4; sy++) for (int sx = 0; sx < 4; sx++) {
     vec2 subpixel = position + vec2((float(sx) + 0.5) / 4.0 - 0.5, (float(sy) + 0.5) / 4.0 - 0.5);
-    vec2 subScreened = rotatePoint(subpixel - imageCentre, angle);
+    vec2 subScreened = rotatePoint(subpixel - imageCentre, angle, 8.0);
     vec2 local = subScreened - floor(subScreened / u_dotSize) * u_dotSize;
     coverage += step(circularSpotRank(local), value);
   }
@@ -153,10 +151,10 @@ export const renderCmykHalftoneGL = (
       gl.uniform1i(cache.prog.uniforms.u_source, 0);
       gl.uniform2f(cache.prog.uniforms.u_res, width, height);
       gl.uniform1f(cache.prog.uniforms.u_dotSize, dotSize);
-      gl.uniform1f(cache.prog.uniforms.u_angleC, (angleC * Math.PI) / 180);
-      gl.uniform1f(cache.prog.uniforms.u_angleM, (angleM * Math.PI) / 180);
-      gl.uniform1f(cache.prog.uniforms.u_angleY, (angleY * Math.PI) / 180);
-      gl.uniform1f(cache.prog.uniforms.u_angleK, (angleK * Math.PI) / 180);
+      gl.uniform3f(cache.prog.uniforms.u_angleC, ...screenAxis(angleC, width, height));
+      gl.uniform3f(cache.prog.uniforms.u_angleM, ...screenAxis(angleM, width, height));
+      gl.uniform3f(cache.prog.uniforms.u_angleY, ...screenAxis(angleY, width, height));
+      gl.uniform3f(cache.prog.uniforms.u_angleK, ...screenAxis(angleK, width, height));
       gl.uniform3f(cache.prog.uniforms.u_paperColor, paperColor[0], paperColor[1], paperColor[2]);
     },
     vao,

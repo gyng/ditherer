@@ -52,6 +52,21 @@ const helpers = `
    return biased(lum(unpack4x8unorm(tmp[indexAt(q)]).rgb));
  }`;
 
+// Keep the same float32 rounding as the GL uniform tint. Normalize once
+// before uploading, so the compiler can't reassociate this scale with
+// the paint and steer a subsequent ink contour at a half-byte tie.
+function normalizedTint(tint: unknown[]) {
+  const f = Math.fround;
+  const channel = (index: number) => f(Number(tint[index]) / 255);
+  const r = channel(0),
+    g = channel(1),
+    b = channel(2);
+  const rg = f(f(r * f(0.2126)) + f(g * f(0.7152)));
+  const y = f(rg + f(b * f(0.0722)));
+  const scale = f(1 / Math.max(y, f(0.05)));
+  return [r * scale, g * scale, b * scale];
+}
+
 export function toneBands(o: FilterOptionValues, w: number, h: number): Pass[] | null {
   const low = o.shadowTint,
     high = o.highlightTint;
@@ -78,8 +93,8 @@ export function toneBands(o: FilterOptionValues, w: number, h: number): Pass[] |
         Number(o.colorSeparation),
         +!!o.preserveSkin,
         Number(o.mix),
-        ...low.slice(0, 3).map((v) => v / 255),
-        ...high.slice(0, 3).map((v) => v / 255),
+        ...normalizedTint(low),
+        ...normalizedTint(high),
       ],
       scratch,
       // Keep the same tie rounding as the final RGBA8 write in WebGL.
@@ -103,8 +118,8 @@ export function toneBands(o: FilterOptionValues, w: number, h: number): Pass[] |
  let paint=mix(vec3f(t),flatColor*(t/max(y,0.02)),smoothBand(0.01,0.06,y));
  let shadow=1.0-smoothBand(low-border,low+border,v);
  let glow=smoothBand(high-border,high+border,v);
- let dark=paint*triple(9)/max(lum(triple(9)),0.05);
- let bright=paint*triple(12)/max(lum(triple(12)),0.05);
+ let dark=paint*triple(9);
+ let bright=paint*triple(12);
  var grade=mix(mix(paint,dark,shadow*arg(6)),bright,glow*arg(6));
  grade=mix(vec3f(lum(grade)),grade,1.22);
  if(arg(7)>0.0){

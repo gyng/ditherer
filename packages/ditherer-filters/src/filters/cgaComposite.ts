@@ -1,7 +1,6 @@
 import { ENUM, RANGE } from "../constants/controlTypes";
-import { renderGLSinglePass } from "../utils/glSinglePass";
-import { logFilterBackend } from "../utils/index";
-import { defineFilter, type FilterCanvas, type FilterOptionValues } from "./types";
+import { fragmentFilter } from "../utils/fragmentFilter";
+import { defineFilter, type FilterOptionValues } from "./types";
 
 const MODE_COMPOSITE = "COMPOSITE";
 const MODE_PALETTE_0 = "PALETTE_0";
@@ -215,48 +214,35 @@ const clamp = (value: unknown, fallback: number, low: number, high: number): num
   return Math.max(low, Math.min(high, Number.isFinite(parsed) ? parsed : fallback));
 };
 
-const cgaComposite = (input: FilterCanvas, options: CgaOptions = defaults): FilterCanvas => {
-  const mode =
-    options.mode === MODE_PALETTE_0
-      ? 1
-      : options.mode === MODE_PALETTE_1
-        ? 2
-        : options.mode === MODE_RGBI
-          ? 3
-          : 0;
-  const output = renderGLSinglePass({
-    source: input,
-    width: input.width,
-    height: input.height,
-    key: "cga-composite:v1",
-    fragmentShader: FS,
-    uniformNames: ["u_mode", "u_hue", "u_saturation", "u_bandwidth", "u_blackLevel", "u_scanlines"],
-    setUniforms: (gl, uniforms) => {
-      gl.uniform1i(uniforms.u_mode, mode);
-      gl.uniform1f(uniforms.u_hue, (clamp(options.hue, defaults.hue, -180, 180) * Math.PI) / 180);
-      gl.uniform1f(uniforms.u_saturation, clamp(options.saturation, defaults.saturation, 0, 2));
-      gl.uniform1f(
-        uniforms.u_bandwidth,
-        clamp(options.monitorBandwidth, defaults.monitorBandwidth, 0.2, 1),
-      );
-      gl.uniform1f(
-        uniforms.u_blackLevel,
-        clamp(options.blackLevel, defaults.blackLevel, -0.2, 0.2),
-      );
-      gl.uniform1f(
-        uniforms.u_scanlines,
-        clamp(options.scanlineStrength, defaults.scanlineStrength, 0, 0.6),
-      );
-    },
-  });
-  if (!output) return input;
-  logFilterBackend(
-    "CGA Composite",
-    "WebGL2",
-    mode === 0 ? "640-carrier-pixel NTSC artifact decode" : "legal CGA direct-drive palette",
-  );
-  return output;
-};
+const cgaComposite = fragmentFilter<CgaOptions>({
+  name: "CGA Composite",
+  key: "cga-composite:v1",
+  source: FS,
+  defaults,
+  uniforms: (options) => {
+    const mode =
+      options.mode === MODE_PALETTE_0
+        ? 1
+        : options.mode === MODE_PALETTE_1
+          ? 2
+          : options.mode === MODE_RGBI
+            ? 3
+            : 0;
+
+    return {
+      u_mode: mode,
+      u_hue: (clamp(options.hue, defaults.hue, -180, 180) * Math.PI) / 180,
+      u_saturation: clamp(options.saturation, defaults.saturation, 0, 2),
+      u_bandwidth: clamp(options.monitorBandwidth, defaults.monitorBandwidth, 0.2, 1),
+      u_blackLevel: clamp(options.blackLevel, defaults.blackLevel, -0.2, 0.2),
+      u_scanlines: clamp(options.scanlineStrength, defaults.scanlineStrength, 0, 0.6),
+    };
+  },
+  details: (_options, values) =>
+    values.u_mode === 0
+      ? "640-carrier-pixel NTSC artifact decode"
+      : "legal CGA direct-drive palette",
+});
 
 export default defineFilter({
   name: "CGA Composite",

@@ -15,9 +15,9 @@ import {
   uploadSourceTexture,
   type Program,
 } from "../gl/index";
-import { ensureFloatTex, fft2dAvailable, releaseFloatTex } from "../gl/fft2d";
-import { createEntryState } from "../utils/entryState";
-import { chainSlot, createRestartCheck } from "../utils/simulation";
+import { ensureFloatTex, fft2dAvailable } from "../gl/fft2d";
+import { reactionFrame, restoreField } from "./reactionState";
+import { chainSlot } from "../utils/simulation";
 
 // Gray-Scott reaction-diffusion:
 //   ∂A/∂t = Da·∇²A − A·B² + F·(1 − A)
@@ -132,7 +132,7 @@ const PRESET = {
   MITOSIS: "MITOSIS",
   LABYRINTH: "LABYRINTH",
 };
-const PRESET_FK: Record<string, [number, number]> = {
+export const PRESET_FK: Record<string, [number, number]> = {
   SPOTS: [0.035, 0.065],
   STRIPES: [0.022, 0.051],
   CORAL: [0.055, 0.062],
@@ -141,7 +141,7 @@ const PRESET_FK: Record<string, [number, number]> = {
 };
 
 const MODE = { B: "B", OVERLAY: "OVERLAY", DIVERGE: "DIVERGE" };
-const MODE_ID: Record<string, number> = { B: 0, OVERLAY: 1, DIVERGE: 2 };
+export const MODE_ID: Record<string, number> = { B: 0, OVERLAY: 1, DIVERGE: 2 };
 
 export const optionTypes = {
   preset: {
@@ -234,18 +234,6 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
   return _cache;
 };
 
-const mustRestart = createRestartCheck();
-// For each place in the chain: which texture holds the newest state, so each
-// frame picks up where the last ended rather than drifting one step behind.
-type Grown = { framesSinceSeed: number; newest: "A" | "B" };
-const grownOf = createEntryState<{ now: Grown | null; in: object | null }>(
-  () => ({ now: null, in: null }),
-  (_, slot) => {
-    releaseFloatTex(`reactionDiffusion:A:${slot}`);
-    releaseFloatTex(`reactionDiffusion:B:${slot}`);
-  },
-);
-
 const reactionDiffusion = (input: any, options = defaults) => {
   const { preset, steps, mode, reseed, lo, hi, palette } = options;
   const W = input.width,
@@ -274,15 +262,18 @@ const reactionDiffusion = (input: any, options = defaults) => {
       }
 
       const readPixels = () => input.getContext("2d")?.getImageData(0, 0, W, H).data ?? null;
-      const kept = grownOf(options);
-      // A texture that was freed meanwhile comes back empty.
-      let state = kept.in === stateA ? kept.now : null;
-      kept.in = stateA;
-      if (
-        mustRestart(options, W, H, readPixels) ||
-        !state ||
-        (reseed > 0 && state.framesSinceSeed >= reseed)
-      ) {
+      const frame = reactionFrame(
+        options,
+        W,
+        H,
+        reseed,
+        readPixels,
+        false,
+        (tex) => tex === stateA || tex === stateB,
+      );
+      const { previous } = frame;
+      if (previous instanceof ArrayBuffer) restoreField(gl, stateA, previous);
+      if (!previous) {
         drawPass(
           gl,
           stateA,
@@ -297,10 +288,6 @@ const reactionDiffusion = (input: any, options = defaults) => {
           },
           vao,
         );
-        state = { framesSinceSeed: 0, newest: "A" };
-        kept.now = state;
-      } else {
-        state.framesSinceSeed++;
       }
 
       const [F, k] = PRESET_FK[preset] || PRESET_FK.CORAL;
@@ -308,10 +295,18 @@ const reactionDiffusion = (input: any, options = defaults) => {
       // Canonical Gray-Scott values that reliably produce each regime.
       const Da = 0.2,
         Db = 0.1;
-      let src = state.newest === "A" ? stateA : stateB;
-      let dst = state.newest === "A" ? stateB : stateA;
+      let src = previous === stateB ? stateB : stateA;
       const iters = Math.max(1, Math.min(40, Math.round(steps)));
+      // A comparison replays exactly this frame. Keep its starting field
+      // intact while iterating. Other entries can reuse the scratch target.
+      const keep = previous && !(previous instanceof ArrayBuffer) && !frame.cached && iters > 1;
+      const work =
+        keep && frame.comparing
+          ? ensureFloatTex(gl, "reactionDiffusion:work", W, H, "rg32f")
+          : null;
+      const end = src === stateA ? stateB : stateA;
       for (let i = 0; i < iters; i++) {
+        const dst = work ? ((iters - i) % 2 ? end : work) : src === stateA ? stateB : stateA;
         drawPass(
           gl,
           dst,
@@ -330,9 +325,8 @@ const reactionDiffusion = (input: any, options = defaults) => {
           },
           vao,
         );
-        [src, dst] = [dst, src];
+        src = dst;
       }
-      state.newest = src === stateA ? "A" : "B";
 
       drawPass(
         gl,
@@ -363,6 +357,7 @@ const reactionDiffusion = (input: any, options = defaults) => {
         const identity = paletteIsIdentity(palette);
         const out = identity ? rendered : applyPalettePassToCanvas(rendered, W, H, palette);
         if (out) {
+          frame.commit(src, !keep || !!work);
           logFilterBackend(
             "Reaction-Diffusion",
             "WebGL2",

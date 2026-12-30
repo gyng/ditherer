@@ -56,7 +56,7 @@ describe("runWorkerFilterRequest", () => {
     // One that needs no WebGL, as there is none here.
     const [filterName, plain] = Object.entries(filterIndex).find(([, f]) => !f.requiresGL)!;
     const spy = vi.spyOn(plain, "func").mockImplementation(((input, options) => {
-      places.push((options as { _chainIndex?: number })._chainIndex);
+      places.push([options?._chainEntryId, options?._chainIndex]);
       return input;
     }) as typeof plain.func);
     const entry = { filterName, displayName: filterName, options: {} };
@@ -75,7 +75,10 @@ describe("runWorkerFilterRequest", () => {
     } finally {
       spy.mockRestore();
     }
-    expect(places).toEqual([2, 3]);
+    expect(places).toEqual([
+      ["a", 2],
+      ["b", 3],
+    ]);
   });
 
   it("lets a read-only consumer share the final step while keeping independent buffers by default", async () => {
@@ -184,6 +187,47 @@ describe("runWorkerFilterRequest", () => {
     expect(withPictures.prevOutputs.end.imageData.byteLength).toBe(12 * 8 * 4);
     expect(plain.previews).toBeUndefined();
   });
+
+  it.each([false, true])(
+    "counts the wait for a single filter's pixels once with stepOutputs=%s",
+    async (stepOutputs) => {
+      let elapsed = 0;
+      const time = vi.spyOn(performance, "now").mockImplementation(() => elapsed);
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 4;
+      const ctx = canvas.getContext("2d")!;
+      const pixels = ctx.createImageData(4, 4);
+      // GPU draws can return immediately and finish at the first readback.
+      const read = vi.spyOn(ctx, "getImageData").mockImplementation(() => {
+        elapsed += 35;
+        return pixels;
+      });
+      const draw = vi.spyOn(filterIndex.Grayscale, "func").mockImplementation(() => {
+        elapsed += 3;
+        return canvas;
+      });
+      try {
+        const result = await runWorkerFilterRequest(
+          {
+            ...baseRequest(),
+            imageData: seedImageData(4, 4),
+            width: 4,
+            height: 4,
+            stepOutputs,
+            shareFinalOutput: true,
+            chain: [{ id: "one", filterName: "Grayscale", displayName: "Grayscale", options: {} }],
+          },
+          makeCanvas,
+        );
+        expect(result.stepTimes[0].ms).toBe(38);
+        expect(read).toHaveBeenCalledTimes(1);
+      } finally {
+        draw.mockRestore();
+        read.mockRestore();
+        time.mockRestore();
+      }
+    },
+  );
 
   it("runs a non-GL chain end-to-end and reports step timings", async () => {
     const result = await runWorkerFilterRequest(
@@ -505,5 +549,53 @@ it("holds a transferred editor request until the graphics restoration event", as
     vi.unstubAllGlobals();
     vi.useRealTimers();
     reply.mockRestore();
+  }
+});
+
+it("shows a transferred video snapshot before a replacement worker loads its optional GPU code", async () => {
+  const original = self.onmessage;
+  vi.resetModules();
+  vi.useFakeTimers();
+  const loading = Promise.withResolvers<Record<string, unknown>>();
+  vi.doMock("../../packages/ditherer-filters/src/gpu/route", () => loading.promise);
+  vi.stubGlobal("navigator", { gpu: {} });
+  const canvas = document.createElement("canvas");
+  canvas.width = 3;
+  canvas.height = 2;
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "#4271b2";
+  ctx.fillRect(0, 0, 3, 2);
+  const request = {
+    ...baseRequest(),
+    webgpu: true,
+    webglAcceleration: true,
+    isAnimating: true,
+    hasVideoInput: true,
+    stepOutputs: false,
+    width: 3,
+    height: 2,
+    imageData: new ArrayBuffer(0),
+    inputBitmap: canvas as unknown as ImageBitmap,
+    chain: [],
+  };
+  const fresh = await import("workers/filterWorker");
+  const frame = fresh.runWorkerFilterRequest(request, makeCanvas, undefined, () => {});
+  try {
+    let frameBytes: ArrayBuffer | undefined;
+    void frame.then((result) => {
+      frameBytes = result.imageData;
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(frameBytes).toEqual(ctx.getImageData(0, 0, 3, 2).data.buffer);
+  } finally {
+    loading.resolve({
+      canPresent: () => false,
+      render: (_req: unknown, run: (input: unknown) => unknown) => run(_req),
+    });
+    vi.doUnmock("../../packages/ditherer-filters/src/gpu/route");
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    self.onmessage = original;
+    await frame;
   }
 });

@@ -7,7 +7,6 @@ import {
   getQuadVAO,
   linkProgram,
   readoutToCanvas,
-  releasePooledTextures,
   resizeGLCanvas,
   uploadSourceTexture,
   type Program,
@@ -22,9 +21,9 @@ import {
   setColorUniforms,
 } from "../palettes/paletteGL";
 import { uploadRows } from "../gl/motionSearch";
-import { createEntryState } from "../utils/entryState";
+import { stableTimeline, restoreStableTextures } from "./stableDitherState";
 import { logFilterBackend, reducePaletteToCap, resolvePaletteColorAlgorithm } from "../utils/index";
-import { motionFieldTexture } from "../utils/motionField";
+import { motionFieldTexture, type MotionFieldRequest } from "../utils/motionField";
 import { MOTION_SOURCE } from "../utils/motionVectors";
 import { chainSlot } from "../utils/simulation";
 import {
@@ -319,12 +318,6 @@ const programsOf = (gl: WebGL2RenderingContext) =>
     ]),
   });
 
-type State = { turn: number; size: string; frame: number };
-const stateOf = createEntryState<State>(
-  () => ({ turn: 0, size: "", frame: -1 }),
-  (_state, slot) => void releasePooledTextures(`stableDither:${slot}:`),
-);
-
 const thresholdTexture = (gl: WebGL2RenderingContext, pattern: string): TexEntry | null => {
   const { thresholdMap } = getOrderedThresholdMapPreview(pattern);
   const height = thresholdMap.length;
@@ -340,7 +333,17 @@ const thresholdTexture = (gl: WebGL2RenderingContext, pattern: string): TexEntry
   return texture;
 };
 
+// The worker may supply a faster integer block search. Only the search
+// is replaceable. Both paths must advance the same GL history once.
+export const stableSearch = Symbol("stableSearch");
+export type StableSearch = (
+  request: MotionFieldRequest,
+  draw: (field?: TexEntry, assisted?: boolean) => FilterCanvas,
+) => FilterCanvas | Promise<FilterCanvas>;
+
 type Options = FilterOptionValues & {
+  [stableSearch]?: StableSearch;
+  _inputPixels?: Uint8ClampedArray | null;
   opticalFlow?: boolean;
   temporalNoise?: number;
   pattern?: string;
@@ -349,6 +352,7 @@ type Options = FilterOptionValues & {
   hold?: number;
   palette?: typeof nearest & { options?: { levels?: number; colors?: number[][] } };
   _frameIndex?: number;
+  _chainEntryId?: string;
   _linearize?: boolean;
   _prevInput?: Uint8ClampedArray | null;
   _isAnimating?: boolean;
@@ -359,56 +363,92 @@ const limited = (value: unknown, usual: number, least: number, most: number) =>
     ? Math.min(most, Math.max(least, value))
     : usual;
 
-const stableDither = (input: FilterCanvas, options: Options = defaults): FilterCanvas => {
+export function stableSettings(options: Options) {
+  const pattern = PATTERNS.includes(options.pattern ?? "") ? options.pattern! : defaults.pattern;
+  const palette: NonNullable<Options["palette"]> = options.palette ?? defaults.palette;
+  return {
+    stick: limited(options.stick, defaults.stick, 0, 1),
+    hold: limited(options.hold, defaults.hold, 0, 1),
+    scale: Math.round(limited(options.scale, 1, 1, 6)),
+    pattern,
+    noise: pattern === BLUE_NOISE_64X64 ? limited(options.temporalNoise, 0, 0, 1) : 0,
+    palette,
+    levels: Math.round(limited(palette.options?.levels, 2, 2, 256)),
+  };
+}
+
+const stableDither = (input: FilterCanvas, options: Options = defaults) => {
+  if (!getGLCtx()) return input;
+  const { width, height } = input;
+  const frame = options._frameIndex ?? 0;
+  const previous = options._prevInput;
+  const state = stableTimeline(
+    width,
+    height,
+    chainSlot(options),
+    frame,
+    options._isAnimating !== false,
+    previous?.length === width * height * 4,
+    false,
+    options._chainEntryId,
+  );
+  if (!previous || state.mode !== "motion") return drawStable(input, options, state);
+  const request: MotionFieldRequest = {
+    current:
+      options._inputPixels instanceof Uint8ClampedArray &&
+      options._inputPixels.length === previous.length
+        ? options._inputPixels
+        : input.getContext("2d")!.getImageData(0, 0, width, height).data,
+    previous,
+    width,
+    height,
+    cellSize: BLOCK,
+    searchRadius: REACH,
+    mode: MOTION_SOURCE.LUMA,
+  };
+  const draw = (field?: TexEntry, assisted?: boolean) =>
+    drawStable(input, options, state, request, field, assisted);
+  const search = options[stableSearch];
+  return search ? search(request, draw) : draw();
+};
+
+const drawStable = (
+  input: FilterCanvas,
+  options: Options,
+  state: ReturnType<typeof stableTimeline>,
+  motion?: MotionFieldRequest,
+  computed?: TexEntry,
+  assisted = false,
+): FilterCanvas => {
   const context = getGLCtx();
   if (!context) return input;
   const { gl, canvas } = context;
   const { width, height } = input;
-  const state = stateOf(options);
   const slot = chainSlot(options);
   const { settle, carry, calm, dither } = programsOf(gl);
   const vao = getQuadVAO(gl);
-  const stick = limited(options.stick, defaults.stick, 0, 1);
-  const hold = limited(options.hold, defaults.hold, 0, 1);
-  const scale = Math.round(limited(options.scale, 1, 1, 6));
+  const { stick, hold, scale, pattern, palette, levels, noise } = stableSettings(options);
   const wrap = 64 * scale;
-  const pattern = PATTERNS.includes(options.pattern ?? "") ? options.pattern! : defaults.pattern;
-  const palette = options.palette ?? defaults.palette;
-  const { levels = 2, colors: given } = (palette.options ?? {}) as {
-    levels?: number;
-    colors?: number[][];
-  };
+  const given = palette.options?.colors as number[][] | undefined;
   const algorithm = resolvePaletteColorAlgorithm(palette);
   const colors = given?.length ? reducePaletteToCap(given, MAX_COLORS) : null;
   const byColor = !!colors && !!algorithm && canMatchColors(colors, algorithm);
 
   const frame = options._frameIndex ?? 0;
-  const size = `${width}x${height}`;
-  const previous = options._prevInput;
   const isMoving = options._isAnimating !== false;
-  // After a jump, or on a still, there is nothing to follow.
-  const follows =
-    isMoving &&
-    state.size === size &&
-    frame > state.frame &&
-    frame - state.frame <= 2 &&
-    previous?.length === width * height * 4;
-  // The same frame once more, as after a changed setting. It starts from the one before again.
-  const isRepeat = state.size === size && frame === state.frame && isMoving;
-  state.size = size;
-  state.frame = frame;
+  const isRepeat = state.mode === "repeat";
 
   const own = (name: string) => `stableDither:${slot}:${name}`;
   const across = Math.ceil(width / BLOCK);
   const down = Math.ceil(height / BLOCK);
   const carriedOf = (turn: number) => ensureFloatTexture(gl, own(`carried${turn}`), across, down);
   const calmOf = (turn: number) => ensureFloatTexture(gl, own(`calm${turn}`), width, height);
-  const next = isRepeat ? state.turn : 1 - state.turn;
+  const next = state.turn;
   const [carriedBefore, carried] = [carriedOf(1 - next), carriedOf(next)];
   const [calmBefore, calmed] = [calmOf(1 - next), calmOf(next)];
   const threshold = thresholdTexture(gl, pattern);
   if (!carriedBefore || !carried || !calmBefore || !calmed || !threshold) return input;
-  state.turn = next;
+  restoreStableTextures(gl, state, isRepeat ? carried : carriedBefore, calmBefore);
 
   const clear = (texture: TexEntry, [r, g, b, a]: [number, number, number, number]) => {
     gl.bindFramebuffer(gl.FRAMEBUFFER, texture.fbo);
@@ -426,20 +466,10 @@ const stableDither = (input: FilterCanvas, options: Options = defaults): FilterC
   resizeGLCanvas(canvas, width, height);
   const source = ensureTexture(gl, "stableDither:source", width, height);
   uploadSourceTexture(gl, source, input);
-  const field = follows
-    ? motionFieldTexture({
-        current: input.getContext("2d")!.getImageData(0, 0, width, height).data,
-        previous,
-        width,
-        height,
-        cellSize: BLOCK,
-        searchRadius: REACH,
-        mode: MOTION_SOURCE.LUMA,
-      })
-    : null;
+  const field = computed ?? (motion && motionFieldTexture(motion));
   const settled = field && ensureFloatTexture(gl, "stableDither:settled", field.w, field.h);
-  if (field && settled) {
-    const before = uploadRows(gl, "stableDither:previous", previous!, width, height);
+  if (motion && field && settled) {
+    const before = uploadRows(gl, "stableDither:previous", motion.previous, width, height);
     drawPass(
       gl,
       settled,
@@ -505,19 +535,24 @@ const stableDither = (input: FilterCanvas, options: Options = defaults): FilterC
       bind(2, carried, at.u_carried ?? null);
       bind(3, calmed, at.u_calm ?? null);
       gl.uniform2f(at.u_res ?? null, width, height);
-      const phase =
-        isMoving && pattern === BLUE_NOISE_64X64 ? limited(options.temporalNoise, 0, 0, 1) : 0;
+      const phase = isMoving ? noise : 0;
       gl.uniform2f(at.u_phase ?? null, (frame * 0.61803398875) % 1, phase);
       gl.uniform1f(at.u_scale ?? null, scale);
-      gl.uniform1i(at.u_levels ?? null, Math.round(limited(levels, 2, 2, 256)));
+      gl.uniform1i(at.u_levels ?? null, levels);
       gl.uniform1i(at.u_linearize ?? null, options._linearize ? 1 : 0);
       gl.uniform1i(at.u_byColor ?? null, byColor ? 1 : 0);
       if (byColor && algorithm) setColorUniforms(gl, at, colors, algorithm);
     },
     vao,
   );
-  logFilterBackend("Stable Dither", "WebGL2", `${pattern} ${field ? "following" : "still"}`);
-  return readoutToCanvas(canvas, width, height) ?? input;
+  logFilterBackend(
+    "Stable Dither",
+    assisted ? "WebGPU + WebGL2" : "WebGL2",
+    `${pattern} ${field ? "following" : "still"}`,
+  );
+  const output = readoutToCanvas(canvas, width, height);
+  if (output) state.commit({ carried, calmed });
+  return output ?? input;
 };
 
 export default defineFilter({

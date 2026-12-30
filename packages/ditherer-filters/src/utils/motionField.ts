@@ -138,6 +138,26 @@ const prepare = ({ current, previous, mode }: MotionFieldRequest): MotionAnalysi
   };
 };
 
+/** WebGL and WebGPU return [dx, dy, unsigned sum of differences, 0] per block. */
+export const unpackMotionField = (
+  found: Int32Array,
+  request: Omit<MotionFieldRequest, "current" | "previous">,
+  threshold: number,
+): MotionVector[] => {
+  const { width, height, cellSize, searchRadius, mode, stride = cellSize } = request;
+  const { scale, channels } = MEASURES[mode];
+  const vectors: MotionVector[] = [];
+  let at = 0;
+  for (let y = 0; y < height; y += stride) {
+    for (let x = 0; x < width; x += stride, at += 4) {
+      const count = Math.min(cellSize, width - x) * Math.min(cellSize, height - y) * channels;
+      const error = (found[at + 2] >>> 0) / count / scale;
+      vectors.push(toMotionVector(found[at], found[at + 1], error, searchRadius, threshold));
+    }
+  }
+  return vectors;
+};
+
 /**
  * One motion vector for each block, row by row, found on the GPU unless `useGL` is off.
  * Both ways give the same vectors.
@@ -147,25 +167,13 @@ export const estimateMotionField = (
   threshold: number,
   useGL = true,
 ): { vectors: MotionVector[]; onGPU: boolean } => {
+  const field = useGL ? motionFieldTexture(request) : null;
+  const found = field && readMotion(field);
+  if (found) return { vectors: unpackMotionField(found, request, threshold), onGPU: true };
+
   const { current, previous, width, height, cellSize, searchRadius, mode } = request;
   const stride = request.stride ?? cellSize;
   const vectors: MotionVector[] = [];
-
-  const field = useGL ? motionFieldTexture(request) : null;
-  const found = field && readMotion(field);
-  if (found) {
-    const { scale, channels } = MEASURES[mode];
-    let at = 0;
-    for (let y = 0; y < height; y += stride) {
-      for (let x = 0; x < width; x += stride, at += 4) {
-        const count = Math.min(cellSize, width - x) * Math.min(cellSize, height - y) * channels;
-        const error = (found[at + 2] >>> 0) / count / scale;
-        vectors.push(toMotionVector(found[at], found[at + 1], error, searchRadius, threshold));
-      }
-    }
-    return { vectors, onGPU: true };
-  }
-
   const buffers = prepare(request);
   for (let y = 0; y < height; y += stride) {
     for (let x = 0; x < width; x += stride) {

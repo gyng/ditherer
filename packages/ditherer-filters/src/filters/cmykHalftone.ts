@@ -68,13 +68,18 @@ const validColor = (value: unknown, fallback: number[]): number[] =>
     ? value.slice(0, 3).map((channel) => Math.max(0, Math.min(255, channel)))
     : fallback;
 
-const cmykHalftone = (input: any, options: Partial<typeof defaults> = defaults) => {
+export const cmykScreens = (options: Partial<typeof defaults>) => {
   const dotSize = Math.round(finite(options.dotSize, defaults.dotSize, 2, 20));
   const angleC = finite(options.angleC, defaults.angleC, 0, 180);
   const angleM = finite(options.angleM, defaults.angleM, 0, 180);
   const angleY = finite(options.angleY, defaults.angleY, 0, 180);
   const angleK = finite(options.angleK, defaults.angleK, 0, 180);
   const paperColor = validColor(options.paperColor, defaults.paperColor);
+  return { dotSize, angleC, angleM, angleY, angleK, paperColor };
+};
+
+const cmykHalftone = (input: any, options: Partial<typeof defaults> = defaults) => {
+  const { dotSize, angleC, angleM, angleY, angleK, paperColor } = cmykScreens(options);
   const palette = options.palette ?? defaults.palette;
   const W = input.width;
   const H = input.height;

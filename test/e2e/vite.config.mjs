@@ -22,7 +22,7 @@ export default defineConfig({
     minify: false,
     rolldownOptions: {
       ...baseConfig.build.rolldownOptions,
-      input: ["index", "gl-smoke", "nc-parity", "wasm-smoke"].map((page) =>
+      input: ["index", "gl-smoke", "nc-parity", "wasm-smoke", "test/e2e/webgpu"].map((page) =>
         path.join(repositoryRoot, `${page}.html`),
       ),
     },

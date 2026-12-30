@@ -1,9 +1,7 @@
 import { COLOR, PALETTE, RANGE } from "../constants/controlTypes";
 import { defineFilter } from "./types";
 import { nearest } from "../palettes/index";
-import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend";
-import { logFilterBackend } from "../utils/index";
-import { renderGLSinglePass } from "../utils/glSinglePass";
+import { fragmentFilter } from "../utils/fragmentFilter";
 
 const FS = `#version 300 es
 precision highp float;
@@ -20,15 +18,24 @@ uniform float u_time;
 uniform vec3 u_lightColor;
 
 float lum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+// The same projection must round consistently in both renderers. Even a
+// tiny change in one tap can move a later step to the far wall of the cave.
+vec3 rayPoint(vec3 ro, vec3 rd, float travel) {
+  vec2 weights = vec2(1.0, travel);
+  return vec3(dot(vec2(ro.x, rd.x), weights),
+              dot(vec2(ro.y, rd.y), weights),
+              dot(vec2(ro.z, rd.z), weights));
+}
 vec2 wallUv(vec3 p) {
-  float angle = atan(p.y, p.x) / 6.283185 + 0.5 + p.z * u_twist * 0.03;
+  float angle = dot(vec3(atan(p.y, p.x), 1.0, p.z), vec3(1.0 / 6.283185, 0.5, u_twist * 0.03));
+  float depth = dot(vec2(p.z, u_time), vec2(0.04, 0.015));
   // Mirrored, so that the picture meets itself without a seam.
-  return abs(fract(vec2(angle, p.z * 0.04 + u_time * 0.015)) * 2.0 - 1.0);
+  return abs(fract(vec2(angle, depth)) * 2.0 - 1.0);
 }
 float tunnelRadius(vec3 p) {
   float imageHeight = lum(texture(u_source, wallUv(p)).rgb);
-  float strata = sin(p.z * 2.7 + atan(p.y, p.x) * 3.0) * 0.04;
-  return u_radius + (imageHeight - 0.5) * u_relief + strata;
+  float strata = sin(dot(vec2(p.z, atan(p.y, p.x)), vec2(2.7, 3.0))) * 0.04;
+  return dot(vec2(u_radius, imageHeight - 0.5), vec2(1.0, u_relief)) + strata;
 }
 
 void main() {
@@ -43,7 +50,7 @@ void main() {
   float maxSteps = clamp(u_steps, 24.0, 96.0);
   for (int i = 0; i < 96; i++) {
     if (float(i) >= maxSteps) break;
-    p = ro + rd * travel;
+    p = rayPoint(ro, rd, travel);
     float d = tunnelRadius(p) - length(p.xy);
     if (d < 0.002) { hit = true; break; }
     before = travel;
@@ -58,7 +65,7 @@ void main() {
   float inside = travel;
   for (int i = 0; i < 5; i++) {
     travel = 0.5 * (before + inside);
-    p = ro + rd * travel;
+    p = rayPoint(ro, rd, travel);
     if (tunnelRadius(p) - length(p.xy) < 0.0) inside = travel; else before = travel;
   }
   float e = 0.006;
@@ -139,52 +146,24 @@ export const defaults = {
   palette: { ...optionTypes.palette.default, options: { levels: 256 } },
 };
 
-const luminanceCaverns = (input: HTMLCanvasElement | OffscreenCanvas, options = defaults) => {
-  const runtime = options as typeof defaults & { _frameIndex?: number };
-  const W = input.width,
-    H = input.height;
-  const rendered = renderGLSinglePass({
-    source: input,
-    width: W,
-    height: H,
-    key: "luminanceCaverns",
-    fragmentShader: FS,
-    smooth: true,
-    uniformNames: [
-      "u_radius",
-      "u_relief",
-      "u_twist",
-      "u_glow",
-      "u_steps",
-      "u_time",
-      "u_lightColor",
-    ],
-    setUniforms: (gl, u) => {
-      gl.uniform1f(u.u_radius, options.radius);
-      gl.uniform1f(u.u_relief, options.relief);
-      gl.uniform1f(u.u_twist, options.twist);
-      gl.uniform1f(u.u_glow, options.glow);
-      gl.uniform1f(u.u_steps, options.steps);
-      gl.uniform1f(u.u_time, (runtime._frameIndex ?? 0) * options.speed * 0.035);
-      gl.uniform3f(
-        u.u_lightColor,
-        options.lightColor[0],
-        options.lightColor[1],
-        options.lightColor[2],
-      );
-    },
-  });
-  if (!rendered) return input;
-  const identity = paletteIsIdentity(options.palette);
-  logFilterBackend(
-    "Luminance Caverns",
-    "WebGL2",
-    `${options.steps} steps${identity ? "" : "+palettePass"}`,
-  );
-  return identity
-    ? rendered
-    : (applyPalettePassToCanvas(rendered, W, H, options.palette) ?? rendered);
-};
+const luminanceCaverns = fragmentFilter({
+  name: "Luminance Caverns",
+  key: "luminanceCaverns",
+  source: FS,
+  defaults,
+  smooth: true,
+  uniforms: (options, frame) => ({
+    u_radius: options.radius,
+    u_relief: options.relief,
+    u_twist: options.twist,
+    u_glow: options.glow,
+    u_steps: options.steps,
+    u_time: frame * options.speed * 0.035,
+    u_lightColor: [options.lightColor[0], options.lightColor[1], options.lightColor[2]],
+  }),
+  details: (options) => `${options.steps} steps`,
+});
+
 export default defineFilter({
   name: "Luminance Caverns",
   func: luminanceCaverns,

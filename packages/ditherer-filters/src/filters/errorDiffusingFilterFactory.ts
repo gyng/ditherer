@@ -5,9 +5,10 @@
 // forward neighbours that haven't been processed yet. Fragment shaders are
 // strictly gather-only and process all pixels in parallel, so the algorithm
 // can't be expressed in GL without changing the output semantics. The WASM
-// path handles this well and is the permanent home for these filters.
+// path preserves exact scan order. WebGPU also offers sectioned playback.
 // Parallel dithering (Bayer matrices, blue noise, halftone) is covered by
 // `ordered.ts` / `halftone.ts`, both of which are GL-accelerated.
+import { sourcePixels } from "../utils/sourcePixels";
 import {
   rgba2oklaba,
   cloneCanvas,
@@ -25,6 +26,7 @@ import {
   WASM_ROW_ALT,
   WASM_ERR_STRATEGY,
 } from "../utils/index";
+import { ROW_ALT, reverseRow } from "../utils/diffusionRows";
 import type { FilterDefinition, FilterOptionValues } from "./types";
 
 import { BOOL, ENUM, PALETTE, RANGE, ACTION } from "../constants/controlTypes";
@@ -43,19 +45,7 @@ export const ORDER = {
 };
 
 // Per-row direction pattern, only meaningful for HORIZONTAL/VERTICAL scan orders.
-export const ROW_ALT = {
-  BOUSTROPHEDON: "BOUSTROPHEDON",
-  REVERSE: "REVERSE",
-  BLOCK2: "BLOCK2",
-  BLOCK3: "BLOCK3",
-  BLOCK4: "BLOCK4",
-  BLOCK8: "BLOCK8",
-  TRIANGULAR: "TRIANGULAR",
-  GRAYCODE: "GRAYCODE",
-  BITREVERSE: "BITREVERSE",
-  PRIME: "PRIME",
-  RANDOM: "RANDOM",
-};
+export { ROW_ALT };
 
 // How to distribute the per-pixel error in custom-order scans (Hilbert/Spiral/
 // Diagonal/Random Pixel). Each strategy trades off energy preservation vs.
@@ -383,39 +373,6 @@ const transposeRGBA8 = (
   return dst;
 };
 
-// Trial-division primality test. Cheap enough for a per-row check up to ~10⁴ rows.
-const isPrime = (n: number): boolean => {
-  if (n < 2) return false;
-  if (n < 4) return true;
-  if ((n & 1) === 0) return false;
-  for (let i = 3; i * i <= n; i += 2) if (n % i === 0) return false;
-  return true;
-};
-
-// Whether row y has an odd number of set bits: the Thue-Morse sequence, which is
-// balanced and never settles into a repeat. Must match thue_morse in lib.rs.
-const thueMorse = (y: number): boolean => {
-  let bits = y;
-  bits ^= bits >>> 16;
-  bits ^= bits >>> 8;
-  bits ^= bits >>> 4;
-  bits ^= bits >>> 2;
-  bits ^= bits >>> 1;
-  return (bits & 1) === 1;
-};
-
-// A fixed coin toss per row, so video does not flicker. The low bit of a plain
-// product only repeats the low bit of y. Must match random_row in lib.rs.
-const randomRow = (y: number): boolean => {
-  let hash = Math.imul(y ^ 0x9e3779b9, 0x85ebca6b);
-  hash = Math.imul(hash ^ (hash >>> 13), 0xc2b2ae35);
-  return hash >>> 31 === 1;
-};
-
-// Triangular: segment lengths grow 1,2,3,4,... Find which segment row y is in
-// (segment k spans rows [k(k+1)/2, (k+1)(k+2)/2)) and use the segment parity.
-const triangularSegment = (y: number): number => Math.floor((-1 + Math.sqrt(1 + 8 * y)) / 2);
-
 // Convert a 2D kernel/offset pair into a flat (dx, dy, weight) tuple list,
 // dropping nulls and the self-pixel. Used by the custom-order scan path so
 // kernel application can run as a flat loop with visited-target skipping.
@@ -687,14 +644,12 @@ export const errorDiffusingFilter = (
     const realW = input.width;
     const realH = input.height;
     const known = options._inputPixels?.length === realW * realH * 4 ? options._inputPixels : null;
-    const output = cloneCanvas(input, !known);
+    const output = cloneCanvas(input, false);
     const outputCtx = output.getContext("2d");
     if (!outputCtx) return input;
 
     // The known pixels belong to the runtime, which keeps them for the next frame.
-    let buf = known
-      ? new Uint8ClampedArray(known)
-      : outputCtx.getImageData(0, 0, realW, realH).data;
+    let buf = known ? new Uint8ClampedArray(known) : sourcePixels(input, output);
     if (!buf) return input;
 
     // Custom-order modes (Hilbert/Spiral/Diagonal/Random Pixel) use a separate
@@ -1099,34 +1054,7 @@ export const errorDiffusingFilter = (
         }
       } else {
         for (let y = 0; y < H; y += 1) {
-          // Pick scan direction for this row. Random gives a stable
-          // per-row direction (deterministic across frames so animation doesn't flicker).
-          let reverse: boolean;
-          if (!serpentine) {
-            reverse = false;
-          } else if (rowAlt === ROW_ALT.RANDOM) {
-            reverse = randomRow(y);
-          } else if (rowAlt === ROW_ALT.BITREVERSE) {
-            reverse = thueMorse(y);
-          } else if (rowAlt === ROW_ALT.GRAYCODE) {
-            reverse = ((y ^ (y >> 1)) & 1) === 1;
-          } else if (rowAlt === ROW_ALT.PRIME) {
-            reverse = isPrime(y);
-          } else if (rowAlt === ROW_ALT.TRIANGULAR) {
-            reverse = (triangularSegment(y) & 1) === 1;
-          } else if (rowAlt === ROW_ALT.BLOCK2) {
-            reverse = ((y >> 1) & 1) === 1;
-          } else if (rowAlt === ROW_ALT.BLOCK3) {
-            reverse = (((y / 3) | 0) & 1) === 1;
-          } else if (rowAlt === ROW_ALT.BLOCK4) {
-            reverse = ((y >> 2) & 1) === 1;
-          } else if (rowAlt === ROW_ALT.BLOCK8) {
-            reverse = ((y >> 3) & 1) === 1;
-          } else if (rowAlt === ROW_ALT.REVERSE) {
-            reverse = (y & 1) === 0;
-          } else {
-            reverse = (y & 1) === 1;
-          }
+          const reverse = serpentine && reverseRow(y, rowAlt);
           const xStart = reverse ? W - 1 : 0;
           const xEnd = reverse ? -1 : W;
           const xStep = reverse ? -1 : 1;
@@ -1319,6 +1247,11 @@ export const errorDiffusingFilter = (
 
   return {
     history: { prevInput: true, prevOutput: true },
+    // Voting keeps its own rolling window. A zero bleed or a static scan
+    // should not read back, transfer and retain two full frames each time.
+    usesHistory: (options) =>
+      options.temporalMode === TEMPORAL_MODE.HOLD ||
+      (usesTemporalBleed(options) && Number(options.temporalBleed) > 0),
     name,
     func: filter,
     optionTypes: straightDown

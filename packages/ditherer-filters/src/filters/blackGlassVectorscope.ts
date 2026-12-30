@@ -1,8 +1,12 @@
 import { BOOL, ENUM, RANGE } from "../constants/controlTypes";
-import { cloneCanvas, logFilterBackend, releasePooledCanvas } from "../utils/index";
+import { takeReadbackContext } from "../utils/readbackContext";
+import { logFilterBackend, releasePooledCanvas } from "../utils/index";
 import {
   bearing,
   drawTrace,
+  scopeLayout,
+  scopeTint,
+  type PreparedScope,
   readScope,
   sampleImage,
   scopePoint,
@@ -96,46 +100,47 @@ const layers = new Map<string, Layer>();
  * the whole picture take longer to paint than the scope itself.
  */
 const drawLayer = (
-  context: CanvasRenderingContext2D,
+  context: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
   name: string,
   look: string,
-  paint: (layer: CanvasRenderingContext2D) => void,
+  paint: (layer: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D) => void,
 ) => {
   const { width, height } = context.canvas;
   const key = `${width}x${height}:${look}`;
   let layer = layers.get(name);
   if (layer?.key !== key) {
     if (layer) releasePooledCanvas(layer.canvas);
-    const canvas = cloneCanvas(context.canvas, false);
-    paint(canvas.getContext("2d")!);
-    layer = { key, canvas };
+    layers.delete(name);
+    const backing = takeReadbackContext(width, height);
+    if (!backing) return;
+    paint(backing);
+    layer = { key, canvas: backing.canvas };
     layers.set(name, layer);
   }
   context.drawImage(layer.canvas, 0, 0);
 };
 
-const blackGlassVectorscope = (input: FilterCanvas, options: ScopeOptions = defaults) => {
+export const paintBlackGlassVectorscope = (
+  input: FilterCanvas,
+  options: ScopeOptions = defaults,
+  prepared?: PreparedScope,
+) => {
   const { layout, size, trace, zoom, intensity, readouts, reflection } = {
     ...defaults,
     ...options,
   };
-  const corner = layout === LAYOUT.CORNER;
-  const output = cloneCanvas(input, corner);
-  const context = output.getContext("2d");
+  const { corner, side, cx, cy, radius, left, top, w, h } = scopeLayout(
+    input.width,
+    input.height,
+    layout,
+    size,
+    true,
+  );
+  const context = takeReadbackContext(input.width, input.height);
   if (!context) return input;
-  const { width, height } = input;
-  const short = Math.min(width, height);
-  const side = corner ? short * size : short;
-  const margin = corner ? short * 0.03 : 0;
-  const w = corner ? side : width;
-  const h = corner ? side : height;
-  const left = corner ? width - w - margin : 0;
-  const top = corner ? height - h - margin : 0;
-  const cx = left + w / 2;
-  const cy = top + h / 2 + side * 0.02;
-  const radius = side * 0.36;
+  if (corner) context.drawImage(input, 0, 0);
   const line = Math.max(1, side / 420);
-  const pixels = sampleImage(input);
+  const pixels = prepared?.pixels ?? sampleImage(input);
   const reading = readScope(pixels);
 
   const glass = () => {
@@ -162,9 +167,10 @@ const blackGlassVectorscope = (input: FilterCanvas, options: ScopeOptions = defa
     {
       zoom,
       intensity,
-      tint: trace === TRACE.CYAN ? [53, 224, 255] : null,
+      tint: scopeTint(true, trace),
       useGL: options._webglAcceleration !== false,
     },
+    prepared?.beam,
   );
 
   const font = (scale: number) =>
@@ -335,12 +341,13 @@ const blackGlassVectorscope = (input: FilterCanvas, options: ScopeOptions = defa
   }
 
   logFilterBackend("Black Glass Vectorscope", "JS", `zoom=${zoom}`);
-  return output;
+  return context.canvas;
 };
 
 export default defineFilter({
   name: "Black Glass Vectorscope",
-  func: blackGlassVectorscope,
+  func: (input: FilterCanvas, options: ScopeOptions = defaults) =>
+    paintBlackGlassVectorscope(input, options),
   optionTypes,
   options: defaults,
   defaults,

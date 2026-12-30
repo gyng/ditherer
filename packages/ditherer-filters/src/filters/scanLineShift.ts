@@ -80,11 +80,31 @@ const mulberry32 = (seed: number) => {
   };
 };
 
+// Evaluate the same seeded draw once per band on every renderer. Shader
+// sin hashes used to vary with the GPU and change where the picture tore.
+export function scanOffsets(
+  height: number,
+  options: { maxShift: number; blockHeight: number; chance: number; colorShift: boolean },
+  frameIndex: number,
+) {
+  const blockHeight = Math.max(1, Math.round(options.blockHeight) || 1);
+  const maxShift = Math.max(0, Math.round(options.maxShift) || 0);
+  const rng = mulberry32(frameIndex * 7919 + 31337);
+  const offsets = new Int32Array(4 * Math.ceil(height / blockHeight));
+  for (let i = 0; i < offsets.length; i += 4) {
+    if (rng() >= options.chance) continue;
+    offsets[i] = Math.round((rng() * 2 - 1) * maxShift);
+    if (options.colorShift) offsets[i + 1] = Math.round((rng() * 2 - 1) * Math.min(maxShift, 10));
+  }
+  return { blockHeight, offsets };
+}
+
 const scanLineShift = (input: any, options = defaults) => {
-  const { maxShift, blockHeight, chance, colorShift, wrap, palette } = options;
+  const { maxShift, chance, colorShift, wrap, palette } = options;
   const frameIndex = (options as { _frameIndex?: number })._frameIndex || 0;
   const W = input.width;
   const H = input.height;
+  const { blockHeight, offsets } = scanOffsets(H, options, frameIndex);
 
   if (
     scanLineShiftGLAvailable() &&
@@ -94,18 +114,7 @@ const scanLineShift = (input: any, options = defaults) => {
     const levels = isNearest
       ? ((palette as { options?: { levels?: number } }).options?.levels ?? 256)
       : 256;
-    const rendered = renderScanLineShiftGL(
-      input,
-      W,
-      H,
-      maxShift,
-      blockHeight,
-      chance,
-      colorShift,
-      wrap,
-      frameIndex,
-      levels,
-    );
+    const rendered = renderScanLineShiftGL(input, W, H, blockHeight, offsets, wrap, levels);
     if (rendered) {
       const out = isNearest ? rendered : applyPalettePassToCanvas(rendered, W, H, palette);
       if (out) {
@@ -127,14 +136,9 @@ const scanLineShift = (input: any, options = defaults) => {
   const buf = inputCtx.getImageData(0, 0, W, H).data;
   const outBuf = new Uint8ClampedArray(buf.length);
 
-  const rng = mulberry32(frameIndex * 7919 + 31337);
-
-  for (let blockY = 0; blockY < H; blockY += blockHeight) {
-    const shouldShift = rng() < chance;
-    const shift = shouldShift ? Math.round((rng() * 2 - 1) * maxShift) : 0;
-    const rShift =
-      colorShift && shouldShift ? Math.round((rng() * 2 - 1) * Math.min(maxShift, 10)) : 0;
-
+  for (let blockY = 0, i = 0; blockY < H; blockY += blockHeight, i += 4) {
+    const shift = offsets[i];
+    const rShift = offsets[i + 1];
     for (let dy = 0; dy < blockHeight && blockY + dy < H; dy++) {
       const y = blockY + dy;
       for (let x = 0; x < W; x++) {

@@ -123,13 +123,23 @@ export const resolveTeletextGeometry = (
   };
 };
 
+export const teletextSettings = (options: TeletextOptions) => {
+  const threshold = finiteClamp(options.threshold, defaults.threshold, 0, 255);
+  const blockGap = Math.round(finiteClamp(options.blockGap, defaults.blockGap, 0, 3));
+  const bitErrorRate = finiteClamp(options.bitErrorRate, defaults.bitErrorRate, 0, 0.05);
+  const burstErrors = finiteClamp(options.burstErrors, defaults.burstErrors, 0, 1);
+  const concealment =
+    options.concealment === "REPEAT" ? 1 : options.concealment === "CORRUPT" ? 2 : 0;
+  const seed = finiteClamp(options.randomSeed, defaults.randomSeed, 0, 9999);
+  return { threshold, blockGap, bitErrorRate, burstErrors, concealment, seed };
+};
 const teletext = (input: any, options: TeletextOptions = defaults) => {
   const W = input.width;
   const H = input.height;
   if (W < 1 || H < 1) return input;
 
-  const threshold = finiteClamp(options.threshold, defaults.threshold, 0, 255);
-  const blockGap = Math.round(finiteClamp(options.blockGap, defaults.blockGap, 0, 3));
+  const { threshold, blockGap, bitErrorRate, burstErrors, concealment, seed } =
+    teletextSettings(options);
   const palette = options.palette ?? defaults.palette;
   const { columns, rows, cellW, cellH, blockW, blockH } = resolveTeletextGeometry(W, H, options);
 
@@ -145,10 +155,10 @@ const teletext = (input: any, options: TeletextOptions = defaults) => {
     rows,
     blockW,
     blockH,
-    finiteClamp(options.bitErrorRate, defaults.bitErrorRate, 0, 0.05),
-    finiteClamp(options.burstErrors, defaults.burstErrors, 0, 1),
-    options.concealment === "REPEAT" ? 1 : options.concealment === "CORRUPT" ? 2 : 0,
-    finiteClamp(options.randomSeed, defaults.randomSeed, 0, 9999),
+    bitErrorRate,
+    burstErrors,
+    concealment,
+    seed,
   );
   if (!rendered) return input;
   const identity = paletteIsIdentity(palette);
@@ -156,7 +166,7 @@ const teletext = (input: any, options: TeletextOptions = defaults) => {
   logFilterBackend(
     "Teletext",
     "WebGL2",
-    `System B ${columns}x${rows} ber=${finiteClamp(options.bitErrorRate, defaults.bitErrorRate, 0, 0.05)}${identity ? "" : "+palettePass"}`,
+    `System B ${columns}x${rows} ber=${bitErrorRate}${identity ? "" : "+palettePass"}`,
   );
   return out ?? input;
 };

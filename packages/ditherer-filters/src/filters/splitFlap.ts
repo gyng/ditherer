@@ -45,7 +45,9 @@ vec3 face(vec2 cell, vec2 f, float turned, vec2 size) {
 }
 vec3 shade(vec2 p) {
   vec2 size = vec2(u_size, u_size * 1.5);
-  vec2 cell = floor(p / size), f = fract(p / size);
+  // Interpolation noise at the moving lip can show the opposite card.
+  vec2 xy = (floor(p) + 0.5) / size;
+  vec2 cell = floor(xy), f = fract(xy);
   // Now and then a card turns through a few others before it comes to rest.
   float clock = u_time * 1.6 + hash(cell + 1.0) * 40.0;
   float turning = step(1.0 - u_flips, hash(cell + floor(clock / 4.0) * 3.7));

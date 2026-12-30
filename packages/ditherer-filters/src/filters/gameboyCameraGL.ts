@@ -15,7 +15,7 @@ import {
 // → cartridge 4×4 threshold matrix → 4-level DMG palette → upscale. Each output pixel
 // maps through the downscaled grid to a single source location, so the
 // whole pipeline collapses into a single fragment shader.
-const FS = `#version 300 es
+export const FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;

@@ -14,7 +14,7 @@ const BLOCK_CHARS = " ░▒▓█";
 // Braille patterns with ever more dots
 const BRAILLE_CHARS = "⠀⠁⠃⠇⠏⠟⠿⡿⣿";
 
-const glyphsOf = (charset: string): string[] => {
+export const glyphsOf = (charset: string): string[] => {
   if (charset === CHARSET_ASCII) return Array.from(ASCII_CHARS);
   if (charset === CHARSET_BRAILLE) return Array.from(BRAILLE_CHARS);
   if (charset === CHARSET_BLOCK) return Array.from(BLOCK_CHARS);

@@ -1,7 +1,6 @@
 import { COLOR, ENUM, RANGE } from "../constants/controlTypes";
 import { defineFilter } from "./types";
-import { logFilterBackend } from "../utils/index";
-import { renderGLSinglePass } from "../utils/glSinglePass";
+import { fragmentFilter } from "../utils/fragmentFilter";
 
 const MODE = { KNIFE: "KNIFE", COLOR: "COLOR", SHADOWGRAPH: "SHADOWGRAPH" } as const;
 
@@ -136,47 +135,24 @@ export const defaults = Object.fromEntries(
 
 const modeId: Record<string, number> = { KNIFE: 0, COLOR: 1, SHADOWGRAPH: 2 };
 
-const schlierenOptics = (input: HTMLCanvasElement | OffscreenCanvas, options = defaults) => {
-  const W = input.width,
-    H = input.height;
-  const rendered = renderGLSinglePass({
-    source: input,
-    width: W,
-    height: H,
-    key: "schlierenOptics",
-    fragmentShader: FS,
-    uniformNames: [
-      "u_mode",
-      "u_angle",
-      "u_radius",
-      "u_sensitivity",
-      "u_cutoff",
-      "u_sourceMix",
-      "u_positive",
-      "u_negative",
-      "u_background",
-    ],
-    setUniforms: (gl, u) => {
-      gl.uniform1i(u.u_mode, modeId[String(options.mode)] ?? 0);
-      gl.uniform1f(u.u_angle, (Number(options.knifeAngle) * Math.PI) / 180);
-      gl.uniform1f(u.u_radius, Number(options.radius));
-      gl.uniform1f(u.u_sensitivity, Number(options.sensitivity));
-      gl.uniform1f(u.u_cutoff, Number(options.cutoff));
-      gl.uniform1f(u.u_sourceMix, Number(options.sourceMix));
-      gl.uniform3f(u.u_positive, options.positive[0]!, options.positive[1]!, options.positive[2]!);
-      gl.uniform3f(u.u_negative, options.negative[0]!, options.negative[1]!, options.negative[2]!);
-      gl.uniform3f(
-        u.u_background,
-        options.background[0]!,
-        options.background[1]!,
-        options.background[2]!,
-      );
-    },
-  });
-  if (!rendered) return input;
-  logFilterBackend("Schlieren Optics", "WebGL2", `${options.mode} angle=${options.knifeAngle}`);
-  return rendered;
-};
+const schlierenOptics = fragmentFilter({
+  name: "Schlieren Optics",
+  key: "schlierenOptics",
+  source: FS,
+  defaults,
+  uniforms: (options) => ({
+    u_mode: modeId[String(options.mode)] ?? 0,
+    u_angle: (Number(options.knifeAngle) * Math.PI) / 180,
+    u_radius: Number(options.radius),
+    u_sensitivity: Number(options.sensitivity),
+    u_cutoff: Number(options.cutoff),
+    u_sourceMix: Number(options.sourceMix),
+    u_positive: [options.positive[0]!, options.positive[1]!, options.positive[2]!],
+    u_negative: [options.negative[0]!, options.negative[1]!, options.negative[2]!],
+    u_background: [options.background[0]!, options.background[1]!, options.background[2]!],
+  }),
+  details: (options) => `${options.mode} angle=${options.knifeAngle}`,
+});
 
 export default defineFilter({
   name: "Schlieren Optics",

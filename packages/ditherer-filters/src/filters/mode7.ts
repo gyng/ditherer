@@ -370,32 +370,9 @@ const getSkyColor = (
   ] as const;
 };
 
-const mode7 = (input: any, options = defaults) => {
-  const {
-    horizon,
-    fov,
-    cameraX,
-    cameraY,
-    cameraZ,
-    pitch,
-    tile,
-    fly,
-    forwardSpeed,
-    strafeSpeed,
-    liftSpeed,
-    yaw,
-    roll,
-    sky,
-    skyStyle,
-    skyGlow,
-    skyBands,
-    skyTwist,
-    palette,
-  } = options;
-
-  const W = input.width;
-  const H = input.height;
-  const frameIndex = (options as { _frameIndex?: number })._frameIndex || 0;
+export function mode7Camera(options: typeof defaults, frameIndex: number) {
+  const { cameraX, cameraY, cameraZ, forwardSpeed, strafeSpeed, liftSpeed, fly, yaw, pitch, roll } =
+    options;
   const forwardOffset = fly ? frameIndex * forwardSpeed * 0.05 : 0;
   const strafeOffset = fly ? frameIndex * strafeSpeed * 0.05 : 0;
   const liftOffset = fly ? frameIndex * liftSpeed * 0.02 : 0;
@@ -416,6 +393,32 @@ const mode7 = (input: any, options = defaults) => {
     planarForwardDir[2] * forwardOffset +
     rightDir[2] * strafeOffset +
     upDir[2] * liftOffset;
+
+  return { yawRad, pitchRad, rollRad, animatedCameraX, animatedCameraY, animatedCameraZ };
+}
+
+const mode7 = (input: any, options = defaults) => {
+  const {
+    horizon,
+    fov,
+    pitch,
+    tile,
+    fly,
+    yaw,
+    roll,
+    sky,
+    skyStyle,
+    skyGlow,
+    skyBands,
+    skyTwist,
+    palette,
+  } = options;
+
+  const W = input.width;
+  const H = input.height;
+  const frameIndex = (options as { _frameIndex?: number })._frameIndex || 0;
+  const { yawRad, pitchRad, rollRad, animatedCameraX, animatedCameraY, animatedCameraZ } =
+    mode7Camera(options, frameIndex);
 
   // WebGL2 fast path: single draw call covers projection, sky, and (for
   // nearest palettes) in-shader quantisation. Custom palettes fall through

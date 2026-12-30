@@ -21,7 +21,7 @@ import { PRINTMAKING_TONE_GLSL, stippleDotRadiusPx } from "./printmakingToneCont
 // dot radius with darkness, which is amplitude-modulated halftone.) Only in the deep shade do the
 // dots grow until they meet, as cells with one small dot each would never get darker than gray.
 // The thresholds are spread evenly, or the dots would form clumps that hide the picture.
-const FS = `#version 300 es
+export const FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;

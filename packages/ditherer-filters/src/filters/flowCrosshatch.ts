@@ -27,7 +27,7 @@ import {
 // not do: far from the corner the least change of angle moves them by whole
 // lines, so that only noise is left.
 
-const FLOW_FS = `#version 300 es
+export const FLOW_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;
@@ -57,7 +57,7 @@ void main() {
 }
 `;
 
-const HATCH_FS = `#version 300 es
+export const HATCH_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;
@@ -212,6 +212,12 @@ const rarityOf = (part: number): number => {
   return t - (2.30753 + 0.27061 * t) / (1 + 0.99229 * t + 0.04481 * t * t);
 };
 
+export function hatchStrokes(spacing: number, thickness: number) {
+  const grain = Math.max(1, thickness);
+  const reach = Math.max(3, Math.min(12, Math.round((spacing * 2) / grain)));
+  return { grain, reach, rarity: rarityOf(thickness / spacing) };
+}
+
 type Cache = { flow: Program; hatch: Program };
 let _cache: Cache | null = null;
 const initCache = (gl: WebGL2RenderingContext): Cache => {
@@ -290,13 +296,10 @@ const flowCrosshatch = (input: any, options = defaults) => {
           gl.activeTexture(gl.TEXTURE1);
           gl.bindTexture(gl.TEXTURE_2D, flowTex.tex);
           gl.uniform1i(cache.hatch.uniforms.u_flow, 1);
-          const grain = Math.max(1, thickness);
+          const { grain, reach, rarity } = hatchStrokes(spacing, thickness);
           gl.uniform1f(cache.hatch.uniforms.u_grain, grain);
-          gl.uniform1f(
-            cache.hatch.uniforms.u_reach,
-            Math.max(3, Math.min(12, Math.round((spacing * 2) / grain))),
-          );
-          gl.uniform1f(cache.hatch.uniforms.u_rarity, rarityOf(thickness / spacing));
+          gl.uniform1f(cache.hatch.uniforms.u_reach, reach);
+          gl.uniform1f(cache.hatch.uniforms.u_rarity, rarity);
           gl.uniform3f(cache.hatch.uniforms.u_inkColor, inkColor[0], inkColor[1], inkColor[2]);
           gl.uniform3f(
             cache.hatch.uniforms.u_paperColor,

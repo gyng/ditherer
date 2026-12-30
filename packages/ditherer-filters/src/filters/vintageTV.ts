@@ -132,12 +132,7 @@ type VintageTVOptions = {
   _frameIndex?: number;
 };
 
-const vintageTV = (
-  input: HTMLCanvasElement | OffscreenCanvas,
-  options: VintageTVOptions = defaults,
-) => {
-  const width = input.width;
-  const height = input.height;
+export const vintageSettings = (options: VintageTVOptions) => {
   const system = options.system === SYSTEM.PAL ? SYSTEM.PAL : SYSTEM.NTSC;
   const banding = bounded(options.banding, defaults.banding, 0, 1);
   const colorFringe = bounded(options.colorFringe, defaults.colorFringe, 0, 10);
@@ -153,8 +148,8 @@ const vintageTV = (
   const fieldRate = system === SYSTEM.PAL ? 50 : 59.94;
   const fieldLines = system === SYSTEM.PAL ? 288 : 240;
   const rollOffset = verticalRoll * Math.sin(frameIndex * (system === SYSTEM.PAL ? 0.083 : 0.1));
-  const palette = options.palette ?? defaults.palette;
-  const rendered = renderVintageTVGL(input, width, height, {
+  return {
+    system,
     banding,
     colorFringe,
     chromaBandwidth,
@@ -166,7 +161,19 @@ const vintageTV = (
     scanlineStrength,
     glow,
     rfNoise,
-  });
+  };
+};
+
+const vintageTV = (
+  input: HTMLCanvasElement | OffscreenCanvas,
+  options: VintageTVOptions = defaults,
+) => {
+  const width = input.width;
+  const height = input.height;
+  const palette = options.palette ?? defaults.palette;
+  const params = vintageSettings(options);
+  const { system, chromaBandwidth } = params;
+  const rendered = renderVintageTVGL(input, width, height, params);
   if (!rendered) return input;
   const identityPalette = paletteIsIdentity(palette);
   const output = identityPalette

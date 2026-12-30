@@ -2,7 +2,7 @@ import { BOOL, PALETTE, RANGE } from "../constants/controlTypes";
 import { nearest } from "../palettes/index";
 import { logFilterBackend } from "../utils/index";
 import { defineFilter } from "./types";
-import { ditherColorsOf } from "./ditherLevelsContracts";
+import { ditherColorsOf, triangleSeed } from "./ditherLevelsContracts";
 import { renderTriangleDitherGL } from "./triangleDitherGL";
 
 export const optionTypes = {
@@ -31,16 +31,6 @@ export const defaults = {
   palette: optionTypes.palette.default,
 };
 
-const hash32 = (value: number) => {
-  let x = value >>> 0;
-  x ^= x >>> 16;
-  x = Math.imul(x, 0x7feb352d);
-  x ^= x >>> 15;
-  x = Math.imul(x, 0x846ca68b);
-  x ^= x >>> 16;
-  return x >>> 0;
-};
-
 const triangleDither = (input: any, options: typeof defaults = defaults) => {
   const { palette } = options;
   const W = input.width,
@@ -54,7 +44,7 @@ const triangleDither = (input: any, options: typeof defaults = defaults) => {
   const opts = options as typeof defaults & { _frameIndex?: number; _linearize?: boolean };
   const frame =
     opts.animateNoise !== false && typeof opts._frameIndex === "number" ? opts._frameIndex : 0;
-  const seed = hash32((opts.seed ?? defaults.seed) + frame * 0x9e3779b1) || 1;
+  const seed = triangleSeed(opts.seed ?? defaults.seed, frame);
   const rendered = renderTriangleDitherGL(
     input,
     W,

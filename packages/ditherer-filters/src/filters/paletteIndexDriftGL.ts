@@ -19,6 +19,7 @@ export const MAX_PALETTE = 96;
 
 const DRIFT_FS = `#version 300 es
 precision highp float;
+precision highp int;
 in vec2 v_uv;
 out vec4 fragColor;
 
@@ -29,10 +30,15 @@ uniform vec3  u_palette[${MAX_PALETTE}];      // 0..255
 uniform int   u_driftMap[${MAX_PALETTE}];     // driftMap[idx] = drifted index
 uniform int   u_lockLuma;                     // 0 or 1
 uniform int   u_dither;                       // 0 or 1 — pre-index jitter
-uniform float u_ditherSeed;                   // per-frame seed for the hash
+uniform uint u_ditherSeed;
 
-float hash(vec2 p, float seed) {
-  return fract(sin(dot(p, vec2(12.9898, 78.233)) + seed) * 43758.5453);
+// Recover the same Mulberry32 sequence position as the CPU, including
+// the draws used to shuffle the palette before processing pixels.
+int noiseAt(uint i){
+  uint s = u_ditherSeed + (i + 1u) * 0x6d2b79f5u;
+  uint t = (s ^ (s >> 15u)) * (1u | s);
+  t = (t + (t ^ (t >> 7u)) * (61u | t)) ^ t;
+  return (int((t ^ (t >> 14u)) >> 20u) - 2048) * 7;
 }
 
 float luma(vec3 c255) {
@@ -42,23 +48,21 @@ float luma(vec3 c255) {
 void main() {
   vec2 px = v_uv * u_res;
   vec4 src = texture(u_source, v_uv);
-  vec3 s255 = src.rgb * 255.0;
+  vec3 s255 = round(src.rgb * 255.0);
+  uint i = uint(floor(px.x)) + uint(u_res.x) * uint(u_res.y - 1.0 - floor(px.y));
+  int jitter = u_dither == 1 ? noiseAt(i) : 0;
+  ivec3 q = clamp(ivec3(s255) * 2048 + jitter, ivec3(0), ivec3(255 * 2048));
 
-  vec3 q = s255;
-  if (u_dither == 1) {
-    // Same ±7 range as the JS reference (14 * (rng()-0.5)).
-    float n = (hash(floor(px), u_ditherSeed) - 0.5) * 14.0;
-    q = clamp(q + vec3(n), 0.0, 255.0);
-  }
-
-  // Nearest palette index by squared Euclidean RGB distance.
+  // Squared distance without q squared, common to all candidates.
+  // Fixed-point math preserves exact ties at the palette boundaries.
   int bestIdx = 0;
-  float bestD = 1e30;
-  for (int i = 0; i < ${MAX_PALETTE}; i++) {
-    if (i >= u_paletteCount) break;
-    vec3 dv = q - u_palette[i];
-    float d = dot(dv, dv);
-    if (d < bestD) { bestD = d; bestIdx = i; }
+  int bestD = 2147483647;
+  for (int j = 0; j < ${MAX_PALETTE}; j++) {
+    if (j >= u_paletteCount) break;
+    ivec3 ink = ivec3(u_palette[j]);
+    ivec3 diff = ink * (ink * 2048 - 2 * q);
+    int d = diff.r + diff.g + diff.b;
+    if (d < bestD) { bestD = d; bestIdx = j; }
   }
 
   int drifted = u_driftMap[bestIdx];
@@ -145,7 +149,7 @@ export const renderPaletteIndexDriftGL = (
       if (locDrift) gl.uniform1iv(locDrift, flatDrift);
       gl.uniform1i(cache.prog.uniforms.u_lockLuma, lockLuma ? 1 : 0);
       gl.uniform1i(cache.prog.uniforms.u_dither, dither ? 1 : 0);
-      gl.uniform1f(cache.prog.uniforms.u_ditherSeed, ditherSeed);
+      gl.uniform1ui(cache.prog.uniforms.u_ditherSeed, ditherSeed);
     },
     vao,
   );

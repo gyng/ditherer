@@ -256,23 +256,32 @@ const JOIN_FS = `${INK_GLSL}
 uniform sampler2D u_ink;
 uniform sampler2D u_fine;
 uniform float u_clean;
-vec2 along(vec2 uv) {
-  vec2 p = 1.0 / u_res;
-  float x = texture(u_fine, uv + vec2(p.x, 0.0)).r - texture(u_fine, uv - vec2(p.x, 0.0)).r;
-  float y = texture(u_fine, uv + vec2(0.0, p.y)).r - texture(u_fine, uv - vec2(0.0, p.y)).r;
+float tap(sampler2D channel, ivec2 p) {
+  return texelFetch(channel, clamp(p, ivec2(0), ivec2(u_res) - 1), 0).r;
+}
+vec2 along(ivec2 p) {
+  float x = tap(u_fine, p + ivec2(1, 0)) - tap(u_fine, p - ivec2(1, 0));
+  float y = tap(u_fine, p + ivec2(0, 1)) - tap(u_fine, p - ivec2(0, 1));
   float size = length(vec2(x, y));
   return size > 0.004 ? vec2(-y, x) / size : vec2(0.0);
 }
 void main() {
-  float here = texture(u_ink, v_uv).r;
+  // Walk from the pixel center in local coordinates. A low bit of the
+  // interpolated UV can pick the other side of a texel and change every
+  // subsequent step. Keep the fractional offset when choosing a sample.
+  ivec2 origin = ivec2(gl_FragCoord.xy);
+  float here = tap(u_ink, origin);
   float total = here;
+  vec2 tangent = along(origin);
   for (int side = -1; side <= 1; side += 2) {
-    vec2 uv = v_uv;
-    vec2 last = along(uv) * float(side);
+    vec2 pos = vec2(0.5);
+    vec2 last = tangent * float(side);
     for (int k = 0; k < 5; k++) {
-      uv += last / u_res;
-      total += texture(u_ink, uv).r;
-      vec2 next = along(uv);
+      pos += last;
+      ivec2 cell = origin + ivec2(floor(pos));
+      total += tap(u_ink, cell);
+      if (k == 4) break;
+      vec2 next = along(cell);
       if (next == vec2(0.0)) continue;
       last = dot(next, last) < 0.0 ? -next : next;
     }

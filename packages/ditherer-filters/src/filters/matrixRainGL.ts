@@ -260,6 +260,20 @@ export type MatrixRainGLParams = {
   classicGreen: boolean;
 };
 
+export function rainBounds(params: MatrixRainGLParams) {
+  // One lane, or lanes without a distance, are all looked at.
+  const spacing = params.laneSpacing || 1;
+  let laneReach = 0;
+  for (let lane = 0; lane < params.laneCount; lane++) {
+    const center = params.laneInfo[lane * 4]!;
+    const half = (params.laneInfo[lane * 4 + 1]! * params.largestGlyph) / 2;
+    const away = Math.abs(center - (params.laneOrigin + lane * spacing));
+    laneReach = Math.max(laneReach, away + half + 2);
+  }
+
+  return { spacing, laneReach };
+}
+
 export const renderMatrixRainGL = (
   source: HTMLCanvasElement | OffscreenCanvas,
   width: number,
@@ -280,16 +294,7 @@ export const renderMatrixRainGL = (
   const laneTex = uploadRGBA32F(gl, 2, params.laneInfo, params.laneCount, 1);
   const cellTex = uploadRGBA32F(gl, 3, params.cellData, params.laneCount, params.rows);
 
-  // One lane, or lanes without a distance, are all looked at.
-  const spacing = params.laneSpacing || 1;
-  let laneReach = 0;
-  for (let lane = 0; lane < params.laneCount; lane++) {
-    const center = params.laneInfo[lane * 4]!;
-    const half = (params.laneInfo[lane * 4 + 1]! * params.largestGlyph) / 2;
-    const away = Math.abs(center - (params.laneOrigin + lane * spacing));
-    laneReach = Math.max(laneReach, away + half + 2);
-  }
-
+  const { spacing, laneReach } = rainBounds(params);
   drawPass(
     gl,
     null,

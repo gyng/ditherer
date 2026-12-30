@@ -27,7 +27,7 @@ const COLORMAP = {
   INFERNO: "INFERNO",
   GRAYSCALE: "GRAYSCALE",
 };
-const COLORMAPS: Record<string, number[][]> = {
+export const COLORMAPS: Record<string, number[][]> = {
   [COLORMAP.VIRIDIS]: [
     [68, 1, 84],
     [59, 82, 139],

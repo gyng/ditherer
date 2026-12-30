@@ -1,5 +1,5 @@
 import { BOOL, COLOR, RANGE } from "../constants/controlTypes";
-import { cloneCanvas } from "../utils/index";
+import { takeReadbackContext } from "../utils/readbackContext";
 import { defineFilter, type FilterCanvas, type FilterOptionValues } from "./types";
 
 export const optionTypes = {
@@ -63,16 +63,18 @@ export const defaults = {
 
 type Options = FilterOptionValues & typeof defaults;
 
-const pictureInPicture = (input: FilterCanvas, options: Options = defaults) => {
-  const { width, height } = input;
-  const { behind, color } = { ...defaults, ...options };
+// The WebGPU pass uses the same clipped drawing for a reusable coverage mask.
+export function drawInset(
+  context: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  input: FilterCanvas,
+  options: FilterOptionValues,
+  borderColor: string,
+) {
+  const { width, height } = context.canvas;
   const number = (name: "x" | "y" | "size" | "angle" | "corners" | "border") => {
     const value = Number(options[name] ?? defaults[name]);
     return Number.isFinite(value) ? value : defaults[name];
   };
-  const output = cloneCanvas(input, behind) as FilterCanvas;
-  const context = output.getContext("2d") as CanvasRenderingContext2D | null;
-  if (!context) return input;
   const [across, down] = [width * number("size"), height * number("size")];
   const short = Math.min(across, down);
   context.save();
@@ -88,11 +90,19 @@ const pictureInPicture = (input: FilterCanvas, options: Options = defaults) => {
   const line = Math.min(width, height) * number("border");
   if (line > 0) {
     context.lineWidth = line;
-    context.strokeStyle = `rgb(${color.map(Number).join()})`;
+    context.strokeStyle = borderColor;
     context.stroke();
   }
   context.restore();
-  return output;
+}
+
+const pictureInPicture = (input: FilterCanvas, options: Options = defaults) => {
+  const { behind, color } = { ...defaults, ...options };
+  const context = takeReadbackContext(input.width, input.height);
+  if (!context) return input;
+  if (behind) context.drawImage(input, 0, 0);
+  drawInset(context, input, options, `rgb(${color.map(Number).join()})`);
+  return context.canvas;
 };
 
 export default defineFilter<Options>({

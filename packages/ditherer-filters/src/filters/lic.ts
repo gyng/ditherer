@@ -21,7 +21,7 @@ import {
 // Classic flow visualisation, produces a velvety silk-like look that traces
 // out the image's edge flow.
 
-const LIC_FS = `#version 300 es
+export const LIC_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;

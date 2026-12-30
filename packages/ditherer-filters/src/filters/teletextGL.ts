@@ -19,7 +19,7 @@ import {
 // gap-darkened bg-ish pixel along the far edge of each sub-block. Fixed sample
 // grids keep this valid for arbitrarily large source cells without a silent
 // passthrough above a shader-loop dimension cap.
-const CELL_FS = `#version 300 es
+export const CELL_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;
@@ -102,7 +102,7 @@ void main() {
 }
 `;
 
-const RENDER_FS = `#version 300 es
+export const RENDER_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;

@@ -16,7 +16,7 @@ import { applyPalettePassToCanvas, paletteIsIdentity } from "../palettes/backend
 import { logFilterBackend } from "../utils/index";
 import { chainSlot } from "../utils/simulation";
 
-const FS = `#version 300 es
+export const DIORAMA_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;
@@ -221,10 +221,25 @@ const accumulated = new Map<number, { scene: string; samples: number }>();
 // A video changes with each frame, so only the last few belong together.
 const VIDEO_SAMPLES = 6;
 
+// Both renderers accumulate the same samples. A failed frame or an
+// unpresented comparison must never change the next sample's weight.
+export function dioramaSample(options: DioramaOptions, slot: number, haveHistory: boolean) {
+  const { aperture, focus, lightSize, bounces, roughness, exposure, roomColor } = options;
+  const scene = [aperture, focus, lightSize, bounces, roughness, exposure, ...roomColor].join();
+  const before = accumulated.get(slot);
+  const samples = haveHistory && before?.scene === scene ? before.samples + 1 : 1;
+  return {
+    count: Math.min(samples, options._hasVideoInput ? VIDEO_SAMPLES : options.maxFrames),
+    commit() {
+      accumulated.set(slot, { scene, samples });
+    },
+  };
+}
+
 let program: Program | null = null;
 const getProgram = (gl: WebGL2RenderingContext): Program => {
   if (program) return program;
-  program = linkProgram(gl, FS, [
+  program = linkProgram(gl, DIORAMA_FS, [
     "u_source",
     "u_history",
     "u_res",
@@ -261,13 +276,7 @@ const pathTracedDiorama = (
     !!options._prevOutput &&
     options._prevOutput.length === W * H * 4 &&
     (options._frameIndex ?? 0) > 0;
-  const slot = chainSlot(options);
-  const { aperture, focus, lightSize, bounces, roughness, exposure, roomColor } = options;
-  const scene = [aperture, focus, lightSize, bounces, roughness, exposure, ...roomColor].join();
-  const before = accumulated.get(slot);
-  const samples = haveHistory && before?.scene === scene ? before.samples + 1 : 1;
-  accumulated.set(slot, { scene, samples });
-  const count = Math.min(samples, options._hasVideoInput ? VIDEO_SAMPLES : options.maxFrames);
+  const { count, commit } = dioramaSample(options, chainSlot(options), haveHistory);
   if (haveHistory) {
     gl.bindTexture(gl.TEXTURE_2D, history.tex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
@@ -308,6 +317,7 @@ const pathTracedDiorama = (
   );
   const rendered = readoutToCanvas(canvas, W, H);
   if (!rendered) return input;
+  commit();
   const identity = paletteIsIdentity(options.palette);
   logFilterBackend(
     "Path-Traced Diorama",

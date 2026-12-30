@@ -20,9 +20,9 @@ import {
   uploadSourceTexture,
   type Program,
 } from "../gl/index";
-import { ensureFloatTex, fft2dAvailable, releaseFloatTex } from "../gl/fft2d";
-import { createEntryState } from "../utils/entryState";
-import { chainSlot, createRestartCheck } from "../utils/simulation";
+import { ensureFloatTex, fft2dAvailable } from "../gl/fft2d";
+import { fluidFrame, restoreFluid } from "./fluidState";
+import { chainSlot } from "../utils/simulation";
 
 // Stam-style stable fluids (Stam, SIGGRAPH 1999). Two state textures:
 //   density: R=density, G=unused
@@ -368,18 +368,6 @@ const initCache = (gl: WebGL2RenderingContext): Cache => {
   return _cache;
 };
 
-const needsSeed = createRestartCheck();
-// Which texture of each pair holds the newest state, for each place in the chain.
-type Newest = { dens: "A" | "B"; vel: "A" | "B" };
-const newestOf = createEntryState<{ now: Newest | null; in: object | null }>(
-  () => ({ now: null, in: null }),
-  (_, slot) => {
-    for (const name of ["densA", "densB", "velA", "velB"]) {
-      releaseFloatTex(`stableFluids:${name}:${slot}`);
-    }
-  },
-);
-
 const stableFluids = (input: any, options: Partial<typeof defaults> = defaults) => {
   const mode = normalizeEnumOption(
     options.mode,
@@ -430,13 +418,19 @@ const stableFluids = (input: any, options: Partial<typeof defaults> = defaults) 
         return cloneCanvas(input, true);
       }
 
-      const kept = newestOf(options);
-      // A texture that was freed meanwhile comes back empty.
-      let newest = kept.in === densA ? kept.now : null;
-      kept.in = densA;
       const readPixels = () => input.getContext("2d")?.getImageData(0, 0, W, H).data ?? null;
-      if (needsSeed(options, W, H, readPixels) || !newest) {
-        newest = { dens: "A", vel: "A" };
+      const frame = fluidFrame(
+        options,
+        W,
+        H,
+        0,
+        readPixels,
+        false,
+        ({ dens, vel }) => (dens === densA || dens === densB) && (vel === velA || vel === velB),
+      );
+      const { previous } = frame;
+      if (previous instanceof ArrayBuffer) restoreFluid(gl, { dens: densA, vel: velA }, previous);
+      if (!previous) {
         drawPass(
           gl,
           densA,
@@ -470,12 +464,27 @@ const stableFluids = (input: any, options: Partial<typeof defaults> = defaults) 
       }
 
       const iters = Math.max(1, Math.min(20, Math.round(steps)));
-      let dSrc = newest.dens === "A" ? densA : densB;
-      let dDst = newest.dens === "A" ? densB : densA;
-      let vSrc = newest.vel === "A" ? velA : velB;
-      let vDst = newest.vel === "A" ? velB : velA;
-
+      const saved = previous && !(previous instanceof ArrayBuffer) ? previous : null;
+      let dSrc = saved?.dens ?? densA;
+      let vSrc = saved?.vel ?? velA;
+      const dEnd = dSrc === densA ? densB : densA;
+      const vEnd = vSrc === velA ? velB : velA;
+      const more = saved && !frame.cached && iters > 1;
+      const project = saved && !frame.cached && pressureIterations > 0;
+      // On a comparison draw the replay needs both original fields.
+      // One pair of scratch textures is shared across filter entries.
+      const dWork =
+        frame.comparing && more
+          ? ensureFloatTex(gl, "stableFluids:density", W, H, "rgba16f")
+          : null;
+      const vWork =
+        frame.comparing && (more || project)
+          ? ensureFloatTex(gl, "stableFluids:velocity", W, H, "rgba16f")
+          : null;
       for (let i = 0; i < iters; i++) {
+        const even = (iters - i) % 2 === 0;
+        const dDst = dWork ? (even ? dWork : dEnd) : dSrc === densA ? densB : densA;
+        const vDst = vWork ? (even || project ? vWork : vEnd) : vSrc === velA ? velB : velA;
         // Velocity update first so density reads the newest velocity.
         drawPass(
           gl,
@@ -501,7 +510,7 @@ const stableFluids = (input: any, options: Partial<typeof defaults> = defaults) 
           },
           vao,
         );
-        [vSrc, vDst] = [vDst, vSrc];
+        vSrc = vDst;
 
         // Projection: make the advected velocity (vSrc) divergence-free before
         // it advects the density. divergence -> Jacobi pressure solve -> subtract
@@ -555,9 +564,10 @@ const stableFluids = (input: any, options: Partial<typeof defaults> = defaults) 
           }
 
           const finalP = pSrc;
+          const projected = vWork ? vEnd : vSrc === velA ? velB : velA;
           drawPass(
             gl,
-            vDst,
+            projected,
             W,
             H,
             cache.grad,
@@ -572,7 +582,7 @@ const stableFluids = (input: any, options: Partial<typeof defaults> = defaults) 
             },
             vao,
           );
-          [vSrc, vDst] = [vDst, vSrc];
+          vSrc = projected;
         }
 
         drawPass(
@@ -599,9 +609,8 @@ const stableFluids = (input: any, options: Partial<typeof defaults> = defaults) 
           },
           vao,
         );
-        [dSrc, dDst] = [dDst, dSrc];
+        dSrc = dDst;
       }
-      kept.now = { dens: dSrc === densA ? "A" : "B", vel: vSrc === velA ? "A" : "B" };
 
       drawPass(
         gl,
@@ -634,6 +643,10 @@ const stableFluids = (input: any, options: Partial<typeof defaults> = defaults) 
         const identity = paletteIsIdentity(palette);
         const out = identity ? rendered : applyPalettePassToCanvas(rendered, W, H, palette);
         if (out) {
+          frame.commit(
+            { dens: dSrc, vel: vSrc },
+            (!more || !!dWork) && (!(more || project) || !!vWork),
+          );
           logFilterBackend(
             "Stable Fluids",
             "WebGL2",

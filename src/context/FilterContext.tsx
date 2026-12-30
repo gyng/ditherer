@@ -2,6 +2,7 @@ import { webGPUAcceleration } from "@src/ui/editorSettings";
 import { writePreference } from "utils/preferences";
 import { useMixerSettings } from "utils/mixerSettings";
 import { frameTiming, stampFrame, watchVideoFrames } from "utils/videoTiming";
+import { cachedStepTimes } from "utils/frameTiming";
 import { shaderInputs } from "utils/shaderInputs";
 import { renderPreview } from "utils/renderPreview";
 import { pictureFrame, cancelPictureFrame } from "utils/pictureFrames";
@@ -227,8 +228,12 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
   const frameCountRef = useRef(0);
   const cacheTicksRef = useRef<number[]>([]);
   const degaussFrameRef = useRef(-Infinity);
+  // The standalone CRT Degauss action belongs to a step, unlike the CRT
+  // emulation pulse above. It never becomes a saved filter option.
+  const crtBursts = useRef(new Map<string, { start?: number; frames: number; mode: unknown }>());
   const degaussAnimRef = useRef<number | null>(null);
   const animLoopRef = useRef<number | null>(null);
+  const burstRemaining = useRef<number | null>(null);
   /** Whether that loop runs, for controls that show it. */
   const [animating, setAnimating] = useState(false);
   const animLastTimeRef = useRef(0);
@@ -296,6 +301,21 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     discardStagedOutputs,
   } = useOutputCache(stateRef, providerUnmountedRef);
 
+  // React may batch a source reset with a queued FILTER_IMAGE. Keep each
+  // output pinned from dispatch through display, even if its step cache
+  // is already gone. A newer commit also retires any skipped frames.
+  const outputPins = useRef(new Map<number, HTMLCanvasElement>());
+  const releaseOlderOutputs = useCallback(
+    (sequence: number) => {
+      for (const [id, canvas] of outputPins.current) {
+        if (id >= sequence) break;
+        outputPins.current.delete(id);
+        unpinCachedCanvas(canvas);
+      }
+    },
+    [unpinCachedCanvas],
+  );
+
   // Worker results and uncached animation frames have no step cache to
   // release them. Keep the newest until superseded, and the previous one
   // until React has actually switched the display. Never own borrowed inputs.
@@ -309,6 +329,13 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     [releaseOrDeferCanvas],
   );
 
+  // Transfer and startup timings belong to the worker that earned them.
+  const disposeEditorWorker = useCallback(() => {
+    workerHasAnsweredRef.current = false;
+    videoTransfers.reset();
+    disposeFilterWorker();
+  }, [videoTransfers]);
+
   const invalidateProcessingGeneration = useCallback(() => {
     clearFailure();
     processingGenerationRef.current += 1;
@@ -320,10 +347,9 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     }
     if (workerRequestInFlightRef.current) {
       workerRequestInFlightRef.current = false;
-      workerHasAnsweredRef.current = false;
-      disposeFilterWorker();
+      disposeEditorWorker();
     }
-  }, [clearCachedOutputs, clearFailure]);
+  }, [clearCachedOutputs, clearFailure, disposeEditorWorker]);
 
   /**
    * For a changed setting. The worker finishes what it is drawing, and the new value comes next:
@@ -357,11 +383,20 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
   const disposeWorkerRealm = useCallback(() => {
     const workerWasActive = workerRequestInFlightRef.current;
     invalidateProcessingGeneration();
-    if (!workerWasActive) disposeFilterWorker();
-  }, [invalidateProcessingGeneration]);
+    if (!workerWasActive) disposeEditorWorker();
+  }, [invalidateProcessingGeneration, disposeEditorWorker]);
 
   const resetProcessingState = useCallback(() => {
     workerUnavailable.current = false;
+    crtBursts.current.clear();
+    if (burstRemaining.current !== null || providerUnmountedRef.current) {
+      if (animLoopRef.current !== null) cancelPictureFrame(animLoopRef.current);
+      animLoopRef.current = null;
+      burstRemaining.current = null;
+    }
+    if (degaussAnimRef.current !== null) cancelPictureFrame(degaussAnimRef.current);
+    degaussAnimRef.current = null;
+    degaussFrameRef.current = -Infinity;
     filteringRef.current = false;
     pendingFilterRef.current = false;
     prevOutputMapRef.current.clear();
@@ -385,6 +420,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       mediaLoadGenerationRef.current += 1;
       pendingMediaLoadRejectRef.current?.(new DOMException("Closed", "AbortError"));
       if (stateRef.current.video) releaseVideo(stateRef.current.video);
+      releaseOlderOutputs(Infinity);
       resetProcessingState();
       flushDeferredCanvasReleases(null);
       for (const session of exportSessionsRef.current.values()) {
@@ -392,12 +428,13 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
       }
       exportSessionsRef.current.clear();
     },
-    [flushDeferredCanvasReleases, resetProcessingState],
+    [flushDeferredCanvasReleases, releaseOlderOutputs, resetProcessingState],
   );
 
   useEffect(() => {
+    releaseOlderOutputs(state.outputSequence);
     flushDeferredCanvasReleases();
-  }, [state.outputImage, flushDeferredCanvasReleases]);
+  }, [state.outputImage, state.outputSequence, flushDeferredCanvasReleases, releaseOlderOutputs]);
 
   const codecActiveRef = useRef(
     state.chain.some(
@@ -988,10 +1025,15 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     frame: number | null,
   ) => {
     clearFailure();
-    frameCountRef.current += 1;
+    const sequence = ++frameCountRef.current;
+    if (canvas instanceof HTMLCanvasElement) {
+      pinCachedCanvas(canvas);
+      outputPins.current.set(sequence, canvas);
+    }
     filteringRef.current = false;
     dispatch({
       type: "FILTER_IMAGE",
+      sequence,
       image: canvas as HTMLCanvasElement,
       frameToken,
       time: sourceTime,
@@ -1088,6 +1130,26 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
 
     const areas = areasOf(layers);
     let enabledEntries = runnableEntries(chain, areas);
+    // Stamp only the temporary chain shared by the worker and its fallback.
+    // Start on the first submitted frame, even if another was still in flight.
+    if (crtBursts.current.size) {
+      const active = crtBursts.current;
+      crtBursts.current = new Map();
+      if (isAnimating) {
+        const frame = frameCountRef.current;
+        enabledEntries = enabledEntries.map((entry) => {
+          const { id, filter } = entry;
+          const pulse = active.get(id);
+          if (!pulse || filter.name !== "CRT Degauss" || filter.options?.triggerMode !== pulse.mode)
+            return entry;
+          pulse.start ??= frame;
+          if (frame >= pulse.start + pulse.frames) return entry;
+          crtBursts.current.set(id, pulse);
+          const options = { ...filter.options, _crtBurstFrame: pulse.start };
+          return { ...entry, filter: { ...filter, options } };
+        });
+      }
+    }
     let splitBase: HTMLCanvasElement | null = null;
     // What comes after a changed area shows it too.
     const drawnAreas = drawnAreasRef.current;
@@ -1139,12 +1201,9 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
           pinnedPrefixCanvas = cached;
           pinCachedCanvas(cached);
           startIdx = i + 1;
-          for (let j = 0; j <= i; j++) {
-            // It did not run again, so show what it last took.
-            const name = enabledEntries[j].displayName;
-            const last = curState.stepTimes?.[j];
-            stepTimes.push(last?.name === name ? last : { id: enabledEntries[j].id, name, ms: 0 });
-          }
+          stepTimes.push(
+            ...cachedStepTimes(enabledEntries.slice(0, startIdx), curState.stepTimes ?? []),
+          );
           break;
         }
       }
@@ -1522,7 +1581,9 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
             // and instrumentation may reject, in which case fallback must start
             // from the previous committed transaction.
             for (const step of result.stepTimes) {
-              recordFilterStepMs(step.filterName ?? step.name, step.ms);
+              // A combined time cannot establish that one filter should be
+              // excluded from future looks for the rest of the session.
+              if (!step.groupSize) recordFilterStepMs(step.filterName ?? step.name, step.ms);
             }
 
             commitPreviews(stagedWorkerOutputs, stagedThumbnails);
@@ -1561,6 +1622,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
           }
           workerRequestInFlightRef.current = false;
           workerHasAnsweredRef.current = false;
+          videoTransfers.reset();
           if (editedDuringRunRef.current) {
             // The setting that failed is gone, and here it could hold up the page.
             releasePreprocessingCanvas();
@@ -1671,24 +1733,30 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
   };
 
   const triggerBurst = (inputCanvas: HTMLCanvasElement | null, frames: number, fps = 6) => {
-    if (animLoopRef.current != null) return; // don't overlap with running animation
+    // A second press can extend a finite burst. Never add another loop
+    // alongside a playing filter or keep rendering the previous source.
+    if (animLoopRef.current != null) {
+      if (burstRemaining.current !== null)
+        burstRemaining.current = Math.max(burstRemaining.current, frames);
+      return;
+    }
+    burstRemaining.current = frames;
     const interval = 1000 / fps;
-    let frame = 0;
     let lastTime = 0;
     const animate = (timestamp: number) => {
-      if (frame >= frames || !inputCanvas) {
+      if (!inputCanvas || burstRemaining.current === null || burstRemaining.current <= 0) {
         animLoopRef.current = null;
-        // Fire one final non-animated render so _isAnimating=false,
-        // guaranteeing we end on a normal display phase
-        pictureFrame(() => {
-          filterImageAsync(inputCanvas);
-        });
+        burstRemaining.current = null;
+        // Finish on the normal display phase, with the still cache restored.
+        if (inputCanvas) filterImageAsyncRef.current?.(inputCanvas);
         return;
       }
-      if (timestamp - lastTime >= interval) {
+      // A busy or recovering renderer drops the request. Keep that pulse
+      // frame for the next tick, including a press during the first draw.
+      if (timestamp - lastTime >= interval && !filteringRef.current && recovery.current === null) {
         lastTime = timestamp;
-        filterImageAsync(inputCanvas);
-        frame += 1;
+        burstRemaining.current--;
+        filterImageAsyncRef.current?.(inputCanvas);
       }
       animLoopRef.current = pictureFrame(animate);
     };
@@ -1724,6 +1792,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
   };
 
   const stopAnimLoop = () => {
+    burstRemaining.current = null;
     if (animLoopRef.current != null) {
       cancelPictureFrame(animLoopRef.current);
       animLoopRef.current = null;
@@ -1875,10 +1944,7 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
   };
 
   const startAutoAnimation = (filter: FilterDefinition) => {
-    // Filters with `autoAnimate: true` in their metadata (e.g., CRT
-    // Degauss) kick off the animation loop on add so the user doesn't
-    // have to hunt for a Play/Stop control. Skip if a loop is already
-    // running (another filter may have started it).
+    // Continuous effects share a single animation loop.
     if (filter.autoAnimate && animLoopRef.current == null) {
       const canvas = stateRef.current.inputCanvas;
       if (canvas instanceof HTMLCanvasElement) {
@@ -1894,6 +1960,13 @@ export const FilterProvider = ({ children }: { children: ReactNode }) => {
     loadLiveAsync,
     filterImageAsync,
     triggerDegauss,
+    triggerCrtDegauss: (input, frames) => {
+      const { chain, activeIndex, video, realtimeFiltering } = stateRef.current;
+      const entry = chain[activeIndex];
+      if (!input || !entry?.enabled || entry.filter.name !== "CRT Degauss") return;
+      crtBursts.current.set(entry.id, { frames, mode: entry.filter.options?.triggerMode });
+      if (!video || video.paused || !realtimeFiltering) triggerBurst(input, frames, 20);
+    },
     triggerBurst,
     startAnimLoop,
     stopAnimLoop,

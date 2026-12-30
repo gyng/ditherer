@@ -79,9 +79,9 @@ export const defaults = {
   palette: { ...optionTypes.palette.default, options: { levels: 256 } },
 };
 
-const MAX_SPOTS = 5;
+export const MAX_SPOTS = 5;
 
-const FILM_BURN_FS = `#version 300 es
+export const FILM_BURN_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 fragColor;
@@ -108,9 +108,12 @@ float valueNoise(vec2 point) {
   vec2 local = fract(point);
   local = local * local * (3.0 - 2.0 * local);
   float a = hash21(cell + u_seed);
-  float b = hash21(cell + vec2(1.0, 0.0) + u_seed);
-  float c = hash21(cell + vec2(0.0, 1.0) + u_seed);
-  float d = hash21(cell + vec2(1.0) + u_seed);
+  // Keep integer cell boundaries separate from the fractional seed.
+  // Reordering the additions changes the hash and can move a sample.
+  vec2 nextCell = max(cell + vec2(1.0), vec2(0.0));
+  float b = hash21(vec2(nextCell.x, cell.y) + u_seed);
+  float c = hash21(vec2(cell.x, nextCell.y) + u_seed);
+  float d = hash21(nextCell + u_seed);
   return mix(mix(a, b, local.x), mix(c, d, local.x), local.y);
 }
 
@@ -119,7 +122,7 @@ float fbm(vec2 point) {
   float weight = 0.57;
   for (int octave = 0; octave < 4; octave++) {
     result += valueNoise(point) * weight;
-    point = point * 2.03 + vec2(17.1, 9.7);
+    point = max(vec2(0.0), point * 2.03) + vec2(17.1, 9.7);
     weight *= 0.5;
   }
   return result / 1.06875;
@@ -228,6 +231,20 @@ const mulberry32 = (seed: number) => {
   };
 };
 
+export function burnSpots(width: number, height: number, seed: number, hotspots: number) {
+  const random = mulberry32(seed);
+  const spots = new Float32Array(MAX_SPOTS * 3);
+  const count = Math.max(0, Math.min(MAX_SPOTS, Math.round(hotspots)));
+  const scale = Math.max(width, height);
+  for (let index = 0; index < count; index += 1) {
+    spots[index * 3] = (0.12 + random() * 0.76) * width;
+    spots[index * 3 + 1] = (0.12 + random() * 0.76) * height;
+    spots[index * 3 + 2] = (0.2 + random() * 0.2) * scale;
+  }
+
+  return { spots, count };
+}
+
 const renderFilmBurn = (
   source: HTMLCanvasElement | OffscreenCanvas,
   width: number,
@@ -239,16 +256,7 @@ const renderFilmBurn = (
   const { gl, canvas } = context;
   const program = getProgram(gl);
   const vao = getQuadVAO(gl);
-  const random = mulberry32(options.seed);
-  const spots = new Float32Array(MAX_SPOTS * 3);
-  const count = Math.max(0, Math.min(MAX_SPOTS, Math.round(options.hotspots)));
-  const scale = Math.max(width, height);
-  for (let index = 0; index < count; index += 1) {
-    spots[index * 3] = (0.12 + random() * 0.76) * width;
-    spots[index * 3 + 1] = (0.12 + random() * 0.76) * height;
-    spots[index * 3 + 2] = (0.2 + random() * 0.2) * scale;
-  }
-
+  const { spots, count } = burnSpots(width, height, options.seed, options.hotspots);
   resizeGLCanvas(canvas, width, height);
   const sourceTexture = ensureTexture(gl, "filmBurn:source", width, height);
   uploadSourceTexture(gl, sourceTexture, source);

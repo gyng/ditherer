@@ -31,6 +31,7 @@ try {
     linearize: false,
     frameIndex: 0,
     isAnimating: true,
+    hasVideoInput: true,
     stepOutputs: false,
     webglAcceleration: true,
     webgpu: true,
@@ -46,11 +47,12 @@ try {
   // catalog entries separately from the count of distinct implementations.
   const catalog = filterList
     .filter((entry) => entry.category !== "None")
-    .map(({ displayName, filter }) => {
+    .map(({ displayName, filter, category }) => {
       const filterName = filter.name;
       const options = serializeOptions(filter.options ?? filter.defaults);
       return {
         displayName,
+        category,
         filterName,
         supported: supported.has(filterName),
         defaults: eligible([{ id: "0", displayName, filterName, options }]),
@@ -70,11 +72,7 @@ try {
       };
     });
     const full = eligible(chain);
-    const spans = full
-      ? []
-      : mixedSpans(chain, frame.linearize).filter(({ from, end }) =>
-          eligible(chain.slice(from, end)),
-        );
+    const spans = full ? [] : mixedSpans(chain, frame.linearize, eligible);
     const blockers = new Set();
     const steps = chain.map(({ branch: _branch, mix, ...entry }) => {
       const { filterName, displayName } = entry;
@@ -93,6 +91,13 @@ try {
   });
 
   const steps = looks.flatMap((look) => look.steps);
+  const dithers = catalog.filter((e) => e.category === "Dithering");
+  const dithering = {
+    total: dithers.length,
+    defaults: dithers.filter((e) => e.defaults).map((e) => e.displayName),
+    conditional: dithers.filter((e) => !e.defaults && e.supported).map((e) => e.displayName),
+    reference: dithers.filter((e) => !e.supported).map((e) => e.displayName),
+  };
   const summary = {
     supported: supported.size,
     catalog: catalog.length,
@@ -120,7 +125,7 @@ try {
         b.soleBlocker - a.soleBlocker || b.looks - a.looks || a.reason.localeCompare(b.reason),
     );
   if (process.argv.includes("--json")) {
-    console.log(JSON.stringify({ summary, gaps, catalog, looks }, null, 2));
+    console.log(JSON.stringify({ summary, dithering, gaps, catalog, looks }, null, 2));
   } else {
     console.log(
       "WebGPU planning for opaque 640 × 360 playback before device timing and pixel checks",
@@ -133,6 +138,9 @@ try {
     );
     console.log(
       `${summary.standaloneSteps}/${summary.totalSteps} steps in isolation across ${summary.withAnyStandaloneStep} looks`,
+    );
+    console.log(
+      `Dithering (${dithering.total} entries) — ${dithering.defaults.length} defaults, ${dithering.conditional.length} conditional, ${dithering.reference.length} reference only`,
     );
     console.log("Most frequent gaps, ranked by looks with no other known blocker");
     console.table(gaps.slice(0, 15));

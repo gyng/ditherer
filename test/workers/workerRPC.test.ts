@@ -385,3 +385,20 @@ it.each(["editor", "show"])(
     expect(vi.getTimerCount()).toBe(0);
   },
 );
+
+it("closes a queued presentation bitmap when its source worker was replaced", async () => {
+  const { createFilterWorker } = await loadRPC();
+  const client = createFilterWorker();
+  const first = client.run(request);
+  const queued = FakeWorker.instances[0].onmessage!;
+  client.dispose();
+  await expect(first).rejects.toThrow("disposed");
+  const next = client.run(request);
+  const close = vi.fn();
+  const bitmap = { close } as unknown as ImageBitmap;
+  queued({ data: { id: 0, result: { ...result, bitmap } } } as MessageEvent<Reply>);
+  FakeWorker.instances[1].respond({ id: 1, result });
+  await expect(next).resolves.toBe(result);
+  expect(close).toHaveBeenCalledOnce();
+  client.dispose();
+});
