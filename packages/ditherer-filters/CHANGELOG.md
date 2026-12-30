@@ -7,6 +7,7 @@ package follows semantic versioning.
 
 ### Rendering
 
+- With `webgpu: true`, Firefox no longer waits up to 100 ms to read each result back. Empty submissions prompt it to report finished work sooner. Other browsers are unaffected.
 - With `webgpu: true`, the worker can sample opaque frames, build a weighted RGB or Lab Median Cut palette and map pixels in one GPU submission. All three representative modes are supported. Grids below 8,192 samples or above the 128 MiB scratch budget keep the worker palette builder. No option or default changed.
 - Glitch accepts `newDamage: "cumulative"`. Set `rate` and `patterns` (2–12, default 4) to replay a rolling window of hits on the current input at the supplied playback time. All formats share a 300-hit limit. BMP can use WebGPU for up to 64 runs. Hold still keeps one seeded pattern.
 - Added optional `WorkerStepTime.webgpuReason` to explain eligibility, availability, timing and image checks. Cleared stale backend labels when a filter falls back to JavaScript and fixed VHS using WebGL when disabled.

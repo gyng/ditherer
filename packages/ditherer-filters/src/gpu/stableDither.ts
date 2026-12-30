@@ -1,4 +1,11 @@
-import { deviceGeneration, fallbackAdapter, gpuDeadline, gpuDevice, type Pass } from "./device";
+import {
+  deviceGeneration,
+  fallbackAdapter,
+  gpuDeadline,
+  gpuDevice,
+  mapResult,
+  type Pass,
+} from "./device";
 import { stableSearch, type StableSearch } from "../filters/stableDither";
 import { getExistingGLCtx } from "../gl/index";
 import { checkGraphics, graphicsFrame } from "../gl/lifetime";
@@ -240,7 +247,7 @@ async function findVectors(
     const memory = device.popErrorScope(),
       validation = device.popErrorScope();
     open = false;
-    const [oom, invalid] = await Promise.all([memory, validation, read.mapAsync(GPUMapMode.READ)]);
+    const [oom, invalid] = await Promise.all([memory, validation, mapResult(device, read)]);
     if (oom || invalid || generation !== deviceGeneration) return null;
     const vectors = new Int32Array(read.getMappedRange().slice(0));
     ok = true;

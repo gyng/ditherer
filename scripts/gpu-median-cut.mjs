@@ -2,6 +2,7 @@
 // weighted splits. The real implementations use histograms instead.
 export async function medianCutChecks() {
   const { computeChain, planChain } = await import("/packages/ditherer-filters/src/gpu/chain.ts");
+  const gpu = await import("/packages/ditherer-filters/src/gpu/device.ts");
   const { runWorkerFilterRequest: run } =
     await import("/packages/ditherer-filters/src/workers/filterWorker.ts");
   const { rgba2laba, laba2rgba } = await import("/packages/ditherer-filters/src/utils/index.ts");
@@ -157,7 +158,9 @@ export async function medianCutChecks() {
     }
     if (!rendered) throw Error("Median Cut failed to draw " + name);
     const out = new Uint8Array(rendered.imageData);
-    if (before) {
+    // The editor never sends bitmaps to a software adapter. Chromium 161 on
+    // Linux crashes there when anything draws to an offscreen WebGPU canvas.
+    if (before && !gpu.fallbackAdapter) {
       const inputBitmap = await createImageBitmap(
         new ImageData(new Uint8ClampedArray(req.imageData), width, height),
       );

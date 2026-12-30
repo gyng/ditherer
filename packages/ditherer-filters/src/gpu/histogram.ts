@@ -1,4 +1,4 @@
-import { gpuDevice } from "./device";
+import { gpuDevice, mapResult } from "./device";
 
 // Exact RGBA histogram. Zero means unoccupied because fully transparent
 // pixels don't contribute. A saturated bucket falls back to the CPU sort.
@@ -66,7 +66,7 @@ export async function histogram(data: Uint8ClampedArray) {
     const mem = device.popErrorScope(),
       err = device.popErrorScope();
     open = false;
-    const [oom, invalid] = await Promise.all([mem, err, output.mapAsync(GPUMapMode.READ)]);
+    const [oom, invalid] = await Promise.all([mem, err, mapResult(device, output)]);
     if (oom || invalid) return null;
     const words = new Uint32Array(output.getMappedRange());
     success = true;

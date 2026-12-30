@@ -14,6 +14,16 @@ For a quick check, open a 720p video, add **Median Cut** and play it for
 several seconds. Hover its timing for the renderer decision. Try **Lab**,
 then turn WebGPU off in **Settings** and compare the same frame.
 
+**Firefox** now reads WebGPU results without waiting for its 100 ms poll.
+`mapResult` in [device.ts](../packages/ditherer-filters/src/gpu/device.ts)
+submits empty command lists until the buffer maps. Use it for every readback.
+On the M4 in Firefox 162 at 720p, 17 of 25 dithers chose WebGPU in a short
+run, up from 3. Riemersma went from 41 to 10 ms and an Invert still from
+100 to 4 ms. Timers there have 1 ms steps, so close races can go either way.
+
+Test Firefox in a normal window. Headless Firefox on macOS exposes
+`navigator.gpu` but never returns an adapter.
+
 ## Where to investigate
 
 - [Palette builder and limits](plan/176-webgpu-median-cut.md) covers the
@@ -54,11 +64,16 @@ WEBGPU_PALETTES=1 WEBGPU_HD=1 npm run bench:webgpu
 WEBGPU_DITHERS=1 WEBGPU_HD=1 npm run bench:webgpu
 ```
 
+CI uses a software adapter on Linux. Drawing to an `OffscreenCanvas` through
+WebGPU crashes Chromium 161 there, even for a plain clear. The editor never
+does this on a software adapter, so Median Cut checks its bitmap transfer
+only on hardware. Run `WEBGPU_PALETTES=1` above to cover it.
+
 Pushes to `main` deploy via Pages while CI runs. Check both workflows for
 the same commit, then open the live app in a clean browser. Close all old
 tabs if an installed app still shows an older build.
 
-**Still to verify on hardware** — Windows Firefox playback with a worker
-adapter. Record the browser, GPU, working size and timing tooltip. Full
+**Still to verify on hardware** — Windows Firefox playback. The readback
+fix was only measured on macOS. Record the browser, GPU, working size and timing tooltip. Full
 sampling at 4K passed the image checks on the M4. It can exceed a video
 frame budget, so start with the default sample step of 2.

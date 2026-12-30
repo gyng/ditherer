@@ -102,6 +102,22 @@ export async function gpuDeadline<T>(run: () => Promise<T>, ms: number): Promise
     clearTimeout(timer);
   }
 }
+/**
+ * Map a readback buffer. Firefox only notices finished GPU work every 100 ms
+ * or on the next submission, so even a 4-byte read waits that long. Empty
+ * submissions make it look sooner. Other browsers report completion directly.
+ */
+export async function mapResult(device: GPUDevice, buffer: GPUBuffer) {
+  const mapped = buffer.mapAsync(GPUMapMode.READ);
+  // Chrome and Safari say "like Gecko", without a version.
+  if (!/\bGecko\/\d/.test(navigator.userAgent)) return mapped;
+  const timer = setInterval(() => device.queue.submit([]), 2);
+  try {
+    await mapped;
+  } finally {
+    clearInterval(timer);
+  }
+}
 // Texture passes share the command buffer with the compute pipeline. Compile
 // before encoding, then lease resources only until the submission completes.
 type EncodeRender = (
@@ -547,7 +563,7 @@ export async function execute(
     const mem = device.popErrorScope(),
       err = device.popErrorScope();
     open = false;
-    const [oom, invalid] = await Promise.all([mem, err, result.mapAsync(GPUMapMode.READ)]);
+    const [oom, invalid] = await Promise.all([mem, err, mapResult(device, result)]);
     if (oom || invalid) throw Error(oom?.message ?? invalid?.message);
     const mapped = result.getMappedRange();
     ok = true;

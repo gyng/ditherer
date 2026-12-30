@@ -1,4 +1,4 @@
-import { gpuDevice } from "../gpu/device";
+import { gpuDevice, mapResult } from "../gpu/device";
 import type { ColorOperation } from "../filters/types";
 
 // Fixed WGSL only. Each opcode operates on one packed RGBA8 pixel.
@@ -94,11 +94,7 @@ export async function computeColor(
     const memory = device.popErrorScope();
     const validation = device.popErrorScope();
     scopesOpen = false;
-    const [oom, invalid] = await Promise.all([
-      memory,
-      validation,
-      result.mapAsync(GPUMapMode.READ),
-    ]);
+    const [oom, invalid] = await Promise.all([memory, validation, mapResult(device, result)]);
     if (oom || invalid) return null;
     valid = true;
     const mapped = result.getMappedRange();

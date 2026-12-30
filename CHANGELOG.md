@@ -6,6 +6,8 @@
 
 Add **Glitch** to a video for short horizontal shifts that change four times a second. Choose **New damage → Cumulative** to build up damage while the picture keeps moving. **Floyd-Steinberg** keeps more of the original color in shadows and saturated areas with limited palettes.
 
+**Firefox** can now benefit from WebGPU. It was waiting about 100 ms for every result, so nearly every filter stayed on its older renderer. Some edits to still pictures were slow too.
+
 Wondering why a filter uses WASM, WebGL or WebGPU? Hover its timing to see what ran and why. [See the rendering fixes](#2026-12-31) for changes that can affect existing looks.
 
 ## 2026-12-30 · Faster dithering and playback
@@ -102,6 +104,7 @@ Ditherer asks you to review JavaScript in **Program** before it runs. Only appro
 #### Playback and timings
 
 - The filter timing, preview and **Quality → Frame profile** explain the renderer choice, including when WebGPU is still measuring, unavailable, slower or unable to preserve the picture. **Settings → Performance** can also report when the browser offers WebGPU but supplies no graphics adapter.
+- **Firefox** no longer waits about 100 ms for each WebGPU result, so more filters can use WebGPU during playback. **Invert** and **Grayscale** respond sooner on still pictures.
 - For a single parallel diffusion filter, Ditherer checks the requested algorithm on samples of your picture, including the palette, direction, tone and dot texture. Different dot positions are allowed. Playback switches after the result passes and WebGPU measures at least 5% faster. Stills and frame-by-frame exports keep the sequential scan.
 - Fixed stale WebGL labels after disabling acceleration and timing explanations that could move to another filter when a step was skipped. VHS now respects the WebGL switch.
 - WebGL filters that share a draw now show a combined timing. A cached step without its own measurement says **Cached**.
