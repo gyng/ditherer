@@ -16,9 +16,45 @@ const blends: Record<BranchBlend, number> = {
   color: 10,
 };
 
+// At 90% strength, (1 - 0.9) * 255 is just below 25.5 in double
+// precision. Canvas rounds the single-precision product to 26.
+const opacityByte = (value: number) => Math.round(Math.fround(value * 255));
+
+const needsLighter = (mix?: FilterMix) =>
+  mix && !mix.mask && !mix.linearLight && mix.strength > 0 && mix.strength < 1;
+
+// Canvas "lighter" can round byte * opacity / 255 to nearest or round
+// byte * opacity / 256 up. Two successive joins can amplify this by two
+// levels. A red value of 1 added to itself at 45% gives 1 or 2 respectively.
+let roundsUp: boolean | undefined;
+export function canvasLighterRoundsUp(chain: WorkerChainEntry[]) {
+  if (roundsUp !== undefined) return roundsUp;
+  if (!chain.some((e) => needsLighter(e.mix) || needsLighter(e.branch?.mix))) return false;
+  roundsUp = false;
+  try {
+    const pixel = new OffscreenCanvas(1, 1);
+    const ctx = pixel.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return false;
+    ctx.fillStyle = "#010000";
+    ctx.fillRect(0, 0, 1, 1);
+    ctx.globalCompositeOperation = "lighter";
+    ctx.globalAlpha = 0.45;
+    ctx.drawImage(pixel, 0, 0);
+    roundsUp = ctx.getImageData(0, 0, 1, 1).data[0] === 2;
+  } catch {
+    // Keep rounding to nearest if Canvas is unavailable.
+  }
+  return roundsUp;
+}
+
 // A filter mixes with its own input. The last one on a branch then
 // composites over the main line and applies the branch mask to that blend.
-function composite(over: "input" | "branch", mix: FilterMix | null, blend?: BranchBlend): Pass {
+function composite(
+  over: "input" | "branch",
+  mix: FilterMix | null,
+  ceilLighter: boolean,
+  blend?: BranchBlend,
+): Pass {
   const mask = mix?.mask;
   const strength = mix?.strength ?? 1;
   return {
@@ -33,8 +69,9 @@ function composite(over: "input" | "branch", mix: FilterMix | null, blend?: Bran
       mask?.soft ?? 0,
       +(mask?.invert ?? false),
       ...(mask?.color ?? [0, 0, 0]).map((v) => v / 255),
-      Math.round((1 - strength) * 255) + 1,
-      Math.round(strength * 255),
+      opacityByte(1 - strength) + 1,
+      opacityByte(strength),
+      +ceilLighter,
     ],
     // Nonseparable Canvas blend modes use different luma weights from the
     // filter masks. Bring the shifted color into gamut, preserving its luma.
@@ -84,19 +121,21 @@ function composite(over: "input" | "branch", mix: FilterMix | null, blend?: Bran
       // Canvas2D paints the first share over blank pixels, then adds
       // the second with "lighter". Each draw quantizes independently.
       let first=floor(round(base*255.0)*arg(10)/256.0);
-      c=(first+round(c*arg(11)))/255.0;
+      var second=round(c*arg(11));
+      if(arg(12)>0.0){second=ceil(round(c*255.0)*arg(11)/256.0);}
+      c=(first+second)/255.0;
     }`,
   };
 }
 
 // The compositor needs an unambiguous buffer at each split and join.
 // The planner therefore keeps one stage per entry on a branched line.
-export function attachComposites(chain: WorkerChainEntry[], stages: Stage[]) {
+export function attachComposites(chain: WorkerChainEntry[], stages: Stage[], ceilLighter: boolean) {
   for (const stage of stages) {
     const i = stage.index;
     const step = chain[i];
     const mix = validMix(step.mix);
-    if (mix) stage.passes.push(composite("input", mix));
+    if (mix) stage.passes.push(composite("input", mix, ceilLighter));
     const branch = step.branch;
     if (!branch) continue;
     if (i === 0 || !sameTrack(step, chain[i - 1])) {
@@ -107,7 +146,7 @@ export function attachComposites(chain: WorkerChainEntry[], stages: Stage[]) {
     }
     if (!sameTrack(step, chain[i + 1])) {
       if (branch.blend && !Object.prototype.hasOwnProperty.call(blends, branch.blend)) return false;
-      stage.passes.push(composite("branch", validMix(branch.mix), branch.blend));
+      stage.passes.push(composite("branch", validMix(branch.mix), ceilLighter, branch.blend));
     }
   }
   return true;

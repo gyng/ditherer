@@ -1,6 +1,7 @@
 import { expect } from "@playwright/test";
 import {
   PHONE,
+  chain,
   runCommand,
   test,
   openApp,
@@ -189,7 +190,7 @@ test("compact row actions have an inset at the right edge", async ({ page }) => 
   expect(inset).toBeGreaterThanOrEqual(8);
 });
 
-test("the compact toolbar fits on one line at 320px", async ({ page }) => {
+test("the compact toolbar and filter actions each fit on one line at 320px", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 720 });
   await openApp(page);
   await page.getByRole("button", { name: "Compact", exact: true }).click();
@@ -197,20 +198,43 @@ test("the compact toolbar fits on one line at 320px", async ({ page }) => {
   const clear = await page.getByRole("button", { name: "Clear chain", exact: true }).boundingBox();
   expect(clear!.y).toBeCloseTo(add!.y, 0);
   expect(clear!.width).toBeGreaterThanOrEqual(44);
+
+  // The timing can go below the name. The actions stay beside it.
+  await runCommand(page, "Show filter timings");
+  await page.keyboard.press("Escape");
+  await expect(chain(page)).toContainText(/\d+ ms/);
+  const selector = (await step(page, "Floyd-Steinberg").boundingBox())!;
+  const remove = (await chain(page)
+    .getByRole("button", { name: "Remove Floyd-Steinberg" })
+    .boundingBox())!;
+  expect(Math.abs(remove.y - selector.y)).toBeLessThan(selector.height / 2);
 });
 
-test("a single click on an inactive Compact name opens Replace for that step", async ({ page }) => {
+test("a Compact row selects its settings and its open selector replaces the filter", async ({
+  page,
+}) => {
   await openApp(page);
   await runCommand(page, "Invert");
   const name = step(page, "Floyd-Steinberg");
   await name.click();
-  const picker = page.getByRole("dialog", { name: "Replace Floyd-Steinberg" });
+  const picker = page.getByRole("dialog", { name: /^Replace / });
+  await expect(stepSettings(page, "Floyd-Steinberg")).toBeVisible();
+  await expect(picker).toHaveCount(0);
+  await name.click();
   await expect(picker).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(picker).toBeHidden();
   await expect(name).toBeFocused();
   await expect(stepSettings(page, "Floyd-Steinberg")).toBeVisible();
-  await step(page, "Invert").click();
+  // The space beside the name switches steps without opening the list.
+  const invert = step(page, "Invert");
+  const row = page
+    .locator('[data-part="step"]')
+    .filter({ has: page.getByRole("button", { name: "Invert", exact: true }) });
+  await row.click({ position: { x: 3, y: 12 } });
+  await expect(invert).toHaveAttribute("aria-current", "step");
+  await expect(picker).toHaveCount(0);
+  await invert.click();
   await pickFilter(page, "Bloom");
   await expectSteps(page, ["Floyd-Steinberg", "Bloom"]);
 });

@@ -617,6 +617,7 @@ export const ChainColumn = memo(function ChainColumn({
                 <FilterPicker
                   label={purpose ? PICKS[purpose](name) : `Replace ${name}`}
                   currentValue={purpose === null || purpose === "replace" ? name : undefined}
+                  startWithAll={editor.isStarter}
                   open={purpose !== null}
                   onOpenChange={(open) =>
                     setPicking(open ? { id: entryId, purpose: "replace" } : null)
@@ -646,6 +647,19 @@ export const ChainColumn = memo(function ChainColumn({
                       className={s.row}
                       data-part="step"
                       data-open={isOpen}
+                      onClick={(event) => {
+                        // Include the number, timing and padding in the row's hit area.
+                        // The buttons and their portalled menus have their own actions.
+                        const target = event.target as Element;
+                        if (
+                          isOpen ||
+                          !event.currentTarget.contains(target) ||
+                          target.closest("button")
+                        )
+                          return;
+                        open(index);
+                        focusRow(entryId);
+                      }}
                       {...sortable.handleProps(index)}
                     >
                       <SortGrip />
@@ -664,20 +678,16 @@ export const ChainColumn = memo(function ChainColumn({
                         data-open={isOpen}
                         data-off={!enabled}
                         aria-current={isOpen ? "step" : undefined}
-                        aria-haspopup={isOpen || compact ? "dialog" : undefined}
+                        aria-haspopup={isOpen ? "dialog" : undefined}
                         aria-expanded={isOpen ? replacingId === entryId : false}
                         aria-describedby={`${id}-keys`}
                         aria-keyshortcuts="Space Delete Alt+ArrowUp Alt+ArrowDown"
                         onPointerDown={() => {
                           pressClosesPickerRef.current = replacingId === entryId;
                         }}
-                        onClick={(event) => {
-                          // Enter still lets a keyboard user inspect a step first.
+                        onClick={() => {
                           if (!isOpen) open(index);
-                          if (
-                            (isOpen || (compact && event.detail > 0)) &&
-                            !pressClosesPickerRef.current
-                          )
+                          else if (!pressClosesPickerRef.current)
                             setPicking({ id: entryId, purpose: "replace" });
                           pressClosesPickerRef.current = false;
                         }}
@@ -692,9 +702,7 @@ export const ChainColumn = memo(function ChainColumn({
                           data-tip={
                             isOpen
                               ? withKey(PICKS.replace(name), "replace-filter")
-                              : compact
-                                ? PICKS.replace(name)
-                                : entry.filter.description
+                              : entry.filter.description
                           }
                           // Below it would cover the settings, or the search of the open list.
                           data-tip-side="left"

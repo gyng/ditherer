@@ -13,8 +13,8 @@ export async function delayChecks() {
     place,
     options: { frames },
   });
-  const entry = (base) => [
-    { ...delay(base, 2), branch: { id: "a", mix: { strength: 0.45 } }, previewSize: 64 },
+  const entry = (base, strength) => [
+    { ...delay(base, 2), branch: { id: "a", mix: { strength } }, previewSize: 64 },
     { ...delay(base + 1, 5), branch: { id: "b", from: "source", mix: { strength: 0.3 } } },
   ];
   const picture = (frame) =>
@@ -25,10 +25,13 @@ export async function delayChecks() {
     0, 1, 2, 3, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 4, 5, 6, 14, 15, 16, 17, 18, 19,
   ];
   for (const [i, frameIndex] of sequence.entries()) {
+    // Change strength without resetting either history. The remaining 10%
+    // of the original picture lands on a byte tie in Canvas.
+    const strength = i < 10 ? 0.45 : 0.9;
     const req = {
       width,
       height,
-      chain: entry(20),
+      chain: entry(20, strength),
       imageData: picture(frameIndex),
       frameIndex,
       isAnimating: i !== 4,
@@ -43,21 +46,23 @@ export async function delayChecks() {
       emaMaps: {},
       degaussFrame: -2147483648,
     };
-    const expected = await run({ ...req, chain: entry(10) });
+    const expected = await run({ ...req, chain: entry(10, strength) });
     if (i === 6) await computeChain({ ...req, imageData: picture(97), frameIndex: 0 }, true);
     const actual = i % 4 === 0 || !req.isAnimating ? await run(req) : await computeChain(req);
-    function compare(a, b) {
+    function compare(a, b, output = "result") {
+      const label = `Delay ${output} on draw ${i} at frame ${frameIndex}`;
+      if (!a || a.byteLength !== b.byteLength)
+        throw Error(
+          `${label}: expected ${b.byteLength} bytes, got ${a?.byteLength ?? "no output"}`,
+        );
       const bytes = new Uint8Array(b);
-      if (
-        !a ||
-        a.byteLength !== b.byteLength ||
-        new Uint8Array(a).some((v, j) => Math.abs(v - bytes[j]) > 1)
-      )
-        throw Error("Delay mismatch on draw " + i + " at frame " + frameIndex);
+      const rendered = new Uint8Array(a);
+      const j = rendered.findIndex((v, index) => v !== bytes[index]);
+      if (j !== -1) throw Error(`${label}: byte ${j} expected ${bytes[j]}, got ${rendered[j]}`);
     }
     compare(actual?.imageData, expected.imageData);
     if (req.stepOutputs)
-      compare(actual.prevOutputs["20"].imageData, expected.prevOutputs["10"].imageData);
+      compare(actual.prevOutputs["20"].imageData, expected.prevOutputs["10"].imageData, "step");
     else if (actual.previews?.["20"]?.width !== 64) throw Error("Delay preview missing");
     if (i === sequence.length - 1) {
       // Moving another branch into the same position must never reveal
@@ -75,8 +80,8 @@ export async function delayChecks() {
           });
         const first = await draw(1);
         const second = await draw(2);
-        compare(first?.imageData, picture(frameIndex + 1));
-        compare(second?.imageData, picture(frameIndex + 1));
+        compare(first?.imageData, picture(frameIndex + 1), "first replacement frame");
+        compare(second?.imageData, picture(frameIndex + 1), "second replacement frame");
       }
     }
   }

@@ -98,7 +98,7 @@ Open **Mixer** beside the filter chain to connect bass or another signal to a se
 
 Open **Projects** on the bottom bar (folder icon on phones, Shift+O on a keyboard). Name the project, then use **Project library** to add the current filters, a saved look, palette, brush or self-contained Live set file. Choose **Use** to apply an item to another picture. For a set, download it and open it in **Live → Media**.
 
-In **Compact**, click a filter name to replace it, or its dot or thumbnail to edit settings. Press backslash to hide or restore the side panel. Alt+Shift+1 through 5 selects Filters, Layers, History, Mixer or Live.
+Click a filter row to edit its settings. To replace it, click the active name with the down arrow. On a fresh start, **Floyd-Steinberg** opens **All** filters. Edited or restored chains open the current filter’s category. Press backslash to hide or restore the side panel. Alt+Shift+1 through 5 selects Filters, Layers, History, Mixer or Live.
 
 **Copy link to filters** shares the chain, branches, Mixer mappings, normalization, suggestion settings and beat swaps. Choose your own sound source after opening the link. **Save project to a file** includes the picture and layers. Use **Live → Media → Save set** for pads, media, setlist, meter, manual tempo and built-in transitions. Large media may need the original local files.
 

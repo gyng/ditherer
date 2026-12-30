@@ -49,9 +49,24 @@ test("adding a filter: search ranks, bounds and explains, and remembers recents"
   ).toBeVisible();
 });
 
-test("replacing a filter can be cancelled, and starts at the current one", async ({ page }) => {
+test("the untouched starter opens All, then an edited filter opens its category", async ({
+  page,
+}) => {
   await openApp(page);
   await openReplace(page, "Floyd-Steinberg");
+  const list = filterList(page);
+  const category = (name: string) => list.getByRole("button", { name, exact: true });
+  await expect(category("All")).toHaveAttribute("aria-pressed", "true");
+  await expect(filterSearch(page)).toBeFocused();
+  await expect(list.getByRole("option", { name: "Random filter" })).toBeInViewport();
+  await expect(list.getByRole("group", { name: "Color", exact: true })).toBeAttached();
+  await expect(list.getByRole("option", { name: /^Floyd-Steinberg/ })).toContainText("Current");
+  await page.keyboard.press("Escape");
+  await expect(step(page, "Floyd-Steinberg")).toBeFocused();
+
+  await stepSettings(page, "Floyd-Steinberg").getByRole("switch", { name: "Serpentine" }).click();
+  await openReplace(page, "Floyd-Steinberg");
+  await expect(category("Dithering")).toHaveAttribute("aria-pressed", "true");
   await expect(filterList(page).getByRole("option", { selected: true })).toContainText(
     "Floyd-Steinberg",
   );

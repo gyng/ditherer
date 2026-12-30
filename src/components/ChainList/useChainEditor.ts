@@ -3,7 +3,7 @@ import { filterClipboard, type CopiedFilters } from "./filterClipboard";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useFilter } from "context/useFilter";
 import type { FilterActions } from "context/filterContextValue";
-import { MAX_CHAIN_LENGTH, type ChainEntry } from "reducers/filters";
+import { initialState, MAX_CHAIN_LENGTH, type ChainEntry } from "reducers/filters";
 import { PALETTE, filterIndex, sameTrack, type FilterMix } from "@gyng/ditherer-filters";
 import type { BranchChange } from "reducers/branches";
 import { buildPresetSignatureMap, getChainSignature, type ChainPreset } from "./presets";
@@ -53,6 +53,8 @@ export interface ChainEditor {
   activeEntry: ChainEntry | null;
   /** Only the "None" placeholder is left. */
   isEmpty: boolean;
+  /** The untouched chain on startup, before any edits or restored state. */
+  isStarter: boolean;
   isFull: boolean;
   maxLength: number;
   inputCanvas: HTMLCanvasElement | null;
@@ -478,6 +480,7 @@ export const useChainEditor = (showing = false): ChainEditor => {
     activeIndex,
     activeEntry,
     isEmpty,
+    isStarter: allFilters === initialState.chain,
     isFull,
     maxLength: MAX_CHAIN_LENGTH,
     inputCanvas: state.inputCanvas instanceof HTMLCanvasElement ? state.inputCanvas : null,

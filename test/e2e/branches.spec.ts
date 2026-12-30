@@ -44,12 +44,16 @@ test("a branch is added, blended, survives a reload and goes back into the chain
   await page.waitForFunction(() => location.hash.length > 10);
   await page.reload();
   // Compact shows Join in the selected branch's inspector.
-  await page.getByRole("button", { name: /^Sepia ?, on a branch/ }).click();
-  await expect(page.getByRole("dialog", { name: "Replace Sepia" })).toBeVisible();
-  await page.keyboard.press("Escape");
+  const sepia = page.getByRole("button", { name: /^Sepia ?, on a branch/ });
+  const picker = page.getByRole("dialog", { name: "Replace Sepia" });
+  await sepia.click();
   await expect(page.getByRole("button", { name: "Join" })).toContainText("Difference, 50%");
+  await expect(picker).toHaveCount(0);
+  await sepia.click();
+  await expect(picker).toBeVisible();
+  await page.keyboard.press("Escape");
 
-  await page.getByRole("button", { name: /^Sepia ?, on a branch/ }).click({ button: "right" });
+  await sepia.click({ button: "right" });
   await page.getByRole("menuitem", { name: "Put branch into the chain" }).click();
   await expect(page.getByRole("button", { name: "Join" })).toHaveCount(0);
   await expect(filters(page)).toHaveCount(3);

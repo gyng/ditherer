@@ -7,6 +7,7 @@ package follows semantic versioning.
 
 ### Rendering
 
+- WebGPU matches Canvas rounding for successive filter and branch mixes on x86 and ARM Chromium. This keeps two **Delay** branches within the existing playback tolerance.
 - Extended opt-in WebGPU rendering to all default dithers during playback, including full Stable Dither and parallel diffusion. The latter can place dots differently with `isAnimating` and `hasVideoInput` both true. Fixed-direction binary diffusion still uses its original wavefront. See [coverage and limits](../../docs/plan/167-webgpu-coverage.md).
 - WebGPU can process Mavica FD7 as a single filter with its original sensor sizing, white balance and JPEG budget. Native VGA output stays on WebGL. Scaled worker output uses consistent canvas sampling on the first and subsequent frames.
 - CRT Degauss can accelerate an active manual pulse with an identity palette. Idle frames, automatic triggers and legacy direct requests keep the existing path.

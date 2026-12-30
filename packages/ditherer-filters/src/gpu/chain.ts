@@ -33,7 +33,7 @@ import {
   sourcePalettes,
   temporal,
 } from "./registry";
-import { attachComposites } from "./composite";
+import { attachComposites, canvasLighterRoundsUp } from "./composite";
 import { spatial } from "./spatial";
 import { palettePass, clahe, equalize } from "./tones";
 import { parallelDiffusion, parallelFeedback } from "./parallelDiffusion";
@@ -75,7 +75,7 @@ const afterDots = new Set([
 const samplePrefix = new Set(["Flip", "Invert", "Levels", "Pixelate"]);
 
 /** Compile only the operation descriptors. Planning never touches a GPU. */
-export function planChain(req: WorkerFilterRequest) {
+export function planChain(req: WorkerFilterRequest, ceilLighter = false) {
   const { chain, width, height, frameIndex, stepOutputs = true } = req;
   const n = width * height;
   if (
@@ -348,7 +348,7 @@ export function planChain(req: WorkerFilterRequest) {
     stages.push({ index, passes });
   }
   flush(chain.length - 1);
-  if (composite && !attachComposites(chain, stages)) return null;
+  if (composite && !attachComposites(chain, stages, ceilLighter)) return null;
   // Only the original source is available without a mid-chain readback.
   if (stages.some((s) => s.delay && s.index !== 0 && s.from !== 0)) return null;
   if (!stepOutputs)
@@ -378,7 +378,7 @@ export async function computeChain(
   const { imageData, width, height, linearize, stepOutputs = true, chain } = req;
   if (!req.inputBitmap && imageData.byteLength !== width * height * 4) return null;
   if (!req.inputBitmap && !opaqueRGBA(imageData)) return null;
-  const plan = planChain(req);
+  const plan = planChain(req, canvasLighterRoundsUp(chain));
   if (!plan) return null;
   // Preserve Riemersma's behavior while its reference module is unavailable.
   if (chain.some((e) => e.filterName === "Riemersma") && !wasmIsLoaded()) return null;

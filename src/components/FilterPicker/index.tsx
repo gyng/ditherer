@@ -40,8 +40,10 @@ type FilterPickerProps = {
   /** Accessible name, such as "Add a filter". */
   label: string;
   onSelect: (choice: FilterChoice) => void;
-  /** The filter being replaced, highlighted when the list opens. */
+  /** The filter being replaced, marked Current in the list. */
   currentValue?: string | undefined;
+  /** Browse from the top instead of opening the current filter's category. */
+  startWithAll?: boolean | undefined;
   /** Where focus goes on close. Defaults to the trigger. */
   restoreFocus?: (() => HTMLElement | null) | undefined;
 } & (
@@ -60,17 +62,17 @@ const needsMissingGL = (entry: FilterEntry, hasGL: boolean) =>
 
 const PickerList = ({
   currentValue,
+  startWithAll,
   onSelect,
-}: Pick<FilterPickerProps, "currentValue" | "onSelect">) => {
+}: Pick<FilterPickerProps, "currentValue" | "startWithAll" | "onSelect">) => {
   const { allBrowseEntries, allFilters, categoryEntries, filterByName, searchIndex } =
     useFilterCatalog();
   const hintId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
-  // Replacing starts among filters like the one there is.
-  const [category, setCategory] = useState(
-    () => (currentValue && filterByName.get(currentValue)?.category) || null,
+  const [category, setCategory] = useState(() =>
+    currentValue && !startWithAll ? (filterByName.get(currentValue)?.category ?? null) : null,
   );
   const [value, setValue] = useState(category ? `all:${currentValue}` : RANDOM);
   const [hasGL] = useState(glAvailable);
@@ -129,12 +131,13 @@ const PickerList = ({
 
   // Open on the filter being replaced, with its neighbors around it.
   useLayoutEffect(() => {
+    if (startWithAll) return;
     const list = listRef.current;
     const current = list?.querySelector<HTMLElement>(`[data-current="true"]`);
     if (!list || !current) return;
     const offset = current.getBoundingClientRect().top - list.getBoundingClientRect().top;
     list.scrollTop += offset - list.clientHeight / 2;
-  }, []);
+  }, [startWithAll]);
 
   const renderEntry = (entry: FilterEntry, group: string) => {
     const unavailable = needsMissingGL(entry, hasGL);
@@ -291,6 +294,7 @@ export const FilterPicker = ({
   label,
   onSelect,
   currentValue,
+  startWithAll,
   restoreFocus,
   trigger,
   anchor,
@@ -340,6 +344,7 @@ export const FilterPicker = ({
         >
           <PickerList
             currentValue={currentValue}
+            startWithAll={startWithAll}
             onSelect={(choice) => {
               onSelect(choice);
               setOpen(false);

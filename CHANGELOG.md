@@ -16,7 +16,7 @@ Every dithering filter can now try WebGPU during video playback. Ditherer checks
 
 Open **Projects** on the bottom bar to keep filter configurations, looks, palettes, brushes and Live sets with your pictures. Only items you add to the library travel with the project.
 
-Press **Cmd+K** or **Ctrl+K** to find a command or filter. In **Compact**, click a filter name to replace it or its thumbnail to edit it.
+Press **Cmd+K** or **Ctrl+K** to find a command or filter. In **Compact**, click a row to edit its settings or the active name with the down arrow to replace it.
 
 In **Live → Play**, cue the waiting deck immediately while launches stay on the beat. An accent outline shows which decks are on air.
 
@@ -84,6 +84,11 @@ Ditherer asks you to review JavaScript in **Program** before it runs. Only appro
 
 ### 2026-12-30
 
+#### Filter picker
+
+- In **Compact**, clicking another row switches to its settings. Click the active name with the down arrow to replace the filter. The **Replace** button on an inactive row and **Alt+R** still open the list directly.
+- On a fresh start, click **Floyd-Steinberg** to browse **All** filters. Once you edit the chain or load one, replacing a filter opens its own category as usual.
+
 #### Acceleration
 
 - WebGPU can run all 25 dithering filters at their default video settings. Atkinson, Burkes, False Floyd-Steinberg, Floyd-Steinberg, Jarvis, Sierra (full, lite and two-row), Stucki and Riemersma can process parts of the picture in parallel. Ditherer checks ink colors, transparency, local tone and texture before switching.
@@ -100,6 +105,7 @@ Ditherer asks you to review JavaScript in **Program** before it runs. Only appro
 
 #### Rendering fixes
 
+- WebGPU now matches how the browser rounds colors when blending filters at partial strength. This fixes small color shifts where several branches meet, including chains with **Delay**.
 - Switching quickly between project pictures or dropping a new file keeps the last completed frame visible. Previously, Ditherer could clear that frame too early and stop drawing.
 - Bundled examples opened from a link or the menu now reopen offline after the first visit, even if installation finishes while the file is loading. Seeking continues to work when playback switches from the network to the offline copy.
 - Opening the app or a sample picture no longer downloads an extra random picture in the background. The default examples still work offline.

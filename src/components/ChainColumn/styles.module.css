@@ -347,6 +347,11 @@
   align-items: center;
 }
 
+/* Leave room for actions on long names. A short selector ends at its arrow. */
+.row:has(> .timing) .name[data-open="true"] {
+  max-width: max-content;
+}
+
 @container step (max-width: 340px) {
   .row > .timing {
     flex-basis: 100%;
@@ -709,7 +714,7 @@
   font-size: calc(var(--ui-text) + 3px);
   background: none;
 }
-.column[data-compact] .name:hover {
+.column[data-compact] .name[data-open="true"]:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
