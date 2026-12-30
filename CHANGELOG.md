@@ -84,8 +84,9 @@ Ditherer asks you to review JavaScript in **Program** before it runs. Only appro
 
 ### 2026-12-30
 
-#### Filter picker
+#### Editing filters
 
+- Filter and look changes now appear without a fade by default. Turn on **Menu → Settings → General → Fade between filters** to restore it. Your browser keeps your existing choice. Adjusting a filter setting interrupts any fade so you can see the result right away.
 - In **Compact**, clicking another row switches to its settings. Click the active name with the down arrow to replace the filter. The **Replace** button on an inactive row and **Alt+R** still open the list directly.
 - On a fresh start, click **Floyd-Steinberg** to browse **All** filters. Once you edit the chain or load one, replacing a filter opens its own category as usual.
 

@@ -1,13 +1,19 @@
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
 import { fadeFilterChanges } from "@src/ui/editorSettings";
+import type { ChainEntry } from "reducers/filters";
 import { ENTRANCE_MS } from "utils/holdPlayback";
 import s from "./Stage.module.css";
 
-type DissolveProps = {
+type Picture = {
   opened: number;
-  image: { width: number; height: number } | null;
   /** Changes when the picture becomes a different one, and not when it is only adjusted. */
   look: string;
+  /** The settings that produced this frame. Video frames share them until an edit. */
+  chain: readonly ChainEntry[] | null;
+};
+
+type DissolveProps = Picture & {
+  image: { width: number; height: number } | null;
   style: CSSProperties;
 };
 
@@ -29,11 +35,10 @@ const cellPattern = (ctx: CanvasRenderingContext2D, level: number, cell: number)
 };
 
 /** Covers the canvas before it, and dithers away the last picture when the look or file changes. */
-export const Dissolve = ({ image, look, style, opened }: DissolveProps) => {
+export const Dissolve = ({ image, look, style, opened, chain }: DissolveProps) => {
   const ref = useRef<HTMLCanvasElement>(null);
-  const shownLookRef = useRef<string | null>(null);
+  const shownRef = useRef<Picture | null>(null);
   const frameRef = useRef(0);
-  const fileRef = useRef<number | null>(null);
   const fade = fadeFilterChanges.use();
 
   // App draws the new result in its own layout effect, which runs after this
@@ -41,17 +46,21 @@ export const Dissolve = ({ image, look, style, opened }: DissolveProps) => {
   useLayoutEffect(() => {
     const canvas = ref.current;
     const last = canvas?.previousElementSibling as HTMLCanvasElement | null;
-    if (!canvas || !last || !image || shownLookRef.current === look) return;
-    const isFirst = shownLookRef.current === null;
-    const sameFile = fileRef.current === opened;
-    fileRef.current = opened;
-    shownLookRef.current = look;
-    cancelAnimationFrame(frameRef.current);
-    canvas.width = 0;
-    if (sameFile && !fade) return;
+    if (!canvas || !last || !image) return;
+    const previous = shownRef.current;
+    const sameFile = previous?.opened === opened;
+    const sameLook = sameFile && previous.look === look;
+    if (sameLook && previous.chain === chain) return;
+    shownRef.current = { opened, look, chain };
+    // An adjustment should be visible even if the previous fade is still running.
+    if (canvas.width) {
+      cancelAnimationFrame(frameRef.current);
+      canvas.width = 0;
+    }
+    if (sameLook || (sameFile && !fade)) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
-    const from = !isFirst && sameShape(last, image) ? last : null;
+    const from = previous && sameShape(last, image) ? last : null;
     canvas.width = from?.width ?? image.width;
     canvas.height = from?.height ?? image.height;
     const ctx = canvas.getContext("2d");
@@ -82,7 +91,7 @@ export const Dissolve = ({ image, look, style, opened }: DissolveProps) => {
       frameRef.current = requestAnimationFrame(step);
     };
     frameRef.current = requestAnimationFrame(step);
-  }, [image]);
+  }, [image, chain]);
 
   useLayoutEffect(() => () => cancelAnimationFrame(frameRef.current), []);
 

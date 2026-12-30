@@ -1,6 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import {
   addButton,
+  canvasPixels,
   closeMenu,
   commandRow,
   DESKTOP,
@@ -9,15 +10,19 @@ import {
   expectNoSidewaysScroll,
   expectSteps,
   filterSearch,
+  loadLook,
   menu,
   menuSearch,
   openApp,
   openMenu,
+  openReplace,
   original,
   PHONE,
+  pickFilter,
   result,
   runCommand,
   source,
+  stepSettings,
   test,
 } from "./app";
 
@@ -224,15 +229,13 @@ test.describe("automated WCAG checks", () => {
   }
 });
 
-test("a new look dithers in, unless motion is reduced", async ({ page }) => {
+test("filter fades are opt-in and skip parameter edits and reduced motion", async ({ page }) => {
   await openApp(page);
-  await expectDrawn(result(page));
+  const cover = page.locator('canvas[aria-label="Result"] + canvas');
+  await expect(cover).toHaveJSProperty("width", 0);
   // The cover has a width only while it dissolves. It starts as the old picture and gets holes.
-  await page.evaluate(() => {
-    const output = document.querySelector<HTMLCanvasElement>('canvas[aria-label="Result"]')!;
-    const cover = output.nextElementSibling as HTMLCanvasElement;
-    const old = output.toDataURL();
-    const seen = Object.assign(window, { covers: 0, startsAsOld: false, sawHoles: false });
+  const seen = await cover.evaluateHandle((cover: HTMLCanvasElement) => {
+    const seen = { covers: 0, firstCover: "", sawHoles: false };
     const look = () => {
       if (cover.width === 0) return;
       const { data } = cover.getContext("2d")!.getImageData(0, 0, cover.width, cover.height);
@@ -245,42 +248,47 @@ test("a new look dithers in, unless motion is reduced", async ({ page }) => {
       if (cover.width === 0) return;
       seen.covers += 1;
       if (seen.covers > 1) return;
-      seen.startsAsOld = cover.toDataURL() === old;
+      seen.firstCover = cover.toDataURL();
       look();
     }).observe(cover, { attributes: true });
+    return seen;
   });
-  const seen = (key: string) =>
-    page.evaluate((name) => (window as unknown as Record<string, unknown>)[name], key);
-  const covers = () => seen("covers");
-  const cover = page.locator('canvas[aria-label="Result"] + canvas');
+  const covers = () => seen.evaluate((state) => state.covers);
+  const pixels = () => canvasPixels(result(page));
+  const expectInstant = async (edit: () => Promise<void>) => {
+    const before = await pixels();
+    const count = await covers();
+    await edit();
+    await expect.poll(pixels).not.toBe(before);
+    expect(await covers()).toBe(count);
+  };
 
-  await runCommand(page, "Random look");
-  await expect.poll(covers).toBeGreaterThan(0);
-  await expect(cover).toHaveJSProperty("width", 0);
-  expect(await seen("startsAsOld")).toBe(true);
-  expect(await seen("sawHoles")).toBe(true);
+  await expectInstant(() => runCommand(page, "Invert"));
+  await openReplace(page, "Invert");
+  await expectInstant(() => pickFilter(page, "Brightness/Contrast"));
+  const brightness = stepSettings(page, "Brightness/Contrast").getByRole("slider", {
+    name: "Brightness",
+    exact: true,
+  });
+  await expectInstant(() => brightness.press("ArrowRight"));
 
   await runCommand(page, "Theme");
   const settings = page.getByRole("dialog", { name: "Settings", exact: true });
-  await settings.getByRole("switch", { name: "Fade between filters" }).click();
+  const fade = settings.getByRole("switch", { name: "Fade between filters" });
+  await expect(fade).not.toBeChecked();
+  await fade.click();
   await settings.getByRole("button", { name: "Close" }).click();
-  const withoutFade = await covers();
-  const previous = await result(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
-  await runCommand(page, "Invert");
-  await expect
-    .poll(() => result(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL()))
-    .not.toBe(previous);
-  expect(await covers()).toBe(withoutFade);
-  await runCommand(page, "Fade between filters");
-  await closeMenu(page);
+  await expectInstant(() => brightness.press("ArrowLeft"));
+
+  const previous = await pixels();
+  await loadLook(page, "Amber Terminal");
+  await expect.poll(covers).toBeGreaterThan(0);
+  await expect(cover).toHaveJSProperty("width", 0);
+  expect(await seen.evaluate((state, old) => state.firstCover === old, previous)).toBe(true);
+  expect(await seen.evaluate((state) => state.sawHoles)).toBe(true);
+
   await page.emulateMedia({ reducedMotion: "reduce" });
-  const before = await covers();
-  const drawn = await result(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
-  await runCommand(page, "Random look");
-  await expect
-    .poll(() => result(page).evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL()))
-    .not.toBe(drawn);
-  expect(await covers()).toBe(before);
+  await expectInstant(() => runCommand(page, "Invert"));
 });
 
 test("filter fade is a browser preference", async ({ page }) => {
@@ -292,7 +300,7 @@ test("filter fade is a browser preference", async ({ page }) => {
   await menu(page).getByRole("option", { name: "Settings", exact: true }).click();
   const fade = page.getByRole("switch", { name: "Fade between filters" });
   await expect(fade).toBeInViewport();
-  await expect(fade).not.toBeChecked();
+  await expect(fade).toBeChecked();
   await page.keyboard.press("Escape");
   await runCommand(page, "Theme");
   await expect(page.getByRole("radio", { checked: true })).toBeFocused();

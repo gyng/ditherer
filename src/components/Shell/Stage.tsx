@@ -222,7 +222,7 @@ export const Stage = ({
     ? { objectFit: canvas.fullscreenMode, imageRendering: crisp ? "pixelated" : "auto" }
     : style;
   // Named from the result itself: one from before a change can still arrive after it.
-  const look = [opened, ...(state.stepTimes ?? []).map((step) => step.name)].join();
+  const look = state.stepTimes?.map((step) => step.name).join() ?? "";
   const original = compare.original && !canvas.fullscreen;
   const comparing = compare.enabled && !canvas.fullscreen;
   const split = holding || original ? 100 : compare.position;
@@ -279,7 +279,13 @@ export const Stage = ({
           aria-label="Result"
           aria-hidden={original || undefined}
         />
-        <Dissolve opened={opened} image={state.outputImage} look={look} style={outputStyle} />
+        <Dissolve
+          opened={opened}
+          image={state.outputImage}
+          chain={state.outputChain}
+          look={look}
+          style={outputStyle}
+        />
         {comparing || original ? (
           <canvas
             ref={canvas.comparison}

@@ -35,4 +35,4 @@ const booleanSetting = (key: string, fallback = false) => {
 export const showArchivedFilters = booleanSetting("ditherer-show-archived-filters");
 export const showArchivedPalettes = booleanSetting("ditherer-show-archived-palettes");
 export const webGPUAcceleration = booleanSetting("ditherer-webgpu-accel", true);
-export const fadeFilterChanges = booleanSetting("ditherer-fade-filters", true);
+export const fadeFilterChanges = booleanSetting("ditherer-fade-filters");

@@ -28,7 +28,7 @@ Missing a palette or filter from an older version? In **Menu → Settings**, tur
 
 Search settings inside a filter, or use the arrows on a closed step to replace it. Switching between compatible dithers keeps your palette. Type input and output scales above the chain.
 
-For instant changes when adding or switching filters, turn off **Menu → Settings → General → Fade between filters**. File opening and Live transitions keep their own behavior.
+By default, the preview updates as soon as each result is ready. For a dithered transition when changing filters or looks, turn on **Menu → Settings → General → Fade between filters**. Adjusting a filter setting skips the fade. File opening and Live transitions are separate.
 
 Desktop opens in **Compact** with separate scrolling for the chain and settings. Narrow screens open with settings inline. Use the layout icon beside **Output** to switch. Your browser remembers your choice. In Compact, the picture icon toggles filter thumbnails. Use **Pin** to keep controls from one filter handy while editing another. Click the pinned filter’s name to jump back. **Menu → View** and **Settings → Filter list** share controls for layout, previews, step numbers, visibility buttons and timings.
 
