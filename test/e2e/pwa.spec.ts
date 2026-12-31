@@ -139,11 +139,13 @@ test("what another app shares opens", async ({ page }) => {
 
 test.describe("in another language", () => {
   test.use({ locale: "ja-JP" });
-  test("the first visit keeps the language for use without a network", async ({
+  test("a language chosen on the first visit is kept for use without a network", async ({
     page,
     context,
   }) => {
     await page.goto("/");
+    await page.waitForFunction(() => navigator.serviceWorker.controller);
+    await page.getByRole("button", { name: "日本語で表示しますか？" }).click();
     await expect(page.locator("html")).toHaveAttribute("lang", "ja");
     const kept = () =>
       page.evaluate(async () => {

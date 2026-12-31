@@ -58,6 +58,33 @@ describe("choosing a language", () => {
   });
 });
 
+describe("the language offered to a new visitor", () => {
+  const offerTo = async (languages: string[], kept: Record<string, string> = {}) => {
+    vi.stubGlobal("navigator", { languages });
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => kept[key] ?? null,
+      setItem: (key: string, value: string) => (kept[key] = value),
+    });
+    const { languageToOffer, languageWasOffered } = await import("@src/i18n");
+    const offered = languageToOffer()?.code;
+    languageWasOffered();
+    return [offered, languageToOffer()?.code];
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("is that of the browser, once, unless it is English or one was chosen", async () => {
+    expect(await offerTo(["ja-JP", "en"])).toEqual(["ja", undefined]);
+    expect(await offerTo(["en-GB", "ja"])).toEqual([undefined, undefined]);
+    expect(await offerTo(["nl"])).toEqual([undefined, undefined]);
+    expect(await offerTo(["ja"], { "ditherer-language": "en" })).toEqual([undefined, undefined]);
+  });
+
+  it("is asked for in every language but English", () => {
+    const asking = LANGUAGES.filter((language) => "offer" in language).map(({ code }) => code);
+    expect(asking).toEqual(LANGUAGES.map(({ code }) => code).filter((code) => code !== "en"));
+  });
+});
+
 describe("a chosen language", () => {
   afterEach(() => {
     vi.unstubAllGlobals();

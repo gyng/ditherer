@@ -8,11 +8,16 @@ const messages = (code: string) =>
 
 test.use({ locale: "ja-JP" });
 
-test("follows the browser, switches in place and remembers the choice", async ({ page }) => {
+test("offers the language of the browser once, switches in place and remembers", async ({
+  page,
+}) => {
   const [ja, de] = [await messages("ja"), await messages("de")];
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/");
+  // English until it is chosen.
+  await expect(page.getByRole("button", { name: "Export", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "日本語で表示しますか？" }).click();
   await expect(page.locator("html")).toHaveAttribute("lang", "ja");
   await expect(page.getByRole("button", { name: ja.Export, exact: true })).toBeVisible();
 
@@ -33,4 +38,16 @@ test("follows the browser, switches in place and remembers the choice", async ({
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("lang", "de");
   expect(errors).toEqual([]);
+});
+
+test("keeps English when the offer is closed, and does not ask again", async ({ page }) => {
+  await page.goto("/");
+  const offer = page.getByRole("button", { name: "日本語で表示しますか？" });
+  await expect(offer).toBeVisible();
+  await page.getByRole("button", { name: "Dismiss" }).click();
+  await expect(offer).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Export", exact: true })).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await expect(offer).toHaveCount(0);
 });

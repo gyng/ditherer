@@ -1,22 +1,25 @@
 import { useSyncExternalStore } from "react";
 
-/** Each language by its own name, as someone looking for it would know it. */
+/**
+ * Each language by its own name, as someone looking for it would know it. `offer` asks a visitor
+ * whose browser prefers it, before its file is loaded.
+ */
 export const LANGUAGES = [
   { code: "en", name: "English" },
-  { code: "zh-CN", name: "简体中文" },
-  { code: "zh-TW", name: "繁體中文" },
-  { code: "ja", name: "日本語" },
-  { code: "ko", name: "한국어" },
-  { code: "es", name: "Español" },
-  { code: "fr", name: "Français" },
-  { code: "de", name: "Deutsch" },
-  { code: "pt-BR", name: "Português (Brasil)" },
-  { code: "ru", name: "Русский" },
-  { code: "it", name: "Italiano" },
-  { code: "hi", name: "हिन्दी" },
-  { code: "id", name: "Bahasa Indonesia" },
-  { code: "vi", name: "Tiếng Việt" },
-  { code: "tr", name: "Türkçe" },
+  { code: "zh-CN", name: "简体中文", offer: "切换到简体中文？" },
+  { code: "zh-TW", name: "繁體中文", offer: "切換到繁體中文？" },
+  { code: "ja", name: "日本語", offer: "日本語で表示しますか？" },
+  { code: "ko", name: "한국어", offer: "한국어로 표시할까요?" },
+  { code: "es", name: "Español", offer: "¿Ver en español?" },
+  { code: "fr", name: "Français", offer: "Afficher en français ?" },
+  { code: "de", name: "Deutsch", offer: "Auf Deutsch anzeigen?" },
+  { code: "pt-BR", name: "Português (Brasil)", offer: "Ver em português?" },
+  { code: "ru", name: "Русский", offer: "Показать на русском?" },
+  { code: "it", name: "Italiano", offer: "Visualizzare in italiano?" },
+  { code: "hi", name: "हिन्दी", offer: "हिन्दी में देखें?" },
+  { code: "id", name: "Bahasa Indonesia", offer: "Tampilkan dalam bahasa Indonesia?" },
+  { code: "vi", name: "Tiếng Việt", offer: "Hiển thị bằng tiếng Việt?" },
+  { code: "tr", name: "Türkçe", offer: "Türkçe gösterilsin mi?" },
 ] as const;
 export type Language = (typeof LANGUAGES)[number]["code"];
 
@@ -25,6 +28,7 @@ type Dictionary = Record<string, string | Forms>;
 type Values = Record<string, string | number>;
 
 const KEY = "ditherer-language";
+const OFFERED = "ditherer-language-offered";
 const files = import.meta.glob<Dictionary>("./locales/*.json", { import: "default" });
 
 let current: Language = "en";
@@ -76,8 +80,31 @@ const show = async (language: Language, patience = 0) => {
   return true;
 };
 
-/** Call once before the first paint. A connection this slow must not hold up the app. */
-export const startLanguage = () => show(stored() ?? matchLanguage(navigator.languages ?? []), 8000);
+/**
+ * Call once before the first paint. English until another is chosen, as the translations are by AI.
+ * A connection this slow must not hold up the app.
+ */
+export const startLanguage = () => show(stored() ?? "en", 8000);
+
+/** What the browser prefers, to be offered once to someone who has not chosen a language. */
+export const languageToOffer = () => {
+  try {
+    if (stored() || localStorage.getItem(OFFERED)) return null;
+  } catch {
+    // It would come back on every visit.
+    return null;
+  }
+  const language = matchLanguage(navigator.languages ?? []);
+  return LANGUAGES.find((one) => one.code === language && "offer" in one) ?? null;
+};
+
+export const languageWasOffered = () => {
+  try {
+    localStorage.setItem(OFFERED, "1");
+  } catch {
+    // Then it was not offered either.
+  }
+};
 
 /** Says whether the language could be loaded. */
 export const setLanguage = async (language: Language) => {

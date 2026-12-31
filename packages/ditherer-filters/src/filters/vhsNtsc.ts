@@ -270,7 +270,7 @@ export const optionTypes = {
     range: [1, 5],
     step: 1,
     default: 1,
-    desc: "1 is the first recording. Each copy of a copy is softer and noisier, and its color sinks",
+    desc: "1 is the first recording. Each copy of a copy is softer and noisier, and its color slips further down the picture",
   },
   randomSeed: {
     type: RANGE,

@@ -106,7 +106,13 @@ export const optionTypes = {
     default: 1.6,
     desc: "Caustic highlight strength",
   },
-  shadow: { type: RANGE, range: [0, 1], step: 0.05, default: 0.4, desc: "Defocus shadow strength" },
+  shadow: {
+    type: RANGE,
+    range: [0, 1],
+    step: 0.05,
+    default: 0.4,
+    desc: "How dark it gets where the light spreads apart",
+  },
   tint: { type: COLOR, default: [255, 250, 200], desc: "Caustic highlight colour" },
   palette: { type: PALETTE, default: nearest, desc: "Optional output palette and quantization" },
 };

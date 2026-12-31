@@ -21,7 +21,7 @@ export const optionTypes = {
     type: ENUM,
     options: [
       { name: "Sensor grid", value: PATTERN.SENSOR },
-      { name: "Screen capture", value: PATTERN.SCREEN },
+      { name: "Photo of a screen", value: PATTERN.SCREEN },
       { name: "Print rosette", value: PATTERN.PRINT },
     ],
     default: PATTERN.SENSOR,

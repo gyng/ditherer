@@ -136,8 +136,11 @@ test("the graph connects by dragging or by picking both ends, and shares the lis
   const sound = (name: string) => audio.getByRole("button", { name, exact: true });
   await expect(lines).toHaveCount(0);
 
-  await sound("Bass").dragTo(audio.getByRole("button", { name: /^Temporal bleed/ }));
-  await expect(lines).toHaveCount(1);
+  // The rows can still move up just after the mixer opens, and then the drop misses.
+  await expect(async () => {
+    await sound("Bass").dragTo(audio.getByRole("button", { name: /^Temporal bleed/ }));
+    await expect(lines).toHaveCount(1, { timeout: 1000 });
+  }).toPass();
   await sound("Beat").press("Enter");
   await audio.getByRole("button", { name: /^Temporal bleed/ }).press("Enter");
   await expect(lines).toHaveCount(2);

@@ -523,7 +523,11 @@ export const useChainEditor = (showing = false): ChainEditor => {
       const entry = findEntry(id);
       if (!entry?.branch) return;
       const entries = chain.filter((one) => sameTrack(one, entry));
-      filterClipboard.copy({ entries, isBranch: true, label: "branch" });
+      filterClipboard.copy({
+        entries,
+        isBranch: true,
+        label: t("branch##what was copied, as in Paste branch"),
+      });
     },
     copyAll: () => {
       if (isEmpty) return;

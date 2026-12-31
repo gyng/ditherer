@@ -3,6 +3,8 @@
   "ignorePatterns": [
     ".vscode/",
     "packages/ditherer-filters/src/generated/",
-    "packages/ditherer-filters/src/wasm/"
+    "packages/ditherer-filters/src/wasm/",
+    "src/i18n/catalog.json",
+    "src/i18n/messages.json"
   ]
 }

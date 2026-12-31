@@ -3,7 +3,7 @@
     "0 = global threshold; 1 = only pixels brighter than their blurred neighbourhood (real light sources)": [
       "Bokeh, help of Local detect"
     ],
-    "1 is the first recording. Each copy of a copy is softer and noisier, and its color sinks": [
+    "1 is the first recording. Each copy of a copy is softer and noisier, and its color slips further down the picture": [
       "VHS / NTSC, help of Copies"
     ],
     "1-bit warm rendering — near-black and warm white": [
@@ -3187,6 +3187,9 @@
     "Color of the embedded source impression": [
       "Image Fossil, help of Fossil color"
     ],
+    "Color of the empty canvas. It need not be in the palette, and its pixels do not count as filled.": [
+      "Palette Optimizer, help of Background"
+    ],
     "Color of the facet seams": [
       "Facet / Crystalize Grid, help of Line color"
     ],
@@ -3699,7 +3702,7 @@
       "CRT Degauss, setting: Minimum wait after a pulse before auto-triggering again"
     ],
     "Copies": [
-      "VHS / NTSC, setting: 1 is the first recording. Each copy of a copy is softer and noisier, and its color sinks"
+      "VHS / NTSC, setting: 1 is the first recording. Each copy of a copy is softer and noisier, and its color slips further down the picture"
     ],
     "Copper": [
       "Circuit Board, setting: How much copper shows through"
@@ -4125,9 +4128,6 @@
     ],
     "Deepen saturated colors in darker value regions": [
       "Anime Color Grade, help of Chroma density"
-    ],
-    "Defocus shadow strength": [
-      "Caustics, help of Shadow"
     ],
     "Degauss": [
       "CRT emulation, setting: Trigger the tube's decaying magnetic degauss pulse",
@@ -6108,10 +6108,6 @@
     "Frames until erased": [
       "Storage Tube, setting: Lines pile up until the whole screen flashes and starts again. At 1 nothing stays"
     ],
-    "Free canvas color, exempt from palette matching": [
-      "Note: Free: it costs nothing.",
-      "Palette Optimizer, help of Background"
-    ],
     "Freeze R/G/B channels independently for color-split glitches": [
       "Freeze frame glitch, help of Channel independent"
     ],
@@ -7420,6 +7416,9 @@
     ],
     "How dark each scanline becomes in darken-lines mode": [
       "Scanline, help of Intensity"
+    ],
+    "How dark it gets where the light spreads apart": [
+      "Caustics, help of Shadow"
     ],
     "How dark shadows are": [
       "Relight, help of Shadows"
@@ -12142,6 +12141,9 @@
     "Phosphor type": [
       "Phosphor decay, setting: Phosphor timing model; standard P22 is fast while long persistence is explicit"
     ],
+    "Photo of a screen": [
+      "Moiré / Aliasing, choice of Pattern"
+    ],
     "Photogravure": [
       "Fine Print, choice of Process: Random grain and deep, soft blacks"
     ],
@@ -13445,7 +13447,7 @@
       "Optical Flow Trails, setting: How much paint survives each frame",
       "Motion Brush, setting: How much paint survives each frame"
     ],
-    "Reuse similar colors from the previous frame. Higher values reduce flicker but can hold small changes.": [
+    "Reuse similar colors from the previous frame. Higher values reduce flicker, but small changes may not show.": [
       "Palette Optimizer, help of Stability"
     ],
     "Reuse the previous ink where the input barely changes. Moving pixels update immediately.": [
@@ -13976,9 +13978,6 @@
       "Pop art, setting: Rotation angle of the Ben-Day dot screen",
       "Newspaper, setting: Halftone screen angle in degrees — 45° is traditional for monochrome photographs"
     ],
-    "Screen capture": [
-      "Moiré / Aliasing, choice of Pattern"
-    ],
     "Screen color to remove": [
       "Chroma key, help of Key color"
     ],
@@ -14204,7 +14203,7 @@
     ],
     "Shadow": [
       "Ultrasound, setting: How much bright things, like bone, darken what lies behind them",
-      "Caustics, setting: Defocus shadow strength",
+      "Caustics, setting: How dark it gets where the light spreads apart",
       "Heightfield Raymarch, setting: Self-shadow strength",
       "Layered Paper, setting: How far apart the sheets are",
       "and 1 more"
@@ -15287,7 +15286,7 @@
       "Retro Pattern, help of Style: Eighties laminate"
     ],
     "Stability": [
-      "Palette Optimizer, setting: Reuse similar colors from the previous frame. Higher values reduce flicker but can hold small changes."
+      "Palette Optimizer, setting: Reuse similar colors from the previous frame. Higher values reduce flicker, but small changes may not show."
     ],
     "Stabilizer": [
       "Time mosaic, choice of Behavior: Each tile holds still until something in it moves or its hold time ends."

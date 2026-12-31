@@ -219,3 +219,13 @@
     min-width: 44px;
   }
 }
+
+.offer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.offer small {
+  color: var(--ui-mute);
+}

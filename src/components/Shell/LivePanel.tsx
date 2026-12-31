@@ -552,7 +552,9 @@ export const LivePanel = memo(function LivePanel({
                       ? t("Move a knob or fader to set 40 to 240 BPM.")
                       : output
                         ? t("Choose Learn, then play a note on any channel.")
-                        : t("Learn tempo here or a value under Control signals.")}
+                        : t(
+                            "Choose Learn here for the tempo, or beside a value under Control signals.",
+                          )}
             </p>
           )}
           {live.midiOn && midi === "ready" && (

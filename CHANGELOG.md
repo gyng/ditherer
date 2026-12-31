@@ -4,7 +4,7 @@
 
 ## 2026-12-31 · Ditherer in fifteen languages
 
-Press the **globe** beside Menu to use Ditherer in 简体中文, 繁體中文, 日本語, 한국어, Español, Français, Deutsch, Português (Brasil), Русский, Italiano, हिन्दी, Bahasa Indonesia, Tiếng Việt or Türkçe. It starts in the language of your browser. Menus, settings and explanations are translated. Names of filters, looks and palettes stay English, so guides and shared links still match. The translations are by AI, marked in the list, and no native speaker has checked them yet.
+Press the **globe** beside Menu to use Ditherer in 简体中文, 繁體中文, 日本語, 한국어, Español, Français, Deutsch, Português (Brasil), Русский, Italiano, हिन्दी, Bahasa Indonesia, Tiếng Việt or Türkçe. Ditherer starts in English. If your browser prefers one of these languages, it asks once whether to switch. Menus, settings and explanations are translated. Names of filters, looks and palettes stay English, so guides and shared links still match. The translations are by AI, marked in the list, and no native speaker has checked them yet.
 
 ## 2026-12-31 · Find a palette faster
 
@@ -126,9 +126,13 @@ Ditherer asks you to review JavaScript in **Program** before it runs. Only appro
 
 - Added **繁體中文**, **Italiano**, **हिन्दी**, **Bahasa Indonesia**, **Tiếng Việt** and **Türkçe**.
 - Corrected thousands of texts in the first eight languages, most of them words that had been translated for the wrong place or too literally.
+- The app now starts in English instead of the language of the browser. On the first visit a hint at the globe offers yours. A language you chose before is kept.
 - The language list marks every translation as **AI**.
+- After **Copy branch**, the paste command is now translated too.
 - Translated what still showed in English: drag and tap gestures and pad shortcuts in **Keyboard shortcuts**, parts of **Live**, hints in **Export**, and the printed pattern chart.
-- About 40 settings have clearer names in English too, such as **Board color** in **Chalkboard** and **Side color** in **Isometric Extrude**. Saved looks and links are not affected.
+- Corrected about 2,000 more texts in all 14 languages.
+- About 40 settings have clearer names in English too, such as **Board color** in **Chalkboard**, **Side color** in **Isometric Extrude** and **Photo of a screen** in **Moiré / Aliasing**. Saved looks and links are not affected.
+- Clearer help for **Copies** in **VHS / NTSC**, **Background** and **Stability** in **Palette Optimizer**, and **Shadow** in **Caustics**.
 
 #### Palettes
 

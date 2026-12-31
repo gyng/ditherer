@@ -1,6 +1,8 @@
 # 180: Languages
 
-The app follows the language of the browser and can be switched beside Menu. It starts with Simplified Chinese,
+The app starts in English, as the translations are by AI, and can be switched beside Menu. To a new visitor whose
+browser prefers another language, `LanguageMenu` offers that one once, in its own words (`offer` in `LANGUAGES`).
+There are Simplified Chinese,
 Japanese, Korean, Spanish, French, German, Brazilian Portuguese and Russian, followed by Traditional Chinese (Taiwan), Italian, Hindi, Indonesian, Vietnamese and Turkish. Right-to-left languages need a mirrored
 layout first.
 

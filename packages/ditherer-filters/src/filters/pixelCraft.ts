@@ -517,7 +517,7 @@ export const paletteOptimizer = craft(
         0,
         40,
         0,
-        "Reuse similar colors from the previous frame. Higher values reduce flicker but can hold small changes.",
+        "Reuse similar colors from the previous frame. Higher values reduce flicker, but small changes may not show.",
       ),
       visibleWhen: (o) => o.mode === "image",
     },
@@ -540,7 +540,7 @@ export const paletteOptimizer = craft(
       visibleWhen: reducing,
       type: COLOR,
       default: [255, 255, 255],
-      desc: "Free canvas color, exempt from palette matching",
+      desc: "Color of the empty canvas. It need not be in the palette, and its pixels do not count as filled.",
     },
     budget: {
       visibleWhen: reducing,

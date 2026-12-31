@@ -338,8 +338,8 @@ export default function ExploreDialog({
             <Field label={t("Parameters")}>
               <Switch label={t("Vary parameters")} checked={ranges} onChange={varyRanges} />
             </Field>
-            <Field label={t("Mix strength")}>
-              <Switch label={t("Vary mix strength")} checked={mix} onChange={varyMix} />
+            <Field label={t("Filter strength")}>
+              <Switch label={t("Vary filter strength")} checked={mix} onChange={varyMix} />
             </Field>
             {base.some((e) => e.filter.optionTypes?.palette?.type === PALETTE) && (
               <Field label={t("Palette")}>

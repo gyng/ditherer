@@ -1030,6 +1030,9 @@
     "Choose 20–300 BPM": [
       "live/setlist, error"
     ],
+    "Choose Learn here for the tempo, or beside a value under Control signals.": [
+      "Shell/LivePanel, p"
+    ],
     "Choose Learn, then play a note on any channel.": [
       "Shell/LivePanel, p"
     ],
@@ -1812,6 +1815,7 @@
     ],
     "Dismiss": [
       "Shell/Drawings, IconButton label",
+      "Shell/LanguageMenu, IconButton label",
       "Shell, Button",
       "ui/controls/CodeEditor, Button"
     ],
@@ -2227,6 +2231,9 @@
     "Filter resolution": [
       "Shell/QualityButton, div aria-label",
       "Shell/QualityButton, Field label"
+    ],
+    "Filter strength": [
+      "Shell/ExploreDialog, Field label"
     ],
     "Filters": [
       "App/SlideshowDetails, ol aria-label",
@@ -2934,11 +2941,11 @@
       "Shell/LivePanel, Select label"
     ],
     "Language": [
+      "Shell/LanguageMenu, Popover label",
       "Shell/LanguageMenu, Menu label",
       "Shell/LanguageMenu, Button aria-label",
       "Shell/LanguageMenu, Button data-tip",
-      "Shell/LanguageMenu, MenuOptions label",
-      "and 1 more"
+      "and 2 more"
     ],
     "Large pixels": [
       "Shell/NewCanvasDialog, label"
@@ -2984,9 +2991,6 @@
     ],
     "Learn on MIDI": [
       "Shell/LivePanel, Button"
-    ],
-    "Learn tempo here or a value under Control signals.": [
-      "Shell/LivePanel, p"
     ],
     "Learn tempo on MIDI": [
       "Shell/LivePanel, Button data-tip",
@@ -3426,9 +3430,6 @@
     "Mix queued": [
       "Shell/LiveDecks, queued",
       "Shell/LiveDecks, Button"
-    ],
-    "Mix strength": [
-      "Shell/ExploreDialog, Field label"
     ],
     "Mixer": [
       "Shell/dialogs",
@@ -6416,7 +6417,8 @@
       "Shell/LivePads, Disclosure label"
     ],
     "Translated by AI": [
-      "Shell/LanguageMenu, tip"
+      "Shell/LanguageMenu, tip",
+      "Shell/LanguageMenu, small data-tip"
     ],
     "Transparent": [
       "Shell/NewCanvasDialog, label",
@@ -6666,7 +6668,7 @@
     "Variations": [
       "Shell/ExploreDialog, label"
     ],
-    "Vary mix strength": [
+    "Vary filter strength": [
       "Shell/ExploreDialog, Switch label"
     ],
     "Vary palette": [
@@ -7029,6 +7031,9 @@
     ],
     "beats": [
       "unit of time, in Slideshow"
+    ],
+    "branch##what was copied, as in Paste branch": [
+      "ChainList/useChainEditor, label"
     ],
     "clock": [
       "state in Live, inside a line of text"

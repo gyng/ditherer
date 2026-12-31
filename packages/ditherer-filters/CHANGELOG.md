@@ -7,7 +7,7 @@ package follows semantic versioning.
 
 ### Rendering
 
-- Gave about 40 settings and choices clearer names, such as Board color instead of Panel color in Chalkboard and Side color instead of Shadow color in Isometric Extrude. Only `label`, `name` and `desc` change: option keys, values and defaults stay the same.
+- Gave about 40 settings and choices clearer names, such as Board color instead of Panel color in Chalkboard and Side color instead of Shadow color in Isometric Extrude. The Screen capture choice of Moiré / Aliasing is now Photo of a screen, and some help texts of VHS / NTSC, Palette Optimizer and Caustics are clearer. Only `label`, `name` and `desc` change: option keys, values and defaults stay the same.
 - Added `getThemeName`, which gives the name to show for a palette key, such as Neon Map for `NEON_MAP`.
 - The categories Simulate and part of Advanced and Stylize are now Screens & TV, Cameras, Print & Paper, Nature & Craft, Motion & Time, 3D & Light and Paint & Drawing. `filterCategories` and the catalog change. Filter names stay the same.
 - Added Film Stock, CCD Camera, Autochrome, Wet Plate, Two-Color Cinema, Storage Tube, Event Camera and Satellite Radar.
