@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent } from "react";
 import { useCalmFilter } from "context/useFilter";
@@ -94,7 +95,7 @@ export const SeekKeys = ({ video, duration, timeAt }: SeekKeysProps) => {
       ref={groupRef}
       className={s.keys}
       role="group"
-      aria-label={`${entry.displayName} keyframes`}
+      aria-label={t("{displayName} keyframes", { displayName: entry.displayName })}
     >
       {keyTimes(keys)
         // Times are rounded, so the last can be just past the end. Others are of a longer video.
@@ -107,7 +108,7 @@ export const SeekKeys = ({ video, duration, timeAt }: SeekKeysProps) => {
             className={s.keyframe}
             data-held={held !== null && Math.abs(held - time) < 0.02 ? "" : undefined}
             style={{ left: `${Math.min(1, time / duration) * 100}%` }}
-            aria-label={`Keyframe at ${formatTime(time)}`}
+            aria-label={t("Keyframe at {formatTime}", { formatTime: formatTime(time) })}
             data-tip={formatTime(time)}
             onPointerDown={(event) => drag(event, time)}
             onKeyDown={(event) => onKeyDown(event, time)}

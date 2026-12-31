@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import type { ReactNode } from "react";
 import { Button, Field, ProgressBar, RadioGroup, Select, Slider, Switch, TextField } from "@src/ui";
 import { cx } from "@src/ui/cx";
@@ -80,7 +81,7 @@ export const SliderField = ({
   </Field>
 );
 
-export const formatFps = (value: number) => `${value} fps`;
+export const formatFps = (value: number) => t("{value} fps", { value });
 
 export const ResolutionFields = ({
   disabled = false,
@@ -89,10 +90,10 @@ export const ResolutionFields = ({
   setResolution,
   setCustomMultiplier,
 }: ResolutionProps & { disabled?: boolean }) => (
-  <Field label="Resolution">
+  <Field label={t("Resolution")}>
     {/* Keeps its place, so that the choices stay where they are. */}
     <TextField
-      label="Custom resolution multiplier"
+      label={t("Custom resolution multiplier")}
       className={cx(s.number, resolution !== "custom" && s.away)}
       type="number"
       disabled={disabled}
@@ -105,7 +106,7 @@ export const ResolutionFields = ({
       }
     />
     <RadioGroup
-      label="Resolution"
+      label={t("Resolution")}
       value={resolution}
       options={SIZES}
       disabled={disabled}
@@ -128,7 +129,7 @@ export const CaptureModeField = ({
   onChange: (value: CaptureMode) => void;
 }) => (
   <SelectField
-    label="Capture"
+    label={t("Capture")}
     hint={CAPTURE_MODE_HINT}
     value={value}
     disabled={disabled}
@@ -161,7 +162,7 @@ export const RangeFields = ({
 }) => (
   <>
     <SelectField
-      label="Range"
+      label={t("Range")}
       value={scope}
       disabled={disabled}
       options={EXPORT_RANGES}
@@ -170,7 +171,7 @@ export const RangeFields = ({
     {scope === "range" && (
       <>
         <SliderField
-          label="Start"
+          label={t("Start")}
           value={clampRangeStart(start, end)}
           min={0}
           max={Math.max(0, duration)}
@@ -180,7 +181,7 @@ export const RangeFields = ({
           onChange={(value) => onStartChange(clampRangeStart(value, end))}
         />
         <SliderField
-          label="End"
+          label={t("End")}
           value={clampRangeEnd(end, start, duration)}
           min={0.01}
           max={Math.max(0.01, duration)}
@@ -196,7 +197,7 @@ export const RangeFields = ({
 
 /** What a render button does now. It says so when it takes a moment to stop. */
 export const renderLabel = (exporting: boolean, stopping: boolean) =>
-  stopping ? "Stopping…" : exporting ? "Stop" : "Render";
+  stopping ? t("Stopping…") : exporting ? t("Stop") : t("Render");
 
 /** The dialog footer: what is happening on the left, what you can do on the right. */
 export const Actions = ({ status, children }: { status?: ReactNode; children: ReactNode }) => (
@@ -221,7 +222,7 @@ export const ProgressStatus = ({
       {working && (
         <>
           <span>{progress}</span>
-          <ProgressBar label="Export progress" value={progressValue} />
+          <ProgressBar label={t("Export progress")} value={progressValue} />
         </>
       )}
     </div>
@@ -239,7 +240,7 @@ export const CopyButton = ({
 }) =>
   canWriteClipboard() ? (
     <Button disabled={disabled} onClick={() => void onCopy()}>
-      <span aria-live="polite">{copied ? "Copied" : "Copy"}</span>
+      <span aria-live="polite">{copied ? t("Copied") : t("Copy")}</span>
     </Button>
   ) : null;
 
@@ -259,7 +260,7 @@ export const ResultButtons = ({
     <>
       <CopyButton copied={copied} onCopy={onCopy} />
       <Button variant="solid" onClick={onSave}>
-        Save
+        {t("Save")}
       </Button>
     </>
   ) : null;

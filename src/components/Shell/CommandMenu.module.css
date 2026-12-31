@@ -208,3 +208,14 @@
   inset: -5px 8px auto;
   border-top: 1px solid var(--ui-line);
 }
+
+.globe {
+  min-width: 24px;
+  justify-content: center;
+}
+
+@media (max-width: 600px) {
+  .globe {
+    min-width: 44px;
+  }
+}

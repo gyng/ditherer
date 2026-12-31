@@ -1,3 +1,4 @@
+import { LANGUAGES, t, useLanguage } from "@src/i18n";
 import {
   webGPUAcceleration,
   fadeFilterChanges,
@@ -5,6 +6,8 @@ import {
   showArchivedPalettes,
 } from "@src/ui/editorSettings";
 import type { Workspace, Picker } from "components/ChainColumn/workspace";
+import type { MenuGroup } from "./menuGroups";
+import { chooseLanguage } from "./LanguageMenu";
 import { tabForCommand } from "./liveTabs";
 import { slots } from "@src/live/looks";
 import { ZOOM_STEP } from "./Readout";
@@ -31,22 +34,11 @@ import type { Frames } from "components/LayerTools/useFrames";
 import type { LayerTools } from "components/LayerTools/useLayerTools";
 import type { ShellApp } from "./types";
 
-export const MENU_GROUPS = [
-  "File",
-  "Edit",
-  "Looks",
-  "Processing",
-  "View",
-  "Audio & Live",
-  "Share",
-  "Settings",
-  "Help",
-] as const;
-export type MenuGroup = (typeof MENU_GROUPS)[number];
 /** Individual filters are available through search. */
 export type CommandGroup = MenuGroup | "Filter";
 
-export type Choice = { value: string; label: string };
+/** One that is `named`, as by a person, is not translated. */
+export type Choice = { value: string; label: string; named?: boolean };
 
 export interface Command {
   id: string;
@@ -149,16 +141,17 @@ const DRAW_TOOLS = [
   ["text", "Text"],
   ["sticker", "Stickers"],
 ] as const;
-const onOff = (on: boolean) => (on ? "On" : "Off");
+const onOff = (on: boolean) => (on ? t("On") : t("Off"));
 const times = (value: number) => `${Number(value.toFixed(2))}×`;
 
 const RANDOM = "random";
 const withRandom = (options: Choice[], pick: (value: string) => void, random: () => void) => ({
-  options: [{ value: RANDOM, label: "Random" }, ...options],
+  options: [{ value: RANDOM, label: t("Random") }, ...options],
   pick: (value: string) => (value === RANDOM ? random() : pick(value)),
 });
 
 export const useCommands = (shell: Shell): Command[] => {
+  const language = useLanguage();
   const { state, actions } = useFilter();
   const { app, editor, tools, frames } = shell;
   const { media, compare, canvas, history } = app;
@@ -171,7 +164,7 @@ export const useCommands = (shell: Shell): Command[] => {
         if (!tab || app.live.output?.where === "here" || app.slideshow.open) return;
         openLive(tab);
       }),
-    [app.live, liveOn, openLive, app.slideshow.open],
+    [app.live, liveOn, openLive, app.slideshow.open, language],
   );
   const [hasGL] = useState(glAvailable);
   const install = useInstall();
@@ -217,15 +210,17 @@ export const useCommands = (shell: Shell): Command[] => {
   });
 
   const size = (image: { width: number; height: number } | null | undefined) =>
-    image ? `${image.width} × ${image.height}` : "None";
+    image ? `${image.width} × ${image.height}` : t("None");
 
   useShortcuts();
   const list: Command[] = [
     {
       id: "peek-step",
       group: "View",
-      label: "Compare filter",
-      hint: "Hold the shortcut over a filter or use the selected one. Shows the input and result together.",
+      label: t("Compare filter"),
+      hint: t(
+        "Hold the shortcut over a filter or use the selected one. Shows the input and result together.",
+      ),
       disabled: liveOn || !state.inputImage || editor.isEmpty,
       run: () => shell.peek(false),
       hold: () => shell.peek(true),
@@ -233,7 +228,7 @@ export const useCommands = (shell: Shell): Command[] => {
     {
       id: "explore",
       group: "Looks",
-      label: "Explore filters",
+      label: t("Explore filters"),
       keywords: "variations compare parameter settings snapshots A/B",
       disabled: liveOn || !state.inputCanvas,
       run: () => shell.openDialog("explore"),
@@ -241,7 +236,7 @@ export const useCommands = (shell: Shell): Command[] => {
     {
       id: "looks",
       group: "Looks",
-      label: "Browse looks",
+      label: t("Browse looks"),
       value: (editor.loadedSavedChain ?? editor.matchedPreset)?.name,
       keywords: "library presets filters gallery",
       run: () => shell.openDialog("looks"),
@@ -249,7 +244,7 @@ export const useCommands = (shell: Shell): Command[] => {
     {
       id: "random-look",
       group: "Looks",
-      label: "Random look",
+      label: t("Random look"),
       keywords: "preset shuffle",
       stay: true,
       run: editor.randomLook,
@@ -257,7 +252,7 @@ export const useCommands = (shell: Shell): Command[] => {
     {
       id: "random-chain",
       group: "Looks",
-      label: "Random chain",
+      label: t("Random chain"),
       keywords: "filters shuffle",
       stay: true,
       run: editor.randomChain,
@@ -265,7 +260,7 @@ export const useCommands = (shell: Shell): Command[] => {
     {
       id: "cycle",
       group: "Looks",
-      label: "Cycle random chains",
+      label: t("Cycle random chains"),
       value: editor.cycleSeconds
         ? `Every ${Number(editor.cycleSeconds.toFixed(2))} s`
         : onOff(false),
@@ -275,7 +270,7 @@ export const useCommands = (shell: Shell): Command[] => {
     {
       id: "save-chain",
       group: "Looks",
-      label: "Save as a look",
+      label: t("Save as a look"),
       keywords: "save chain preset create own",
       disabled: editor.isEmpty,
       run: () => shell.openDialog("save"),
@@ -283,12 +278,12 @@ export const useCommands = (shell: Shell): Command[] => {
     {
       id: "saved",
       group: "Looks",
-      label: "Saved looks",
+      label: t("Saved looks"),
       keywords: "chains own",
       value: String(editor.savedChains.length),
       disabled: editor.savedChains.length === 0,
       choices: {
-        options: editor.savedChains.map(({ name }) => ({ value: name, label: name })),
+        options: editor.savedChains.map(({ name }) => ({ value: name, label: name, named: true })),
         ...(editor.loadedSavedChain ? { selected: editor.loadedSavedChain.name } : {}),
         pick: editor.loadSavedChain,
       },
@@ -296,7 +291,7 @@ export const useCommands = (shell: Shell): Command[] => {
     {
       id: "undo",
       group: "Edit",
-      label: "Undo",
+      label: t("Undo"),
       disabled: !history.canUndo,
       stay: true,
       run: history.undo,
@@ -304,7 +299,7 @@ export const useCommands = (shell: Shell): Command[] => {
     {
       id: "redo",
       group: "Edit",
-      label: "Redo",
+      label: t("Redo"),
       disabled: !history.canRedo,
       stay: true,
       run: history.redo,
@@ -312,21 +307,21 @@ export const useCommands = (shell: Shell): Command[] => {
     {
       id: "add-filter",
       group: "Edit",
-      label: "Add filter",
+      label: t("Add filter"),
       disabled: editor.isFull,
       run: () => shell.pick("add"),
     },
     {
       id: "replace-filter",
       group: "Edit",
-      label: "Replace filter",
+      label: t("Replace filter"),
       disabled: editor.isEmpty,
       run: () => shell.pick("replace"),
     },
     {
       id: "search-settings",
       group: "Edit",
-      label: "Search active filter settings",
+      label: t("Search active filter settings"),
       keywords: "parameters options find",
       disabled: editor.isEmpty || !Object.keys(editor.activeEntry?.filter.optionTypes ?? {}).length,
       run: () => shell.pick("search"),
@@ -334,7 +329,7 @@ export const useCommands = (shell: Shell): Command[] => {
     {
       id: "add-branch",
       group: "Edit",
-      label: "Add a branch",
+      label: t("Add a branch"),
       disabled: editor.isEmpty || editor.isFull || !!editor.activeEntry?.branch,
       run: () => shell.pick("branch"),
     },
@@ -342,7 +337,7 @@ export const useCommands = (shell: Shell): Command[] => {
       id: "copy-branch",
       group: "Edit",
       searchOnly: true,
-      label: "Copy branch",
+      label: t("Copy branch"),
       disabled: !editor.activeEntry?.branch,
       run: () => editor.activeEntry && editor.copyBranch(editor.activeEntry.id),
     },
@@ -350,28 +345,28 @@ export const useCommands = (shell: Shell): Command[] => {
       id: "randomize-filter",
       group: "Edit",
       searchOnly: true,
-      label: "Randomize filter settings",
+      label: t("Randomize filter settings"),
       disabled: editor.isEmpty,
       run: () => editor.activeEntry && editor.reroll(editor.activeEntry.id),
     },
     {
       id: "duplicate-filter",
       group: "Edit",
-      label: "Duplicate filter",
+      label: t("Duplicate filter"),
       disabled: editor.isEmpty || editor.isFull,
       run: () => editor.activeEntry && editor.duplicate(editor.activeEntry.id),
     },
     {
       id: "reset-filter",
       group: "Edit",
-      label: "Reset filter",
+      label: t("Reset filter"),
       disabled: editor.isEmpty,
       run: () => editor.activeEntry && editor.reset(editor.activeEntry.id),
     },
     {
       id: "copy-filter",
       group: "Edit",
-      label: "Copy filter",
+      label: t("Copy filter"),
       keywords: "clipboard chain step",
       disabled: editor.isEmpty,
       run: () => editor.activeEntry && editor.copy(editor.activeEntry.id),
@@ -380,7 +375,7 @@ export const useCommands = (shell: Shell): Command[] => {
       id: "copy-filters",
       group: "Edit",
       searchOnly: true,
-      label: "Copy all filters",
+      label: t("Copy all filters"),
       keywords: "clipboard chain",
       disabled: editor.isEmpty,
       run: editor.copyAll,
@@ -388,7 +383,7 @@ export const useCommands = (shell: Shell): Command[] => {
     {
       id: "paste-filter",
       group: "Edit",
-      label: editor.copied ? `Paste ${editor.copied.label}` : "Paste filter",
+      label: editor.copied ? t("Paste {label}", { label: editor.copied.label }) : t("Paste filter"),
       keywords: "clipboard chain filter",
       disabled: !editor.canPaste,
       run: () => editor.paste(),
@@ -397,7 +392,7 @@ export const useCommands = (shell: Shell): Command[] => {
       id: "clear",
       group: "Edit",
       searchOnly: true,
-      label: "Clear chain",
+      label: t("Clear chain"),
       keywords: "remove all reset",
       disabled: editor.isEmpty,
       run: editor.clear,
@@ -406,23 +401,23 @@ export const useCommands = (shell: Shell): Command[] => {
     {
       id: "new-canvas",
       group: "File",
-      label: "New canvas",
+      label: t("New canvas"),
       keywords: "blank empty draw paint pixel art create",
       run: () => shell.openDialog("new-canvas"),
     },
     {
       id: "draw",
       group: "Edit",
-      label: "Paint and text",
+      label: t("Paint and text"),
       keywords: "draw brush eraser layers write caption shape line",
-      value: tools.open ? "On" : "Off",
+      value: onOff(tools.open),
       disabled: !state.inputImage || canvas.fullscreen,
       run: () => tools.setOpen(!tools.open),
     },
     {
       id: "resize",
       group: "Edit",
-      label: "Crop or resize",
+      label: t("Crop or resize"),
       keywords: "canvas size trim extend scale dimensions width height",
       disabled: !state.inputImage || Boolean(state.video),
       run: () => shell.openDialog("resize"),
@@ -431,14 +426,14 @@ export const useCommands = (shell: Shell): Command[] => {
       id: "crop-selection",
       group: "Edit",
       searchOnly: true,
-      label: "Crop to selection",
+      label: t("Crop to selection"),
       disabled: !tools.open || !tools.selection || Boolean(state.video),
       run: shell.cropToSelection,
     },
     {
       id: "open",
       group: "File",
-      label: state.inputImage ? "Replace file" : "Open file",
+      label: state.inputImage ? t("Replace file") : t("Open file"),
       value: media.filename ?? undefined,
       keywords: "source load upload image video",
       run: shell.pickFile,
@@ -446,14 +441,14 @@ export const useCommands = (shell: Shell): Command[] => {
     {
       id: "paste",
       group: "File",
-      label: tools.open && state.inputImage ? "Paste picture as a layer" : "Paste picture",
+      label: tools.open && state.inputImage ? t("Paste picture as a layer") : t("Paste picture"),
       keywords: "clipboard image",
       run: shell.paste,
     },
     {
       id: "drawings",
       group: "File",
-      label: "Projects",
+      label: t("Projects"),
       value: media.drawings.title ?? undefined,
       keywords:
         "save name open recent drawings autosave restore reopen last kept library filters configurations looks brushes palettes Live sets",
@@ -466,7 +461,7 @@ export const useCommands = (shell: Shell): Command[] => {
             id: "picture-previous",
             group: "File" as const,
             searchOnly: true,
-            label: "Previous picture",
+            label: t("Previous picture"),
             keywords: "project strip",
             run: () => shell.goToPicture(-1),
           },
@@ -474,21 +469,21 @@ export const useCommands = (shell: Shell): Command[] => {
             id: "picture-next",
             group: "File" as const,
             searchOnly: true,
-            label: "Next picture",
+            label: t("Next picture"),
             keywords: "project strip",
             run: () => shell.goToPicture(1),
           },
           {
             id: "project-close",
             group: "File" as const,
-            label: "Close project",
+            label: t("Close project"),
             keywords: "leave end workspace",
             run: () => void media.drawings.closeProject(),
           },
           {
             id: "project-pictures",
             group: "Share" as const,
-            label: "Export all pictures",
+            label: t("Export all pictures"),
             keywords: "project zip many",
             run: shell.exportProject,
           },
@@ -496,7 +491,7 @@ export const useCommands = (shell: Shell): Command[] => {
     {
       id: "project-file",
       group: "File",
-      label: media.drawings.fileName ? "Save project" : "Save project to a file",
+      label: media.drawings.fileName ? t("Save project") : t("Save project to a file"),
       value: media.drawings.fileName ?? undefined,
       keywords: "download backup export picture layers filters file",
       disabled: !state.inputImage,
@@ -507,7 +502,7 @@ export const useCommands = (shell: Shell): Command[] => {
           {
             id: "project-file-as",
             group: "File" as const,
-            label: "Save project as",
+            label: t("Save project as"),
             keywords: "copy another file",
             run: () => shell.saveProjectFile(true),
           },
@@ -518,7 +513,7 @@ export const useCommands = (shell: Shell): Command[] => {
           {
             id: "live-stop",
             group: "File" as const,
-            label: media.camera ? "Take photo" : "Stop screen capture",
+            label: media.camera ? t("Take photo") : t("Stop screen capture"),
             keywords: "live share end camera freeze still",
             run: media.stopLive,
           },
@@ -529,7 +524,7 @@ export const useCommands = (shell: Shell): Command[] => {
           toggle(
             "File",
             "camera-mirror",
-            "Mirror the camera",
+            t("Mirror the camera"),
             media.camera.mirrored,
             media.mirrorCamera,
           ),
@@ -538,7 +533,7 @@ export const useCommands = (shell: Shell): Command[] => {
                 {
                   id: "camera-switch",
                   group: "File" as const,
-                  label: "Switch camera",
+                  label: t("Switch camera"),
                   keywords: "front back rear selfie",
                   run: media.switchCamera,
                 },
@@ -549,7 +544,7 @@ export const useCommands = (shell: Shell): Command[] => {
     {
       id: "camera",
       group: "File",
-      label: "Use the camera",
+      label: t("Use the camera"),
       keywords: "webcam phone selfie live photo video",
       disabled: !canUseCamera() || Boolean(media.camera),
       run: media.startCamera,
@@ -557,7 +552,7 @@ export const useCommands = (shell: Shell): Command[] => {
     {
       id: "live",
       group: "File",
-      label: "Capture screen or window",
+      label: t("Capture screen or window"),
       keywords: "live share desktop tab display record stream",
       disabled: !canCaptureScreen(),
       run: media.captureLive,
@@ -565,20 +560,20 @@ export const useCommands = (shell: Shell): Command[] => {
     {
       id: "example-image",
       group: "File",
-      label: "Example image",
+      label: t("Example image"),
       choices: withRandom(media.images, media.loadImage, media.randomImage),
     },
     {
       id: "example-video",
       group: "File",
-      label: "Example video",
+      label: t("Example video"),
       choices: withRandom(media.videos, media.loadVideo, media.randomVideo),
     },
     {
       id: "random-image",
       group: "File",
       searchOnly: true,
-      label: "Random example image",
+      label: t("Random example image"),
       stay: true,
       run: media.randomImage,
     },
@@ -586,7 +581,7 @@ export const useCommands = (shell: Shell): Command[] => {
       id: "random-video",
       group: "File",
       searchOnly: true,
-      label: "Random example video",
+      label: t("Random example video"),
       stay: true,
       run: media.randomVideo,
     },
@@ -594,7 +589,7 @@ export const useCommands = (shell: Shell): Command[] => {
       id: "mark-start",
       group: "File",
       searchOnly: true,
-      label: "Set start here",
+      label: t("Set start here"),
       keywords: "mark in from range trim export video",
       disabled: !duration,
       run: () => app.video.setMarks((marks) => markStart(marks, now(), duration)),
@@ -603,7 +598,7 @@ export const useCommands = (shell: Shell): Command[] => {
       id: "mark-end",
       group: "File",
       searchOnly: true,
-      label: "Set end here",
+      label: t("Set end here"),
       keywords: "mark out to range trim export video",
       disabled: !duration,
       run: () => app.video.setMarks((marks) => markEnd(marks, now(), duration)),
@@ -612,7 +607,7 @@ export const useCommands = (shell: Shell): Command[] => {
       id: "clear-marks",
       group: "File",
       searchOnly: true,
-      label: "Clear marks",
+      label: t("Clear marks"),
       keywords: "start end range trim export video",
       disabled: !app.video.marks,
       run: () => app.video.setMarks(null),
@@ -620,18 +615,18 @@ export const useCommands = (shell: Shell): Command[] => {
     {
       id: "input-scale",
       group: "Processing",
-      label: "Input scale",
+      label: t("Input scale"),
       value: times(state.scale),
       keywords: "size resolution pixels performance slow",
-      hint: "Resizes the source before filtering. Smaller is faster.",
+      hint: t("Resizes the source before filtering. Smaller is faster."),
       range: { value: state.scale, min: 0.05, max: 16, step: 0.05, set: actions.setScale },
     },
     {
       id: "output-scale",
       group: "Processing",
-      label: "Output scale",
+      label: t("Output scale"),
       value: times(state.outputScale),
-      hint: "Resizes the result. Exports use this size.",
+      hint: t("Resizes the result. Exports use this size."),
       range: {
         value: state.outputScale,
         min: 0.05,
@@ -643,10 +638,11 @@ export const useCommands = (shell: Shell): Command[] => {
     {
       id: "scaling",
       group: "Processing",
-      label: "Scaling",
-      value: SCALING_ALGORITHM_OPTIONS.options.find(
-        (option) => option.value === state.scalingAlgorithm,
-      )?.name,
+      label: t("Scaling"),
+      value: t(
+        SCALING_ALGORITHM_OPTIONS.options.find((option) => option.value === state.scalingAlgorithm)
+          ?.name ?? "",
+      ),
       keywords: "smooth pixelated algorithm",
       choices: {
         options: SCALING_ALGORITHM_OPTIONS.options.map((option) => ({
@@ -660,64 +656,72 @@ export const useCommands = (shell: Shell): Command[] => {
     {
       id: "adaptive",
       group: "Processing",
-      label: "Auto resolution",
-      value: app.adaptive.settings.on ? `${app.adaptive.settings.fps} fps` : "Off",
+      label: t("Auto resolution"),
+      value: app.adaptive.settings.on
+        ? t("{fps} fps", { fps: app.adaptive.settings.fps })
+        : t("Off"),
       keywords: "adaptive quality performance slow frame rate target speed video smooth",
-      hint: "Lowers the resolution of slow filters when a playing video cannot keep up.",
+      hint: t("Lowers the resolution of slow filters when a playing video cannot keep up."),
       choices: adaptiveChoice(app.adaptive),
     },
     {
       id: "fit-input",
       group: "Processing",
-      label: "Fit input to screen",
+      label: t("Fit input to screen"),
       disabled: !state.inputImage,
       run: shell.fitInput,
     },
     toggle(
       "Processing",
       "keep-width",
-      "Keep width for new files",
+      t("Keep width for new files"),
       media.keepWidth,
       media.setKeepWidth,
-      "New files load at the current input width.",
+      t("New files load at the current input width."),
     ),
     toggle(
       "Processing",
       "grayscale",
-      "Grayscale",
+      t("Grayscale"),
       state.convertGrayscale,
       actions.setConvertGrayscale,
-      "Removes color before the chain runs.",
+      t("Removes color before the chain runs."),
     ),
     toggle(
       "Processing",
       "gamma",
-      "Gamma-correct",
+      t("Gamma-correct"),
       state.linearize,
       actions.setLinearize,
-      "Use linear light in supported filters and perceptual brightness in Grayscale.",
+      t("Use linear light in supported filters and perceptual brightness in Grayscale."),
     ),
     ...[false, true].map((keepHue): Command => ({
       id: keepHue ? "map-hue" : "map-gamut",
       group: "Processing",
-      label: keepHue ? "Preserve hue in sRGB" : "Map wide gamut to sRGB",
+      label: keepHue ? t("Preserve hue in sRGB") : t("Map wide gamut to sRGB"),
       keywords: "display p3 colour color saturation clipping profile",
       hint: keepHue
-        ? "Reduce Display P3 saturation at constant OKLab hue and lightness. Undo restores the original still."
-        : "Compress saturated colors on the original still before filtering. Replaces the source and keeps layers. Undo to restore.",
+        ? t(
+            "Reduce Display P3 saturation at constant OKLab hue and lightness. Undo restores the original still.",
+          )
+        : t(
+            "Compress saturated colors on the original still before filtering. Replaces the source and keeps layers. Undo to restore.",
+          ),
       disabled: !state.inputImage || Boolean(state.video || media.loading || liveOn),
       run: () => {
-        shell.notice("Checking wide-gamut colors…");
+        shell.notice(t("Checking wide-gamut colors…"));
         void media.mapGamut(keepHue).then(
           ({ count }) =>
             shell.notice(
               count
-                ? "Mapped " + count.toLocaleString() + " pixels to sRGB"
-                : "No colors outside sRGB found",
+                ? t("Mapped {count} pixels to sRGB", { count: count.toLocaleString() })
+                : t("No colors outside sRGB found"),
             ),
           (error) => {
             if (error?.name !== "AbortError")
-              shell.notice(error instanceof Error ? error.message : "Could not map this picture");
+              shell.notice(
+                error instanceof Error ? error.message : t("Could not map this picture"),
+              );
           },
         );
       },
@@ -725,32 +729,32 @@ export const useCommands = (shell: Shell): Command[] => {
     {
       id: "output-to-input",
       group: "File",
-      label: "Use result as source",
+      label: t("Use result as source"),
       keywords: "copy output to input bake",
       disabled: !state.outputImage,
       run: media.copyOutputToInput,
     },
 
-    toggle("View", "compare", "Compare", compare.enabled, (on) => {
+    toggle("View", "compare", t("Compare"), compare.enabled, (on) => {
       compare.setEnabled(on);
       compare.setOriginal(false);
       if (on) shell.setView("output");
     }),
-    toggle("View", "side-by-side", "Side by side", shell.view === "side", (on) => {
+    toggle("View", "side-by-side", t("Side by side"), shell.view === "side", (on) => {
       shell.setView(on ? "side" : "output");
       if (!on) return;
       compare.setEnabled(false);
       compare.setOriginal(false);
     }),
     ...(state.inputImage
-      ? [toggle("View", "original", "Show original", compare.original, compare.setOriginal)]
+      ? [toggle("View", "original", t("Show original"), compare.original, compare.setOriginal)]
       : []),
     ...(state.inputImage
       ? ([
-          ["zoom-fit", "Zoom to fit", shell.zoom.fit],
-          ["zoom-in", "Zoom in", () => shell.zoom.by(ZOOM_STEP)],
-          ["zoom-out", "Zoom out", () => shell.zoom.by(1 / ZOOM_STEP)],
-          ["zoom-actual", "Zoom to 100%", shell.actualSize],
+          ["zoom-fit", t("Zoom to fit"), shell.zoom.fit],
+          ["zoom-in", t("Zoom in"), () => shell.zoom.by(ZOOM_STEP)],
+          ["zoom-out", t("Zoom out"), () => shell.zoom.by(1 / ZOOM_STEP)],
+          ["zoom-actual", t("Zoom to 100%"), shell.actualSize],
         ] as const)
       : []
     ).map(([id, label, run]) => ({
@@ -765,77 +769,77 @@ export const useCommands = (shell: Shell): Command[] => {
     {
       id: "fullscreen",
       group: "View",
-      label: "Fullscreen",
+      label: t("Fullscreen"),
       run: () => canvas.enterFullscreen("contain"),
     },
     {
       id: "fullscreen-fill",
       group: "View",
-      label: "Fullscreen, fill screen",
+      label: t("Fullscreen, fill screen"),
       keywords: "cover crop",
       run: () => canvas.enterFullscreen("cover"),
     },
     {
       id: "size-in",
       group: "Processing",
-      label: "Input size",
+      label: t("Input size"),
       value: size(state.inputCanvas),
       disabled: true,
     },
     {
       id: "size-out",
       group: "Processing",
-      label: "Result size",
+      label: t("Result size"),
       value: size(state.outputImage),
       disabled: true,
     },
     {
       id: "command-bar",
       group: "View",
-      label: "Command bar",
+      label: t("Command bar"),
       keywords: "palette search actions commands",
       run: () => shell.openDialog("command-bar"),
     },
     {
       id: "toggle-panel",
       group: "View",
-      label: shell.panelOpen ? "Collapse panel" : "Expand panel",
+      label: shell.panelOpen ? t("Collapse panel") : t("Expand panel"),
       keywords: "hide show slide sidebar right tools filters restore",
       run: shell.togglePanel,
     },
-    toggle("View", "filter-compact", "Compact workspace", shell.workspace.compact, (on) =>
+    toggle("View", "filter-compact", t("Compact workspace"), shell.workspace.compact, (on) =>
       shell.setPreference("compact", on),
     ),
-    toggle("View", "filter-numbers", "Show filter numbers", shell.workspace.numbers, (on) =>
+    toggle("View", "filter-numbers", t("Show filter numbers"), shell.workspace.numbers, (on) =>
       shell.setPreference("numbers", on),
     ),
     toggle(
       "View",
       "filter-eyes",
-      "Always show filter visibility buttons",
+      t("Always show filter visibility buttons"),
       shell.workspace.eyes,
       (on) => shell.setPreference("eyes", on),
     ),
     toggle(
       "View",
       "filter-timings",
-      "Show filter timings",
+      t("Show filter timings"),
       shell.timings,
       shell.setTimings,
-      "Shows the renderer and elapsed time beside each filter. Grouped filters share one time.",
+      t("Shows the renderer and elapsed time beside each filter. Grouped filters share one time."),
     ),
     toggle(
       "View",
       "filter-pictures",
-      "Pin all previews",
+      t("Pin all previews"),
       shell.pictures,
       shell.setPictures,
-      "Shows the image after each filter at its place on the line.",
+      t("Shows the image after each filter at its place on the line."),
     ),
     {
       id: "timing",
       group: "Processing",
-      label: "Frame time",
+      label: t("Frame time"),
       value:
         state.frameTime == null
           ? "None"
@@ -846,7 +850,7 @@ export const useCommands = (shell: Shell): Command[] => {
     {
       id: "audio-chain",
       group: "Audio & Live",
-      label: "Audio mixer",
+      label: t("Audio mixer"),
       keywords: "map mapping chain visualizer microphone bpm beat modulation midi controller knob",
       value: onOff(app.audio.chainMapped),
       run: app.audio.openChain,
@@ -855,8 +859,8 @@ export const useCommands = (shell: Shell): Command[] => {
       id: "audio-filter",
       group: "Audio & Live",
       label: editor.activeEntry
-        ? `Audio mixer for ${editor.activeEntry.displayName}`
-        : "Audio mixer for a filter",
+        ? t("Audio mixer for {displayName}", { displayName: editor.activeEntry.displayName })
+        : t("Audio mixer for a filter"),
       disabled: editor.isEmpty,
       run: () => editor.activeEntry && app.audio.openFilter(editor.activeEntry.id),
     },
@@ -864,7 +868,7 @@ export const useCommands = (shell: Shell): Command[] => {
     {
       id: "live-panel",
       group: "Audio & Live",
-      label: "Live",
+      label: t("Live"),
       keywords: "show vj projector output signals bpm automatic play lfo",
       run: shell.showLive,
     },
@@ -872,7 +876,7 @@ export const useCommands = (shell: Shell): Command[] => {
     {
       id: "slideshow",
       group: "Audio & Live",
-      label: "Slideshow",
+      label: t("Slideshow"),
       keywords: "screensaver fullscreen vj",
       run: app.slideshow.show,
     },
@@ -880,15 +884,17 @@ export const useCommands = (shell: Shell): Command[] => {
     {
       id: "link",
       group: "Share",
-      label: "Copy link to filters",
+      label: t("Copy link to filters"),
       keywords: "url mixer share",
-      hint: "Includes filters and Mixer settings. Save a project to include the picture and layers.",
+      hint: t(
+        "Includes filters and Mixer settings. Save a project to include the picture and layers.",
+      ),
       run: shell.copyLink,
     },
     {
       id: "copy-image",
       group: "Share",
-      label: "Copy image",
+      label: t("Copy image"),
       keywords: "clipboard result picture frame",
       disabled: !state.outputImage,
       run: () => {
@@ -900,7 +906,7 @@ export const useCommands = (shell: Shell): Command[] => {
           {
             id: "share-link",
             group: "Share" as const,
-            label: "Send link",
+            label: t("Send link"),
             keywords: "share message mail app",
             run: shell.shareTo.link,
           },
@@ -911,7 +917,7 @@ export const useCommands = (shell: Shell): Command[] => {
           {
             id: "share-image",
             group: "Share" as const,
-            label: "Send image",
+            label: t("Send image"),
             keywords: "share message mail app picture",
             disabled: !state.outputImage,
             run: shell.shareTo.image,
@@ -921,7 +927,7 @@ export const useCommands = (shell: Shell): Command[] => {
     {
       id: "export",
       group: "Share",
-      label: "Export image or video",
+      label: t("Export image or video"),
       keywords: "save download gif",
       disabled: !state.outputImage,
       run: app.exporting.show,
@@ -929,14 +935,14 @@ export const useCommands = (shell: Shell): Command[] => {
     {
       id: "batch",
       group: "Share",
-      label: "Export many pictures",
+      label: t("Export many pictures"),
       keywords: "batch bulk folder zip files",
       run: () => shell.openDialog("batch"),
     },
     {
       id: "inspect-colors",
       group: "Processing",
-      label: "Palette inspector",
+      label: t("Palette inspector"),
       keywords: "coverage colors counts usage",
       disabled: !state.outputImage,
       run: () => shell.openDialog("inspect-colors"),
@@ -944,7 +950,7 @@ export const useCommands = (shell: Shell): Command[] => {
     {
       id: "pattern",
       group: "Share",
-      label: "Counted pattern",
+      label: t("Counted pattern"),
       keywords: "print cross stitch cross-stitch embroidery bead mosaic grid chart",
       disabled: !state.outputImage,
       run: () => shell.openDialog("pattern"),
@@ -952,7 +958,7 @@ export const useCommands = (shell: Shell): Command[] => {
     {
       id: "separations",
       group: "Share",
-      label: "Print separations",
+      label: t("Print separations"),
       keywords: "riso risograph screen printing plates cmyk ink spot color",
       disabled: !state.outputImage,
       run: () => shell.openDialog("separations"),
@@ -960,33 +966,33 @@ export const useCommands = (shell: Shell): Command[] => {
     {
       id: "export-json",
       group: "File",
-      label: "Export project JSON",
+      label: t("Export project JSON"),
       run: () => shell.openDialog("json"),
     },
     {
       id: "import-json",
       group: "File",
-      label: "Import project JSON",
+      label: t("Import project JSON"),
       run: () => shell.openDialog("import"),
     },
 
     {
       id: "startup-picture",
       group: "Settings",
-      label: "Startup picture",
+      label: t("Startup picture"),
       keywords: "default image video upload initial blank canvas sample file",
       run: () => shell.openDialog("startup"),
     },
     {
       id: "settings",
       group: "Settings",
-      label: "Settings",
+      label: t("Settings"),
       run: () => shell.openDialog("settings"),
     },
     {
       id: "theme",
       group: "Settings",
-      label: "Theme",
+      label: t("Theme"),
       value: THEMES.find((theme) => theme.value === app.theme)?.label,
       keywords: `appearance palette color skin ${THEMES.map((theme) => theme.label).join(" ")}`,
       run: () => shell.openDialog("theme"),
@@ -996,7 +1002,7 @@ export const useCommands = (shell: Shell): Command[] => {
           {
             id: "install",
             group: "Help" as const,
-            label: "Install app",
+            label: t("Install app"),
             keywords: "pwa offline desktop home screen download",
             run: install,
           },
@@ -1005,57 +1011,57 @@ export const useCommands = (shell: Shell): Command[] => {
     {
       id: "shortcuts",
       group: "Help",
-      label: "Keyboard shortcuts",
+      label: t("Keyboard shortcuts"),
       keywords: "keys bindings hotkeys",
       run: () => shell.openDialog("shortcuts"),
     },
     toggle(
       "Settings",
       "auto",
-      "Apply automatically",
+      t("Apply automatically"),
       state.realtimeFiltering,
       actions.setRealtimeFiltering,
     ),
     toggle(
       "Settings",
       "fade-filters",
-      "Fade between filters",
+      t("Fade between filters"),
       fade,
       fadeFilterChanges.set,
-      "Dissolve the previous result when filters or looks change.",
+      t("Dissolve the previous result when filters or looks change."),
     ),
     toggle(
       "Settings",
       "archive-palettes",
-      "Show archived palettes",
+      t("Show archived palettes"),
       palettes,
       showArchivedPalettes.set,
     ),
     toggle(
       "Settings",
       "archive-filters",
-      "Show archived filters",
+      t("Show archived filters"),
       archived,
       showArchivedFilters.set,
     ),
     {
       id: "apply",
       group: "Processing",
-      label: "Apply chain",
+      label: t("Apply chain"),
       keywords: "render run",
       run: app.apply,
     },
     toggle(
       "Settings",
       "wasm",
-      "WASM acceleration",
+      t("WASM acceleration"),
       state.wasmAcceleration,
       actions.setWasmAcceleration,
     ),
     toggle(
       "Settings",
       "webgpu",
-      "WebGPU acceleration",
+      t("WebGPU acceleration"),
       gpu,
       webGPUAcceleration.set,
       webGPUHint(gpu, state.stepTimes),
@@ -1063,14 +1069,26 @@ export const useCommands = (shell: Shell): Command[] => {
     toggle(
       "Settings",
       "webgl",
-      "WebGL acceleration",
+      t("WebGL acceleration"),
       state.webglAcceleration,
       actions.setWebglAcceleration,
     ),
     {
+      id: "language",
+      group: "Settings",
+      label: t("Language"),
+      value: LANGUAGES.find(({ code }) => code === language)?.name,
+      keywords: `language translation locale ${LANGUAGES.map(({ name }) => name).join(" ")}`,
+      choices: {
+        options: LANGUAGES.map(({ code, name }) => ({ value: code, label: name })),
+        selected: language,
+        pick: (code) => chooseLanguage(code, shell.notice),
+      },
+    },
+    {
       id: "agents",
       group: "Settings",
-      label: "WebMCP",
+      label: t("WebMCP"),
       value: webMCPLabel(app.webMCPStatus),
       keywords: "agent tools",
       run: () => shell.openDialog("about-agents"),
@@ -1079,7 +1097,7 @@ export const useCommands = (shell: Shell): Command[] => {
       ...toggle(
         "Settings",
         "webmcp-toggle",
-        "Toggle WebMCP",
+        t("Toggle WebMCP"),
         webMCPOn(app.webMCPStatus),
         app.setWebMCP,
       ),
@@ -1088,14 +1106,14 @@ export const useCommands = (shell: Shell): Command[] => {
     {
       id: "changelog",
       group: "Help",
-      label: "Changelog",
+      label: t("Changelog"),
       keywords: "what’s new what's new changelog release notes updates changes",
       run: () => window.open(CHANGES_URL, "_blank", "noopener,noreferrer"),
     },
     {
       id: "github",
       group: "Help",
-      label: "GitHub",
+      label: t("GitHub"),
       keywords: "source code repository repo bugs issues",
       run: () => window.open(REPOSITORY_URL, "_blank", "noopener"),
     },
@@ -1104,8 +1122,8 @@ export const useCommands = (shell: Shell): Command[] => {
       id: `tool-${tool}`,
       group: "Edit",
       searchOnly: true,
-      label,
-      keywords: "tool draw paint",
+      label: t(label),
+      keywords: `tool draw paint ${label}`,
       disabled:
         !state.inputImage ||
         canvas.fullscreen ||
@@ -1116,7 +1134,7 @@ export const useCommands = (shell: Shell): Command[] => {
       id: "select-all",
       group: "Edit",
       searchOnly: true,
-      label: "Select all",
+      label: t("Select all"),
       disabled: !tools.open,
       run: tools.selectAll,
     },
@@ -1124,7 +1142,7 @@ export const useCommands = (shell: Shell): Command[] => {
       id: "cut-piece",
       group: "Edit",
       searchOnly: true,
-      label: "Cut selection",
+      label: t("Cut selection"),
       disabled: !tools.open || !(tools.selection ?? tools.piece),
       run: () => {
         if (shell.copyPiece()) tools.deletePiece();
@@ -1134,7 +1152,7 @@ export const useCommands = (shell: Shell): Command[] => {
       id: "delete-piece",
       group: "Edit",
       searchOnly: true,
-      label: "Delete selection",
+      label: t("Delete selection"),
       disabled: !tools.open || !tools.canDelete,
       run: tools.deletePiece,
     },
@@ -1142,7 +1160,7 @@ export const useCommands = (shell: Shell): Command[] => {
       id: "smudge",
       group: "Edit",
       searchOnly: true,
-      label: "Smudge",
+      label: t("Smudge"),
       keywords: "brush blur mix paint",
       disabled: !state.inputImage || canvas.fullscreen,
       run: () => {
@@ -1154,7 +1172,7 @@ export const useCommands = (shell: Shell): Command[] => {
       id: "dither-brush",
       group: "Edit",
       searchOnly: true,
-      label: "Dither brush",
+      label: t("Dither brush"),
       keywords: "pencil pattern bayer dots lines shade paint",
       disabled: !state.inputImage || canvas.fullscreen,
       run: () => {
@@ -1166,7 +1184,7 @@ export const useCommands = (shell: Shell): Command[] => {
       id: "brush-smaller",
       group: "Edit",
       searchOnly: true,
-      label: "Smaller brush",
+      label: t("Smaller brush"),
       disabled: !tools.open,
       stay: true,
       run: () => tools.resize(-1),
@@ -1175,7 +1193,7 @@ export const useCommands = (shell: Shell): Command[] => {
       id: "brush-larger",
       group: "Edit",
       searchOnly: true,
-      label: "Larger brush",
+      label: t("Larger brush"),
       disabled: !tools.open,
       stay: true,
       run: () => tools.resize(1),
@@ -1184,7 +1202,7 @@ export const useCommands = (shell: Shell): Command[] => {
       id: "mirror",
       group: "Edit",
       searchOnly: true,
-      label: "Mirror",
+      label: t("Mirror"),
       keywords: "symmetry reflect draw",
       value: onOff(tools.mirror.across),
       disabled: !tools.open,
@@ -1194,7 +1212,7 @@ export const useCommands = (shell: Shell): Command[] => {
     {
       id: "bling",
       group: "Edit",
-      label: "Bling it",
+      label: t("Bling it"),
       keywords: "blingee glitter stickers sparkle frame gif random",
       disabled: !state.inputImage || !tools.canBling,
       run: tools.blingIt,
@@ -1202,7 +1220,7 @@ export const useCommands = (shell: Shell): Command[] => {
     {
       id: "animate",
       group: "Edit",
-      label: "Animate frame by frame",
+      label: t("Animate frame by frame"),
       keywords: "frames animation flipbook onion skin gif draw cel",
       value: onOff(Boolean(frames.animation)),
       // Over a video they can still be taken away.
@@ -1217,10 +1235,10 @@ export const useCommands = (shell: Shell): Command[] => {
     },
     ...(frames.animation && frames.canStart
       ? [
-          ["frame-previous", "Previous frame", () => frames.go(frames.frame - 1)] as const,
-          ["frame-next", "Next frame", () => frames.go(frames.frame + 1)] as const,
-          ["play", frames.isPlaying ? "Stop playing" : "Play frames", frames.toggle] as const,
-          ["frame-add", "Add frame", frames.add] as const,
+          ["frame-previous", t("Previous frame"), () => frames.go(frames.frame - 1)] as const,
+          ["frame-next", t("Next frame"), () => frames.go(frames.frame + 1)] as const,
+          ["play", frames.isPlaying ? t("Stop playing") : t("Play frames"), frames.toggle] as const,
+          ["frame-add", t("Add frame"), frames.add] as const,
         ].map(([id, label, run]): Command => ({
           id,
           group: "Edit",
@@ -1234,13 +1252,13 @@ export const useCommands = (shell: Shell): Command[] => {
       : []),
     ...(state.video
       ? [
-          ["play", app.video.paused ? "Play" : "Pause", app.video.toggle] as const,
+          ["play", app.video.paused ? t("Play") : t("Pause"), app.video.toggle] as const,
           ...(isLiveVideo(state.video)
             ? []
             : ([
-                ["frame-previous", "Previous frame", () => app.video.step(-1)],
-                ["frame-next", "Next frame", () => app.video.step(1)],
-                ["mute", state.videoVolume === 0 ? "Unmute" : "Mute", app.video.toggleMute],
+                ["frame-previous", t("Previous frame"), () => app.video.step(-1)],
+                ["frame-next", t("Next frame"), () => app.video.step(1)],
+                ["mute", state.videoVolume === 0 ? t("Unmute") : t("Mute"), app.video.toggleMute],
               ] as const)),
         ].map(([id, label, run]): Command => ({
           id,
@@ -1255,19 +1273,19 @@ export const useCommands = (shell: Shell): Command[] => {
     {
       id: "filters-panel",
       group: "View",
-      label: "Filters panel",
+      label: t("Filters panel"),
       run: () => shell.showPanel("filters"),
     },
     {
       id: "layers-panel",
       group: "View",
-      label: "Layers panel",
+      label: t("Layers panel"),
       run: () => shell.showPanel("layers"),
     },
     {
       id: "history",
       group: "View",
-      label: "History",
+      label: t("History"),
       keywords: "steps undo back",
       run: () => shell.showPanel("history"),
     },
@@ -1285,40 +1303,40 @@ const liveCommands = (
   navigate: (id: string) => void,
 ): Command[] => {
   const actions: [string, string, () => void][] = [
-    ["window", "Open output", () => live.open()],
-    ["fullscreen", "Fullscreen output", () => void live.output?.requestFullscreen()],
-    ["start", "Start show", () => live.enable()],
-    ["end", "End show", () => live.end()],
-    ["close", "Close output", () => live.output?.close()],
-    ["here", "Use this screen", () => live.open(true)],
-    ["midi", "Connect or disconnect MIDI", () => live.midi(!live.midiOn)],
-    ["surface", "Add projection surface", () => live.output?.projection.add()],
-    ["undo-map", "Undo projection mapping", () => live.output?.projection.undo()],
+    ["window", t("Open output"), () => live.open()],
+    ["fullscreen", t("Fullscreen output"), () => void live.output?.requestFullscreen()],
+    ["start", t("Start show"), () => live.enable()],
+    ["end", t("End show"), () => live.end()],
+    ["close", t("Close output"), () => live.output?.close()],
+    ["here", t("Use this screen"), () => live.open(true)],
+    ["midi", t("Connect or disconnect MIDI"), () => live.midi(!live.midiOn)],
+    ["surface", t("Add projection surface"), () => live.output?.projection.add()],
+    ["undo-map", t("Undo projection mapping"), () => live.output?.projection.undo()],
     [
       "reset-map",
-      "Reset projection mapping",
+      t("Reset projection mapping"),
       () => {
         const map = live.output?.projection;
         if (map && !map.scan) map.edit([]);
       },
     ],
-    ["section-next", "Next section", () => live.section("next")],
-    ["section-previous", "Previous section", () => live.section("previous")],
-    ["section-jump", "Jump to section", () => live.section(live.sectionTarget)],
-    ["section-stop", "Stop setlist", () => live.section("stop")],
-    ["section-check", "Check setlist", () => void live.inspectList()],
-    ["learn-tempo", "Learn tempo on MIDI", () => live.learnTempo()],
-    ["blackout", "Blackout", () => live.safety("blackout")],
-    ["freeze", "Freeze", () => live.safety("freeze")],
-    ["safe", "Safe look", () => live.safety("safe")],
-    ["takeover", "Take over", () => live.safety("takeover")],
-    ["reset-pads", "Replace stored pads", () => live.resetPads()],
-    ["restore-pads", "Restore my pads", () => live.restorePads()],
-    ["keep-set", "Keep this set", () => void live.keepSet()],
-    ["hold", "Stop automatic play", () => live.cue({ action: "play", mode: "hold" })],
+    ["section-next", t("Next section"), () => live.section("next")],
+    ["section-previous", t("Previous section"), () => live.section("previous")],
+    ["section-jump", t("Jump to section"), () => live.section(live.sectionTarget)],
+    ["section-stop", t("Stop setlist"), () => live.section("stop")],
+    ["section-check", t("Check setlist"), () => void live.inspectList()],
+    ["learn-tempo", t("Learn tempo on MIDI"), () => live.learnTempo()],
+    ["blackout", t("Blackout"), () => live.safety("blackout")],
+    ["freeze", t("Freeze"), () => live.safety("freeze")],
+    ["safe", t("Safe look"), () => live.safety("safe")],
+    ["takeover", t("Take over"), () => live.safety("takeover")],
+    ["reset-pads", t("Replace stored pads"), () => live.resetPads()],
+    ["restore-pads", t("Restore my pads"), () => live.restorePads()],
+    ["keep-set", t("Keep this set"), () => void live.keepSet()],
+    ["hold", t("Stop automatic play"), () => live.cue({ action: "play", mode: "hold" })],
     [
       "rotate",
-      "Play assigned pads every four bars",
+      t("Play assigned pads every four bars"),
       () =>
         live.cue({
           action: "play",
@@ -1329,40 +1347,40 @@ const liveCommands = (
     ],
     [
       "lfo",
-      "Cycle level over four beats",
+      t("Cycle level over four beats"),
       () =>
         live.cue({ action: "lfo", signal: "level", shape: "sine", beats: 4, depth: 1, phase: 0 }),
     ],
-    ["unlfo", "Remove level LFO", () => live.cue({ action: "unlfo", signal: "level" })],
-    ["auto", "Follow source tempo", () => live.cue({ action: "auto" })],
-    ["tap", "Tap tempo", () => live.cue({ action: "tap" })],
+    ["unlfo", t("Remove level LFO"), () => live.cue({ action: "unlfo", signal: "level" })],
+    ["auto", t("Follow source tempo"), () => live.cue({ action: "auto" })],
+    ["tap", t("Tap tempo"), () => live.cue({ action: "tap" })],
     [
       "clock",
-      "Start or stop clock",
+      t("Start or stop clock"),
       () => live.cue({ action: live.show.running ? "stop" : "start" }),
     ],
-    ["downbeat", "Downbeat", () => live.cue({ action: "downbeat" })],
-    ["earlier", "Nudge back", () => live.cue({ action: "nudge", beats: -0.125 })],
-    ["later", "Nudge ahead", () => live.cue({ action: "nudge", beats: 0.125 })],
-    ["remember", "Set safe look", () => live.cue({ action: "remember" })],
-    ["add", "Add file to live bin", () => live.pick("media")],
-    ["camera", "Open live camera", () => void live.capture("camera")],
-    ["screen", "Open live screen capture", () => void live.capture("screen")],
-    ["save-set", "Save live set", () => void live.saveSet()],
-    ["load-set", "Load live set", () => live.pick("set")],
-    ["cut-A", "Cut to A", () => live.move(0)],
-    ["cut-B", "Cut to B", () => live.move(1)],
-    ["mix", "Auto mix", () => live.autoMix()],
-    ["learn-fader", "Learn crossfader on MIDI", () => live.learnFader()],
+    ["downbeat", t("Downbeat"), () => live.cue({ action: "downbeat" })],
+    ["earlier", t("Nudge back"), () => live.cue({ action: "nudge", beats: -0.125 })],
+    ["later", t("Nudge ahead"), () => live.cue({ action: "nudge", beats: 0.125 })],
+    ["remember", t("Set safe look"), () => live.cue({ action: "remember" })],
+    ["add", t("Add file to live bin"), () => live.pick("media")],
+    ["camera", t("Open live camera"), () => void live.capture("camera")],
+    ["screen", t("Open live screen capture"), () => void live.capture("screen")],
+    ["save-set", t("Save live set"), () => void live.saveSet()],
+    ["load-set", t("Load live set"), () => live.pick("set")],
+    ["cut-A", t("Cut to A"), () => live.move(0)],
+    ["cut-B", t("Cut to B"), () => live.move(1)],
+    ["mix", t("Auto mix"), () => live.autoMix()],
+    ["learn-fader", t("Learn crossfader on MIDI"), () => live.learnFader()],
     ...slots.map((n): [string, string, () => void] => [
       "cue-" + n,
-      "Cue pad " + n + " to waiting deck",
+      t("Cue pad {n} to waiting deck", { n }),
       () => live.cueWaiting(n),
     ]),
-    ["editor", "Return to editor picture", () => live.cue({ action: "editor" })],
+    ["editor", t("Return to editor picture"), () => live.cue({ action: "editor" })],
     ...slots.map((n): [string, string, () => void] => [
       "pad-" + n,
-      "Play pad " + n,
+      t("Play pad {n}", { n }),
       () => live.trigger(n),
     ]),
   ];

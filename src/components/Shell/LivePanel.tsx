@@ -1,3 +1,4 @@
+import { t, tMessage, useLanguage } from "@src/i18n";
 import { padName } from "@src/live/looks";
 import { MacroControls } from "../App/MacroControls";
 import { WarningContext, type InlineWarnings, useLiveWarning } from "./liveWarnings";
@@ -46,7 +47,7 @@ const labelOf = (name: string) =>
   name === "lfo"
     ? "LFO"
     : name === "unlfo"
-      ? "Remove LFO"
+      ? t("Remove LFO")
       : name[0].toUpperCase() + name.slice(1).replace(/[A-Z]/g, (c) => " " + c.toLowerCase());
 const tip = (key: string, label: string) => withKey(label, "live-" + key);
 const NumberField = ({
@@ -97,7 +98,13 @@ const Monitor = ({ live }: { live: LiveSession }) => {
     canvas.getContext("2d")?.drawImage(image, 0, 0, canvas.width, canvas.height);
   });
   return (
-    <canvas ref={ref} width={240} className={s.monitor} role="img" aria-label="Audience preview" />
+    <canvas
+      ref={ref}
+      width={240}
+      className={s.monitor}
+      role="img"
+      aria-label={t("Audience preview")}
+    />
   );
 };
 
@@ -131,18 +138,23 @@ const SignalControls = ({ live }: { live: LiveSession }) => {
               : { action: "hold", signal, value };
   const valid = mode !== "pulse" || /^[01]{1,64}$/.test(pattern);
   const late = when === "atBar" && bars <= position(show).bar;
-  useLiveWarning("Sound", late ? "Choose a later bar." : !valid ? "Check the pulse pattern." : "");
+  useLiveWarning(
+    "Sound",
+    late ? t("Choose a later bar.") : !valid ? t("Check the pulse pattern.") : "",
+  );
   const describe = (key: AudioVizMetric) =>
-    `${signals[key].value.toFixed(2)} · ${signals[key].driver}`;
+    `${signals[key].value.toFixed(2)} · ${t(signals[key].driver)}`;
   return (
     <div className={s.section}>
       <Field
-        label="Signal"
+        label={t("Signal")}
         stacked
-        hint="Hold, ramp, pulse or cycle a signal with or without sound. Release to follow the source. Removing an LFO holds its current value."
+        hint={t(
+          "Hold, ramp, pulse or cycle a signal with or without sound. Release to follow the source. Removing an LFO holds its current value.",
+        )}
       >
         <Select
-          label="Signal"
+          label={t("Signal")}
           value={signal}
           onChange={(key) => choose(key as AudioVizMetric)}
           options={METRIC_KEYS.map((key) => ({ value: key, label: labelOf(key) }))}
@@ -151,16 +163,16 @@ const SignalControls = ({ live }: { live: LiveSession }) => {
       <div className={s.reading}>
         <span>
           {selected.mode === "source"
-            ? "Current"
+            ? t("Current")
             : selected.mode === "hold"
-              ? "Held"
+              ? t("Held")
               : labelOf(selected.mode)}
         </span>
         <span>{describe(signal)}</span>
       </div>
-      <Field label="Control">
+      <Field label={t("Control")}>
         <Select
-          label="Signal control"
+          label={t("Signal control")}
           value={mode}
           onChange={setMode}
           options={["hold", "ramp", "pulse", "release", "lfo", "unlfo"].map((value) => ({
@@ -171,39 +183,60 @@ const SignalControls = ({ live }: { live: LiveSession }) => {
       </Field>
       {show.lfos[signal] && (
         <p>
-          {show.lfos[signal].driver} LFO · {show.lfos[signal].shape} · {show.lfos[signal].beats}{" "}
-          beats · phase {show.lfos[signal].phase} · depth {show.lfos[signal].depth}
+          {t("{driver} LFO · {shape} · {beats} beats · phase {phase} · depth {depth}", {
+            driver: t(show.lfos[signal].driver),
+            shape: show.lfos[signal].shape,
+            beats: show.lfos[signal].beats,
+            phase: show.lfos[signal].phase,
+            depth: show.lfos[signal].depth,
+          })}
         </p>
       )}
       {mode === "lfo" && (
         <>
           <Field
-            label="Shape"
-            hint="The signal cycles between zero and the selected depth. Release a held value to see or hear the cycle."
+            label={t("Shape")}
+            hint={t(
+              "The signal cycles between zero and the selected depth. Release a held value to see or hear the cycle.",
+            )}
           >
             <Select
-              label="LFO shape"
+              label={t("LFO shape")}
               options={shapes.map((value) => ({ value, label: labelOf(value) }))}
               value={shape}
               onChange={(v) => setShape(v as typeof shape)}
             />
           </Field>
           <NumberField
-            label="Cycle beats"
+            label={t("Cycle beats")}
             value={beats}
             set={setBeats}
             min={0.25}
             max={256}
             step={0.25}
           />
-          <NumberField label="Phase" value={phase} set={setPhase} min={0} max={1} step={0.01} />
-          <NumberField label="Depth" value={depth} set={setDepth} min={0} max={1} step={0.01} />
+          <NumberField
+            label={t("Phase")}
+            value={phase}
+            set={setPhase}
+            min={0}
+            max={1}
+            step={0.01}
+          />
+          <NumberField
+            label={t("Depth")}
+            value={depth}
+            set={setDepth}
+            min={0}
+            max={1}
+            step={0.01}
+          />
         </>
       )}
       {!["release", "lfo", "unlfo"].includes(mode) && (
-        <Field label={"Value " + value.toFixed(2)}>
+        <Field label={t("Value {value}", { value: value.toFixed(2) })}>
           <Slider
-            label="Signal value"
+            label={t("Signal value")}
             value={value}
             min={0}
             max={1}
@@ -217,7 +250,7 @@ const SignalControls = ({ live }: { live: LiveSession }) => {
       )}
       {mode === "ramp" && (
         <NumberField
-          label="Ramp beats"
+          label={t("Ramp beats")}
           min={0.25}
           max={256}
           step={0.25}
@@ -228,11 +261,11 @@ const SignalControls = ({ live }: { live: LiveSession }) => {
       {mode === "pulse" && (
         <>
           <Field
-            label="Beat pattern"
-            hint="Use 1 for a pulse and 0 for a rest. The pattern repeats."
+            label={t("Beat pattern")}
+            hint={t("Use 1 for a pulse and 0 for a rest. The pattern repeats.")}
           >
             <TextField
-              label="Beat pattern"
+              label={t("Beat pattern")}
               maxLength={64}
               value={pattern}
               onChange={(event) => setPattern(event.target.value)}
@@ -241,9 +274,9 @@ const SignalControls = ({ live }: { live: LiveSession }) => {
           </Field>
         </>
       )}
-      <Field label="When">
+      <Field label={t("When")}>
         <Select
-          label="When"
+          label={t("When")}
           value={when}
           onChange={(v) => setWhen(v as typeof when)}
           options={["now", "nextBeat", "nextBar", "inBars", "atBar"].map((value) => ({
@@ -254,14 +287,14 @@ const SignalControls = ({ live }: { live: LiveSession }) => {
       </Field>
       {(when === "inBars" || when === "atBar") && (
         <NumberField
-          label={when === "inBars" ? "In bars" : "Bar"}
+          label={when === "inBars" ? t("In bars") : t("Bar")}
           min={1}
           max={1000000}
           value={bars}
           set={setBars}
         />
       )}
-      {late && <p>Choose a later bar.</p>}
+      {late && <p>{t("Choose a later bar.")}</p>}
       <div className={s.buttons}>
         <Button
           variant="outline"
@@ -275,9 +308,13 @@ const SignalControls = ({ live }: { live: LiveSession }) => {
             });
           }}
         >
-          {mode === "lfo" ? "Set LFO" : mode === "unlfo" ? "Remove LFO" : labelOf(mode) + " signal"}
+          {mode === "lfo"
+            ? t("Set LFO")
+            : mode === "unlfo"
+              ? t("Remove LFO")
+              : t(labelOf(mode) + " signal")}
         </Button>
-        <Button onClick={() => live.cue({ action: "release", signal })}>Release now</Button>
+        <Button onClick={() => live.cue({ action: "release", signal })}>{t("Release now")}</Button>
       </div>
       {live.midiOn && getMidiStatus() === "ready" && (
         <>
@@ -287,14 +324,14 @@ const SignalControls = ({ live }: { live: LiveSession }) => {
               live.learn(live.learning ? "cancel" : request);
             }}
           >
-            {live.learning ? "Cancel MIDI learn" : "Learn on MIDI"}
+            {live.learning ? t("Cancel MIDI learn") : t("Learn on MIDI")}
           </Button>
           {live.learning && (
-            <p>Move a control or play a note. Learning replaces its current assignment.</p>
+            <p>{t("Move a control or play a note. Learning replaces its current assignment.")}</p>
           )}
         </>
       )}
-      <Disclosure label="All signals">
+      <Disclosure label={t("All signals")}>
         {METRIC_KEYS.map((key) => (
           <div key={key} className={s.reading}>
             <span>{labelOf(key)}</span>
@@ -333,6 +370,7 @@ export const LivePanel = memo(function LivePanel({
   selectTab,
   agentWarning,
 }: Props) {
+  useLanguage();
   const [, refresh] = useState(0);
   useEffect(() => live.subscribe(() => refresh((n) => n + 1)), [live]);
   useEffect(() => subscribeMidiChanges(() => refresh((n) => n + 1)), []);
@@ -340,16 +378,16 @@ export const LivePanel = memo(function LivePanel({
   const { show, output } = live;
   const { bar, beat } = position(show);
   const midi = getMidiStatus();
-  const tempoLabel = show.clockInput ? "MIDI clock" : show.tempoFrom;
+  const tempoLabel = show.clockInput ? t("MIDI clock") : t(show.tempoFrom);
   const sync = live.syncStatus;
   const queue = (
     <>
       {show.queue.length > 0 && (
-        <div className={s.queue} aria-label="Pending cues" role="group">
+        <div className={s.queue} aria-label={t("Pending cues")} role="group">
           {show.queue.map((c) => (
             <div className={s.reading} key={c.id}>
               <span>
-                #{c.id} {c.driver} · {c.request.action}{" "}
+                #{c.id} {t(c.driver)} · {t(c.request.action)}{" "}
                 {"signal" in c.request
                   ? c.request.signal
                   : "pad" in c.request
@@ -363,8 +401,11 @@ export const LivePanel = memo(function LivePanel({
                           : ""}{" "}
                 · {c.bar ? "bar " + c.bar : "beat " + (Math.floor(c.due) + 1)}
               </span>
-              <Button aria-label={"Cancel cue " + c.id} onClick={() => live.cancel(c.id, "person")}>
-                Cancel
+              <Button
+                aria-label={t("Cancel cue {id}", { id: c.id })}
+                onClick={() => live.cancel(c.id, "person")}
+              >
+                {t("Cancel")}
               </Button>
             </div>
           ))}
@@ -374,17 +415,18 @@ export const LivePanel = memo(function LivePanel({
   );
   const clockNotice =
     show.clockInput && sync !== "following"
-      ? "MIDI clock " + sync + ". Keeping the last tempo."
+      ? t("MIDI clock {sync}. Keeping the last tempo.", { sync: t(sync) })
       : "";
   const sound = (
     <div className={s.section}>
-      <Disclosure label="Clock" summary={Math.round(show.bpm * 10) / 10 + " BPM · " + tempoLabel}>
+      <Disclosure
+        label={t("Clock")}
+        summary={Math.round(show.bpm * 10) / 10 + " BPM · " + tempoLabel}
+      >
         <div className={s.section}>
           <div className={s.reading}>
-            <Heading>Clock</Heading>
-            <span>
-              Bar {bar} · Beat {beat}
-            </span>
+            <Heading>{t("Clock")}</Heading>
+            <span>{t("Bar {bar} · Beat {beat}", { bar, beat })}</span>
           </div>
           {live.midiOn && midi === "ready" && <ClockInput live={live} />}
           <NumberField
@@ -396,7 +438,7 @@ export const LivePanel = memo(function LivePanel({
             set={(bpm) => live.cue({ action: "tempo", bpm })}
           />
           <NumberField
-            label="Beats per bar"
+            label={t("Beats per bar")}
             value={show.beatsPerBar}
             min={1}
             max={16}
@@ -404,55 +446,54 @@ export const LivePanel = memo(function LivePanel({
           />
           <div className={s.buttons}>
             <Button
-              data-tip={tip("clock", "Start or stop clock")}
+              data-tip={tip("clock", t("Start or stop clock"))}
               variant="outline"
               onClick={() => live.cue({ action: show.running ? "stop" : "start" })}
             >
-              {show.running ? "Stop clock" : "Start clock"}
+              {show.running ? t("Stop clock") : t("Start clock")}
             </Button>
             <Button
-              data-tip={tip("tap", "Tap tempo")}
+              data-tip={tip("tap", t("Tap tempo"))}
               variant="outline"
               onClick={() => live.cue({ action: "tap" })}
             >
-              Tap tempo
+              {t("Tap tempo")}
             </Button>
             <Button
-              data-tip={tip("downbeat", "Downbeat")}
+              data-tip={tip("downbeat", t("Downbeat"))}
               onClick={() => live.cue({ action: "downbeat" })}
             >
-              Downbeat
+              {t("Downbeat")}
             </Button>
             <Button
-              data-tip={tip("auto", "Follow source tempo")}
+              data-tip={tip("auto", t("Follow source tempo"))}
               onClick={() => live.cue({ action: "auto" })}
             >
-              Follow source tempo
+              {t("Follow source tempo")}
             </Button>
             <Button
-              data-tip={tip("earlier", "Nudge back")}
+              data-tip={tip("earlier", t("Nudge back"))}
               onClick={() => live.cue({ action: "nudge", beats: -0.125 })}
             >
-              −⅛ beat
+              {t("−⅛ beat")}
             </Button>
             <Button
-              data-tip={tip("later", "Nudge ahead")}
+              data-tip={tip("later", t("Nudge ahead"))}
               onClick={() => live.cue({ action: "nudge", beats: 0.125 })}
             >
-              +⅛ beat
+              {t("+⅛ beat")}
             </Button>
           </div>
         </div>
       </Disclosure>
       <div className={s.section}>
-        <Heading>Signals</Heading>
+        <Heading>{t("Signals")}</Heading>
         {source}
         <MacroControls live={live} />
         <Disclosure
-          label="Control signals"
+          label={t("Control signals")}
           summary={
-            Object.keys(show.overrides).length +
-            " held" +
+            t("{count} held", { count: Object.keys(show.overrides).length }) +
             (Object.keys(show.lfos).length ? " · " + Object.keys(show.lfos).length + " LFO" : "")
           }
         >
@@ -461,7 +502,7 @@ export const LivePanel = memo(function LivePanel({
       </div>
       {slideshow && (
         <div className={s.section}>
-          <Heading>Mappings</Heading>
+          <Heading>{t("Mappings")}</Heading>
           {mappings}
         </div>
       )}
@@ -469,65 +510,67 @@ export const LivePanel = memo(function LivePanel({
   );
   const gear = (
     <div className={s.section}>
-      <Heading>Gear</Heading>
+      <Heading>{t("Gear")}</Heading>
       {midi === "unsupported" ? (
-        <p>MIDI unavailable. Use buttons or keys.</p>
+        <p>{t("MIDI unavailable. Use buttons or keys.")}</p>
       ) : (
         <>
           <Button
             variant="outline"
-            data-tip={tip("midi", "Connect or disconnect MIDI")}
+            data-tip={tip("midi", t("Connect or disconnect MIDI"))}
             onClick={() => live.midi(!live.midiOn)}
           >
-            {live.midiOn ? "Disconnect MIDI" : "Connect MIDI"}
+            {live.midiOn ? t("Disconnect MIDI") : t("Connect MIDI")}
           </Button>
           {live.midiOn && (
             <p>
               {midi === "blocked"
-                ? "MIDI blocked. Allow MIDI in browser permissions or use buttons and keys."
+                ? t("MIDI blocked. Allow MIDI in browser permissions or use buttons and keys.")
                 : midi === "connecting"
-                  ? "Connecting…"
+                  ? t("Connecting…")
                   : !hasMidiInput()
-                    ? "No MIDI input. Use buttons or keys."
+                    ? t("No MIDI input. Use buttons or keys.")
                     : live.learning === "tempo"
-                      ? "Move a knob or fader to set 40 to 240 BPM."
+                      ? t("Move a knob or fader to set 40 to 240 BPM.")
                       : output
-                        ? "Choose Learn, then play a note on any channel."
-                        : "Learn tempo here or a value under Control signals."}
+                        ? t("Choose Learn, then play a note on any channel.")
+                        : t("Learn tempo here or a value under Control signals.")}
             </p>
           )}
           {live.midiOn && midi === "ready" && (
             <Button
-              data-tip={tip("learn-tempo", "Learn tempo on MIDI")}
+              data-tip={tip("learn-tempo", t("Learn tempo on MIDI"))}
               onClick={() => live.learnTempo()}
             >
-              {live.learning === "tempo" ? "Cancel tempo learn" : "Learn tempo on MIDI"}
+              {live.learning === "tempo" ? t("Cancel tempo learn") : t("Learn tempo on MIDI")}
             </Button>
           )}
           {output && live.midiOn && midi === "ready" && <LiveLights live={live} />}
           {output && live.midiOn && midi === "ready" && (
-            <Disclosure label="MIDI notes">
+            <Disclosure label={t("MIDI notes")}>
               {noteKeys.map((key) => (
                 <div className={s.buttons} key={key}>
                   <span>
                     {labelOf(key).replace("Pad", "Pad ")} ·{" "}
-                    {live.notes[key] === null ? "Unassigned" : "Note " + live.notes[key]}
+                    {live.notes[key] === null
+                      ? t("Unassigned")
+                      : t("Note {value}", { value: live.notes[key] })}
                   </span>
                   <Button
-                    aria-label={
-                      "Learn " + key.replace("pad", "pad ").replace("Section", " section")
-                    }
+                    aria-label={t("Learn {replace}", {
+                      replace: key.replace("pad", "pad ").replace("Section", " section"),
+                    })}
                     onClick={() => {
                       live.learn(live.learning === key ? "cancel" : key);
                     }}
                   >
-                    {live.learning === key ? "Cancel" : "Learn"}
+                    {live.learning === key ? t("Cancel") : t("Learn")}
                   </Button>
                   <Button
-                    aria-label={"Clear " + key.replace("pad", "pad ") + " note"}
+                    aria-label={t("Clear {replace} note", { replace: key.replace("pad", "pad ") })}
                     onClick={() => live.bind(key, null)}
                   >
-                    Clear
+                    {t("Clear")}
                   </Button>
                 </div>
               ))}
@@ -551,12 +594,15 @@ export const LivePanel = memo(function LivePanel({
       <div className={s.section}>
         <div className={s.reading}>
           <InfoHeading
-            label="Output"
-            hint="Open a window for the audience or use this screen. Tap the picture or press Escape to return. Playback may pause if both windows are hidden. Set safe look replaces the initial still with the current picture."
+            label={t("Output")}
+            hint={t(
+              "Open a window for the audience or use this screen. Tap the picture or press Escape to return. Playback may pause if both windows are hidden. Set safe look replaces the initial still with the current picture.",
+            )}
           />
           {output && (
             <span>
-              {output.where === "window" ? "Output open" : "Preview"} · {live.fps} fps
+              {output.where === "window" ? t("Output open") : t("Preview")} ·{" "}
+              {t("{fps} fps", { fps: live.fps })}
             </span>
           )}
         </div>
@@ -564,53 +610,55 @@ export const LivePanel = memo(function LivePanel({
           {output?.where === "window" ? (
             <Button
               variant="outline"
-              data-tip={tip("close", "Close output")}
+              data-tip={tip("close", t("Close output"))}
               onClick={() => output.close()}
             >
-              Close output
+              {t("Close output")}
             </Button>
           ) : (
             <Button
               variant="solid"
-              data-tip={tip("window", "Open output")}
+              data-tip={tip("window", t("Open output"))}
               onClick={() => live.open()}
             >
-              Open output
+              {t("Open output")}
             </Button>
           )}
-          <Button data-tip={tip("here", "Use this screen")} onClick={() => live.open(true)}>
-            Use this screen
+          <Button data-tip={tip("here", t("Use this screen"))} onClick={() => live.open(true)}>
+            {t("Use this screen")}
           </Button>
         </div>
-        {output?.needsPlacement && !output.fullscreen && <p>{output.note}</p>}
+        {output?.needsPlacement && !output.fullscreen && (
+          <p>{output.note && tMessage(output.note)}</p>
+        )}
         {output?.where === "window" && (
           <p>
             {output.fullscreen
-              ? "Fullscreen"
-              : tip("fullscreen", "Click the picture for fullscreen")}
+              ? t("Fullscreen")
+              : tip("fullscreen", t("Click the picture for fullscreen"))}
           </p>
         )}
         {output?.where === "window" && !output.drivenByOutput && (
-          <p>Keep the output window visible to prevent pauses.</p>
+          <p>{t("Keep the output window visible to prevent pauses.")}</p>
         )}
 
         {output && !navigator.wakeLock && (
-          <p>Screen wake lock unavailable. Turn off automatic sleep on this device.</p>
+          <p>{t("Screen wake lock unavailable. Turn off automatic sleep on this device.")}</p>
         )}
       </div>
       {output && (
         <>
-          <Disclosure label="Output settings">
+          <Disclosure label={t("Output settings")}>
             <Button
               disabled={!output.ready}
-              data-tip={tip("remember", "Set safe look")}
+              data-tip={tip("remember", t("Set safe look"))}
               onClick={() => live.cue({ action: "remember" })}
             >
-              Set safe look
+              {t("Set safe look")}
             </Button>
 
             <NumberField
-              label="Flashes per second"
+              label={t("Flashes per second")}
               min={1}
               max={12}
               value={output.limit}
@@ -619,12 +667,13 @@ export const LivePanel = memo(function LivePanel({
               }}
             />
             <p>
-              Limits abrupt full-picture changes. Higher rates can put photosensitive viewers at
-              risk.
+              {t(
+                "Limits abrupt full-picture changes. Higher rates can put photosensitive viewers at risk.",
+              )}
             </p>
-            {output.limited && <p>Holding a flash</p>}
+            {output.limited && <p>{t("Holding a flash")}</p>}
           </Disclosure>
-          <Disclosure label="Projection mapping">
+          <Disclosure label={t("Projection mapping")}>
             <LiveProjection output={output} />
           </Disclosure>
         </>
@@ -646,10 +695,8 @@ export const LivePanel = memo(function LivePanel({
       agentWarning={agentWarning}
       clock={
         <>
-          <span>{show.running ? tempo : "Clock stopped"}</span>
-          <span>
-            Bar {bar} · Beat {beat}
-          </span>
+          <span>{show.running ? tempo : t("Clock stopped")}</span>
+          <span>{t("Bar {bar} · Beat {beat}", { bar, beat })}</span>
         </>
       }
     />
@@ -704,9 +751,9 @@ function Workspace({
   const issues = {
     Play: [
       live.skipped.length
-        ? "Skipped to keep up · " +
-          live.skipped.map((step) => step.name).join(", ") +
-          ". Retrying automatically."
+        ? t("Skipped to keep up · {name}. Retrying automatically.", {
+            name: live.skipped.map((step) => step.name).join(", "),
+          })
         : "",
       live.warning,
       live.cueError,
@@ -716,22 +763,22 @@ function Workspace({
         live.listReport &&
         !live.listReport.startsWith("All section references") &&
         live.listReport,
-      (pending || pads?.review) && "Review code before playing.",
+      (pending || pads?.review) && t("Review code before playing."),
     ],
     Sound: [clockNotice, audioError],
     Media: [pads?.warning, output && live.storageNote],
     Setup: [
       !output?.needsPlacement && output?.note,
       map?.warning,
-      map?.scan && "Calibration patterns on output. Cancel in Setup.",
+      map?.scan && t("Calibration patterns on output. Cancel in Setup."),
       map?.note && !map.note.startsWith("Map saved") && map.note,
-      output?.limited && "Holding a flash",
+      output?.limited && t("Holding a flash"),
       live.lightError,
       agentWarning,
       live.midiOn &&
         (midi === "blocked"
-          ? "MIDI blocked. Allow MIDI in browser permissions or use buttons and keys."
-          : midi === "ready" && !hasMidiInput() && "No MIDI input. Use buttons or keys."),
+          ? t("MIDI blocked. Allow MIDI in browser permissions or use buttons and keys.")
+          : midi === "ready" && !hasMidiInput() && t("No MIDI input. Use buttons or keys.")),
     ],
   };
   const content = {
@@ -740,20 +787,21 @@ function Workspace({
         <PendingCode />
         {pads?.play ?? (
           <div className={s.guide}>
-            <Heading>Preview a show</Heading>
+            <Heading>{t("Preview a show")}</Heading>
             <p>
-              Choose <strong>Start show</strong> to preview your picture here. When you’re ready,
-              choose an output in Setup.
+              {t(
+                "Choose “Start show” to preview your picture here. When you’re ready, choose an output in Setup.",
+              )}
             </p>
             <dl>
-              <dt>Media</dt>
-              <dd>Assign looks and clips to pads or load a saved set.</dd>
-              <dt>Play</dt>
-              <dd>Trigger pads and mix between decks A and B.</dd>
-              <dt>Sound</dt>
-              <dd>Set the tempo or sync to audio.</dd>
-              <dt>Setup</dt>
-              <dd>Open an audience window or use this screen.</dd>
+              <dt>{t("Media")}</dt>
+              <dd>{t("Assign looks and clips to pads or load a saved set.")}</dd>
+              <dt>{t("Play")}</dt>
+              <dd>{t("Trigger pads and mix between decks A and B.")}</dd>
+              <dt>{t("Sound")}</dt>
+              <dd>{t("Set the tempo or sync to audio.")}</dd>
+              <dt>{t("Setup")}</dt>
+              <dd>{t("Open an audience window or use this screen.")}</dd>
             </dl>
           </div>
         )}
@@ -761,12 +809,14 @@ function Workspace({
       </>
     ),
     Sound: sound,
-    Media: pads?.media ?? <p>Start a show to assign pads or load a set in private preview.</p>,
+    Media: pads?.media ?? (
+      <p>{t("Start a show to assign pads or load a set in private preview.")}</p>
+    ),
     Setup: setup,
   };
   for (const { name, message } of Object.values(inline)) issues[name].push(message);
   const warnings = liveTabs.flatMap((name) =>
-    issues[name].filter(Boolean).map((text) => name + " · " + text),
+    issues[name].flatMap((text) => (text ? [t(name) + " · " + tMessage(text)] : [])),
   );
   return (
     <div ref={panel} className={s.panel + " " + s.workspace} data-live-panel="">
@@ -786,33 +836,33 @@ function Workspace({
           <div className={s.reading}>
             <span className={s.operator}>
               {show.agent === "playing"
-                ? "Agent playing"
+                ? t("Agent playing")
                 : show.agent === "blocked"
-                  ? "Agent blocked"
+                  ? t("Agent blocked")
                   : output
-                    ? "Manual"
-                    : "Show stopped"}
+                    ? t("Manual")
+                    : t("Show stopped")}
             </span>
             {show.agent === "blocked" ? (
-              <Button onClick={() => live.allow()}>Allow agents</Button>
+              <Button onClick={() => live.allow()}>{t("Allow agents")}</Button>
             ) : (
               output && (
                 <Button
                   variant="outline"
-                  data-tip={tip("takeover", "Take over")}
+                  data-tip={tip("takeover", t("Take over"))}
                   onClick={() => live.safety("takeover")}
                 >
-                  Take over
+                  {t("Take over")}
                 </Button>
               )
             )}
             {!output && (
               <Button
                 variant="solid"
-                data-tip={tip("start", "Start show")}
+                data-tip={tip("start", t("Start show"))}
                 onClick={() => live.enable()}
               >
-                Start show
+                {t("Start show")}
               </Button>
             )}
           </div>
@@ -821,7 +871,7 @@ function Workspace({
       {output && (
         <div className={s.performance}>
           {(["blackout", "freeze", "safe"] as const).map((key) => {
-            const label = key === "safe" ? "Safe look" : labelOf(key);
+            const label = key === "safe" ? t("Safe look") : labelOf(key);
             return (
               <Button
                 key={key}
@@ -847,7 +897,7 @@ function Workspace({
       )}
       <WarningContext.Provider value={report}>
         <Tabs
-          label="Live"
+          label={t("Live")}
           keepMounted
           value={tab}
           onChange={(v) => selectTab(liveTab(v))}
@@ -856,7 +906,7 @@ function Workspace({
             content: content[name],
             label: (
               <>
-                {name}
+                {t(name)}
                 {issues[name].some(Boolean) && <strong aria-hidden="true"> !</strong>}
               </>
             ),

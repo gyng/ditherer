@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import type { ReactNode } from "react";
 import { Button, Field, RadioGroup } from "@src/ui";
 import { IMAGE_FORMATS } from "../constants";
@@ -37,28 +38,30 @@ export const ImageFields = ({
         className={s.preview}
         data-small={canvasWidth <= 200 && canvasHeight <= 200}
         role="img"
-        aria-label="Image to be saved"
+        aria-label={t("Image to be saved")}
       />
     </div>
     {seekBar}
-    <Field label="Format" stacked>
-      <RadioGroup label="Format" value={format} options={IMAGE_FORMATS} onChange={setFormat} />
+    <Field label={t("Format")} stacked>
+      <RadioGroup label={t("Format")} value={format} options={IMAGE_FORMATS} onChange={setFormat} />
     </Field>
     {format === "png" ? (
       <>
         <Field
-          label="Color profile"
+          label={t("Color profile")}
           stacked
-          hint="Choose an embedded ICC profile or a 16-bit PNG. Display P3 can process compatible color adjustments directly on an original-size still."
+          hint={t(
+            "Choose an embedded ICC profile or a 16-bit PNG. Display P3 can process compatible color adjustments directly on an original-size still.",
+          )}
         >
           <RadioGroup
-            label="Color profile"
+            label={t("Color profile")}
             value={profile}
             options={[
-              { label: "Auto", value: "auto" },
+              { label: t("Auto"), value: "auto" },
               { label: "sRGB ICC", value: "srgb" },
-              { label: "Display P3", value: "display-p3" },
-              { label: "16-bit sRGB", value: "srgb16" },
+              { label: t("Display P3"), value: "display-p3" },
+              { label: t("16-bit sRGB"), value: "srgb16" },
               { label: "16-bit HDR (PQ)", value: "pq16" },
             ]}
             onChange={setProfile}
@@ -66,19 +69,24 @@ export const ImageFields = ({
         </Field>
         {(profile === "srgb16" || profile === "pq16") && (
           <p className={s.note}>
-            16-bit PNG preserves available precision. An 8-bit result still has 256 source levels
-            per channel.{" "}
+            {t(
+              "16-bit PNG preserves available precision. An 8-bit result still has 256 source levels per channel.",
+            )}{" "}
             {profile === "pq16" &&
-              "Rec. 2020 PQ maps white to 203 nits. Use an HDR-aware viewer. The preview stays SDR."}
+              t(
+                "Rec. 2020 PQ maps white to 203 nits. Use an HDR-aware viewer. The preview stays SDR.",
+              )}
           </p>
         )}
         {profile === "display-p3" && (
           <p role="status" className={s.note}>
             {preparing
-              ? "Preparing Display P3…"
+              ? t("Preparing Display P3…")
               : native
-                ? "Native Display P3 processing"
-                : "Converted from sRGB. Native P3 needs a compatible still at 1× without layers or masks."}
+                ? t("Native Display P3 processing")
+                : t(
+                    "Converted from sRGB. Native P3 needs a compatible still at 1× without layers or masks.",
+                  )}
           </p>
         )}
         {profileError && (
@@ -89,7 +97,7 @@ export const ImageFields = ({
       </>
     ) : (
       <SliderField
-        label="Quality"
+        label={t("Quality")}
         value={quality}
         min={0.01}
         max={1}
@@ -105,14 +113,14 @@ export const ImageFields = ({
       setCustomMultiplier={setCustomMultiplier}
     />
     <p className={s.note}>
-      {canvasReady ? `${exportWidth} × ${exportHeight}` : "No image yet"}
+      {canvasReady ? `${exportWidth} × ${exportHeight}` : t("No image yet")}
       {canvasReady && exportWidth !== canvasWidth
-        ? `, enlarged from ${canvasWidth} × ${canvasHeight}`
+        ? t(", enlarged from {canvasWidth} × {canvasHeight}", { canvasWidth, canvasHeight })
         : null}
     </p>
     {largeExport && (
       <p className={s.warning} role="status">
-        This is a large image. The export may fail or run out of memory.
+        {t("This is a large image. The export may fail or run out of memory.")}
       </p>
     )}
   </div>
@@ -128,7 +136,7 @@ export const ImageActions = ({
   <Actions>
     <CopyButton copied={copySuccess} disabled={!canvasReady} onCopy={onCopy} />
     <Button variant="solid" disabled={!canvasReady || preparing} onClick={onSave}>
-      Save
+      {t("Save")}
     </Button>
   </Actions>
 );

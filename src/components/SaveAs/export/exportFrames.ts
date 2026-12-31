@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { createAnimatedPng } from "./animatedPng";
 import { composeContactSheetBlob } from "./contactSheetExport";
 import { canvasToBlob, encodeGifBlob, zipFrames } from "./exportArtifacts";
@@ -37,7 +38,10 @@ const createEncoder = (format: FrameFormat, columns: number): FrameEncoder => {
           ? {
               blob,
               leftOut,
-              note: `GIF cannot play this fast, so it leaves out ${leftOut} more. Animated PNG keeps them all.`,
+              note: t(
+                "GIF cannot play this fast, so it leaves out {leftOut} more. Animated PNG keeps them all.",
+                { leftOut },
+              ),
             }
           : { blob };
       },
@@ -113,7 +117,7 @@ export const exportFrames = async ({
 }: ExportFramesOptions): Promise<FrameResult | null> => {
   const createSink = () => createEncoder(format, columns);
   const onProgress = createFrameProgress(updateProgress);
-  updateProgress("Reading the source", 0.02);
+  updateProgress(t("Reading the source"), 0.02);
 
   let encoder: FrameEncoder | null = null;
   let taken = 0;
@@ -193,13 +197,17 @@ export const exportFrames = async ({
   if (!encoder || taken === 0 || (aborted && (format === "sequence" || format === "contact")))
     return null;
 
-  updateProgress(`Saving ${countFrames(taken)}`, 0.95);
+  updateProgress(t("Saving {countFrames}", { countFrames: countFrames(taken) }), 0.95);
   const { blob, note, leftOut = 0 } = await encoder.finish();
   const name = NAMES[format];
   const notes = [
-    aborted ? stoppedAfter(taken) : `${name} ready, ${countFrames(taken - leftOut)}.`,
+    aborted
+      ? stoppedAfter(taken)
+      : t("{name} ready, {countFrames}.", { name, countFrames: countFrames(taken - leftOut) }),
     note,
-    inexact ? "This file could not be read frame by frame, so some may repeat or be missing." : "",
+    inexact
+      ? t("This file could not be read frame by frame, so some may repeat or be missing.")
+      : "",
   ];
   return { format, blob, note: notes.filter(Boolean).join(" ") };
 };

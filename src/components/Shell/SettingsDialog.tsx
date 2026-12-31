@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import type { Command } from "./commands";
 import { useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Button, Dialog, Field, Switch } from "@src/ui";
@@ -28,7 +29,7 @@ export const ThemePicker = ({
   const [picked, setPicked] = useState(value);
   return groups.map((group) => (
     <fieldset key={group} className={s.group}>
-      <legend className={s.legend}>{group}</legend>
+      <legend className={s.legend}>{t(group)}</legend>
       {THEMES.filter((theme) => theme.group === group).map((theme) => (
         <label
           key={theme.value}
@@ -47,7 +48,7 @@ export const ThemePicker = ({
               onChange(theme.value);
             }}
           />
-          <span className={s.name}>{theme.label}</span>
+          <span className={s.name}>{t(theme.label)}</span>
           <span className={s.colors} aria-hidden="true">
             <i />
             <i />
@@ -108,33 +109,33 @@ export const SettingsDialog = ({
     });
   return (
     <Dialog
-      title="Settings"
+      title={t("Settings")}
       docked
       onClose={onClose}
       initialFocusRef={focusTheme ? selectedRef : undefined}
     >
-      <Section title="General">
+      <Section title={t("General")}>
         {switches("auto", "fade-filters")}
-        <Field label="Startup picture">
+        <Field label={t("Startup picture")}>
           <Button
-            data-tip={withKey("Startup picture", "startup-picture")}
+            data-tip={withKey(t("Startup picture"), "startup-picture")}
             onClick={onStartup}
-            aria-label="Change startup picture"
+            aria-label={t("Change startup picture")}
           >
-            Change
+            {t("Change")}
           </Button>
         </Field>
-        <Field label="Keyboard shortcuts">
+        <Field label={t("Keyboard shortcuts")}>
           <Button
-            data-tip={withKey("Keyboard shortcuts", "shortcuts")}
+            data-tip={withKey(t("Keyboard shortcuts"), "shortcuts")}
             onClick={onShortcuts}
-            aria-label="Change keyboard shortcuts"
+            aria-label={t("Change keyboard shortcuts")}
           >
-            Change
+            {t("Change")}
           </Button>
         </Field>
       </Section>
-      <Section title="Filter list">
+      <Section title={t("Filter list")}>
         {switches(
           "filter-compact",
           "filter-pictures",
@@ -143,23 +144,23 @@ export const SettingsDialog = ({
           "filter-timings",
         )}
       </Section>
-      <Section title="Performance">{switches("wasm", "webgl", "webgpu")}</Section>
-      <Section title="Archives">{switches("archive-palettes", "archive-filters")}</Section>
-      <Section title="Browser access">
+      <Section title={t("Performance")}>{switches("wasm", "webgl", "webgpu")}</Section>
+      <Section title={t("Archives")}>{switches("archive-palettes", "archive-filters")}</Section>
+      <Section title={t("Browser access")}>
         <WebMCPSwitch app={app} onAbout={onAbout} />
       </Section>
-      <Section title="Themes">
+      <Section title={t("Themes")}>
         <ThemePicker value={app.theme} onChange={app.changeTheme} selectedRef={selectedRef} />
       </Section>
-      <Section title="About">
-        <Field label="Version">
+      <Section title={t("About")}>
+        <Field label={t("Version")}>
           <a href={CHANGES_URL} target="_blank" rel="noopener noreferrer" className={s.link}>
-            {version} · Changelog
+            {t("{version} · Changelog", { version })}
           </a>
         </Field>
-        <Field label="Source code">
+        <Field label={t("Source code")}>
           <a href={REPOSITORY_URL} target="_blank" rel="noopener noreferrer" className={s.link}>
-            GitHub
+            {t("GitHub")}
           </a>
         </Field>
       </Section>
@@ -169,12 +170,12 @@ export const SettingsDialog = ({
 
 export const webMCPLabel = ({ phase, registered, total }: ShellApp["webMCPStatus"]) =>
   ({
-    unsupported: "Off · Unavailable in this browser",
-    off: "Off",
-    registering: "Connecting…",
-    ready: `Ready · ${registered} tools`,
-    partial: `Partly ready · ${registered} of ${total} tools`,
-    error: "Failed to register tools",
+    unsupported: t("Off · Unavailable in this browser"),
+    off: t("Off"),
+    registering: t("Connecting…"),
+    ready: t("Ready · {registered} tools", { registered }),
+    partial: t("Partly ready · {registered} of {total} tools", { registered, total }),
+    error: t("Failed to register tools"),
   })[phase];
 
 const liveHelp = `An AI agent in your browser can set the tempo, switch looks and clips, move filter settings and start automatic play, even without sound.
@@ -197,13 +198,13 @@ export const WebMCPSwitch = ({
   return (
     <div>
       <Field
-        label="WebMCP"
-        hint={live ? liveHelp : undefined}
-        extra={live ? { label: "Full WebMCP help", run: onAbout } : undefined}
+        label={t("WebMCP")}
+        hint={live ? t(liveHelp) : undefined}
+        extra={live ? { label: t("Full WebMCP help"), run: onAbout } : undefined}
       >
-        <div data-tip={status.supported ? withKey("Toggle WebMCP", "webmcp-toggle") : undefined}>
+        <div data-tip={status.supported ? withKey(t("Toggle WebMCP"), "webmcp-toggle") : undefined}>
           <Switch
-            label="WebMCP"
+            label={t("WebMCP")}
             checked={webMCPOn(status)}
             disabled={!status.supported}
             onChange={app.setWebMCP}
@@ -212,7 +213,7 @@ export const WebMCPSwitch = ({
       </Field>
       <div className={s.access}>
         <span aria-live="polite">{webMCPLabel(status)}</span>
-        {!live && <Button onClick={onAbout}>About WebMCP</Button>}
+        {!live && <Button onClick={onAbout}>{t("About WebMCP")}</Button>}
       </div>
     </div>
   );

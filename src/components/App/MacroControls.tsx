@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { Disclosure, Field, Button } from "@src/ui";
 import { RangeControl } from "@src/ui/controls/RangeControl";
 import { MACROS, setMacro, type Macro } from "utils/audioVizBridge";
@@ -6,7 +7,7 @@ import type { LiveSession } from "@src/live/session";
 
 function MacroSlider({ metric, live }: { metric: Macro; live?: LiveSession | undefined }) {
   const value = useLive("chain", (s) => s.rawMetrics[metric] ?? 0);
-  const label = "Macro " + metric.slice(-1);
+  const label = t("Macro {slice}", { slice: metric.slice(-1) });
   return (
     <Field label={label}>
       <RangeControl
@@ -25,9 +26,11 @@ function MacroSlider({ metric, live }: { metric: Macro; live?: LiveSession | und
 }
 export function MacroControls({ live }: { live?: LiveSession | undefined }) {
   return (
-    <Disclosure label="Macros">
+    <Disclosure label={t("Macros")}>
       <p>
-        Connect the same macro to several settings in Mixer. Negative weights reverse the movement.
+        {t(
+          "Connect the same macro to several settings in Mixer. Negative weights reverse the movement.",
+        )}
       </p>
       {MACROS.map((metric) => (
         <MacroSlider key={metric} metric={metric} live={live} />
@@ -39,7 +42,7 @@ export function MacroControls({ live }: { live?: LiveSession | undefined }) {
             else setMacro(signal, 0);
         }}
       >
-        {live ? "Release macros" : "Reset macros"}
+        {live ? t("Release macros") : t("Reset macros")}
       </Button>
     </Disclosure>
   );

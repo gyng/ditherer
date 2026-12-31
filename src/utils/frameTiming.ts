@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import type { ChainEntry, StepTime } from "reducers/filters";
 
 // WebGPU gives the first step a total and a count. WebGL follows its
@@ -42,7 +43,7 @@ export function budgetTime({ ms, budgetMs }: Pick<StepTime, "ms" | "budgetMs">) 
 /** A zero/invalid duration has no measured FPS (including cached frames). */
 export const formatFrameRate = (durationMs: number): string => {
   const rate = 1000 / durationMs;
-  return Number.isFinite(rate) && rate > 0 ? `${rate.toFixed(1)} fps` : "— fps";
+  return Number.isFinite(rate) && rate > 0 ? t("{rate} fps", { rate: rate.toFixed(1) }) : "— fps";
 };
 
 const rendererNames = new Map([
@@ -89,38 +90,48 @@ export function webGPUHint(enabled: boolean, steps: StepTime[] | null) {
         reason === "device" ||
         reason === "timeout"
       )
-        return reasons[reason];
+        return t(reasons[reason]);
   }
   return typeof navigator !== "undefined" && navigator.gpu
-    ? "Use WebGPU when faster. Diffusion dots can shift during playback and in live captures. Turn off for the original scan."
-    : "WebGPU is unavailable here. This preference applies when supported.";
+    ? t(
+        "Use WebGPU when faster. Diffusion dots can shift during playback and in live captures. Turn off for the original scan.",
+      )
+    : t("WebGPU is unavailable here. This preference applies when supported.");
 }
 
 function rendererDetail(step: StepTime, frame?: readonly StepTime[] | null) {
   const { backend, groupSize, webgpuReason } = step;
-  if (groupSize) return `${backend ?? "Combined"} time for ${groupSize} filters`;
+  if (groupSize)
+    return t("{backend} time for {count} filters", {
+      backend: backend ?? t("Combined"),
+      count: groupSize,
+    });
   if (frame && backend === "WebGL2") {
     for (let start = 0; start < frame.length;) {
       const end = timingGroupEnd(frame, start);
       if (frame[end - 1] === step && end > start + 1)
-        return `WebGL 2 time for ${end - start} filters`;
+        return t("WebGL 2 time for {value} filters", { value: end - start });
       start = end;
     }
   }
-  if (backend === "Fused") return "Rendered with neighboring filters that share one time.";
-  if (backend === "Resident") return "WebGL keeps this result on the GPU for the next filter.";
+  if (backend === "Fused") return t("Rendered with neighboring filters that share one time.");
+  if (backend === "Resident") return t("WebGL keeps this result on the GPU for the next filter.");
   if (backend === "WebGPU" && !webgpuReason)
-    return "WebGPU runs this operation directly on the GPU.";
+    return t("WebGPU runs this operation directly on the GPU.");
   // The diagnostic log includes internal flags and shader uniforms.
   if (backend?.startsWith("GL-unavailable"))
-    return "This filter needs WebGL 2, which is unavailable.";
+    return t("This filter needs WebGL 2, which is unavailable.");
   if (backend?.startsWith("WebGL2 ")) {
     const reduced = /K=(\d+)<-(\d+)/.exec(backend);
-    return reduced ? `WebGL 2 · Using ${reduced[1]} of ${reduced[2]} colors` : "WebGL 2";
+    return reduced
+      ? t("WebGL 2 · Using {value} of {value2} colors", { value: reduced[1], value2: reduced[2] })
+      : t("WebGL 2");
   }
-  if (backend?.startsWith("WASM ")) return "WebAssembly (WASM)";
+  if (backend?.startsWith("WASM ")) return t("WebAssembly (WASM)");
   if (backend?.startsWith("JS "))
-    return backend.includes("_wasmAcceleration off") ? "JavaScript · WASM is off" : "JavaScript";
+    return backend.includes("_wasmAcceleration off")
+      ? t("JavaScript · WASM is off")
+      : t("JavaScript");
   return backend;
 }
 
@@ -130,13 +141,13 @@ export function stepTimingTip(
   includeTime = false,
   frame?: readonly StepTime[] | null,
 ) {
-  if (step.cached) return "Reused a cached result. No separate time was measured.";
+  if (step.cached) return t("Reused a cached result. No separate time was measured.");
   const duration = includeTime && step.backend !== "Fused" ? elapsed(step.ms, 0) : "";
   const detail = rendererDetail(step, frame);
   const label = duration && detail ? `${duration} · ${detail}` : duration || detail;
-  const reason = step.webgpuReason && reasons[step.webgpuReason];
+  const reason = step.webgpuReason && t(reasons[step.webgpuReason]);
   if (label && reason) return `${label}\n${reason}`;
-  return label || reason || "No separate measurement for this step.";
+  return label || reason || t("No separate measurement for this step.");
 }
 
 const elapsed = (ms: number, digits: number) =>
@@ -144,10 +155,10 @@ const elapsed = (ms: number, digits: number) =>
 
 /** The parenthesized reason may mention a backend that could not run. */
 export function formatStepTime({ ms, backend, cached }: StepTime, digits = 0) {
-  if (cached) return "Cached";
-  if (backend === "Fused") return "Grouped";
+  if (cached) return t("Cached");
+  if (backend === "Fused") return t("Grouped");
   const name = backend?.split(" ", 1)[0];
-  if (name === "GL-unavailable") return "GL unavailable";
+  if (name === "GL-unavailable") return t("GL unavailable");
   const time = elapsed(ms, digits);
   const tag = name && rendererNames.get(name);
   return tag ? `${time} ${tag}` : time;

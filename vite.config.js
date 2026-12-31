@@ -146,6 +146,11 @@ export default defineConfig({
     chunkSizeWarningLimit: APP_CHUNK_KB,
     rolldownOptions: {
       output: {
+        // Apart, as the service worker keeps only the language in use.
+        chunkFileNames: ({ facadeModuleId }) =>
+          /[\\/]i18n[\\/]locales[\\/]/.test(facadeModuleId ?? "")
+            ? "locales/[name]-[hash].js"
+            : "assets/[name]-[hash].js",
         codeSplitting: {
           groups: applicationChunkGroups(),
         },

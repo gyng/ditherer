@@ -1,4 +1,5 @@
 import { storedKeys, readPreference } from "utils/preferences";
+import { startLanguage } from "@src/i18n";
 import { useEffect } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -75,14 +76,17 @@ const Started = () => {
 
 const root = document.getElementById("root");
 if (root) {
-  createRoot(root).render(
-    <>
-      <CrashBoundary>
-        <FilterProvider>
-          <App />
-        </FilterProvider>
-      </CrashBoundary>
-      <Started />
-    </>,
+  // The loading screen stays until the words are there, rather than show English first.
+  startLanguage().then(() =>
+    createRoot(root).render(
+      <>
+        <CrashBoundary>
+          <FilterProvider>
+            <App />
+          </FilterProvider>
+        </CrashBoundary>
+        <Started />
+      </>,
+    ),
   );
 }

@@ -1,3 +1,4 @@
+import { t, useLanguage } from "@src/i18n";
 import { memo, type CSSProperties, type Ref } from "react";
 import { PANELS, type Panel } from "./panels";
 import { IconButton } from "@src/ui";
@@ -18,10 +19,11 @@ export const PanelMenu = memo(function PanelMenu({
   onOpen: (panel: Panel) => void;
   rootRef: Ref<HTMLElement>;
 }) {
+  useLanguage();
   useShortcuts();
-  const label = expanded ? "Collapse panel" : "Expand panel";
+  const label = expanded ? t("Collapse panel") : t("Expand panel");
   return (
-    <nav ref={rootRef} className={s.panels} data-part="panels" aria-label="Panels">
+    <nav ref={rootRef} className={s.panels} data-part="panels" aria-label={t("Panels")}>
       {/* Glides to the open one. */}
       <span
         className={s.panelMark}
@@ -38,8 +40,8 @@ export const PanelMenu = memo(function PanelMenu({
         <IconButton
           key={panel}
           icon={icon}
-          label={label}
-          tip={withKey(label, command)}
+          label={t(label)}
+          tip={withKey(t(label), command)}
           className={s.panelButton}
           data-tip-side="left"
           aria-expanded={open === panel}

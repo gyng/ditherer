@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { useId } from "react";
 import { useFieldDescription } from "./Field";
 import s from "./RadioGroup.module.css";
@@ -34,7 +35,7 @@ export const RadioGroup = <T extends string>({
             disabled={disabled}
             onChange={() => onChange(option.value)}
           />
-          {option.label}
+          {t(option.label)}
         </label>
       ))}
     </div>

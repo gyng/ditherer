@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { useRef } from "react";
 import { useFilter } from "context/useFilter";
 import { ContextMenu, MenuItem, MenuSeparator, Slider, useContextMenu } from "@src/ui";
@@ -47,7 +48,7 @@ export const SeekBar = ({
       }}
     >
       <Slider
-        label="Position"
+        label={t("Position")}
         onTrack={marks && duration ? <MarkedBand marks={marks} duration={duration} /> : null}
         value={time}
         min={0}
@@ -81,12 +82,12 @@ export const SeekBar = ({
         <SeekKeys video={video} duration={duration} timeAt={timeAt} />
       ) : null}
       {menu.at && target ? (
-        <ContextMenu at={menu.at} onClose={menu.close} label="Marks">
+        <ContextMenu at={menu.at} onClose={menu.close} label={t("Marks")}>
           {"mark" in target ? (
             <MenuItem
               onSelect={() => setMarks((now) => now && clearMark(now, target.mark, duration))}
             >
-              {target.mark === "start" ? "Clear start mark" : "Clear end mark"}
+              {target.mark === "start" ? t("Clear start mark") : t("Clear end mark")}
             </MenuItem>
           ) : (
             <>
@@ -94,19 +95,19 @@ export const SeekBar = ({
                 shortcut={formatTime(target.at)}
                 onSelect={() => setMarks((now) => markStart(now, target.at, duration))}
               >
-                Set start here
+                {t("Set start here")}
               </MenuItem>
               <MenuItem
                 shortcut={formatTime(target.at)}
                 onSelect={() => setMarks((now) => markEnd(now, target.at, duration))}
               >
-                Set end here
+                {t("Set end here")}
               </MenuItem>
             </>
           )}
           <MenuSeparator />
           <MenuItem disabled={!marks} onSelect={() => setMarks(null)}>
-            Clear marks
+            {t("Clear marks")}
           </MenuItem>
         </ContextMenu>
       ) : null}

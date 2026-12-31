@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import type { ArrayBufferTarget, Muxer } from "webm-muxer";
 
 const TARGET_AUDIO_SAMPLE_RATE = 48_000;
@@ -150,7 +151,10 @@ export const prepareOfflineAudioTrack = async (
             await new Promise((resolve) => setTimeout(resolve));
           const chunkFrames = Math.min(AUDIO_CHUNK_FRAMES, totalFrames - startFrame);
           onProgress?.(
-            `Encoding audio ${Math.floor(startFrame / AUDIO_CHUNK_FRAMES) + 1}/${Math.ceil(totalFrames / AUDIO_CHUNK_FRAMES)}`,
+            t("Encoding audio {value}/{ceil}", {
+              value: Math.floor(startFrame / AUDIO_CHUNK_FRAMES) + 1,
+              ceil: Math.ceil(totalFrames / AUDIO_CHUNK_FRAMES),
+            }),
           );
 
           const planar = extractPlanarChunk(

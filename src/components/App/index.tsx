@@ -1,3 +1,4 @@
+import { useLanguage } from "@src/i18n";
 import { writePreference } from "utils/preferences";
 import { stampFrame } from "utils/videoTiming";
 import { pictureFrame, cancelPictureFrame } from "utils/pictureFrames";
@@ -66,6 +67,7 @@ type PreviousCanvasProps = {
 };
 
 const App = () => {
+  useLanguage();
   const { state, actions, filterList, filterError } = useFilter();
   const webgpu = webGPUAcceleration.use();
 

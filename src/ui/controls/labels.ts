@@ -9,3 +9,8 @@ export const humanizeControlName = (value: string) => {
     .trim();
   return spaced || value;
 };
+
+export const rowLabel = (name: string) => {
+  const label = humanizeControlName(name);
+  return label.charAt(0).toUpperCase() + label.slice(1);
+};

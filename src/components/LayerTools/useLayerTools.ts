@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useCalmFilter } from "context/useFilter";
 import type { Finish, Shape } from "utils/bling";
@@ -314,7 +315,7 @@ export const useLayerTools = (
       lift: (copy: boolean): { layers: Layer[]; piece: ImageLayer } | null => {
         const found = selection && !isFull ? takeOut() : null;
         if (!found || !selection) {
-          onSay(isFull ? "No room for another layer" : "Nothing is painted there");
+          onSay(isFull ? t("No room for another layer") : t("Nothing is painted there"));
           return null;
         }
         const { taken, source } = found;
@@ -332,7 +333,7 @@ export const useLayerTools = (
         if (selection) {
           const source = takeOut()?.source;
           if (source) setLayers(without(selection, source));
-          else onSay("Nothing is painted there");
+          else onSay(t("Nothing is painted there"));
           setSelection(null);
         } else if (active) setLayers(layers.filter(({ id }) => id !== active.id));
       },
@@ -494,7 +495,7 @@ export const useLayerTools = (
           kind: "text",
           x,
           y,
-          text: "Text",
+          text: t("Text"),
           color,
           ...(finish ? { finish } : {}),
           size: 0.12,

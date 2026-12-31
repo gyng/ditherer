@@ -1,3 +1,4 @@
+import { t, useLanguage } from "@src/i18n";
 import { applyPaletteColors } from "./paletteHelpers";
 import { CodeEditor } from "./CodeEditor";
 import { filterCode, knobLabels } from "@gyng/ditherer-filters";
@@ -25,7 +26,7 @@ import {
   THRESHOLD_MAP_PREVIEW,
 } from "@gyng/ditherer-filters";
 import { valuesMatch, visibleOptionEntries } from "./helpers";
-import { humanizeControlName } from "./labels";
+import { rowLabel } from "./labels";
 import type { NestedControlsProps, PaletteValue } from "./types";
 import { useCalmFilter } from "context/useFilter";
 import { Button } from "../Button";
@@ -45,11 +46,6 @@ export type FilterControlsProps = NestedControlsProps & {
   query?: string;
   only?: string[];
   first?: string[] | undefined;
-};
-
-export const rowLabel = (name: string) => {
-  const label = humanizeControlName(name);
-  return label.charAt(0).toUpperCase() + label.slice(1);
 };
 
 type EnumEntry = { name?: string; value: string | number; desc?: string };
@@ -83,6 +79,7 @@ const paletteOptions = paletteList.map((entry) => ({
 
 /** Settings for a filter, one row per option. Defaults to the selected filter. */
 export const FilterControls = memo(function FilterControls(props: FilterControlsProps) {
+  useLanguage();
   const id = useId();
   const { state, actions, animating = false } = useCalmFilter();
   const { inputCanvas } = props;
@@ -101,7 +98,7 @@ export const FilterControls = memo(function FilterControls(props: FilterControls
 
   const query = props.query?.trim().toLowerCase() ?? "";
   const matches = (name: string, label?: string) =>
-    [name, names[name], rowLabel(label || name)].some((text) =>
+    [name, names[name], rowLabel(label || name), t(rowLabel(label || name))].some((text) =>
       text?.toLowerCase().includes(query),
     );
   const available = visibleOptionEntries(optionTypes, options, animating);
@@ -130,7 +127,7 @@ export const FilterControls = memo(function FilterControls(props: FilterControls
   return (
     <div className={s.controls} data-filter-controls="">
       {query && !rows.length && !"strength and mask".includes(query) ? (
-        <p role="status">No matching settings</p>
+        <p role="status">{t("No matching settings")}</p>
       ) : null}
       {available.map((row) => {
         const [name, option] = row;
@@ -138,11 +135,11 @@ export const FilterControls = memo(function FilterControls(props: FilterControls
         const hidden = rows !== available && !rows.includes(row);
         if (hidden && (option.type !== TEXT || props.options)) return null;
         const value = options[name] !== undefined ? options[name] : option.default;
-        const label = names[name] || rowLabel(option.label || name);
+        const label = names[name] || t(rowLabel(option.label || name));
         const set = (next: unknown) => onSetFilterOption(name, next);
         const field = {
           label,
-          hint: option.desc,
+          hint: option.desc && t(option.desc),
           onReset:
             option.default !== undefined && !valuesMatch(value, option.default)
               ? () => set(option.default)
@@ -159,7 +156,7 @@ export const FilterControls = memo(function FilterControls(props: FilterControls
                 <Field
                   key={name}
                   label={label}
-                  hint="Keeps running the filter, so that it moves on a still image too."
+                  hint={t("Keeps running the filter, so that it moves on a still image too.")}
                 >
                   <Switch label={label} checked={animating} onChange={run} />
                 </Field>
@@ -167,7 +164,7 @@ export const FilterControls = memo(function FilterControls(props: FilterControls
             return (
               <div key={name} className={s.action}>
                 <Button
-                  data-tip={action.desc}
+                  data-tip={action.desc && t(action.desc)}
                   aria-describedby={action.desc ? `${id}-${name}` : undefined}
                   onClick={run}
                 >
@@ -176,18 +173,18 @@ export const FilterControls = memo(function FilterControls(props: FilterControls
                 {action.desc ? (
                   <>
                     <Popover
-                      label={`About ${label}`}
+                      label={t("About {label}", { label })}
                       align="end"
                       trigger={
-                        <Button className={s.quiet} aria-label={`About ${label}`}>
-                          About
+                        <Button className={s.quiet} aria-label={t("About {label}", { label })}>
+                          {t("About")}
                         </Button>
                       }
                     >
-                      <p className={s.note}>{action.desc}</p>
+                      <p className={s.note}>{t(action.desc)}</p>
                     </Popover>
                     <span id={`${id}-${name}`} hidden>
-                      {action.desc}
+                      {t(action.desc)}
                     </span>
                   </>
                 ) : null}
@@ -295,7 +292,7 @@ export const FilterControls = memo(function FilterControls(props: FilterControls
                   data-part="text-field"
                   className={s.textArea}
                   aria-label={label}
-                  aria-description={option.desc}
+                  aria-description={option.desc && t(option.desc)}
                   value={String(value ?? "")}
                   rows={6}
                   wrap="off"
@@ -327,7 +324,7 @@ export const FilterControls = memo(function FilterControls(props: FilterControls
             const palette = value as PaletteValue;
             return (
               <div key={name} role="group" aria-label={label}>
-                <Field label={label} hint={option.desc}>
+                <Field label={label} hint={option.desc && t(option.desc)}>
                   <Select
                     label={label}
                     value={palette.name}
@@ -371,7 +368,7 @@ export const FilterControls = memo(function FilterControls(props: FilterControls
               />
             );
           default:
-            return <div key={name}>Unknown setting type</div>;
+            return <div key={name}>{t("Unknown setting type")}</div>;
         }
       })}
     </div>

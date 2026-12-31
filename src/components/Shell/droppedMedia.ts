@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { assertProject } from "context/shareStateTypes";
 import type { LocalFile } from "utils/localFiles";
 import { isProjectFile } from "utils/projectFile";
@@ -55,7 +56,7 @@ export const openDropped = async (
     try {
       loadFile(await fetchMedia(dropped.url));
     } catch {
-      say("Could not open that from its page. Save it, then drop the file");
+      say(t("Could not open that from its page. Save it, then drop the file"));
     }
     return;
   }
@@ -64,7 +65,7 @@ export const openDropped = async (
       await openProject(dropped.file, dropped.handle ?? null);
     } catch (cause) {
       console.warn("Could not open the project:", cause);
-      say(cause instanceof Error ? cause.message : "That project could not be opened");
+      say(cause instanceof Error ? cause.message : t("That project could not be opened"));
     }
     return;
   }
@@ -76,13 +77,13 @@ export const openDropped = async (
     const json = await dropped.file.text();
     assertProject(json);
     importState(json);
-    say("Project opened");
+    say(t("Project opened"));
   } catch (cause) {
     const known = cause instanceof Error && cause.message.startsWith("It has no filters");
     say(
       known
-        ? "That project has no filters that this version knows"
-        : "That file is not a Ditherer project",
+        ? t("That project has no filters that this version knows")
+        : t("That file is not a Ditherer project"),
     );
   }
 };

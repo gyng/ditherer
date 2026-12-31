@@ -1,3 +1,4 @@
+import { t, tMessage } from "@src/i18n";
 import { useLiveWarning } from "./liveWarnings";
 import { useState, useRef, useEffect, useLayoutEffect } from "react";
 import { Button, Field, Select, Switch, TextField, Disclosure } from "@src/ui";
@@ -52,7 +53,7 @@ function Pins({
   });
   return (
     <div className={s.board}>
-      <canvas ref={ref} role="img" aria-label="Projection setup" />
+      <canvas ref={ref} role="img" aria-label={t("Projection setup")} />
       {points.map(([x, y], i) => {
         function place(u: number, v: number, first = true) {
           const next = points.slice();
@@ -65,7 +66,11 @@ function Pins({
             variant="solid"
             className={s.pin}
             style={{ left: x * 100 + "%", top: y * 100 + "%" }}
-            aria-label={(mask ? "Mask point " : "Corner ") + (i + 1)}
+            aria-label={
+              mask
+                ? t("Mask point {number}", { number: i + 1 })
+                : t("Corner {number}", { number: i + 1 })
+            }
             onPointerDown={(e) => {
               const b = e.currentTarget.parentElement!.getBoundingClientRect();
               e.currentTarget.setPointerCapture(e.pointerId);
@@ -134,13 +139,15 @@ function Camera({ output, apply }: { output: Output; apply: (points: Point[]) =>
         );
         devices(list);
         status(
-          list.length ? "" : "Allow camera access to see device names, or try the default camera.",
+          list.length
+            ? ""
+            : t("Allow camera access to see device names, or try the default camera."),
         );
       } finally {
         stream?.getTracks().forEach((t) => t.stop());
       }
     } catch {
-      status("Cannot list cameras. Use the default camera or drag by hand.", true);
+      status(t("Cannot list cameras. Use the default camera or drag by hand."), true);
     }
   }
   async function start() {
@@ -152,35 +159,44 @@ function Camera({ output, apply }: { output: Output; apply: (points: Point[]) =>
       setRegion(inset);
       status(
         data.fit
-          ? "Overall fit · " + data.fit.rms.toFixed(2) + " px RMS."
-          : "No single plane. Select one flat area for a local fit.",
+          ? t("Overall fit · {error} px RMS.", { error: data.fit.rms.toFixed(2) })
+          : t("No single plane. Select one flat area for a local fit."),
       );
     } catch (e) {
-      status(reason(e) + " Try manual corners or another camera.", true);
+      status(
+        t("{reason} Try manual corners or another camera.", { reason: tMessage(reason(e)) }),
+        true,
+      );
     }
   }
   if (!navigator.mediaDevices?.getUserMedia)
-    return <p>Camera unavailable. Drag corners by hand.</p>;
+    return <p>{t("Camera unavailable. Drag corners by hand.")}</p>;
   return (
     <div className={s.section}>
       <p>
-        Frame the projection and keep still. Laptop cameras face you. Turn the laptop or choose
-        another camera. Frames stay here and are discarded when you close this setup.
+        {t(
+          "Frame the projection and keep still. Laptop cameras face you. Turn the laptop or choose another camera. Frames stay here and are discarded when you close this setup.",
+        )}
       </p>
       {!map.scan && (
         <>
-          <Button onClick={() => void listCameras()}>List cameras</Button>
+          <Button onClick={() => void listCameras()}>{t("List cameras")}</Button>
           {!options.length && (
-            <Button onClick={() => void listCameras(true)}>Allow camera to list devices</Button>
+            <Button onClick={() => void listCameras(true)}>
+              {t("Allow camera to list devices")}
+            </Button>
           )}
-          <Field label="Setup camera">
+          <Field label={t("Setup camera")}>
             <Select
-              label="Setup camera"
+              label={t("Setup camera")}
               options={[
-                { value: "", label: "Default" },
+                { value: "", label: t("Default") },
                 ...options
                   .filter((d) => d.deviceId)
-                  .map((d, i) => ({ value: d.deviceId, label: d.label || "Camera " + (i + 1) })),
+                  .map((d, i) => ({
+                    value: d.deviceId,
+                    label: d.label || t("Camera {value}", { value: i + 1 }),
+                  })),
               ]}
               value={device}
               onChange={choose}
@@ -189,33 +205,35 @@ function Camera({ output, apply }: { output: Output; apply: (points: Point[]) =>
           {confirmed ? (
             <>
               <p>
-                Replace the live picture with calibration dots for several seconds? Only scan before
-                the audience arrives. The camera stops when scanning ends.
+                {t(
+                  "Replace the live picture with calibration dots for several seconds? Only scan before the audience arrives. The camera stops when scanning ends.",
+                )}
               </p>
-              <Button onClick={() => void start()}>Show patterns and scan now</Button>
-              <Button onClick={() => confirm(false)}>Cancel</Button>
+              <Button onClick={() => void start()}>{t("Show patterns and scan now")}</Button>
+              <Button onClick={() => confirm(false)}>{t("Cancel")}</Button>
             </>
           ) : (
             <Button disabled={!map.target || !output.ready} onClick={() => confirm(true)}>
-              Set up with camera
+              {t("Set up with camera")}
             </Button>
           )}
         </>
       )}
-      {map.scan && <Button onClick={() => map.scan?.abort()}>Cancel scan</Button>}
-      <p role="status">{note}</p>
+      {map.scan && <Button onClick={() => map.scan?.abort()}>{t("Cancel scan")}</Button>}
+      <p role="status">{tMessage(note)}</p>
       {result && (
         <>
           <p>
-            Drag around one flat area containing at least ten dots. Repeat for each surface. Scan
-            again if the camera or projector moves.
+            {t(
+              "Drag around one flat area containing at least ten dots. Repeat for each surface. Scan again if the camera or projector moves.",
+            )}
           </p>
           <Pins
             image={result.photo}
             points={region}
             move={(p) => {
               if (convex(p)) setRegion(p);
-              else status("Keep corners in order.", true);
+              else status(t("Keep corners in order."), true);
             }}
           />
           <Button
@@ -229,14 +247,17 @@ function Camera({ output, apply }: { output: Output; apply: (points: Point[]) =>
                   throw new Error("Keep all corners within the projection.");
                 apply(upright(corners.map(([x, y]) => [clamp(x), clamp(y)])));
                 status(
-                  "Applied local fit · " + fit.rms.toFixed(2) + " px RMS · " + fit.count + " dots.",
+                  t("Applied local fit · {error} px RMS · {count} dots.", {
+                    error: fit.rms.toFixed(2),
+                    count: fit.count,
+                  }),
                 );
               } catch (e) {
                 status(reason(e), true);
               }
             }}
           >
-            Apply camera corners
+            {t("Apply camera corners")}
           </Button>
           <Button
             onClick={() => {
@@ -244,7 +265,7 @@ function Camera({ output, apply }: { output: Output; apply: (points: Point[]) =>
               status("");
             }}
           >
-            Discard scan
+            {t("Discard scan")}
           </Button>
         </>
       )}
@@ -295,56 +316,58 @@ export function LiveProjection({ output }: { output: Output }) {
   );
   return (
     <div className={s.section}>
-      <p>Move the output window to the projector and enter fullscreen.</p>
+      <p>{t("Move the output window to the projector and enter fullscreen.")}</p>
       {map.target && (
         <p>
-          Output · {map.target.width} × {map.target.height}
+          {t("Output · {width} × {height}", { width: map.target.width, height: map.target.height })}
         </p>
       )}
       {map.layout && !!list.length && (
         <p>
-          Map · {map.layout.width} × {map.layout.height}
+          {t("Map · {width} × {height}", { width: map.layout.width, height: map.layout.height })}
         </p>
       )}
 
       {map.target && !map.active && !!item && (
-        <Button onClick={() => save(list, true, true)}>Use map on this display</Button>
+        <Button onClick={() => save(list, true, true)}>{t("Use map on this display")}</Button>
       )}
       <div className={s.buttons}>
         <Button
           disabled={list.length >= 6}
-          data-tip={withKey("Add surface", "live-surface")}
+          data-tip={withKey(t("Add surface"), "live-surface")}
           onClick={() => {
             save([...list, surface()]);
             select(list.length);
             masking(false);
           }}
         >
-          Add surface
+          {t("Add surface")}
         </Button>
         <Button
           disabled={!map.canUndo}
-          data-tip={withKey("Undo mapping", "live-undo-map")}
+          data-tip={withKey(t("Undo mapping"), "live-undo-map")}
           onClick={() => map.undo()}
         >
-          Undo mapping
+          {t("Undo mapping")}
         </Button>
         <Button
           disabled={!item}
-          data-tip={withKey("Reset mapping", "live-reset-map")}
+          data-tip={withKey(t("Reset mapping"), "live-reset-map")}
           onClick={() => save([])}
         >
-          Reset mapping
+          {t("Reset mapping")}
         </Button>
       </div>
       {item && (
         <>
           <Field
-            label="Surface"
-            hint="Mapping affects only the output window. The last surface draws on top. Drag the numbered corners or use the arrow keys. Hold Shift for smaller steps."
+            label={t("Surface")}
+            hint={t(
+              "Mapping affects only the output window. The last surface draws on top. Drag the numbered corners or use the arrow keys. Hold Shift for smaller steps.",
+            )}
           >
             <Select
-              label="Surface"
+              label={t("Surface")}
               value={String(i)}
               onChange={(v) => {
                 select(+v);
@@ -382,23 +405,23 @@ export function LiveProjection({ output }: { output: Output }) {
               else patch({ corners: points }, remember);
             }}
           />
-          <Field label="Surface source">
+          <Field label={t("Surface source")}>
             <Select
-              label="Surface source"
+              label={t("Surface source")}
               value={item.source}
               options={["program", "A", "B"].map((value) => ({
                 value,
-                label: value === "program" ? "Program" : "Deck " + value,
+                label: value === "program" ? t("Program") : t("Deck {value}", { value }),
               }))}
               onChange={(v) => patch({ source: v as Surface["source"] })}
             />
           </Field>
           <div className={s.buttons}>
             <Button disabled={!i} onClick={() => move(i - 1)}>
-              Move back
+              {t("Move back")}
             </Button>
             <Button disabled={i === list.length - 1} onClick={() => move(i + 1)}>
-              Move forward
+              {t("Move forward")}
             </Button>
             <Button
               disabled={list.length >= 6}
@@ -407,21 +430,25 @@ export function LiveProjection({ output }: { output: Output }) {
                 select(list.length);
               }}
             >
-              Duplicate surface
+              {t("Duplicate surface")}
             </Button>
             <Button onClick={() => patch({ corners: [...item.corners.slice(1), item.corners[0]] })}>
-              Rotate source
+              {t("Rotate source")}
             </Button>
-            <Button onClick={() => patch(surface())}>Reset surface</Button>
-            <Button onClick={() => save(list.filter((_, j) => j !== i))}>Remove surface</Button>
+            <Button onClick={() => patch(surface())}>{t("Reset surface")}</Button>
+            <Button onClick={() => save(list.filter((_, j) => j !== i))}>
+              {t("Remove surface")}
+            </Button>
           </div>
-          <Disclosure label="Crop, mask and soft edges">
-            <p>Fractions of the picture. Soft edges fade to black for overlapping projectors.</p>
+          <Disclosure label={t("Crop, mask and soft edges")}>
+            <p>
+              {t("Fractions of the picture. Soft edges fade to black for overlapping projectors.")}
+            </p>
             {(["crop", "edges"] as const).map((key) => (
               <div className={s.decks} key={key}>
                 {(key === "crop"
-                  ? ["Crop left", "Crop top", "Crop width", "Crop height"]
-                  : ["Soft left", "Soft top", "Soft right", "Soft bottom"]
+                  ? [t("Crop left"), t("Crop top"), t("Crop width"), t("Crop height")]
+                  : [t("Soft left"), t("Soft top"), t("Soft right"), t("Soft bottom")]
                 ).map((name, j) => (
                   <Field key={name} label={name}>
                     <TextField
@@ -450,7 +477,7 @@ export function LiveProjection({ output }: { output: Output }) {
                   masking(true);
                 }}
               >
-                Add black mask
+                {t("Add black mask")}
               </Button>
             ) : (
               <>
@@ -464,20 +491,20 @@ export function LiveProjection({ output }: { output: Output }) {
                     masking(true);
                   }}
                 >
-                  Add mask point
+                  {t("Add mask point")}
                 </Button>
                 <Button
                   onClick={() =>
                     patch({ mask: item.mask.length <= 3 ? [] : item.mask.slice(0, -1) })
                   }
                 >
-                  Remove last point
+                  {t("Remove last point")}
                 </Button>
-                <Button onClick={() => patch({ mask: [] })}>Remove mask</Button>
+                <Button onClick={() => patch({ mask: [] })}>{t("Remove mask")}</Button>
               </>
             )}
           </Disclosure>
-          <Disclosure label="Camera alignment">
+          <Disclosure label={t("Camera alignment")}>
             <Camera
               output={output}
               apply={(corners) => {
@@ -493,16 +520,18 @@ export function LiveProjection({ output }: { output: Output }) {
           </Disclosure>
         </>
       )}
-      {error && <p role="status">{error}</p>}
-      {map.temporary && <p>Temporary agent map. Save only if you want to replace your map.</p>}
+      {error && <p role="status">{tMessage(error)}</p>}
+      {map.temporary && (
+        <p>{t("Temporary agent map. Save only if you want to replace your map.")}</p>
+      )}
       <div className={s.buttons}>
-        <Button onClick={() => map.keep()}>Save map on device</Button>
-        <Button onClick={() => map.restore()}>Restore my map</Button>
+        <Button onClick={() => map.keep()}>{t("Save map on device")}</Button>
+        <Button onClick={() => map.restore()}>{t("Restore my map")}</Button>
       </div>
       {toggle("Include map in set file", map.include, (v) => {
         map.include = v;
       })}
-      {map.note && <p>{map.note}</p>}
+      {map.note && <p>{map.note && tMessage(map.note)}</p>}
     </div>
   );
 }

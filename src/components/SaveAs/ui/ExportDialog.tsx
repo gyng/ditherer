@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { useState, type ReactNode } from "react";
 import { Dialog, Disclosure, Field, Select, RadioGroup, Tabs } from "@src/ui";
 import { VIDEO_FORMATS, fastestRate } from "../constants";
@@ -34,12 +35,12 @@ const summaryOf = ({ videoFormat, size, recordingPanel, frameExportPanel }: Vide
   const panel = recording ? recordingPanel : frameExportPanel;
   const parts = size ? [size] : [];
   if (recording && recordingPanel.videoLoopMode === "realtime") {
-    parts.push("as it plays");
+    parts.push(t("as it plays"));
   } else if (panel.hasSourceVideo && videoFormat !== "contact") {
     const [match, fps] = recording
       ? [recordingPanel.autoRecordFps, recordingPanel.recordFps]
       : [frameExportPanel.loopAutoFps, frameExportPanel.gifFps];
-    const matched = videoFormat === "gif" ? "source frame rate" : "every frame";
+    const matched = videoFormat === "gif" ? t("source frame rate") : t("every frame");
     parts.push(match ? matched : formatFps(Math.min(fps, fastestRate(videoFormat))));
   } else if (videoFormat !== "contact") {
     parts.push(formatFps(Math.min(frameExportPanel.gifFps, fastestRate(videoFormat))));
@@ -57,16 +58,22 @@ const summaryOf = ({ videoFormat, size, recordingPanel, frameExportPanel }: Vide
           frameExportPanel.loopRangeEnd,
         ];
     parts.push(
-      scope === "range" ? `${formatSeconds(start)} to ${formatSeconds(end)}` : "whole video",
+      scope === "range"
+        ? t("{formatSeconds} to {formatSeconds2}", {
+            formatSeconds: formatSeconds(start),
+            formatSeconds2: formatSeconds(end),
+          })
+        : t("whole video"),
     );
   }
   if (recording && recordingPanel.hasSourceVideo && !recordingPanel.includeVideoAudio)
-    parts.push("no sound");
+    parts.push(t("no sound"));
   return parts.join(", ");
 };
 
 /** One on each line, to compare them. */
-const FORMAT_HINTS = VIDEO_FORMATS.map(({ label, hint }) => `${label}: ${hint}`).join("\n");
+const formatHints = () =>
+  VIDEO_FORMATS.map(({ label, hint }) => `${t(label)}: ${t(hint)}`).join("\n");
 
 export const ExportDialog = ({
   activeTab,
@@ -101,7 +108,7 @@ export const ExportDialog = ({
           ref={video.previewRef}
           className={s.preview}
           role="img"
-          aria-label={busy ? "Frame being exported" : "Current frame"}
+          aria-label={busy ? t("Frame being exported") : t("Current frame")}
           hidden={showsVideo || showsResult}
         />
       </div>
@@ -115,9 +122,9 @@ export const ExportDialog = ({
           {seekBar}
         </div>
       ) : null}
-      <Field label="Format" stacked hint={FORMAT_HINTS}>
+      <Field label={t("Format")} stacked hint={formatHints()}>
         <RadioGroup
-          label="Format"
+          label={t("Format")}
           value={video.videoFormat}
           disabled={busy}
           options={VIDEO_FORMATS.filter(({ value }) => video.videoFormats.includes(value))}
@@ -129,33 +136,35 @@ export const ExportDialog = ({
       {isRecording ? <RecordingWarnings {...recording} /> : null}
       {video.largeExport ? (
         <p className={s.warning} role="status">
-          These are large frames. The export may be slow or run out of memory.
+          {t("These are large frames. The export may be slow or run out of memory.")}
         </p>
       ) : null}
       {video.heavyGif ? (
         <p className={s.warning} role="status">
-          This may be too much for a GIF. Choose Video or Animated PNG, or a shorter range.
+          {t("This may be too much for a GIF. Choose Video or Animated PNG, or a shorter range.")}
         </p>
       ) : null}
-      <Disclosure label="Advanced settings">
+      <Disclosure label={t("Advanced settings")}>
         {video.setSeam &&
           frames.hasSourceVideo &&
           video.videoFormat !== "contact" &&
           (!isRecording || recording.videoLoopMode !== "realtime") && (
             <Field
-              label="Loop seam"
-              hint="Blend the last part into the opening frame. Audio stays unchanged. Ping-pong adds the interior frames in reverse for silent exports, with up to 96 MiB of frames."
+              label={t("Loop seam")}
+              hint={t(
+                "Blend the last part into the opening frame. Audio stays unchanged. Ping-pong adds the interior frames in reverse for silent exports, with up to 96 MiB of frames.",
+              )}
             >
               <Select
-                label="Loop seam"
+                label={t("Loop seam")}
                 disabled={busy}
                 value={video.seam ?? "0"}
                 onChange={video.setSeam}
                 options={[
-                  { value: "0", label: "Cut" },
-                  { value: "10", label: "Blend last 10%" },
-                  { value: "25", label: "Blend last 25%" },
-                  ...(!isRecording ? [{ value: "reverse", label: "Ping-pong" }] : []),
+                  { value: "0", label: t("Cut") },
+                  { value: "10", label: t("Blend last 10%") },
+                  { value: "25", label: t("Blend last 25%") },
+                  ...(!isRecording ? [{ value: "reverse", label: t("Ping-pong") }] : []),
                 ]}
               />
             </Field>
@@ -180,15 +189,21 @@ export const ExportDialog = ({
   }
 
   return (
-    <Dialog title="Export" size="medium" onClose={onClose} dismissible={!busy} footer={actions}>
+    <Dialog
+      title={t("Export")}
+      size="medium"
+      onClose={onClose}
+      dismissible={!busy}
+      footer={actions}
+    >
       {showVideoTab ? (
         <Tabs
-          label="Export type"
+          label={t("Export type")}
           value={activeTab}
           onChange={(value) => onTabChange(value as ExportTab)}
           tabs={[
-            { value: "image", label: "Image", content: imageFields },
-            { value: "video", label: "Video", content: videoFields },
+            { value: "image", label: t("Image"), content: imageFields },
+            { value: "video", label: t("Video"), content: videoFields },
           ]}
         />
       ) : (

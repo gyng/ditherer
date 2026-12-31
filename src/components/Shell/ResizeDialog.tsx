@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button, Dialog, Field, RadioGroup, Select, Switch, TextField } from "@src/ui";
 import { hasMotion, springEasing } from "@src/ui/spring";
@@ -82,7 +83,7 @@ const Preview = ({
           }}
         />
         <div ref={edgesRef} className={s.edges} style={style}>
-          <div className={s.places} role="group" aria-label="What stays in place">
+          <div className={s.places} role="group" aria-label={t("What stays in place")}>
             {PLACES.map((name, index) => (
               <button
                 key={name}
@@ -155,22 +156,22 @@ export const ResizeDialog = ({
   };
   return (
     <Dialog
-      title="Crop or resize"
+      title={t("Crop or resize")}
       size="small"
       onClose={onClose}
       footer={
         <Button variant="solid" type="submit" form={FORM} disabled={!wide || !tall || isSame}>
-          {mode === "scale" ? "Scale" : grows ? "Resize" : "Crop"}
+          {mode === "scale" ? t("Scale") : grows ? t("Resize") : t("Crop")}
         </Button>
       }
     >
       <form id={FORM} onSubmit={submit}>
         <RadioGroup
-          label="How"
+          label={t("How")}
           value={mode}
           options={[
-            { value: "crop", label: "Crop or extend" },
-            { value: "scale", label: "Scale everything" },
+            { value: "crop", label: t("Crop or extend") },
+            { value: "scale", label: t("Scale everything") },
           ]}
           onChange={setMode}
         />
@@ -184,7 +185,7 @@ export const ResizeDialog = ({
         ) : null}
         <div className={s.sides}>
           <TextField
-            label="Width"
+            label={t("Width")}
             inputMode="numeric"
             value={width}
             onChange={(event) => changeWidth(event.target.value)}
@@ -192,7 +193,7 @@ export const ResizeDialog = ({
           />
           <span aria-hidden="true">×</span>
           <TextField
-            label="Height"
+            label={t("Height")}
             inputMode="numeric"
             value={height}
             onChange={(event) => changeHeight(event.target.value)}
@@ -200,12 +201,14 @@ export const ResizeDialog = ({
           />
         </div>
         {wide && tall ? null : (
-          <p className={s.error} role="alert">{`Use whole numbers from 1 to ${MOST}.`}</p>
+          <p className={s.error} role="alert">
+            {t("Use whole numbers from 1 to {MOST}.", { MOST })}
+          </p>
         )}
         {mode === "scale" ? (
           <>
-            <Field label="Keep the proportions">
-              <Switch label="Keep the proportions" checked={keeps} onChange={setKeeps} />
+            <Field label={t("Keep the proportions")}>
+              <Switch label={t("Keep the proportions")} checked={keeps} onChange={setKeeps} />
             </Field>
             {wide !== null &&
               tall !== null &&
@@ -213,24 +216,26 @@ export const ResizeDialog = ({
               tall <= picture.height &&
               (wide < picture.width || tall < picture.height) && (
                 <Field
-                  label="Preserve thin lines"
-                  hint="Boost small contrasting details while reducing pixel art or line drawings."
+                  label={t("Preserve thin lines")}
+                  hint={t(
+                    "Boost small contrasting details while reducing pixel art or line drawings.",
+                  )}
                 >
-                  <Switch label="Preserve thin lines" checked={edges} onChange={setEdges} />
+                  <Switch label={t("Preserve thin lines")} checked={edges} onChange={setEdges} />
                 </Field>
               )}
           </>
         ) : grows ? (
-          <Field label="New parts">
+          <Field label={t("New parts")}>
             <Select
-              label="New parts"
+              label={t("New parts")}
               value={background}
               onChange={setBackground}
               options={[
-                { value: "clear", label: "Transparent" },
-                { value: "white", label: "White" },
-                { value: "black", label: "Black" },
-                { value: "color", label: "The brush color" },
+                { value: "clear", label: t("Transparent") },
+                { value: "white", label: t("White") },
+                { value: "black", label: t("Black") },
+                { value: "color", label: t("The brush color") },
               ]}
             />
           </Field>

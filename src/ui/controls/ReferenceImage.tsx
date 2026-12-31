@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { useRef, useEffect, useState } from "react";
 import { Button } from "../Button";
 import { matchReference, sample } from "utils/reference";
@@ -33,7 +34,7 @@ export function ReferenceImage({
         image.close();
       }
     } catch {
-      if (ticket.current === current) fail("Choose a readable picture with visible colors.");
+      if (ticket.current === current) fail(t("Choose a readable picture with visible colors."));
     }
   }
   return (
@@ -43,7 +44,7 @@ export function ReferenceImage({
         type="file"
         accept="image/*"
         hidden
-        aria-label="Reference image"
+        aria-label={t("Reference image")}
         onChange={(e) => {
           const file = e.target.files?.[0];
           e.target.value = "";
@@ -51,7 +52,7 @@ export function ReferenceImage({
         }}
       />
       <Button disabled={!source} onClick={() => input.current?.click()}>
-        {value ? "Replace reference" : "Choose reference image"}
+        {value ? t("Replace reference") : t("Choose reference image")}
       </Button>
       {error && <p role="alert">{error}</p>}
     </div>

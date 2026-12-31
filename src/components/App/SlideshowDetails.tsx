@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { useEffect, useState } from "react";
 import AudioBeatStrip from "components/AudioBeatStrip";
 import AudioBpmReadout from "components/AudioBpmReadout";
@@ -42,7 +43,7 @@ const Countdown = ({
     <div>
       <div className={s.line}>
         <span>{label}</span>
-        <span>{Math.max(0, seconds - elapsed).toFixed(1)} s</span>
+        <span>{t("{elapsed} s", { elapsed: Math.max(0, seconds - elapsed).toFixed(1) })}</span>
       </div>
       <div className={s.track}>
         <div className={s.bar} style={{ width: `${Math.min(1, elapsed / seconds) * 100}%` }} />
@@ -77,22 +78,22 @@ const Details = ({ chain, settings, lookSeconds, videoSeconds }: DetailsProps) =
   });
 
   return (
-    <section className={s.details} aria-label="Slideshow details">
+    <section className={s.details} aria-label={t("Slideshow details")}>
       {lookSeconds ? (
         <Countdown
-          label="Next look"
+          label={t("Next look")}
           seconds={lookSeconds}
           lastSwapAt={getLastScreensaverChainSwapAt}
         />
       ) : null}
       {videoSeconds ? (
         <Countdown
-          label="Next video"
+          label={t("Next video")}
           seconds={videoSeconds}
           lastSwapAt={getLastScreensaverVideoSwapAt}
         />
       ) : null}
-      <ol className={s.chain} aria-label="Filters">
+      <ol className={s.chain} aria-label={t("Filters")}>
         {chain.map(({ id, displayName, enabled }) => (
           <li key={id} data-off={!enabled}>
             {displayName}
@@ -102,7 +103,7 @@ const Details = ({ chain, settings, lookSeconds, videoSeconds }: DetailsProps) =
       {snapshot.enabled ? (
         <div className={s.audio}>
           <div className={s.line}>
-            <span>Tempo</span>
+            <span>{t("Tempo")}</span>
             <AudioBpmReadout channel={CHANNEL} snapshot={snapshot} />
           </div>
           <AudioBeatStrip channel={CHANNEL} height={4} />
@@ -151,7 +152,7 @@ export const SlideshowDetails = ({
     <div className={cx(surface.surface, s.toggle)} data-part="surface" data-idle={idle}>
       <IconButton
         icon="gear"
-        label={open ? "Hide details" : "Show details"}
+        label={open ? t("Hide details") : t("Show details")}
         aria-expanded={open}
         onClick={onToggle}
       />

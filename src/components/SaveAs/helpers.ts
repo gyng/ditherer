@@ -1,3 +1,4 @@
+import { plural, t } from "@src/i18n";
 export type RecordingFormat = {
   label: string;
   container: string;
@@ -138,11 +139,11 @@ export const formatEta = (ms: number) => {
 
 /** For an export that was stopped with something to show for it. */
 export const stoppedAfter = (frames: number) =>
-  `Stopped after ${countFrames(frames)}. Save keeps that part.`;
+  t("Stopped after {countFrames}. Save keeps that part.", { countFrames: countFrames(frames) });
 
 export const formatSize = (bytes: number) =>
   bytes < 1_000_000
     ? `${Math.max(1, Math.round(bytes / 1000))} KB`
     : `${(bytes / 1_000_000).toFixed(1)} MB`;
 
-export const countFrames = (count: number) => `${count} ${count === 1 ? "frame" : "frames"}`;
+export const countFrames = (count: number) => plural(count, "{count} frame", "{count} frames");

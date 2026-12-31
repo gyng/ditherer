@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { transitionExamples } from "@src/live/transitions";
 import { shaderPrompt } from "utils/shaderDraft";
 import { checkShader } from "utils/checkShader";
@@ -19,8 +20,10 @@ function Risk({ kind }: Pick<SourceCode, "kind">) {
   return (
     <p>
       {kind === "Program"
-        ? "JavaScript can access your data and the network. Only allow code you trust. Approval covers this exact text in this tab until reload."
-        : "Shaders can flash or stall the GPU."}
+        ? t(
+            "JavaScript can access your data and the network. Only allow code you trust. Approval covers this exact text in this tab until reload.",
+          )
+        : t("Shaders can flash or stall the GPU.")}
     </p>
   );
 }
@@ -38,7 +41,7 @@ export function ReviewCode({
       <Risk kind={code.kind} />
       <textarea
         data-part="text-field"
-        aria-label={"Review " + code.kind}
+        aria-label={t("Review {kind}", { kind: code.kind })}
         className={s.textArea}
         rows={8}
         readOnly
@@ -50,7 +53,7 @@ export function ReviewCode({
           done();
         }}
       >
-        Allow this code
+        {t("Allow this code")}
       </Button>
     </Field>
   );
@@ -60,7 +63,7 @@ export function PendingCode() {
   return code ? (
     <div>
       <ReviewCode code={code} origin={code.origin} done={() => {}} />
-      <Button onClick={dismissReview}>Dismiss</Button>
+      <Button onClick={dismissReview}>{t("Dismiss")}</Button>
     </div>
   ) : null;
 }
@@ -115,22 +118,28 @@ export function CodeEditor({
   return (
     <Field
       stacked
-      label={transition ? "Transition code" : code.kind + " code"}
+      label={transition ? t("Transition code") : code.kind + " code"}
       hint={
         transition
-          ? "Write vec3 shade(vec2 p). Use src(p) for A, previous(p) for B and u_progress from 0 to 1. Use only these inputs to scrub both ways. No loops or directives."
+          ? t(
+              "Write vec3 shade(vec2 p). Use src(p) for A, previous(p) for B and u_progress from 0 to 1. Use only these inputs to scrub both ways. No loops or directives.",
+            )
           : shader
             ? shaderHelp
             : program.optionTypes?.program.desc
       }
       onReset={typeof initial === "string" && text !== initial ? () => change(initial) : undefined}
     >
-      {!allowed && <p role="status">Off · {text === code.text ? origin : "edited code"}</p>}
+      {!allowed && (
+        <p role="status">
+          {t("Off")} · {text === code.text ? origin : t("edited code")}
+        </p>
+      )}
       <Risk kind={code.kind} />
       {shader &&
         Object.entries(transition ? transitionExamples : shaderExamples).map(([label, example]) => (
           <Button key={label} onClick={() => change(example)}>
-            {label}
+            {t(label)}
           </Button>
         ))}
       {shader && !transition && (
@@ -138,13 +147,13 @@ export function CodeEditor({
           onClick={async () => {
             try {
               await navigator.clipboard.writeText(shaderPrompt());
-              showCopy("Prompt copied");
+              showCopy(t("Prompt copied"));
             } catch {
-              showCopy("Clipboard unavailable");
+              showCopy(t("Clipboard unavailable"));
             }
           }}
         >
-          Copy AI prompt
+          {t("Copy AI prompt")}
         </Button>
       )}
       {copyStatus && <span role="status">{copyStatus}</span>}
@@ -153,14 +162,14 @@ export function CodeEditor({
         className={s.textArea}
         rows={10}
         spellCheck={false}
-        aria-label={transition ? "Transition code" : code.kind + " code"}
+        aria-label={transition ? t("Transition code") : code.kind + " code"}
         value={text}
         onChange={(e) => change(e.target.value)}
       />
       {error && (renderError ? renderError(error) : <p role="alert">{error}</p>)}
-      {shader && text.length > 16384 && <p>Code is limited to 16384 characters.</p>}
+      {shader && text.length > 16384 && <p>{t("Code is limited to 16384 characters.")}</p>}
       <Button disabled={busy || (shader && text.length > 16384)} onClick={() => void run()}>
-        {busy ? "Checking…" : allowed ? "Run code" : "Allow and run"}
+        {busy ? t("Checking…") : allowed ? t("Run code") : t("Allow and run")}
       </Button>
     </Field>
   );

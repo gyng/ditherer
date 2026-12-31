@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { Fragment, type RefObject } from "react";
 import { Button, Icon, Menu, MenuChoice, MenuItem, MenuSeparator } from "@src/ui";
 import { Caret } from "@src/ui/Caret";
@@ -43,7 +44,7 @@ export const SourceMenu = ({
   const live = pick(LIVE);
   return (
     <Menu
-      label="Source"
+      label={t("Source")}
       align="start"
       trigger={
         <Button
@@ -51,17 +52,17 @@ export const SourceMenu = ({
           variant="solid"
           className={s.file}
           id="source"
-          aria-label={name ? `Source, ${name}` : "Open a source"}
+          aria-label={name ? t("Source, {name}", { name }) : t("Open a source")}
         >
           <Icon name="open" />
-          <span className={s.fileName}>{name ?? "Open"}</span>
+          <span className={s.fileName}>{name ?? t("Open")}</span>
           <Caret />
         </Button>
       }
     >
       {live.map(item)}
       {live.length > 0 ? <MenuSeparator /> : null}
-      {pick(["open"]).map((command) => item({ ...command, label: "Open file" }))}
+      {pick(["open"]).map((command) => item({ ...command, label: t("Open file") }))}
       {files.recent.length > 0 ? <MenuSeparator /> : null}
       {files.recent.map((file) => (
         <MenuItem key={file.id} onSelect={() => files.openRecent(file)}>
@@ -69,7 +70,7 @@ export const SourceMenu = ({
         </MenuItem>
       ))}
       {files.recent.length > 0 ? (
-        <MenuItem onSelect={files.clear}>Clear recent files</MenuItem>
+        <MenuItem onSelect={files.clear}>{t("Clear recent files")}</MenuItem>
       ) : null}
       {SECTIONS.map((ids) => (
         <Fragment key={ids[0]}>

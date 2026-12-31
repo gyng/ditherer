@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, PointerEvent } from "react";
 import { createPortal } from "react-dom";
@@ -38,7 +39,11 @@ export const placesOf = (filter: FilterDefinition, options: FilterOptionValues):
     const [r, g, b] = Array.isArray(tint) ? (tint as number[]) : [255, 255, 255];
     const word = `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
     const label =
-      !name || name === "position" ? "Position" : name === "center" ? word : `${word} position`;
+      !name || name === "position"
+        ? t("Position")
+        : name === "center"
+          ? word
+          : t("{word} position", { word });
     return [{ x, y, ranges: [ranges[0], ranges[1]], color: `rgb(${r} ${g} ${b})`, label }];
   });
 };
@@ -122,7 +127,7 @@ export const PictureHandles = ({ entry }: { entry: ChainEntry }) => {
             } as CSSProperties
           }
           aria-label={pair.label}
-          aria-description="Drag it, or use the arrow keys"
+          aria-description={t("Drag it, or use the arrow keys")}
           onPointerDown={(event) => {
             // With Space held, a drag moves the picture.
             if (event.button !== 0 || layer.closest('[data-space="true"]')) return;

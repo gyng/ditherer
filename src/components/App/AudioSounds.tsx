@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { Command } from "cmdk";
 import { useSyncExternalStore } from "react";
 import {
@@ -75,7 +76,10 @@ const SOUND_GROUPS: { label: string; metrics: { value: AudioVizMetric; label: st
   },
   {
     label: "Macros",
-    metrics: MACROS.map((value) => ({ value, label: "Macro " + value.slice(-1) })),
+    metrics: MACROS.map((value) => ({
+      value,
+      label: `Macro ${value.slice(-1)}`,
+    })),
   },
 ];
 
@@ -116,7 +120,7 @@ export const SOUND_HELP: Record<AudioVizMetric, string> = {
 };
 
 export const soundLabel = (metric: AudioVizMetric) =>
-  SOUNDS.find((sound) => sound.value === metric)?.label ?? metric;
+  t(SOUNDS.find((sound) => sound.value === metric)?.label ?? metric);
 
 /**
  * One number from the audio. It changes every frame, so only the small parts
@@ -165,27 +169,27 @@ export const SoundPicker = ({
   levelOf: (snapshot: AudioVizSnapshot, metric: AudioVizMetric) => number;
   onPick: (metric: AudioVizMetric) => void;
 }) => (
-  <Command className={s.picker} label="Search sounds" loop filter={matches}>
-    <Command.Input className={s.search} placeholder="Search sounds" autoFocus />
-    <Command.List className={cx(surface.titles, s.list)} label="Sounds">
-      <Command.Empty className={s.note}>Nothing matches</Command.Empty>
+  <Command className={s.picker} label={t("Search sounds")} loop filter={matches}>
+    <Command.Input className={s.search} placeholder={t("Search sounds")} autoFocus />
+    <Command.List className={cx(surface.titles, s.list)} label={t("Sounds")}>
+      <Command.Empty className={s.note}>{t("Nothing matches")}</Command.Empty>
       {midi ? (
         <Command.Item
           className={s.item}
           data-part="item"
           value="midi"
-          keywords={["MIDI knob or fader controller"]}
+          keywords={[t("MIDI knob or fader controller")]}
           disabled={midi.status === "unsupported"}
           onSelect={() => onPickMidi?.()}
         >
-          MIDI knob or fader
+          {t("MIDI knob or fader")}
           {midi.status === "unsupported" ? (
-            <span className={s.note}>Not in this browser</span>
+            <span className={s.note}>{t("Not in this browser")}</span>
           ) : null}
         </Command.Item>
       ) : null}
       {SOUND_GROUPS.map((group) => (
-        <Command.Group key={group.label} className={surface.titled} heading={group.label}>
+        <Command.Group key={group.label} className={surface.titled} heading={t(group.label)}>
           {group.metrics
             .filter((sound) => !used.includes(sound.value))
             .map((sound) => (
@@ -194,11 +198,11 @@ export const SoundPicker = ({
                 className={s.item}
                 data-part="item"
                 value={sound.value}
-                keywords={[sound.label, group.label]}
-                data-tip={SOUND_HELP[sound.value]}
+                keywords={[sound.label, group.label, t(sound.label), t(group.label)]}
+                data-tip={t(SOUND_HELP[sound.value])}
                 onSelect={() => onPick(sound.value)}
               >
-                {sound.label}
+                {t(sound.label)}
                 <LiveMeter channel={channel} read={(snapshot) => levelOf(snapshot, sound.value)} />
               </Command.Item>
             ))}

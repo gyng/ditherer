@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { useId, type ReactNode } from "react";
 import * as RadixSelect from "@radix-ui/react-select";
 import { Caret } from "./Caret";
@@ -15,6 +16,8 @@ export type SelectOption = {
   /** Shown before the name. Decorative. */
   picture?: ReactNode;
   disabled?: boolean | undefined;
+  /** Its label is a name, such as that of a look or a file, and is not translated. */
+  named?: boolean | undefined;
 };
 export type SelectOptionGroup = { label: string; options: SelectOption[] };
 
@@ -30,7 +33,7 @@ export type SelectProps = {
 const encode = (value: string) => `=${value}`;
 const decode = (value: string) => value.slice(1);
 
-const Item = ({ value, label, hint, picture, disabled }: SelectOption) => {
+const Item = ({ value, label, hint, picture, disabled, named }: SelectOption) => {
   const hintId = useId();
   return (
     <RadixSelect.Item
@@ -42,11 +45,11 @@ const Item = ({ value, label, hint, picture, disabled }: SelectOption) => {
     >
       {picture ? <span className={s.picture}>{picture}</span> : null}
       <span className={s.label}>
-        <RadixSelect.ItemText>{label}</RadixSelect.ItemText>
+        <RadixSelect.ItemText>{named ? label : t(label)}</RadixSelect.ItemText>
       </span>
       {hint ? (
         <span id={hintId} className={s.hint}>
-          {hint}
+          {t(hint)}
         </span>
       ) : null}
     </RadixSelect.Item>
@@ -73,7 +76,9 @@ export const Select = ({ label, value, onChange, disabled, options }: SelectProp
       >
         {selected?.picture}
         <span className={s.value}>
-          <RadixSelect.Value placeholder={value}>{selected?.label}</RadixSelect.Value>
+          <RadixSelect.Value placeholder={value}>
+            {selected && (selected.named ? selected.label : t(selected.label))}
+          </RadixSelect.Value>
         </span>
         <Caret />
       </RadixSelect.Trigger>
@@ -90,7 +95,7 @@ export const Select = ({ label, value, onChange, disabled, options }: SelectProp
             {options.map((option) =>
               "options" in option ? (
                 <RadixSelect.Group key={`group:${option.label}`}>
-                  <RadixSelect.Label className={surface.title}>{option.label}</RadixSelect.Label>
+                  <RadixSelect.Label className={surface.title}>{t(option.label)}</RadixSelect.Label>
                   {option.options.map((entry) => (
                     <Item key={entry.value} {...entry} />
                   ))}

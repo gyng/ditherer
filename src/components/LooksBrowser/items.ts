@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import type { PreviewColors } from "utils/previewColors";
 import { ACTION, hasTemporalBehavior, withoutOff } from "@gyng/ditherer-filters";
 import type {
@@ -81,7 +82,9 @@ const matchesFilterQuery = (entry: FilterEntry, query: string) => {
     includesNeedle(entry.displayName, needle) ||
     includesNeedle(entry.category, needle) ||
     includesNeedle(categoryWords(entry.category), needle) ||
+    includesNeedle(t(entry.category), needle) ||
     includesNeedle(entry.description || "", needle) ||
+    includesNeedle(t(entry.description || ""), needle) ||
     includesNeedle(
       tagSearchText({ anim: hasAnimatedOption(entry), temp: hasTemporalBehavior(entry) }),
       needle,
@@ -97,6 +100,8 @@ const matchesPresetQuery = (preset: ChainPreset, query: string) => {
     includesNeedle(preset.name, needle) ||
     includesNeedle(preset.category, needle) ||
     includesNeedle(preset.desc, needle) ||
+    includesNeedle(t(preset.category), needle) ||
+    includesNeedle(t(preset.desc), needle) ||
     preset.filters.some((step) => includesNeedle(step.name, needle)) ||
     includesNeedle(tagSearchText(getPresetFlags(preset)), needle)
   );
@@ -111,8 +116,8 @@ export const resolveFilterOptions = (
   ...(overrideOptions || {}),
 });
 
-const blockedBy = (names: readonly string[]) =>
-  canRun(names) ? null : "Needs WebGL2, which is not available on this device.";
+const NEEDS_GL = "Needs WebGL2, which is not available on this device.";
+const blockedBy = (names: readonly string[]) => (canRun(names) ? null : NEEDS_GL);
 
 const lookItem = (kind: LookItem["kind"], preset: ChainPreset, id: string): LookItem => ({
   kind,

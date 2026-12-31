@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { budgetTime } from "utils/frameTiming";
 import { readPreference, writePreference } from "utils/preferences";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -198,8 +199,8 @@ export const adaptiveChoice = ({
   change,
 }: Pick<ReturnType<typeof useAdaptiveQuality>, "settings" | "change">) => ({
   options: [
-    { value: "off", label: "Off" },
-    ...TARGET_FRAME_RATES.map((fps) => ({ value: String(fps), label: `${fps} fps` })),
+    { value: "off", label: t("Off") },
+    ...TARGET_FRAME_RATES.map((fps) => ({ value: String(fps), label: t("{fps} fps", { fps }) })),
   ],
   selected: settings.on ? String(settings.fps) : "off",
   pick: (next: string) => change(next === "off" ? { on: false } : { on: true, fps: Number(next) }),

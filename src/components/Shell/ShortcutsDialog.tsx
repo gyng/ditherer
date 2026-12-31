@@ -1,3 +1,4 @@
+import { t, tMessage } from "@src/i18n";
 import { useEffect, useRef, useState } from "react";
 import { Button, Dialog, IconButton, TextField } from "@src/ui";
 import { cx } from "@src/ui/cx";
@@ -65,10 +66,12 @@ export const ShortcutsDialog = ({ onClose }: { onClose: () => void }) => {
   const waitingRef = useRef(waiting);
   waitingRef.current = waiting;
   const tellOf = (id: string, before: ReturnType<typeof setShortcut>) => {
-    const taken = before.map(
-      ({ label, keys }) => `${keys.map(comboLabel).join(" and ")} from ${label}`,
+    const taken = before.map(({ label, keys }) =>
+      t("{and} from {label}", { and: keys.map(comboLabel).join(" and "), label }),
     );
-    setMessage(taken.length > 0 ? { id, text: `Taken: ${taken.join(", ")}` } : null);
+    setMessage(
+      taken.length > 0 ? { id, text: t("Taken: {taken}", { taken: taken.join(", ") }) } : null,
+    );
   };
   /** Only for those who cannot see it. */
   const [spoken, setSpoken] = useState("");
@@ -94,10 +97,10 @@ export const ShortcutsDialog = ({ onClose }: { onClose: () => void }) => {
       if (!combo) return;
       const refusal = refusalOf(combo, waiting);
       if (refusal) {
-        setMessage({ id: waiting, text: `${comboLabel(combo)}: ${refusal}` });
+        setMessage({ id: waiting, text: `${comboLabel(combo)}: ${tMessage(refusal)}` });
         return;
       }
-      setSpoken(`Set to ${comboLabel(combo)}`);
+      setSpoken(t("Set to {comboLabel}", { comboLabel: comboLabel(combo) }));
       tellRef.current(waiting, setShortcut(waiting, combo));
       setWaiting(null);
     };
@@ -108,7 +111,7 @@ export const ShortcutsDialog = ({ onClose }: { onClose: () => void }) => {
   const wanted = plain(query.trim());
   /** By what it does, or by its keys. */
   const matches = (group: string, label: string, keys: string[]) =>
-    [group, label, ...keys].some((text) => plain(text).includes(wanted));
+    [group, label, t(group), t(label), ...keys].some((text) => plain(text).includes(wanted));
   const groups = SHORTCUT_GROUPS.map((group) => ({
     ...group,
     shortcuts: group.shortcuts.filter(({ id, label }) =>
@@ -129,41 +132,42 @@ export const ShortcutsDialog = ({ onClose }: { onClose: () => void }) => {
 
   return (
     <Dialog
-      title="Keyboard shortcuts"
+      title={t("Keyboard shortcuts")}
       size="large"
       onClose={onClose}
       footer={
         <>
           <span className={s.count}>
-            {changes ? `${changes} changed` : "Press a shortcut to change it"}
+            {changes ? t("{changes} changed", { changes }) : t("Press a shortcut to change it")}
           </span>
           <Button
             waiting={!changes}
             onClick={() => {
               resetShortcuts();
               setMessage(null);
-              setSpoken("All shortcuts are as they came");
+              setSpoken(t("All shortcuts are as they came"));
             }}
           >
-            Reset all
+            {t("Reset all")}
           </Button>
         </>
       }
     >
       <div className={s.search}>
         <TextField
-          label="Search shortcuts"
+          label={t("Search shortcuts")}
           type="search"
-          placeholder="Search by name or key"
+          placeholder={t("Search by name or key")}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
       </div>
       <div ref={listRef} className={s.groups}>
         {groups.map(({ label: group, shortcuts }) => (
-          <section key={group} aria-label={group}>
-            <h3 className={s.group}>{group}</h3>
-            {shortcuts.map(({ id, label }) => {
+          <section key={group} aria-label={t(group)}>
+            <h3 className={s.group}>{t(group)}</h3>
+            {shortcuts.map(({ id, label: name }) => {
+              const label = t(name);
               const keys = keysOf(id);
               const isWaiting = waiting === id;
               return (
@@ -174,12 +178,17 @@ export const ShortcutsDialog = ({ onClose }: { onClose: () => void }) => {
                       <IconButton
                         icon="undo"
                         className={s.reset}
-                        label={`Reset the shortcut of ${label}`}
-                        tip="Reset"
+                        label={t("Reset the shortcut of {label}", { label })}
+                        tip={t("Reset")}
                         onClick={() => {
                           tellOf(id, resetShortcut(id));
                           const own = keysOf(id).map(comboLabel).join(" or ");
-                          setSpoken(`${label} is back to ${own || "no shortcut"}`);
+                          setSpoken(
+                            t("{label} is back to {keys}", {
+                              label,
+                              keys: own || t("no shortcut"),
+                            }),
+                          );
                           focusKeys(id);
                         }}
                       />
@@ -189,11 +198,11 @@ export const ShortcutsDialog = ({ onClose }: { onClose: () => void }) => {
                         icon="close"
                         tip=""
                         className={s.clear}
-                        label={`Remove the shortcut of ${label}`}
+                        label={t("Remove the shortcut of {label}", { label })}
                         onClick={() => {
                           setShortcut(id, null);
                           setMessage(null);
-                          setSpoken(`${label} has no shortcut now`);
+                          setSpoken(t("{label} has no shortcut now", { label }));
                           focusKeys(id);
                         }}
                       />
@@ -202,7 +211,7 @@ export const ShortcutsDialog = ({ onClose }: { onClose: () => void }) => {
                       type="button"
                       data-keys={id}
                       className={cx(s.keys, isWaiting && s.waiting)}
-                      aria-label={`${label}: ${isWaiting ? "press the new keys" : keys.map(comboLabel).join(" or ") || "no shortcut"}`}
+                      aria-label={`${label}: ${isWaiting ? t("press the new keys") : keys.map(comboLabel).join(" / ") || t("no shortcut")}`}
                       onClick={() => {
                         setMessage(null);
                         setSpoken("");
@@ -213,11 +222,11 @@ export const ShortcutsDialog = ({ onClose }: { onClose: () => void }) => {
                       }}
                     >
                       {isWaiting ? (
-                        <kbd>Press keys</kbd>
+                        <kbd>{t("Press keys")}</kbd>
                       ) : keys.length > 0 ? (
                         keys.map((key) => <kbd key={key}>{comboLabel(key)}</kbd>)
                       ) : (
-                        <span className={s.none}>Set</span>
+                        <span className={s.none}>{t("Set")}</span>
                       )}
                     </button>
                   </div>
@@ -228,11 +237,11 @@ export const ShortcutsDialog = ({ onClose }: { onClose: () => void }) => {
           </section>
         ))}
         {fixed.map(({ label: group, rows }) => (
-          <section key={group} aria-label={group}>
-            <h3 className={s.group}>{group}</h3>
+          <section key={group} aria-label={t(group)}>
+            <h3 className={s.group}>{t(group)}</h3>
             {rows.map(({ label, keys }) => (
               <div key={label} className={s.row}>
-                <span className={s.label}>{label}</span>
+                <span className={s.label}>{t(label)}</span>
                 <span className={s.fixed}>{keys}</span>
               </div>
             ))}
@@ -240,12 +249,12 @@ export const ShortcutsDialog = ({ onClose }: { onClose: () => void }) => {
         ))}
       </div>
       {groups.length + fixed.length === 0 ? (
-        <p className={s.empty}>No shortcut is called that.</p>
+        <p className={s.empty}>{t("No shortcut is called that.")}</p>
       ) : null}
       {/* Always there, as a region that appears with its text is not read out. */}
       <span role="status" className={s.spoken}>
         {waiting && !message
-          ? "Press the new keys, or Escape to leave it"
+          ? t("Press the new keys, or Escape to leave it")
           : [spoken, message?.text].filter(Boolean).join(". ")}
       </span>
     </Dialog>

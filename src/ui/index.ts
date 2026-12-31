@@ -11,6 +11,7 @@ export {
   useContextMenu,
   MenuChoice,
   MenuItem,
+  MenuOptions,
   MenuSeparator,
   MenuSub,
   type MenuItemProps,

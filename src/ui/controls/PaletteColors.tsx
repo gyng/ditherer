@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { useEffect, useReducer, useRef, useState } from "react";
 import { RgbaColorPicker, type RgbaColor } from "react-colorful";
 import { findMatchingThemeKey, rgba, THEMES } from "@gyng/ditherer-filters";
@@ -104,10 +105,15 @@ const AddColor = ({ onAdd }: { onAdd: PaletteColorsProps["onAdd"] }) => {
   const [color, setColor] = useState<RgbaColor>({ r: 255, g: 0, b: 0, a: 1 });
   return (
     <Popover
-      label="Add color"
+      label={t("Add color")}
       align="end"
       trigger={
-        <button type="button" className={s.add} aria-label="Add color" data-tip="Add color">
+        <button
+          type="button"
+          className={s.add}
+          aria-label={t("Add color")}
+          data-tip={t("Add color")}
+        >
           <Icon name="plus" />
         </button>
       }
@@ -119,7 +125,7 @@ const AddColor = ({ onAdd }: { onAdd: PaletteColorsProps["onAdd"] }) => {
             className={shared.chip}
             style={{ background: `rgb(${color.r} ${color.g} ${color.b} / ${color.a})` }}
           />
-          <Button onClick={() => onAdd(fromPicker(color))}>Add to palette</Button>
+          <Button onClick={() => onAdd(fromPicker(color))}>{t("Add to palette")}</Button>
         </div>
       </div>
     </Popover>
@@ -144,13 +150,13 @@ const ExtractColors = ({
   }, [inputCanvas, mode, count, open]);
   return (
     <Popover
-      label="Extract from image"
+      label={t("Extract from image")}
       open={open}
       onOpenChange={(next) => {
         setEmpty(false);
         setOpen(next);
       }}
-      trigger={<Button>Extract</Button>}
+      trigger={<Button>{t("Extract")}</Button>}
     >
       <form
         className={s.extract}
@@ -170,17 +176,17 @@ const ExtractColors = ({
           setOpen(false);
         }}
       >
-        <Field label="Method">
+        <Field label={t("Method")}>
           <Select
-            label="Method"
+            label={t("Method")}
             value={mode}
             onChange={(next) => setMode(next as ExtractMode)}
             options={EXTRACT_ALGORITHMS.map(({ name, value }) => ({ value, label: name }))}
           />
         </Field>
-        <Field label="Colors">
+        <Field label={t("Colors")}>
           <TextField
-            label="Number of colors"
+            label={t("Number of colors")}
             type="number"
             className={s.count}
             min={1}
@@ -190,9 +196,13 @@ const ExtractColors = ({
             onChange={(event) => setCount(event.target.value)}
           />
         </Field>
-        {empty && <p role="status">No visible pixels to extract.</p>}
+        {empty && <p role="status">{t("No visible pixels to extract.")}</p>}
         <Button type="submit" disabled={!inputCanvas || busy}>
-          {busy ? "Extracting…" : inputCanvas ? "Extract from image" : "Open an image first"}
+          {busy
+            ? t("Extracting…")
+            : inputCanvas
+              ? t("Extract from image")
+              : t("Open an image first")}
         </Button>
       </form>
     </Popover>
@@ -210,7 +220,7 @@ const ImportDialog = ({
   const [failed, setFailed] = useState(false);
   return (
     <Dialog
-      title="Import palette"
+      title={t("Import palette")}
       size="small"
       onClose={onClose}
       footer={
@@ -222,14 +232,14 @@ const ImportDialog = ({
             onClose();
           }}
         >
-          Import
+          {t("Import")}
         </Button>
       }
     >
       <textarea
         data-part="text-field"
         className={shared.textArea}
-        aria-label="Palette JSON"
+        aria-label={t("Palette JSON")}
         aria-invalid={failed}
         placeholder="[[0, 0, 0, 255], [255, 255, 255, 255]]"
         rows={6}
@@ -241,7 +251,7 @@ const ImportDialog = ({
         }}
       />
       <p className={s.error} role="alert">
-        {failed ? "Not a palette. Paste a JSON list of [r, g, b, a] colors." : null}
+        {failed ? t("Not a palette. Paste a JSON list of [r, g, b, a] colors.") : null}
       </p>
     </Dialog>
   );
@@ -269,14 +279,14 @@ const SaveDialog = ({
   };
   return (
     <Dialog
-      title="Save palette"
+      title={t("Save palette")}
       size="small"
       onClose={onClose}
-      footer={<Button onClick={save}>Save</Button>}
+      footer={<Button onClick={save}>{t("Save")}</Button>}
     >
       <TextField
-        label="Palette name"
-        placeholder="Name"
+        label={t("Palette name")}
+        placeholder={t("Name")}
         aria-invalid={!!error}
         value={name}
         onChange={(event) => {
@@ -354,15 +364,18 @@ export const PaletteColors = ({
 
   return (
     <>
-      <div ref={swatchesRef} className={s.swatches} role="group" aria-label="Palette colors">
+      <div ref={swatchesRef} className={s.swatches} role="group" aria-label={t("Palette colors")}>
         {colors.map((color, index) => (
           <button
             key={index}
             type="button"
             className={s.swatch}
             style={{ background: cssColor(color) }}
-            data-tip={`${color.join(", ")}\nClick to edit, ${COMMAND_KEY}-click to remove, Shift-click to select several.`}
-            aria-label={`Color ${index + 1}, ${color.join(" ")}`}
+            data-tip={t(
+              "{color}\nClick to edit, {COMMAND_KEY}-click to remove, Shift-click to select several.",
+              { color: color.join(", "), COMMAND_KEY },
+            )}
+            aria-label={t("Color {value}, {color}", { value: index + 1, color: color.join(" ") })}
             {...selection.swatchProps(index)}
             data-long-press
             onContextMenu={(event) => {
@@ -375,8 +388,8 @@ export const PaletteColors = ({
         <button
           type="button"
           className={s.add}
-          aria-label="Random colors"
-          data-tip="Random colors"
+          aria-label={t("Random colors")}
+          data-tip={t("Random colors")}
           onClick={() => replace(randomPalette(Math.max(2, colors.length)) as PaletteColor[])}
         >
           <Icon name="dice" />
@@ -386,9 +399,9 @@ export const PaletteColors = ({
         <ContextMenu
           at={contextMenu.at}
           onClose={contextMenu.close}
-          label={`Color ${clicked + 1} actions`}
+          label={t("Color {value} actions", { value: clicked + 1 })}
         >
-          <MenuItem onSelect={() => edit(clicked)}>Edit</MenuItem>
+          <MenuItem onSelect={() => edit(clicked)}>{t("Edit")}</MenuItem>
           <MenuItem
             onSelect={() => {
               selection.clear();
@@ -400,7 +413,7 @@ export const PaletteColors = ({
               );
             }}
           >
-            Duplicate
+            {t("Duplicate")}
           </MenuItem>
           <MenuItem
             danger
@@ -408,14 +421,14 @@ export const PaletteColors = ({
             onSelect={() => selection.remove(selected.includes(clicked) ? selected : [clicked])}
           >
             {selected.includes(clicked) && selected.length > 1
-              ? `Remove ${selected.length} colors`
-              : "Remove"}
+              ? t("Remove {length} colors", { length: selected.length })
+              : t("Remove")}
           </MenuItem>
         </ContextMenu>
       ) : null}
       {edited && editing !== null ? (
         <Popover
-          label={`Edit color ${editing + 1}`}
+          label={t("Edit color {value}", { value: editing + 1 })}
           anchor={{ ref: swatchRef, within: swatchesRef }}
           open
           onOpenChange={() => setEditing(null)}
@@ -435,13 +448,15 @@ export const PaletteColors = ({
           <span role="status">
             {selected.length === 1
               ? colors[selected[0]].join(", ")
-              : `${selected.length} colors selected`}
+              : t("{length} colors selected", { length: selected.length })}
           </span>
-          {selected.length === 1 ? <Button onClick={() => edit(selected[0])}>Edit</Button> : null}
-          <Button onClick={() => selection.remove(selected)}>Remove</Button>
+          {selected.length === 1 ? (
+            <Button onClick={() => edit(selected[0])}>{t("Edit")}</Button>
+          ) : null}
+          <Button onClick={() => selection.remove(selected)}>{t("Remove")}</Button>
         </div>
       ) : null}
-      <Field label="Theme" hint={theme ? themeTip(theme) : undefined}>
+      <Field label={t("Theme")} hint={theme ? themeTip(theme) : undefined}>
         <ThemePicker
           current={theme}
           favorites={favorites}
@@ -455,16 +470,19 @@ export const PaletteColors = ({
       </Field>
       <div className={s.sources}>
         <ExtractColors inputCanvas={inputCanvas} onChange={replace} />
-        <Button onClick={() => setDialog("import")}>Import</Button>
-        <Menu label="Palette actions" trigger={<IconButton icon="more" label="Palette actions" />}>
+        <Button onClick={() => setDialog("import")}>{t("Import")}</Button>
+        <Menu
+          label={t("Palette actions")}
+          trigger={<IconButton icon="more" label={t("Palette actions")} />}
+        >
           {theme ? (
             <MenuItem onSelect={() => setFavorites(toggleFavoritePalette(favorites, theme))}>
-              {favorites.includes(theme) ? "Unfavorite" : "Favorite"}
+              {favorites.includes(theme) ? t("Unfavorite") : t("Favorite")}
             </MenuItem>
           ) : (
-            <MenuItem onSelect={() => setDialog("save")}>Save</MenuItem>
+            <MenuItem onSelect={() => setDialog("save")}>{t("Save")}</MenuItem>
           )}
-          <MenuItem onSelect={() => downloadPalette(colors)}>Export</MenuItem>
+          <MenuItem onSelect={() => downloadPalette(colors)}>{t("Export")}</MenuItem>
           {theme?.startsWith(SAVED_PALETTE_PREFIX) ? (
             <MenuItem
               danger
@@ -473,7 +491,7 @@ export const PaletteColors = ({
                 refresh();
               }}
             >
-              Delete
+              {t("Delete")}
             </MenuItem>
           ) : null}
         </Menu>

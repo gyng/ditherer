@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { formatEta } from "../helpers";
 
 /** Often enough to look live, and seldom enough to read. */
@@ -14,8 +15,10 @@ export const createFrameProgress = (update: (message: string, value: number) => 
     shownAt = now;
     const left =
       frameCount >= FEWEST_FOR_ESTIMATE && fraction > 0 && fraction < 1
-        ? `, ${formatEta(((now - startedAt) * (1 - fraction)) / fraction)} left`
+        ? t(", {formatEta} left", {
+            formatEta: formatEta(((now - startedAt) * (1 - fraction)) / fraction),
+          })
         : "";
-    update(`Frame ${frameCount}${left}`, 0.02 + fraction * 0.88);
+    update(t("Frame {frameCount}{left}", { frameCount, left }), 0.02 + fraction * 0.88);
   };
 };

@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { branchStart, withoutOff, sameTrack } from "@gyng/ditherer-filters";
 import { StepPreview } from "components/ChainColumn/StepPreview";
 import type { ChainEditor } from "components/ChainList/useChainEditor";
@@ -17,9 +18,13 @@ export function StepComparison({ editor, id }: { editor: ChainEditor; id: string
     : prior;
   const joined = step.branch && !sameTrack(step, chain[index + 1]);
   return (
-    <div className={s.compare} role="group" aria-label={"Compare " + step.displayName}>
+    <div
+      className={s.compare}
+      role="group"
+      aria-label={t("Compare {displayName}", { displayName: step.displayName })}
+    >
       <div>
-        Before {step.displayName}
+        {t("Before {name}", { name: step.displayName })}
         <StepPreview
           large
           name={before?.displayName ?? "input"}
@@ -27,7 +32,9 @@ export function StepComparison({ editor, id }: { editor: ChainEditor; id: string
         />
       </div>
       <div>
-        {joined ? "After branch blend" : "After " + step.displayName}
+        {joined
+          ? t("After branch blend")
+          : t("After {displayName}", { displayName: step.displayName })}
         <StepPreview
           large
           name={step.displayName}

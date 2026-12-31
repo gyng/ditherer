@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { useEffect, useRef } from "react";
 import {
   Button,
@@ -50,9 +51,9 @@ export const ProjectStrip = ({
   const chosen = menu.at && pictures.findIndex(({ id }) => id === menu.at?.target);
   const isBusy = exporting.progress !== null;
   return (
-    <div className={s.strip} data-part="bar" role="region" aria-label="Project">
+    <div className={s.strip} data-part="bar" role="region" aria-label={t("Project")}>
       <span className={s.title}>{title}</span>
-      <div ref={listRef} className={s.list} role="group" aria-label="Pictures" data-long-press>
+      <div ref={listRef} className={s.list} role="group" aria-label={t("Pictures")} data-long-press>
         {pictures.map(({ id, name, thumbnail }) => (
           <button
             key={id}
@@ -67,7 +68,9 @@ export const ProjectStrip = ({
               if (id === openId) return;
               void drawings
                 .open(id)
-                .then((opened) => opened === false && say(`${name} could not be opened`));
+                .then(
+                  (opened) => opened === false && say(t("{name} could not be opened", { name })),
+                );
             }}
           >
             <Picture blob={thumbnail} />
@@ -75,40 +78,44 @@ export const ProjectStrip = ({
           </button>
         ))}
       </div>
-      <IconButton icon="plus" label="Add pictures" disabled={isBusy} onClick={onAdd} />
+      <IconButton icon="plus" label={t("Add pictures")} disabled={isBusy} onClick={onAdd} />
       {exporting.progress ? (
         <span className={s.progress}>
           <ProgressBar
-            label="Pictures exported"
+            label={t("Pictures exported")}
             value={exporting.progress.done / exporting.progress.total}
           />
-          <Button onClick={exporting.stop}>Stop</Button>
+          <Button onClick={exporting.stop}>{t("Stop")}</Button>
         </span>
       ) : (
         <Menu
-          label="Project actions"
-          trigger={<IconButton icon="more" label="Project actions" tip="" />}
+          label={t("Project actions")}
+          trigger={<IconButton icon="more" label={t("Project actions")} tip="" />}
         >
           <MenuItem disabled={pictures.length === 0} onSelect={exporting.start}>
-            Export all pictures
+            {t("Export all pictures")}
           </MenuItem>
           <MenuSeparator />
-          <MenuItem onSelect={() => void drawings.closeProject()}>Close project</MenuItem>
+          <MenuItem onSelect={() => void drawings.closeProject()}>{t("Close project")}</MenuItem>
         </Menu>
       )}
       {menu.at && chosen !== null && chosen >= 0 ? (
-        <ContextMenu at={menu.at} onClose={menu.close} label={`${pictures[chosen].name} actions`}>
+        <ContextMenu
+          at={menu.at}
+          onClose={menu.close}
+          label={t("{name} actions", { name: pictures[chosen].name })}
+        >
           <MenuItem
             disabled={chosen === 0}
             onSelect={() => void drawings.movePicture(pictures[chosen].id, -1)}
           >
-            Move earlier
+            {t("Move earlier")}
           </MenuItem>
           <MenuItem
             disabled={chosen === pictures.length - 1}
             onSelect={() => void drawings.movePicture(pictures[chosen].id, 1)}
           >
-            Move later
+            {t("Move later")}
           </MenuItem>
           <MenuSeparator />
           <MenuItem
@@ -119,12 +126,14 @@ export const ProjectStrip = ({
                 .removePicture(id)
                 .then((removed) =>
                   say(
-                    removed ? `${name} is now in Recent drawings` : `${name} could not be removed`,
+                    removed
+                      ? t("{name} is now in Recent drawings", { name })
+                      : t("{name} could not be removed", { name }),
                   ),
                 );
             }}
           >
-            Take out of project
+            {t("Take out of project")}
           </MenuItem>
         </ContextMenu>
       ) : null}

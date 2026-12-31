@@ -24,9 +24,9 @@ export interface FilterSearchResult<T extends FilterSearchSource> {
 export const normalizeFilterSearchText = (value: string) =>
   value
     .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\p{M}/gu, "")
     .toLocaleLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 
 const tokenVariants = (token: string) => {

@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { cx } from "@src/ui/cx";
 import s from "./styles.module.css";
@@ -77,7 +78,7 @@ export const StepPreview = ({
       height={0}
       {...(stop
         ? { "aria-hidden": true }
-        : { role: "img", "aria-label": `The image after ${name}` })}
+        : { role: "img", "aria-label": t("The image after {name}", { name }) })}
     />
   );
 };

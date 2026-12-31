@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { useCurveEditor } from "./useCurveEditor";
 import { Button } from "../Button";
 import { TextField } from "../Field";
@@ -17,7 +18,7 @@ export const CurveControl = ({ label, value, onChange }: CurveControlProps) => {
         ref={curve.svgRef}
         className={s.editor}
         role="img"
-        aria-label={`${label} curve. Edit it with the points field below.`}
+        aria-label={t("{label} curve. Edit it with the points field below.", { label })}
         viewBox="0 0 255 255"
         onPointerDown={(event) => curve.addPointAt(event.clientX, event.clientY)}
       >
@@ -39,15 +40,15 @@ export const CurveControl = ({ label, value, onChange }: CurveControlProps) => {
           </g>
         ))}
       </svg>
-      <p className={s.help}>Click to add a point, drag to move, double-click to remove.</p>
+      <p className={s.help}>{t("Click to add a point, drag to move, double-click to remove.")}</p>
       <div className={s.points}>
         <TextField
-          label={`${label} points`}
+          label={t("{label} points", { label })}
           value={curve.draft}
           spellCheck={false}
           onChange={(event) => curve.editText(event.target.value)}
         />
-        <Button onClick={curve.invert}>Invert</Button>
+        <Button onClick={curve.invert}>{t("Invert")}</Button>
       </div>
     </>
   );

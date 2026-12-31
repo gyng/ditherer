@@ -1,3 +1,4 @@
+import { t, useLanguage } from "@src/i18n";
 import { memo } from "react";
 import { Button, IconButton, Menu, MenuItem } from "@src/ui";
 import { useShortcuts, withKey } from "utils/shortcuts";
@@ -24,13 +25,16 @@ export const Readout = memo(function Readout({
   shown: Shown;
   control: ZoomControl;
 }) {
+  useLanguage();
   useShortcuts();
   const zoom = zoomPercent(shown.width, source.width);
   const { result } = shown;
   const resized = result.width !== source.width || result.height !== source.height;
   const title = [
-    `File: ${source.width} × ${source.height} pixels`,
-    ...(resized ? [`Result: ${result.width} × ${result.height} pixels`] : []),
+    t("File: {width} × {height} pixels", { width: source.width, height: source.height }),
+    ...(resized
+      ? [t("Result: {width} × {height} pixels", { width: result.width, height: result.height })]
+      : []),
   ].join("\n");
 
   return (
@@ -38,25 +42,31 @@ export const Readout = memo(function Readout({
       <span className={s.sizes} data-tip={title} aria-hidden="true">
         {`${source.width} × ${source.height}`}
       </span>
-      <span className={s.srOnly}>{`${source.width} by ${source.height} pixels`}</span>
-      <span className={s.zoomButtons} role="group" aria-label="Zoom controls">
+      <span className={s.srOnly}>
+        {t("{width} by {height} pixels", { width: source.width, height: source.height })}
+      </span>
+      <span className={s.zoomButtons} role="group" aria-label={t("Zoom controls")}>
         <IconButton
           icon="minus"
-          label="Zoom out"
-          tip={withKey("Zoom out", "zoom-out")}
+          label={t("Zoom out")}
+          tip={withKey(t("Zoom out"), "zoom-out")}
 
           onClick={() => control.by(1 / ZOOM_STEP)}
         />
         <Menu
-          label="Zoom"
+          label={t("Zoom")}
           align="start"
           trigger={
-            <Button className={s.zoom} aria-label={`Zoom, ${zoom}`} data-tip="Zoom">
+            <Button
+              className={s.zoom}
+              aria-label={t("Zoom, {zoom}", { zoom })}
+              data-tip={t("Zoom")}
+            >
               {zoom}
             </Button>
           }
         >
-          <MenuItem onSelect={control.fit}>Fit</MenuItem>
+          <MenuItem onSelect={control.fit}>{t("Fit")}</MenuItem>
           {[1, 2, 4].map((times) => (
             <MenuItem
               key={times}
@@ -68,12 +78,17 @@ export const Readout = memo(function Readout({
         </Menu>
         <IconButton
           icon="plus"
-          label="Zoom in"
-          tip={withKey("Zoom in", "zoom-in")}
+          label={t("Zoom in")}
+          tip={withKey(t("Zoom in"), "zoom-in")}
 
           onClick={() => control.by(ZOOM_STEP)}
         />
-        <IconButton icon="fit" label="Fit" tip={withKey("Fit", "zoom-fit")} onClick={control.fit} />
+        <IconButton
+          icon="fit"
+          label={t("Fit")}
+          tip={withKey(t("Fit"), "zoom-fit")}
+          onClick={control.fit}
+        />
       </span>
     </span>
   );

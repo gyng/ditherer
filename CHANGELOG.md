@@ -2,6 +2,10 @@
 
 [Open Ditherer](https://gyng.github.io/ditherer/) · [Detailed changelog](#detailed-changelog) · [Filter library changelog](packages/ditherer-filters/CHANGELOG.md)
 
+## 2026-12-31 · Ditherer in nine languages
+
+Press the **globe** beside Menu to use Ditherer in 简体中文, 日本語, 한국어, Español, Français, Deutsch, Português (Brasil) or Русский. It starts in the language of your browser. Menus, settings and explanations are translated. Names of filters, looks and palettes stay English, so guides and shared links still match. The translations have not been checked by native speakers yet: [report a wrong one](https://github.com/gyng/ditherer/issues).
+
 ## 2026-12-31 · Find a palette faster
 
 Open **Theme** under any palette: the list now has pills, favorites and recent palettes like the filter list, and proper names such as **Neon Map**. Hover a palette for its story and number of colors. The filter list also finds filters by their internal names.

@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { filterIdOf } from "utils/filterIds";
 import { useMixerSettings } from "utils/mixerSettings";
 import { freshFilter } from "./pickerDefaults";
@@ -526,7 +527,8 @@ export const useChainEditor = (showing = false): ChainEditor => {
     },
     copyAll: () => {
       if (isEmpty) return;
-      const label = chain.length === 1 ? chain[0].displayName : `${chain.length} filters`;
+      const label =
+        chain.length === 1 ? chain[0].displayName : t("{length} filters", { length: chain.length });
       filterClipboard.copy({ entries: chain, isBranch: false, label });
     },
     canPaste:

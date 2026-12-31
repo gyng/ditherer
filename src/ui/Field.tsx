@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
 import type { ComponentProps, PointerEvent, ReactNode } from "react";
 import { Button } from "./Button";
@@ -74,7 +75,7 @@ export const InfoHeading = ({ label, hint }: { label: string; hint: string }) =>
   return (
     <Heading aria-label={label}>
       <Popover
-        label={`About ${label}`}
+        label={t("About {label}", { label })}
         open={open}
         onOpenChange={onOpenChange}
         {...popover}
@@ -82,7 +83,7 @@ export const InfoHeading = ({ label, hint }: { label: string; hint: string }) =>
           <button
             type="button"
             className={cx(s.labelButton, s.infoHeading)}
-            aria-label={`About ${label}`}
+            aria-label={t("About {label}", { label })}
             {...trigger}
           >
             {label}
@@ -122,7 +123,7 @@ export const Field = ({ label, children, hint, onReset, extra, stacked }: FieldP
         <div className={s.heading}>
           {hint || onReset || extra || open ? (
             <Popover
-              label={`About ${label}`}
+              label={t("About {label}", { label })}
               open={open}
               onOpenChange={onOpenChange}
               {...popover}
@@ -143,7 +144,7 @@ export const Field = ({ label, children, hint, onReset, extra, stacked }: FieldP
                 <div className={s.choices}>
                   {onReset ? (
                     <Button
-                      aria-label={`Reset ${label}`}
+                      aria-label={t("Reset {label}", { label })}
                       onClick={() => {
                         onReset();
                         onOpenChange(false);
@@ -154,7 +155,7 @@ export const Field = ({ label, children, hint, onReset, extra, stacked }: FieldP
                             ?.focus();
                       }}
                     >
-                      Reset
+                      {t("Reset")}
                     </Button>
                   ) : null}
                   {extra ? (
@@ -182,7 +183,7 @@ export const Field = ({ label, children, hint, onReset, extra, stacked }: FieldP
               className={s.reset}
               tabIndex={-1}
               aria-hidden="true"
-              data-tip={`Reset ${label}`}
+              data-tip={t("Reset {label}", { label })}
               onClick={onReset}
             >
               <Icon name="reset" />

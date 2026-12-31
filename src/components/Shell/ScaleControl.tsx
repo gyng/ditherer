@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { useState } from "react";
 import { Button, Slider, TextField } from "@src/ui";
 import { parseRangeEntry } from "@src/ui/controls/helpers";
@@ -18,7 +19,7 @@ export const ScaleEntry = ({ label, value, min, max, set }: { label: string } & 
   };
   return (
     <TextField
-      label={`${label} value`}
+      label={t("{label} value", { label })}
       className={s.scale ?? ""}
       inputMode="decimal"
       value={draft ?? String(Math.round(value * 1000) / 1000)}

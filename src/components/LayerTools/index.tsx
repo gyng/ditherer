@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { useEffect, useRef, useState } from "react";
 import { Button, Field, IconButton, Popover, Select, Switch, type IconName } from "@src/ui";
 import { cx } from "@src/ui/cx";
@@ -37,23 +38,23 @@ const TextSettings = ({ layer, tools }: { layer: TextLayer; tools: Tools }) => {
         ref={fieldRef}
         data-part="text-field"
         className={s.words}
-        aria-label="Text"
+        aria-label={t("Text")}
         rows={2}
         maxLength={2000}
         value={layer.text}
         onChange={(event) => tools.change(layer.id, { text: event.target.value })}
       />
-      <Field label="Font">
+      <Field label={t("Font")}>
         <Select
-          label="Font"
+          label={t("Font")}
           value={layer.font}
           options={FONT_OPTIONS}
           onChange={(font) => tools.change(layer.id, { font: font as TextFont })}
         />
       </Field>
-      <Field label="Text size">
+      <Field label={t("Text size")}>
         <RangeControl
-          label="Text size"
+          label={t("Text size")}
           value={Math.round(layer.size * 100)}
           min={1}
           max={50}
@@ -66,9 +67,9 @@ const TextSettings = ({ layer, tools }: { layer: TextLayer; tools: Tools }) => {
 
 const ImageSettings = ({ layer, tools }: { layer: ImageLayer; tools: Tools }) => (
   <div className={s.text}>
-    <Field label="Size">
+    <Field label={t("Size")}>
       <RangeControl
-        label="Size"
+        label={t("Size")}
         value={Math.round(layer.size * 100)}
         min={1}
         max={300}
@@ -85,9 +86,9 @@ const ImageSettings = ({ layer, tools }: { layer: ImageLayer; tools: Tools }) =>
         }}
       />
     </Field>
-    <Field label="Sharp pixels">
+    <Field label={t("Sharp pixels")}>
       <Switch
-        label="Sharp pixels"
+        label={t("Sharp pixels")}
         checked={Boolean(layer.sharp)}
         onChange={(sharp) => tools.change(layer.id, { sharp })}
       />
@@ -105,7 +106,7 @@ const SelectSettings = ({ tools, onCrop }: { tools: Tools; onCrop: (() => void) 
   return (
     <div className={s.text}>
       {piece ? null : (
-        <div className={s.finishes} role="group" aria-label="Shape of the selection">
+        <div className={s.finishes} role="group" aria-label={t("Shape of the selection")}>
           {SELECT_SHAPES.map(({ value, label }) => (
             <button
               key={value}
@@ -114,12 +115,12 @@ const SelectSettings = ({ tools, onCrop }: { tools: Tools; onCrop: (() => void) 
               aria-pressed={tools.selectShape === value}
               data-tip={
                 tools.active?.kind === "paint"
-                  ? "Drag around a part of this layer, then drag it away"
-                  : "Drag around a part of the picture, then drag a copy of it away"
+                  ? t("Drag around a part of this layer, then drag it away")
+                  : t("Drag around a part of the picture, then drag a copy of it away")
               }
               onClick={() => tools.setSelectShape(value)}
             >
-              {label}
+              {t(label)}
             </button>
           ))}
         </div>
@@ -127,24 +128,24 @@ const SelectSettings = ({ tools, onCrop }: { tools: Tools; onCrop: (() => void) 
       {piece ? (
         <div className={s.adds}>
           <Button variant="solid" onClick={tools.putDown}>
-            Done
+            {t("Done")}
           </Button>
-          <Button onClick={() => tools.change(piece.id, { flip: !piece.flip })}>Flip</Button>
+          <Button onClick={() => tools.change(piece.id, { flip: !piece.flip })}>{t("Flip")}</Button>
           <Button disabled={tools.isFull} onClick={tools.duplicatePiece}>
-            Duplicate
+            {t("Duplicate")}
           </Button>
-          {piece.from ? <Button onClick={tools.keepPiece}>New layer</Button> : null}
+          {piece.from ? <Button onClick={tools.keepPiece}>{t("New layer")}</Button> : null}
         </div>
       ) : null}
       {piece || selection ? (
         <div className={s.adds}>
           <Button disabled={!tools.canDelete} onClick={tools.deletePiece}>
-            Delete
+            {t("Delete")}
           </Button>
           {selection ? (
             <>
-              {onCrop ? <Button onClick={onCrop}>Crop</Button> : null}
-              <Button onClick={() => tools.setSelection(null)}>Deselect</Button>
+              {onCrop ? <Button onClick={onCrop}>{t("Crop")}</Button> : null}
+              <Button onClick={() => tools.setSelection(null)}>{t("Deselect")}</Button>
             </>
           ) : null}
         </div>
@@ -161,7 +162,7 @@ const FINISHES: { value: Finish | null; label: string }[] = [
 
 const StickerSettings = ({ tools }: { tools: Tools }) => (
   <div className={s.text}>
-    <div className={s.shapes} role="group" aria-label="Sticker">
+    <div className={s.shapes} role="group" aria-label={t("Sticker")}>
       {(Object.keys(SHAPES) as Shape[]).map((shape) => {
         const { label, path, ...more } = SHAPES[shape];
         return (
@@ -169,7 +170,7 @@ const StickerSettings = ({ tools }: { tools: Tools }) => (
             key={shape}
             type="button"
             className={s.shape}
-            aria-label={label}
+            aria-label={t(label)}
             aria-pressed={tools.shape === shape}
             onClick={() => tools.setShape(shape)}
           >
@@ -183,10 +184,10 @@ const StickerSettings = ({ tools }: { tools: Tools }) => (
     </div>
     <div className={s.adds}>
       <Button variant="solid" disabled={!tools.canBling} onClick={tools.blingIt}>
-        Bling it
+        {t("Bling it")}
       </Button>
       <Button disabled={tools.isFull} onClick={tools.addFrame}>
-        Add frame
+        {t("Add frame")}
       </Button>
     </div>
   </div>
@@ -208,7 +209,7 @@ export const LayerTools = ({
   const [sizing, setSizing] = useState(false);
   // The tools lie across the picture there, and there is no room beside them.
   const across = window.matchMedia?.("(max-width: 960px)").matches ?? false;
-  const sizeLabel = tool === "sticker" ? "Sticker size" : "Brush settings";
+  const sizeLabel = tool === "sticker" ? t("Sticker size") : t("Brush settings");
   const wasOpenRef = useRef(open);
   useEffect(() => {
     // What had the focus went away with the tools.
@@ -230,12 +231,12 @@ export const LayerTools = ({
         data-part="surface"
         data-expanded={open}
         role="toolbar"
-        aria-label="Paint and text"
+        aria-label={t("Paint and text")}
       >
         <IconButton
           ref={toggleRef}
           icon={open ? "close" : "brush"}
-          label={open ? "Close paint and text" : "Paint and text"}
+          label={open ? t("Close paint and text") : t("Paint and text")}
           aria-expanded={open}
           onClick={() => tools.setOpen(!open)}
         />
@@ -245,10 +246,10 @@ export const LayerTools = ({
               <IconButton
                 key={one}
                 icon={icon}
-                label={label}
+                label={t(label)}
                 {...(one === "area" && !tools.canAddArea && !tools.areaId
-                  ? { tip: "No room for more filters or layers" }
-                  : { tip: withKey(label, `tool-${one}`) })}
+                  ? { tip: t("No room for more filters or layers") }
+                  : { tip: withKey(t(label), `tool-${one}`) })}
                 aria-keyshortcuts={ariaKeys(`tool-${one}`)}
                 className={s.tool}
                 aria-pressed={tool === one}
@@ -257,22 +258,22 @@ export const LayerTools = ({
               />
             ))}
             <Popover
-              label="Color"
+              label={t("Color")}
               side={across ? "bottom" : "right"}
               trigger={
                 <button
                   type="button"
                   className={s.color}
-                  aria-label={`Color, ${color}`}
-                  data-tip="Color"
+                  aria-label={t("Color, {color}", { color })}
+                  data-tip={t("Color")}
                 >
                   <span data-finish={tools.finish} style={{ background: color }} />
                 </button>
               }
             >
-              <PickColor label="Color" hex={color} onChange={tools.setColor} />
+              <PickColor label={t("Color")} hex={color} onChange={tools.setColor} />
               {tools.palette.length > 0 ? (
-                <div className={s.palette} role="group" aria-label="Colors of the filter">
+                <div className={s.palette} role="group" aria-label={t("Colors of the filter")}>
                   {tools.palette.map((one) => (
                     <button
                       key={one}
@@ -285,7 +286,7 @@ export const LayerTools = ({
                   ))}
                 </div>
               ) : null}
-              <div className={s.finishes} role="group" aria-label="Finish">
+              <div className={s.finishes} role="group" aria-label={t("Finish")}>
                 {FINISHES.map(({ value, label }) => (
                   <button
                     key={label}
@@ -294,7 +295,7 @@ export const LayerTools = ({
                     aria-pressed={tools.finish === value}
                     onClick={() => tools.setFinish(value)}
                   >
-                    {label}
+                    {t(label)}
                   </button>
                 ))}
               </div>
@@ -326,12 +327,12 @@ export const LayerTools = ({
         ) : null}
       </div>
       {open && tool === "sticker" ? (
-        <div className={s.panel} data-part="surface" role="group" aria-label="Stickers">
+        <div className={s.panel} data-part="surface" role="group" aria-label={t("Stickers")}>
           <StickerSettings tools={tools} />
         </div>
       ) : null}
       {open && (tool === "text" || tool === "move") && tools.active?.kind === "text" ? (
-        <div className={s.panel} data-part="surface" role="group" aria-label="Text settings">
+        <div className={s.panel} data-part="surface" role="group" aria-label={t("Text settings")}>
           <TextSettings key={tools.active.id} layer={tools.active} tools={tools} />
         </div>
       ) : null}
@@ -340,13 +341,13 @@ export const LayerTools = ({
           className={cx(s.panel, s.compact)}
           data-part="surface"
           role="group"
-          aria-label="Selection"
+          aria-label={t("Selection")}
         >
           <SelectSettings tools={tools} onCrop={onCrop} />
         </div>
       ) : null}
       {open && tool === "move" && tools.active?.kind === "image" ? (
-        <div className={s.panel} data-part="surface" role="group" aria-label="Image settings">
+        <div className={s.panel} data-part="surface" role="group" aria-label={t("Image settings")}>
           <ImageSettings layer={tools.active} tools={tools} />
         </div>
       ) : null}

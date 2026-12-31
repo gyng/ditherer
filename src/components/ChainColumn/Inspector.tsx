@@ -1,9 +1,10 @@
+import { t } from "@src/i18n";
 import { filterIdOf, keptFilter } from "utils/filterIds";
 import { useState, useRef, useLayoutEffect } from "react";
 import { ACTION, TEXT, THRESHOLD_MAP_PREVIEW, knobLabels } from "@gyng/ditherer-filters";
 import { Icon } from "@src/ui/Icon";
 import { Button, Field, Popover, Switch } from "@src/ui";
-import { rowLabel } from "@src/ui/controls/FilterControls";
+import { rowLabel } from "@src/ui/controls/labels";
 import { visibleOptionEntries } from "@src/ui/controls/helpers";
 import type { ChainEditor } from "components/ChainList/useChainEditor";
 import type { ChainEntry } from "reducers/filters";
@@ -85,13 +86,15 @@ export function Inspector({
             <div
               key={other.id}
               role="group"
-              aria-label={`Pinned settings for ${other.displayName}`}
+              aria-label={t("Pinned settings for {displayName}", {
+                displayName: other.displayName,
+              })}
             >
               <div className={s.heading}>
                 <Button
                   className={s.pinSource}
-                  aria-label={`Edit ${other.displayName}`}
-                  data-tip="Go to filter"
+                  aria-label={t("Edit {displayName}", { displayName: other.displayName })}
+                  data-tip={t("Go to filter")}
                   onClick={() => onSelect(index)}
                 >
                   <Icon name="pin" />
@@ -100,10 +103,12 @@ export function Inspector({
                   </strong>
                 </Button>
                 <Button
-                  aria-label={`Unpin settings for ${other.displayName}`}
+                  aria-label={t("Unpin settings for {displayName}", {
+                    displayName: other.displayName,
+                  })}
                   onClick={() => save(pins.filter((pin) => !selected.includes(pin)))}
                 >
-                  Unpin
+                  {t("Unpin")}
                 </Button>
               </div>
               <EntrySettings entry={other} editor={editor} pins={names} />
@@ -130,16 +135,17 @@ export function Inspector({
           pinButton={
             settings.length ? (
               <Popover
-                label="Pin settings"
+                label={t("Pin settings")}
                 trigger={
                   <Button
                     className={s.pinButton}
-                    aria-label="Pin settings"
-                    data-tip="Keep settings visible while editing other filters"
+                    aria-label={t("Pin settings")}
+                    data-tip={t("Keep settings visible while editing other filters")}
                     data-pinned={first.length > 0 || undefined}
                   >
                     <Icon name="pin" />
-                    Pin{first.length ? <span>{first.length}</span> : null}
+                    {t("Pin")}
+                    {first.length ? <span>{first.length}</span> : null}
                   </Button>
                 }
               >
@@ -151,7 +157,7 @@ export function Inspector({
                   return (
                     <Field key={name} label={label}>
                       <Switch
-                        label={`Pin ${label}`}
+                        label={t("Pin {label}", { label })}
                         checked={!!current}
                         onChange={(on) =>
                           save(

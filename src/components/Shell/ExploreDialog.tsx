@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Dialog, Disclosure, Field, Select, Switch, TextField } from "@src/ui";
 import { RangeControl } from "@src/ui/controls/RangeControl";
@@ -80,7 +81,7 @@ function Preview({
   }, [chain, input, colors]);
   return (
     <>
-      {error && <span>Preview unavailable</span>}
+      {error && <span>{t("Preview unavailable")}</span>}
       <canvas ref={ref} width={input.width} height={input.height} />
     </>
   );
@@ -207,8 +208,8 @@ export default function ExploreDialog({
       seed,
       strength,
       locked,
-    ).map((values, i) => build(values, "Variation " + (i + 1)));
-    result.unshift({ chain: base, label: "Base", colors, json: "" });
+    ).map((values, i) => build(values, t("Variation {value}", { value: i + 1 })));
+    result.unshift({ chain: base, label: t("Base"), colors, json: "" });
     return result;
   }, [mode, slots, knob, base, knobs, seed, strength, locked, mix, ranges, palette, colors]);
   const card = cards[selected];
@@ -221,10 +222,10 @@ export default function ExploreDialog({
         if (items.some((i) => i.name === item.name)) throw new Error("Choose a different name.");
         return [...items, item];
       });
-      report("Saved to project.");
+      report(t("Saved to project."));
       rename("");
     } catch (e) {
-      report(e instanceof Error ? e.message : "Could not save.");
+      report(e instanceof Error ? e.message : t("Could not save."));
     }
   };
   const choose = (i: number) => {
@@ -248,12 +249,14 @@ export default function ExploreDialog({
   };
   return (
     <Dialog
-      title="Explore filters"
+      title={t("Explore filters")}
       size="large"
       onClose={onClose}
       footer={
         <>
-          {card && <Button onClick={() => enlarge(!zoom)}>{zoom ? "Grid" : "Full size"}</Button>}
+          {card && (
+            <Button onClick={() => enlarge(!zoom)}>{zoom ? t("Grid") : t("Full size")}</Button>
+          )}
           {mode === "vary" && (
             <Button
               disabled={!card}
@@ -264,18 +267,18 @@ export default function ExploreDialog({
                 enlarge(false);
               }}
             >
-              Vary selection
+              {t("Vary selection")}
             </Button>
           )}
           <Button variant="solid" disabled={!card} onClick={apply}>
-            Apply
+            {t("Apply")}
           </Button>
         </>
       }
     >
-      <Field label="Mode">
+      <Field label={t("Mode")}>
         <Select
-          label="Mode"
+          label={t("Mode")}
           value={mode}
           options={modes}
           onChange={(v) => {
@@ -297,17 +300,17 @@ export default function ExploreDialog({
                 choose(label === "B" && saved.has("A") ? 1 : 0);
               }}
             >
-              {slots.has(label) ? "Replace" : "Capture"} {label}
+              {slots.has(label) ? t("Replace") : t("Capture")} {label}
             </Button>
           ))}
-          <span>Snapshots last until reload.</span>
+          <span>{t("Snapshots last until reload.")}</span>
         </div>
       ) : !knob ? (
-        <p>Add a filter with a numeric setting to explore it.</p>
+        <p>{t("Add a filter with a numeric setting to explore it.")}</p>
       ) : mode === "compare" ? (
-        <Field label="Setting">
+        <Field label={t("Setting")}>
           <Select
-            label="Setting"
+            label={t("Setting")}
             value={knob.key}
             options={knobs.map((k) => ({ label: k.label, value: k.key }))}
             onChange={(v) => {
@@ -318,9 +321,9 @@ export default function ExploreDialog({
         </Field>
       ) : (
         <>
-          <Field label="Variation">
+          <Field label={t("Variation")}>
             <RangeControl
-              label="Variation"
+              label={t("Variation")}
               min={1}
               max={100}
               step={1}
@@ -329,23 +332,23 @@ export default function ExploreDialog({
             />
           </Field>
           <Disclosure
-            label="Variation settings"
+            label={t("Variation settings")}
             summary={locked.size ? locked.size + " locked" : undefined}
           >
-            <Field label="Parameters">
-              <Switch label="Vary parameters" checked={ranges} onChange={varyRanges} />
+            <Field label={t("Parameters")}>
+              <Switch label={t("Vary parameters")} checked={ranges} onChange={varyRanges} />
             </Field>
-            <Field label="Mix strength">
-              <Switch label="Vary mix strength" checked={mix} onChange={varyMix} />
+            <Field label={t("Mix strength")}>
+              <Switch label={t("Vary mix strength")} checked={mix} onChange={varyMix} />
             </Field>
             {base.some((e) => e.filter.optionTypes?.palette?.type === PALETTE) && (
-              <Field label="Palette">
-                <Switch label="Vary palette" checked={palette} onChange={varyPalette} />
+              <Field label={t("Palette")}>
+                <Switch label={t("Vary palette")} checked={palette} onChange={varyPalette} />
               </Field>
             )}
-            <Field label="Seed">
+            <Field label={t("Seed")}>
               <RangeControl
-                label="Seed"
+                label={t("Seed")}
                 min={1}
                 max={99999}
                 step={1}
@@ -370,9 +373,9 @@ export default function ExploreDialog({
               if (!group.length) return null;
               return (
                 <Disclosure key={e.id} label={i + 1 + " · " + e.displayName}>
-                  <Field label="Lock filter">
+                  <Field label={t("Lock filter")}>
                     <Switch
-                      label={"Lock " + e.displayName}
+                      label={t("Lock {displayName}", { displayName: e.displayName })}
                       checked={group.every((k) => locked.has(k.key))}
                       onChange={(on) => {
                         const set = new Set(locked);
@@ -386,7 +389,7 @@ export default function ExploreDialog({
                   {group.map((k) => (
                     <Field key={k.key} label={humanizeControlName(k.option)}>
                       <Switch
-                        label={"Lock " + k.label}
+                        label={t("Lock {label}", { label: k.label })}
                         checked={locked.has(k.key)}
                         onChange={(on) => {
                           const set = new Set(locked);
@@ -426,26 +429,27 @@ export default function ExploreDialog({
                 choose(1);
               }}
             >
-              Regenerate
+              {t("Regenerate")}
             </Button>
           )}
           {projectKey && (
             <>
               <TextField
-                label="Configuration name"
-                placeholder="Configuration name"
+                label={t("Configuration name")}
+                placeholder={t("Configuration name")}
                 value={name}
                 onChange={(e) => rename(e.target.value)}
               />
               <Button disabled={!name.trim()} onClick={() => void save()}>
-                Save to project
+                {t("Save to project")}
               </Button>
             </>
           )}
         </div>
       )}
       <p role="status">
-        {message || "One frame, with base settings. Motion, sound and masks can change the result."}
+        {message ||
+          t("One frame, with base settings. Motion, sound and masks can change the result.")}
       </p>
     </Dialog>
   );

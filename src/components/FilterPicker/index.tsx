@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { filterById } from "utils/filterIds";
 import {
   startTransition,
@@ -106,7 +107,9 @@ const PickerList = ({
   const [announcement, setAnnouncement] = useState("");
   const toggleFavorite = ({ id, displayName }: FilterEntry) => {
     setAnnouncement(
-      `${displayName} ${favorites.has(id) ? "is no longer a favorite" : "is a favorite"}.`,
+      favorites.has(id)
+        ? t("{name} is no longer a favorite.", { name: displayName })
+        : t("{name} is a favorite.", { name: displayName }),
     );
     favoriteFilters.toggle(id);
   };
@@ -146,7 +149,7 @@ const PickerList = ({
     const isCurrent = entry.displayName === currentValue;
     const tile = filterTile(entry.id);
     // A category's own rows sit under its heading, so they don't repeat it.
-    const note = group === "all" && !normalizedQuery ? null : entry.category;
+    const note = group === "all" && !normalizedQuery ? null : t(entry.category);
     return (
       <Command.Item
         key={entry.displayName}
@@ -154,7 +157,7 @@ const PickerList = ({
         data-part="item"
         value={`${group}:${entry.displayName}`}
         data-current={isCurrent && group === "all"}
-        data-tip={entry.description || undefined}
+        data-tip={entry.description ? t(entry.description) : undefined}
         // Below it would cover the next one.
         data-tip-side="left"
         disabled={unavailable}
@@ -168,7 +171,7 @@ const PickerList = ({
           <span className={s.text}>{entry.displayName}</span>
         </span>
         <span className={s.note}>
-          {unavailable ? "Needs WebGL2" : isCurrent ? "Current" : note}
+          {unavailable ? t("Needs WebGL2") : isCurrent ? t("Current") : note}
         </span>
         <FavoriteStar isOn={favorites.has(entry.id)} onToggle={() => toggleFavorite(entry)} />
       </Command.Item>
@@ -178,7 +181,7 @@ const PickerList = ({
   return (
     <Command
       className={s.command}
-      label="Search filters"
+      label={t("Search filters")}
       shouldFilter={false}
       loop
       value={value}
@@ -191,7 +194,7 @@ const PickerList = ({
       }}
     >
       <p id={hintId} hidden>
-        Shift and Enter makes the filter a favorite, or no longer one.
+        {t("Shift and Enter makes the filter a favorite, or no longer one.")}
       </p>
       <Command.Input
         ref={inputRef}
@@ -199,22 +202,22 @@ const PickerList = ({
         className={s.input}
         value={query}
         onValueChange={setQuery}
-        placeholder={`Search ${allBrowseEntries.length} filters`}
+        placeholder={t("Search {length} filters", { length: allBrowseEntries.length })}
       />
       <Chips
-        label="Categories"
+        label={t("Categories")}
         names={categoryEntries.map(({ name }) => name)}
         value={category}
         onChange={pickCategory}
       />
-      <Command.List ref={listRef} className={cx(surface.titles, s.list)} label="Filters">
+      <Command.List ref={listRef} className={cx(surface.titles, s.list)} label={t("Filters")}>
         {showRandom ? (
           <Command.Item className={s.item} data-part="item" value={RANDOM} onSelect={chooseRandom}>
             <span className={s.random}>
               <span className={s.picture}>
                 <Icon name="dice" />
               </span>
-              Random filter
+              {t("Random filter")}
             </span>
           </Command.Item>
         ) : null}
@@ -222,34 +225,34 @@ const PickerList = ({
           <>
             {inside.map((entry) => renderEntry(entry, "all"))}
             {outside.length > 0 ? (
-              <Command.Group className={surface.titled} heading="In other categories">
+              <Command.Group className={surface.titled} heading={t("In other categories")}>
                 {outside.map((entry) => renderEntry(entry, "all"))}
               </Command.Group>
             ) : null}
             {matches.length === 0 && !showRandom ? (
               <p className={s.empty} role="status">
-                No filters match “{query.trim()}”.
+                {t("No filters match “{query}”.", { query: query.trim() })}
               </p>
             ) : null}
           </>
         ) : shown ? (
-          <Command.Group className={surface.titled} heading={shown.name}>
+          <Command.Group className={surface.titled} heading={t(shown.name)}>
             {shown.entries.map((entry) => renderEntry(entry, "all"))}
           </Command.Group>
         ) : (
           <>
             {listed.length > 0 ? (
-              <Command.Group className={surface.titled} heading="Favorites">
+              <Command.Group className={surface.titled} heading={t("Favorites")}>
                 {listed.map((entry) => renderEntry(entry, "favorite"))}
               </Command.Group>
             ) : null}
             {recents.length > 0 ? (
-              <Command.Group className={surface.titled} heading="Recent">
+              <Command.Group className={surface.titled} heading={t("Recent")}>
                 {recents.map((entry) => renderEntry(entry, "recent"))}
               </Command.Group>
             ) : null}
             {categoryEntries.slice(0, isWhole ? undefined : FIRST).map(({ name, entries }) => (
-              <Command.Group key={name} className={surface.titled} heading={name}>
+              <Command.Group key={name} className={surface.titled} heading={t(name)}>
                 {entries.map((entry) => renderEntry(entry, "all"))}
               </Command.Group>
             ))}

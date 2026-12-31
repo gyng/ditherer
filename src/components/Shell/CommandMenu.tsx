@@ -1,10 +1,12 @@
+import { getLanguage, t } from "@src/i18n";
 import { ariaKeys, shortcutLabel, withKey } from "utils/shortcuts";
 import { useState, type RefObject } from "react";
 import { Command as Cmdk } from "cmdk";
 import { Button, Dialog, Popover } from "@src/ui";
 import { cx } from "@src/ui/cx";
 import { Icon, type IconName } from "@src/ui/Icon";
-import { MENU_GROUPS, type Command, type CommandGroup, type MenuGroup } from "./commands";
+import type { Choice, Command, CommandGroup } from "./commands";
+import { MENU_GROUPS, type MenuGroup } from "./menuGroups";
 import { ScaleControl } from "./ScaleControl";
 import s from "./CommandMenu.module.css";
 
@@ -58,14 +60,24 @@ const startsSection = new Set([
   "changelog",
 ]);
 
+const labelOf = ({ label, named }: Choice) => (named ? label : t(label));
+
 const search = (commands: Command[], query: string) => {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const score = (command: Command) => {
     const label = command.label.toLowerCase();
     const text =
-      `${label} ${command.group} ${command.group === "File" ? "source" : ""} ${command.keywords ?? ""}`.toLowerCase();
+      // The id is close to the English label, for those who know the app by that.
+      `${label} ${getLanguage() === "en" ? "" : command.id.replace(/-/g, " ")} ${t(command.group)} ${command.group} ${command.group === "File" ? "source" : ""} ${command.keywords ?? ""}`.toLowerCase();
     if (!words.every((word) => text.includes(word))) return 0;
-    const start = label.startsWith(words[0]) ? 4 : label.includes(words[0]) ? 2 : 1;
+    const start =
+      label === query.trim().toLowerCase()
+        ? 8
+        : label.startsWith(words[0])
+          ? 4
+          : label.includes(words[0])
+            ? 2
+            : 1;
     return start + (command.group === "Filter" ? 0 : 1);
   };
   return commands
@@ -131,7 +143,7 @@ const Panel = ({
     return (
       <div className={s.range}>
         <Button className={s.back} onClick={back} autoFocus>
-          Back
+          {t("Back")}
         </Button>
         <ScaleControl label={opened.label} hint={opened.hint} range={opened.range} />
       </div>
@@ -147,7 +159,7 @@ const Panel = ({
         ? QUICK_ACTIONS.flatMap((id) => commands.find((entry) => entry.id === id) ?? [])
         : null;
   const choices = opened?.choices?.options.filter((option) =>
-    option.label.toLowerCase().includes(query.toLowerCase()),
+    labelOf(option).toLowerCase().includes(query.toLowerCase()),
   );
   const listed =
     results ?? commands.filter((command) => command.group === group && !command.searchOnly);
@@ -166,7 +178,7 @@ const Panel = ({
       className={s.menu}
       shouldFilter={false}
       loop
-      label={bar ? "Search commands and filters" : "Search menu"}
+      label={bar ? t("Search commands and filters") : t("Search menu")}
       value={value}
       onValueChange={setHighlighted}
     >
@@ -174,7 +186,7 @@ const Panel = ({
         {bar && atRoot && <Icon name="search" />}
         {atRoot ? null : (
           <Button className={s.back} onClick={back}>
-            Back
+            {t("Back")}
           </Button>
         )}
         <Cmdk.Input
@@ -183,8 +195,9 @@ const Panel = ({
           onValueChange={setQuery}
           placeholder={
             opened
-              ? `Search ${opened.label.toLowerCase()}`
-              : (group ?? (bar ? "Search commands and filters…" : "Search everything"))
+              ? t("Search {label}", { label: opened.label.toLowerCase() })
+              : ((group && t(group)) ??
+                (bar ? t("Search commands and filters…") : t("Search everything")))
           }
           onKeyDown={(event) => {
             if (!query && !atRoot && (event.key === "Backspace" || event.key === "ArrowLeft")) {
@@ -199,7 +212,7 @@ const Panel = ({
         )}
       </div>
       <Cmdk.List className={s.list}>
-        <Cmdk.Empty className={s.empty}>Nothing matches</Cmdk.Empty>
+        <Cmdk.Empty className={s.empty}>{t("Nothing matches")}</Cmdk.Empty>
         {choices
           ? choices.map((option) => (
               <Cmdk.Item
@@ -212,9 +225,9 @@ const Panel = ({
                   opened?.choices?.pick(option.value);
                 }}
               >
-                <span>{option.label}</span>
+                <span>{labelOf(option)}</span>
                 {opened?.choices?.selected === option.value ? (
-                  <span className={s.quiet}>Current</span>
+                  <span className={s.quiet}>{t("Current")}</span>
                 ) : null}
               </Cmdk.Item>
             ))
@@ -234,7 +247,7 @@ const Panel = ({
                 >
                   <span className={s.groupLabel}>
                     <Icon name={groupIcons[name]} />
-                    {name}
+                    {t(name)}
                   </span>
                   {opensGroup(commands, name) ? <Icon name="right" /> : null}
                 </Cmdk.Item>
@@ -257,7 +270,7 @@ const Panel = ({
                       ) : null}
                     </span>
                     <span className={s.quiet}>
-                      {command.value ?? (results && !command.shortcut ? command.group : null)}
+                      {command.value ?? (results && !command.shortcut ? t(command.group) : null)}
                       {command.value && command.shortcut ? " · " : null}
                       {command.shortcut ? <kbd>{command.shortcut}</kbd> : null}
                     </span>
@@ -277,7 +290,7 @@ const Panel = ({
 
 export function CommandBar({ commands, close }: { commands: Command[]; close: () => void }) {
   return (
-    <Dialog title="Command bar" onClose={close}>
+    <Dialog title={t("Command bar")} onClose={close}>
       <div className={s.bar}>
         <Panel
           bar
@@ -287,9 +300,9 @@ export function CommandBar({ commands, close }: { commands: Command[]; close: ()
           close={close}
         />
         <div className={s.help} aria-hidden="true">
-          <span>↑ ↓ Navigate</span>
-          <span>↵ Select</span>
-          <span>Esc Close</span>
+          <span>{t("↑ ↓ Navigate")}</span>
+          <span>{t("↵ Select")}</span>
+          <span>{t("Esc Close")}</span>
         </div>
       </div>
     </Dialog>
@@ -305,7 +318,7 @@ export const CommandMenu = ({
 }: CommandMenuProps) => {
   return (
     <Popover
-      label="Menu"
+      label={t("Menu")}
       side="top"
       align="end"
       open={open}
@@ -314,12 +327,12 @@ export const CommandMenu = ({
         <Button
           ref={triggerRef}
           className={cx(s.trigger, s.menuButton)}
-          aria-label="Menu"
-          data-tip={withKey("Menu", "menu")}
+          aria-label={t("Menu")}
+          data-tip={withKey(t("Menu"), "menu")}
           aria-keyshortcuts={ariaKeys("menu")}
         >
           <Icon name="menu" />
-          <span className={s.menuLabel}>Menu</span>
+          <span className={s.menuLabel}>{t("Menu")}</span>
         </Button>
       }
     >

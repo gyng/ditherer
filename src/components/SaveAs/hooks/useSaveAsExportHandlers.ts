@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { markFinished } from "@src/pwa/attention";
 import { useCallback, type RefObject } from "react";
 import type { FilterActions } from "context/filterContextValue";
@@ -98,7 +99,7 @@ const rangeOf = (
 };
 
 const messageOf = (error: unknown) =>
-  error instanceof Error && error.message ? error.message : "The export failed.";
+  error instanceof Error && error.message ? error.message : t("The export failed.");
 
 export const useSaveAsExportHandlers = ({
   seam = "0",
@@ -234,7 +235,7 @@ export const useSaveAsExportHandlers = ({
       onBlobReady: (blob) => {
         // A canvas gives a picture only when it changes.
         if (blob.size === 0) {
-          updateProgress("Nothing moved, so there is nothing to save.");
+          updateProgress(t("Nothing moved, so there is nothing to save."));
           return;
         }
         setRecordedResult(blob);
@@ -322,7 +323,7 @@ export const useSaveAsExportHandlers = ({
     try {
       const message = await render();
       updateProgress(
-        message ?? (exportAbortRef.current ? "Stopped. Nothing to save." : null),
+        message ?? (exportAbortRef.current ? t("Stopped. Nothing to save.") : null),
         null,
       );
     } catch (error) {
@@ -366,7 +367,7 @@ export const useSaveAsExportHandlers = ({
     if (videoLoopMode === "offline") {
       setRecordedResult(null);
       void runExport(async () => {
-        updateProgress("Reading the source", null);
+        updateProgress(t("Reading the source"), null);
         const lengthSec =
           videoDuration || (await findVideoLength(stateVideo, createHiddenExportVideo));
         const result = await runReliableVideoExport({
@@ -384,11 +385,11 @@ export const useSaveAsExportHandlers = ({
         return [
           result.aborted
             ? stoppedAfter(result.frameCount)
-            : `Video ready, ${countFrames(result.frameCount)}.`,
+            : t("Video ready, {countFrames}.", { countFrames: countFrames(result.frameCount) }),
           `${formatSize(result.blob.size)}.`,
-          result.audioUnavailable ? "The source audio could not be read, so it is silent." : "",
+          result.audioUnavailable ? t("The source audio could not be read, so it is silent.") : "",
           result.inexact
-            ? "This file could not be read frame by frame, so some may repeat or be missing."
+            ? t("This file could not be read frame by frame, so some may repeat or be missing.")
             : "",
         ]
           .filter(Boolean)
@@ -426,7 +427,7 @@ export const useSaveAsExportHandlers = ({
     void runExport(async () => {
       let source: Parameters<typeof exportFrames>[0]["source"];
       if (stateVideo) {
-        updateProgress("Reading the source", null);
+        updateProgress(t("Reading the source"), null);
         const lengthSec =
           videoDuration || (await findVideoLength(stateVideo, createHiddenExportVideo));
         source = {

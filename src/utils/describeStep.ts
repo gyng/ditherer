@@ -1,3 +1,4 @@
+import { plural, t } from "@src/i18n";
 import { savedStepName } from "./filterIds";
 import { validMix } from "@gyng/ditherer-filters";
 import type { SerializedChainEntry, ShareStateV2 } from "context/shareStateTypes";
@@ -28,20 +29,21 @@ const words = (key: string) => {
 
 const describeEntry = (from: SerializedChainEntry, to: SerializedChainEntry) => {
   const name = nameOf(to);
-  if (nameOf(from) === "None") return `Add ${name}`;
-  if (nameOf(from) !== name) return `${name} in place of ${nameOf(from)}`;
-  if (from.e !== to.e) return `${name} ${to.e === false ? "off" : "on"}`;
+  if (nameOf(from) === "None") return t("Add {name}", { name });
+  if (nameOf(from) !== name)
+    return t("{name} in place of {nameOf}", { name, nameOf: nameOf(from) });
+  if (from.e !== to.e) return to.e === false ? t("{name} off", { name }) : t("{name} on", { name });
   const [old, now] = [from.o ?? {}, to.o ?? {}];
   const keys = [...new Set([...Object.keys(old), ...Object.keys(now)])];
   const changed = keys.filter((key) => !same(old[key], now[key]));
   if (changed.length === 1) return `${name}: ${words(changed[0]).toLowerCase()}`;
-  if (changed.length > 1) return `${name}: settings`;
+  if (changed.length > 1) return t("{name}: settings", { name });
   if (Boolean(validMix(from.x)?.linearLight) !== Boolean(validMix(to.x)?.linearLight))
-    return `${name}: linear light`;
-  if (!same(from.x, to.x)) return `${name}: strength or mask`;
-  if (!same(from.k, to.k)) return `${name}: keyframes`;
-  if (from.s !== to.s) return `${name}: resolution`;
-  if (!same(from.b, to.b)) return "Branch";
+    return t("{name}: linear light", { name });
+  if (!same(from.x, to.x)) return t("{name}: strength or mask", { name });
+  if (!same(from.k, to.k)) return t("{name}: keyframes", { name });
+  if (from.s !== to.s) return t("{name}: resolution", { name });
+  if (!same(from.b, to.b)) return t("Branch");
   return null;
 };
 
@@ -53,20 +55,25 @@ const describeChain = (from: SerializedChainEntry[], to: SerializedChainEntry[])
   const removed = from.filter((entry) => !after.has(entry.i) && nameOf(entry) !== "None");
   if (added.length > 0 && removed.length > 0)
     return added.length === 1 && removed.length === 1
-      ? `${nameOf(added[0])} in place of ${nameOf(removed[0])}`
-      : `${added.length} new filter${added.length === 1 ? "" : "s"}`;
+      ? t("{nameOf} in place of {nameOf2}", {
+          nameOf: nameOf(added[0]),
+          nameOf2: nameOf(removed[0]),
+        })
+      : plural(added.length, "{count} new filter", "{count} new filters");
   if (added.length > 0)
-    return added.length === 1 ? `Add ${nameOf(added[0])}` : `Add ${added.length} filters`;
+    return added.length === 1
+      ? t("Add {nameOf}", { nameOf: nameOf(added[0]) })
+      : t("Add {length} filters", { length: added.length });
   if (removed.length > 0)
     return removed.length === 1
-      ? `Remove ${nameOf(removed[0])}`
-      : `Remove ${removed.length} filters`;
-  if (!same([...before.keys()], [...after.keys()])) return "Reorder filters";
+      ? t("Remove {nameOf}", { nameOf: nameOf(removed[0]) })
+      : t("Remove {length} filters", { length: removed.length });
+  if (!same([...before.keys()], [...after.keys()])) return t("Reorder filters");
   const changes = to.flatMap((entry) => {
     const old = before.get(entry.i);
     return (old && describeEntry(old, entry)) || [];
   });
-  return new Set(changes).size > 1 ? "Change several filters" : (changes[0] ?? null);
+  return new Set(changes).size > 1 ? t("Change several filters") : (changes[0] ?? null);
 };
 
 const strokesOf = (layer: Layer): Stroke[] => ("strokes" in layer ? layer.strokes : []);
@@ -83,25 +90,27 @@ const describeLayers = (from: Layer[], to: Layer[]) => {
       strokesOf(layer).some((stroke) => same(stroke, strokes[0])),
     );
     if (added.kind === "paint" && strokes.length === 1 && !isCopy)
-      return STROKES[strokes[0].kind] ?? "Paint";
-    return `Add ${layerName(added, to)}`;
+      return t(STROKES[strokes[0].kind] ?? "Paint");
+    return t("Add {layerName}", { layerName: layerName(added, to) });
   }
   if (removed.length > 0)
     return removed.length === 1
-      ? `Remove ${layerName(removed[0], from)}`
-      : `Remove ${removed.length} layers`;
-  if (!same([...before.keys()], [...after.keys()])) return "Reorder layers";
+      ? t("Remove {layerName}", { layerName: layerName(removed[0], from) })
+      : t("Remove {length} layers", { length: removed.length });
+  if (!same([...before.keys()], [...after.keys()])) return t("Reorder layers");
   for (const layer of to) {
     const old = before.get(layer.id);
     if (!old || same(old, layer)) continue;
     const [was, is] = [strokesOf(old), strokesOf(layer)];
-    if (is.length > was.length) return STROKES[is[is.length - 1].kind] ?? "Paint";
+    if (is.length > was.length) return t(STROKES[is[is.length - 1].kind] ?? "Paint");
     const name = layerName(layer, to);
-    if (is.length < was.length) return `Clear ${name}`;
-    if (old.name !== layer.name) return `Rename ${layerName(old, from)}`;
-    if (old.hidden !== layer.hidden) return `${layer.hidden ? "Hide" : "Show"} ${name}`;
-    if (old.x !== layer.x || old.y !== layer.y) return `Move ${name}`;
-    return `Change ${name}`;
+    if (is.length < was.length) return t("Clear {name}", { name });
+    if (old.name !== layer.name)
+      return t("Rename {layerName}", { layerName: layerName(old, from) });
+    if (old.hidden !== layer.hidden)
+      return layer.hidden ? t("Hide {name}", { name }) : t("Show {name}", { name });
+    if (old.x !== layer.x || old.y !== layer.y) return t("Move {name}", { name });
+    return t("Change {name}", { name });
   }
   return null;
 };
@@ -116,17 +125,17 @@ const parse = (json: string): Step => {
 
 /** What was done between two undo steps, in a few words. */
 export const describeStep = (before: string | null, after: string): string => {
-  if (before === null) return "Start";
+  if (before === null) return t("Start");
   const [from, to] = [parse(before), parse(after)];
   if (from.picture !== to.picture)
-    return to.picture?.startsWith("gamut-") ? "Map wide gamut to sRGB" : "Crop or resize";
+    return to.picture?.startsWith("gamut-") ? t("Map wide gamut to sRGB") : t("Crop or resize");
   const chain = describeChain(from.chain ?? [], to.chain ?? []);
   const layers = describeLayers((from.y ?? []) as Layer[], (to.y ?? []) as Layer[]);
   // An area comes with its filter, and a layer that goes takes its filters along.
   if (layers) return layers;
   if (chain) return chain;
-  if (!same(from.an, to.an)) return "Animation frames";
-  if (!same(from.av, to.av)) return "Mixer";
-  if (from.g !== to.g) return `Grayscale ${to.g ? "on" : "off"}`;
-  return "Change settings";
+  if (!same(from.an, to.an)) return t("Animation frames");
+  if (!same(from.av, to.av)) return t("Mixer");
+  if (from.g !== to.g) return to.g ? t("Grayscale on") : t("Grayscale off");
+  return t("Change settings");
 };

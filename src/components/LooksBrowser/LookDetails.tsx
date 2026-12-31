@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { useState } from "react";
 import type { Ref } from "react";
 import type { FilterOptionValues } from "@gyng/ditherer-filters";
@@ -44,15 +45,15 @@ const LookDetails = ({
             ref={canvasRef}
             className={s.preview}
             role="img"
-            aria-label={`Preview of ${item.name}`}
+            aria-label={t("Preview of {name}", { name: item.name })}
           />
         ) : null}
         <Heading key={item.id} className={s.title}>
           {item.name}
         </Heading>
-        {item.description ? <p>{item.description}</p> : null}
+        {item.description ? <p>{t(item.description)}</p> : null}
         {steps.length > 0 ? (
-          <ul className={s.steps} aria-label="Filters">
+          <ul className={s.steps} aria-label={t("Filters")}>
             {steps.map((step, index) => (
               <li key={index}>
                 <Button className={s.quiet} onClick={() => onFindFilter(step.name)}>
@@ -62,21 +63,21 @@ const LookDetails = ({
             ))}
           </ul>
         ) : null}
-        {item.blocked ? <p className={s.muted}>{item.blocked}</p> : null}
+        {item.blocked ? <p className={s.muted}>{t(item.blocked)}</p> : null}
         {isFilter && !item.blocked ? (
           <FilterOptions entry={item.entry} overrides={overrides} onChange={onOption} />
         ) : null}
       </div>
       <div className={s.actions}>
         <Button variant="solid" disabled={item.blocked !== null} onClick={() => onApply(item)}>
-          {isFilter ? "Add to chain" : "Use look"}
+          {isFilter ? t("Add to chain") : t("Use look")}
         </Button>
         <Button className={s.quiet} aria-pressed={favorite} onClick={() => onToggleFavorite(item)}>
-          {favorite ? "Favorited" : "Favorite"}
+          {favorite ? t("Favorited") : t("Favorite")}
         </Button>
         {isFilter ? (
           <Button className={s.quiet} onClick={() => onFindLooks(item.name)}>
-            Find looks
+            {t("Find looks")}
           </Button>
         ) : null}
         {item.kind === "saved" ? (
@@ -86,7 +87,7 @@ const LookDetails = ({
               confirmingDelete ? onDeleteSaved(item.name) : setConfirmingDelete(true)
             }
           >
-            {confirmingDelete ? "Delete for good" : "Delete"}
+            {confirmingDelete ? t("Delete for good") : t("Delete")}
           </Button>
         ) : null}
       </div>

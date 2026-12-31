@@ -607,6 +607,10 @@
   .line[data-crowded="true"] [data-part="wordmark"] {
     display: none;
   }
+  /* The words beside it are longer in most languages. */
+  :global(html:not(:lang(en))) .line [data-part="wordmark"] {
+    display: none;
+  }
 }
 @media (max-width: 350px) {
   .line [data-part="wordmark"] {

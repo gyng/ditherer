@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, MouseEvent } from "react";
 import { SCALING_ALGORITHM } from "@gyng/ditherer-filters";
@@ -265,7 +266,7 @@ export const Stage = ({
         style={{ ...style, ...placed }}
         hidden={!sideBySide}
         role="img"
-        aria-label="Original"
+        aria-label={t("Original")}
       />
       <div
         ref={canvas.frame}
@@ -282,7 +283,7 @@ export const Stage = ({
           className={s.canvas}
           style={outputStyle}
           role="img"
-          aria-label="Result"
+          aria-label={t("Result")}
           aria-hidden={original || undefined}
         />
         <Dissolve
@@ -297,12 +298,12 @@ export const Stage = ({
             ref={canvas.comparison}
             className={cx(s.canvas, s.original)}
             style={{ ...style, clipPath: `inset(0 ${100 - split}% 0 0)` }}
-            {...(original ? { role: "img", "aria-label": "Original" } : { "aria-hidden": true })}
+            {...(original ? { role: "img", "aria-label": t("Original") } : { "aria-hidden": true })}
           />
         ) : null}
         {original ? (
           <span aria-hidden="true" className={s.badge}>
-            Original
+            {t("Original")}
           </span>
         ) : null}
         {comparing && !original ? (
@@ -332,7 +333,7 @@ export const Stage = ({
               }}
               onKeyUp={() => setHolding(false)}
               onBlur={() => setHolding(false)}
-              aria-label="Original and result split. Hold Space for the original."
+              aria-label={t("Original and result split. Hold Space for the original.")}
             />
           </>
         ) : null}
@@ -394,12 +395,12 @@ export const Stage = ({
       </div>
       {!state.inputImage && !media.loading ? (
         <button type="button" className={s.empty} onClick={onOpen}>
-          Open, drop or paste an image or video
+          {t("Open, drop or paste an image or video")}
         </button>
       ) : null}
       {dropping ? (
         <div className={s.drop}>
-          <span className={glitch.arrive}>Drop to open</span>
+          <span className={glitch.arrive}>{t("Drop to open")}</span>
         </div>
       ) : null}
     </div>

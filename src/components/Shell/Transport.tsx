@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { useEffect, useRef, useState } from "react";
 import { useFilter } from "context/useFilter";
 import { Button, IconButton, Popover, TextField } from "@src/ui";
@@ -33,7 +34,7 @@ const Speed = ({ rate, onChange }: { rate: number; onChange: (rate: number) => v
   };
   return (
     <Popover
-      label="Speed"
+      label={t("Speed")}
       align="end"
       open={open}
       onOpenChange={(next) => {
@@ -41,7 +42,7 @@ const Speed = ({ rate, onChange }: { rate: number; onChange: (rate: number) => v
         setOpen(next);
       }}
       trigger={
-        <Button className={s.quiet} aria-label={`Speed, ${rate}×`}>
+        <Button className={s.quiet} aria-label={t("Speed, {rate}×", { rate })}>
           <Steady widest="0.25×">{`${rate}×`}</Steady>
         </Button>
       }
@@ -54,7 +55,7 @@ const Speed = ({ rate, onChange }: { rate: number; onChange: (rate: number) => v
         }}
       >
         <TextField
-          label="Type a speed"
+          label={t("Type a speed")}
           inputMode="decimal"
           autoComplete="off"
           value={draft}
@@ -63,7 +64,7 @@ const Speed = ({ rate, onChange }: { rate: number; onChange: (rate: number) => v
           onFocus={(event) => event.target.select()}
         />
         <Button type="submit" variant="outline" disabled={!valid}>
-          Set
+          {t("Set")}
         </Button>
         <div className={s.rates}>
           {RATES.map((preset) => (
@@ -74,7 +75,7 @@ const Speed = ({ rate, onChange }: { rate: number; onChange: (rate: number) => v
         </div>
         {valid ? null : (
           <p className={s.speedHint}>
-            Between {SLOWEST} and {FASTEST}.
+            {t("Between {SLOWEST} and {FASTEST}.", { SLOWEST, FASTEST })}
           </p>
         )}
       </form>
@@ -100,15 +101,15 @@ const RecordedControls = ({ video }: { video: ShellApp["video"] }) => {
         <div className={s.steps}>
           <IconButton
             icon="frameBack"
-            label="Previous frame"
-            tip={withKey("Previous frame", "frame-previous")}
+            label={t("Previous frame")}
+            tip={withKey(t("Previous frame"), "frame-previous")}
             className={s.quiet}
             onClick={() => video.step(-1)}
           />
           <IconButton
             icon="frameNext"
-            label="Next frame"
-            tip={withKey("Next frame", "frame-next")}
+            label={t("Next frame")}
+            tip={withKey(t("Next frame"), "frame-next")}
             className={s.quiet}
             onClick={() => video.step(1)}
           />
@@ -117,8 +118,8 @@ const RecordedControls = ({ video }: { video: ShellApp["video"] }) => {
           <Speed rate={state.videoPlaybackRate} onChange={actions.setInputPlaybackRate} />
           <IconButton
             icon={state.videoVolume === 0 ? "speakerOff" : "speaker"}
-            label={state.videoVolume === 0 ? "Unmute" : "Mute"}
-            tip={withKey(state.videoVolume === 0 ? "Unmute" : "Mute", "mute")}
+            label={state.videoVolume === 0 ? t("Unmute") : t("Mute")}
+            tip={withKey(state.videoVolume === 0 ? t("Unmute") : t("Mute"), "mute")}
             className={s.quiet}
             onClick={video.toggleMute}
           />
@@ -156,22 +157,22 @@ export const Transport = ({
       data-paused={video.paused}
       data-part="bar"
       role="region"
-      aria-label="Playback"
+      aria-label={t("Playback")}
     >
       <IconButton
         icon={video.paused ? "play" : "pause"}
-        label={video.paused ? "Play" : "Pause"}
-        tip={withKey(video.paused ? "Play" : "Pause", "play")}
+        label={video.paused ? t("Play") : t("Pause")}
+        tip={withKey(video.paused ? t("Play") : t("Pause"), "play")}
         className={s.play}
         onClick={video.toggle}
       />
       {live ? (
         <>
-          <span className={s.live}>{video.paused ? "Live, paused" : "Live"}</span>
+          <span className={s.live}>{video.paused ? t("Live, paused") : t("Live")}</span>
           {media.camera?.canSwitch ? (
             <IconButton
               icon="switchCamera"
-              label="Switch camera"
+              label={t("Switch camera")}
               className={s.quiet}
               onClick={media.switchCamera}
             />
@@ -179,14 +180,14 @@ export const Transport = ({
           {media.camera ? (
             <IconButton
               icon="mirror"
-              label="Mirror the camera"
+              label={t("Mirror the camera")}
               className={s.quiet}
               aria-pressed={media.camera.mirrored}
               onClick={media.mirrorCamera}
             />
           ) : null}
           <Button className={s.quiet} onClick={media.stopLive}>
-            {media.camera ? "Take photo" : "Stop capture"}
+            {media.camera ? t("Take photo") : t("Stop capture")}
           </Button>
         </>
       ) : (

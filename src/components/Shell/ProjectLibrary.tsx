@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { useEffect, useState } from "react";
 import { createPalette, PALETTE, THEMES, user } from "@gyng/ditherer-filters";
 import { Button, IconButton, Select, type SelectOption, TextField } from "@src/ui";
@@ -20,7 +21,7 @@ const labels = {
   live: "Live set",
 };
 function savedOption(item: ProjectItem) {
-  return { label: item.name, value: item.kind + ":" + item.name, item };
+  return { label: item.name, value: item.kind + ":" + item.name, item, named: true };
 }
 
 type Source = SelectOption & { item?: ProjectItem };
@@ -54,19 +55,19 @@ export function ProjectLibrary({
   const palettes = Object.keys(THEMES).filter((key) => key.startsWith(SAVED_PALETTE_PREFIX));
   const options: { label: string; options: Source[] }[] = [
     {
-      label: "From this picture",
+      label: t("From this picture"),
       options: [
-        { label: "Current filters", value: "filters", disabled: showActive || editor.isEmpty },
+        { label: t("Current filters"), value: "filters", disabled: showActive || editor.isEmpty },
       ],
     },
     {
-      label: "Saved looks",
+      label: t("Saved looks"),
       options: editor.savedChains.map(({ name, stateJson }) =>
         savedOption({ kind: "look", name, json: stateJson }),
       ),
     },
     {
-      label: "Saved palettes",
+      label: t("Saved palettes"),
       options: palettes.map((key) =>
         savedOption({
           kind: "palette",
@@ -76,7 +77,7 @@ export function ProjectLibrary({
       ),
     },
     {
-      label: "Saved brushes",
+      label: t("Saved brushes"),
       options: tools.brushes.map((brush, i) =>
         savedOption({
           kind: "brush",
@@ -85,7 +86,7 @@ export function ProjectLibrary({
         }),
       ),
     },
-    { label: "From a file", options: [{ label: "Live set", value: "live" }] },
+    { label: t("From a file"), options: [{ label: t("Live set"), value: "live" }] },
   ].filter((group) => group.options.length);
   const sources = options.flatMap((group) => group.options);
   const selected = sources.find((source) => source.value === choice);
@@ -160,14 +161,15 @@ export function ProjectLibrary({
     onUse(item.kind === "brush");
   };
   return (
-    <section className={s.library} aria-label="Project library">
-      <h3 className={s.group}>Project library</h3>
+    <section className={s.library} aria-label={t("Project library")}>
+      <h3 className={s.group}>{t("Project library")}</h3>
       <p className={s.note}>
-        Add filters, saved looks, palettes, brushes or a Live set to share across pictures and
-        include in the project file.
+        {t(
+          "Add filters, saved looks, palettes, brushes or a Live set to share across pictures and include in the project file.",
+        )}
       </p>
       <Select
-        label="Add from"
+        label={t("Add from")}
         disabled={busy}
         value={choice}
         options={options}
@@ -181,12 +183,12 @@ export function ProjectLibrary({
       {choice === "live" && (
         <>
           <p className={s.note}>
-            Choose a self-contained set. Download it here to load it in Live.
+            {t("Choose a self-contained set. Download it here to load it in Live.")}
           </p>
           <input
             type="file"
             disabled={busy}
-            aria-label="Live set file"
+            aria-label={t("Live set file")}
             accept=".ditherer-live,application/json"
             onChange={(event) => {
               const next = event.target.files?.[0] ?? null;
@@ -196,7 +198,7 @@ export function ProjectLibrary({
           />
         </>
       )}
-      {showActive && <p className={s.note}>End the show to save or apply filters.</p>}
+      {showActive && <p className={s.note}>{t("End the show to save or apply filters.")}</p>}
       <form
         className={s.save}
         onSubmit={(event) => {
@@ -205,15 +207,15 @@ export function ProjectLibrary({
         }}
       >
         <TextField
-          label="Item name"
-          placeholder="Item name"
+          label={t("Item name")}
+          placeholder={t("Item name")}
           disabled={busy}
           maxLength={200}
           value={name}
           onChange={(event) => setName(event.target.value)}
         />
         <Button type="submit" variant="outline" disabled={!canAdd}>
-          Add to project
+          {t("Add to project")}
         </Button>
       </form>
       {error && <p role="alert">{error}</p>}
@@ -225,22 +227,26 @@ export function ProjectLibrary({
           </span>
           {removing === item.name ? (
             <>
-              <Button onClick={() => setRemoving(null)}>Cancel</Button>
+              <Button onClick={() => setRemoving(null)}>{t("Cancel")}</Button>
               <Button disabled={busy} onClick={() => void change(item)}>
-                Remove
+                {t("Remove")}
               </Button>
             </>
           ) : (
             <>
               <Button
                 disabled={showActive && item.kind !== "live"}
-                aria-label={(item.kind === "live" ? "Download " : "Use ") + item.name}
+                aria-label={
+                  item.kind === "live"
+                    ? t("Download {name}", { name: item.name })
+                    : t("Use {name}", { name: item.name })
+                }
                 onClick={() => useItem(item)}
               >
-                {item.kind === "live" ? "Download" : "Use"}
+                {item.kind === "live" ? t("Download") : t("Use")}
               </Button>
               <IconButton
-                label={"Remove " + item.name}
+                label={t("Remove {name}", { name: item.name })}
                 icon="close"
                 onClick={() => setRemoving(item.name)}
               />

@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { editorLook } from "@src/live/looks";
 import { ShowMixer } from "./ShowMixer";
 import { withKey } from "utils/shortcuts";
@@ -50,12 +51,12 @@ export const SaveLookDialog = ({
   const replaces = editor.savedChains.some((saved) => saved.name === trimmed);
   return (
     <Dialog
-      title="Save as a look"
+      title={t("Save as a look")}
       size="small"
       onClose={onClose}
       footer={
         <Button variant="solid" type="submit" form={FORM} disabled={!trimmed}>
-          {replaces ? "Replace" : "Save"}
+          {replaces ? t("Replace") : t("Save")}
         </Button>
       }
     >
@@ -63,13 +64,13 @@ export const SaveLookDialog = ({
         id={FORM}
         onSubmit={submit(() => {
           if (!editor.saveChain(trimmed)) return setFailed(true);
-          say(`Saved “${trimmed}”. Find it in Looks, under Saved.`);
+          say(t("Saved “{trimmed}”. Find it in Looks, under Saved.", { trimmed }));
           onClose();
         })}
       >
         <TextField
-          label="Name"
-          placeholder="Name"
+          label={t("Name")}
+          placeholder={t("Name")}
           value={name}
           onChange={(event) => setName(event.target.value)}
           onFocus={(event) => event.currentTarget.select()}
@@ -77,10 +78,10 @@ export const SaveLookDialog = ({
         />
         {failed ? (
           <p className={s.error} role="alert">
-            Could not save. Browser storage is full or blocked.
+            {t("Could not save. Browser storage is full or blocked.")}
           </p>
         ) : replaces ? (
-          <p className={s.note}>This replaces the saved look with the same name.</p>
+          <p className={s.note}>{t("This replaces the saved look with the same name.")}</p>
         ) : null}
       </form>
     </Dialog>
@@ -96,28 +97,28 @@ export const CycleDialog = ({ editor, onClose }: { editor: ChainEditor; onClose:
   };
   return (
     <Dialog
-      title="Cycle random chains"
+      title={t("Cycle random chains")}
       size="small"
       onClose={onClose}
       footer={
         <>
-          {editor.cycleSeconds ? <Button onClick={() => finish(null)}>Stop</Button> : null}
+          {editor.cycleSeconds ? <Button onClick={() => finish(null)}>{t("Stop")}</Button> : null}
           <Button variant="outline" type="submit" form={FORM} disabled={!valid}>
-            {editor.cycleSeconds ? "Update" : "Start"}
+            {editor.cycleSeconds ? t("Update") : t("Start")}
           </Button>
         </>
       }
     >
       <form id={FORM} onSubmit={submit(() => finish(value))}>
-        <Field label="Seconds between chains">
+        <Field label={t("Seconds between chains")}>
           <NumberField
-            label="Seconds between chains"
+            label={t("Seconds between chains")}
             value={seconds}
             onChange={setSeconds}
             autoFocus
           />
         </Field>
-        <p className={s.note}>Each swap replaces the current chain. Undo brings it back.</p>
+        <p className={s.note}>{t("Each swap replaces the current chain. Undo brings it back.")}</p>
       </form>
     </Dialog>
   );
@@ -129,11 +130,11 @@ export const ImportDialog = ({ onClose }: { onClose: () => void }) => {
   const [error, setError] = useState<string | null>(null);
   return (
     <Dialog
-      title="Import project"
+      title={t("Import project")}
       onClose={onClose}
       footer={
         <Button variant="outline" type="submit" form={FORM} disabled={!json.trim()}>
-          Import
+          {t("Import")}
         </Button>
       }
     >
@@ -151,8 +152,8 @@ export const ImportDialog = ({ onClose }: { onClose: () => void }) => {
       >
         <textarea
           className={s.json}
-          aria-label="Project JSON"
-          placeholder="Paste project JSON"
+          aria-label={t("Project JSON")}
+          placeholder={t("Paste project JSON")}
           value={json}
           onChange={(event) => setJson(event.target.value)}
           spellCheck={false}
@@ -160,7 +161,7 @@ export const ImportDialog = ({ onClose }: { onClose: () => void }) => {
         />
         {error ? (
           <p className={s.error} role="alert">
-            Could not import this. {error}
+            {t("Could not import this. {error}", { error })}
           </p>
         ) : null}
       </form>
@@ -198,14 +199,14 @@ export const CopyDialog = ({
             );
           }}
         >
-          {result === "copied" ? "Copied" : "Copy"}
+          {result === "copied" ? t("Copied") : t("Copy")}
         </Button>
       }
     >
       <textarea ref={fieldRef} className={s.json} aria-label={title} value={text} readOnly />
       {result === "failed" ? (
         <p className={s.error} role="alert">
-          The browser blocked copying. The text is selected, so copy it from there.
+          {t("The browser blocked copying. The text is selected, so copy it from there.")}
         </p>
       ) : null}
     </Dialog>
@@ -219,25 +220,36 @@ export const AgentsDialog = ({
   status: ShellApp["webMCPStatus"];
   onClose: () => void;
 }) => (
-  <Dialog title="WebMCP" size="small" onClose={onClose}>
+  <Dialog title={t("WebMCP")} size="small" onClose={onClose}>
     <p>
       {status.phase === "unsupported"
-        ? "WebMCP is unavailable. This browser does not support it or the feature is disabled. In Chrome, open chrome://flags/#enable-webmcp-testing. If available, enable WebMCP testing, relaunch Chrome and reopen this page."
+        ? t(
+            "WebMCP is unavailable. This browser does not support it or the feature is disabled. In Chrome, open chrome://flags/#enable-webmcp-testing. If available, enable WebMCP testing, relaunch Chrome and reopen this page.",
+          )
         : status.phase === "off"
-          ? "WebMCP is off. Turn it on in Settings or Live to let browser agents use Ditherer."
+          ? t("WebMCP is off. Turn it on in Settings or Live to let browser agents use Ditherer.")
           : status.phase === "ready"
-            ? `Browser agents can draw, find looks, edit the chain, load files and export. ${status.registered} tools are ready.`
+            ? t(
+                "Browser agents can draw, find looks, edit the chain, load files and export. {registered} tools are ready.",
+                { registered: status.registered },
+              )
             : status.phase === "registering"
-              ? "Starting…"
-              : `${status.registered} of ${status.total} tools are ready. ${status.error ?? ""}`}
+              ? t("Starting…")
+              : t("{registered} of {total} tools are ready. {error}", {
+                  registered: status.registered,
+                  total: status.total,
+                  error: status.error ?? "",
+                })}
     </p>
     <p>
-      Ready means the tools are available. Ditherer can only tell that an agent has used them once
-      it makes a call.
+      {t(
+        "Ready means the tools are available. Ditherer can only tell that an agent has used them once it makes a call.",
+      )}
     </p>
     <p>
-      Switching WebMCP off removes all tools and cancels pending agent cues. Take over in Live
-      blocks agent control of the show only.
+      {t(
+        "Switching WebMCP off removes all tools and cancels pending agent cues. Take over in Live blocks agent control of the show only.",
+      )}
     </p>
   </Dialog>
 );
@@ -281,8 +293,11 @@ const BeatNote = ({ channel, beats }: { channel: "chain" | "screensaver"; beats:
   return (
     <p className={s.note}>
       {bpm && Number(beats) > 0
-        ? `About ${((60 / bpm) * Number(beats)).toFixed(1)} s at ${Math.round(bpm)} BPM.`
-        : "Waiting for a beat from the audio input."}
+        ? t("About {beats} s at {bpm} BPM.", {
+            beats: ((60 / bpm) * Number(beats)).toFixed(1),
+            bpm: Math.round(bpm),
+          })
+        : t("Waiting for a beat from the audio input.")}
     </p>
   );
 };
@@ -307,7 +322,7 @@ const IntervalField = ({
         onChange={swap.synced ? swap.setBeats : setSeconds}
       />
       <Select
-        label={`${label}, unit`}
+        label={t("{label}, unit", { label })}
         value={swap.synced ? "beats" : "seconds"}
         onChange={(unit) => swap.setSynced(unit === "beats")}
         options={[
@@ -347,7 +362,7 @@ export const MixerDialog = ({
       });
     audio.close();
   };
-  const title = name ? `Mixer, ${name}` : "Mixer";
+  const title = name ? t("Mixer, {name}", { name }) : t("Mixer");
   return (
     <Dialog
       title={title}
@@ -361,27 +376,31 @@ export const MixerDialog = ({
               <ChainPopover editor={editor} />
             </div>
           ) : null}
-          <Button onClick={clear}>Clear mix</Button>
+          <Button onClick={clear}>{t("Clear mix")}</Button>
         </>
       }
     >
       <div data-mixer-panel="">
-        {look && <p className={s.note}>Changes to {look.name} apply to this show only.</p>}
+        {look && (
+          <p className={s.note}>
+            {t("Changes to {name} apply to this show only.", { name: look.name })}
+          </p>
+        )}
         <AudioVizControls session={live} channel="chain">
           {!filter && !look ? (
             <>
-              <Field label="Swap chains on the beat">
+              <Field label={t("Swap chains on the beat")}>
                 <Switch
-                  label="Swap chains on the beat"
+                  label={t("Swap chains on the beat")}
                   checked={audio.swap.synced}
                   onChange={audio.swap.setSynced}
                 />
               </Field>
               {audio.swap.synced ? (
                 <>
-                  <Field label="Beats per swap">
+                  <Field label={t("Beats per swap")}>
                     <NumberField
-                      label="Beats per swap"
+                      label={t("Beats per swap")}
                       value={audio.swap.beats}
                       onChange={audio.swap.setBeats}
                     />
@@ -413,14 +432,14 @@ export const LiveDialog = ({
   if (where === "here") return null;
   return (
     <Dialog
-      title="Live"
+      title={t("Live")}
       size="medium"
       docked
       onClose={audio.close}
       footer={
         where && (
-          <Button data-tip={withKey("End show", "live-end")} onClick={live.end}>
-            End show
+          <Button data-tip={withKey(t("End show"), "live-end")} onClick={live.end}>
+            {t("End show")}
           </Button>
         )
       }
@@ -435,7 +454,7 @@ export const LiveDialog = ({
           <>
             <AudioVizControls session={live} channel="chain" />
             <Button variant="outline" onClick={() => audio.openChain(false)}>
-              Open Mixer
+              {t("Open Mixer")}
             </Button>
           </>
         }
@@ -471,28 +490,28 @@ export const SlideshowDialog = ({
   const settings = (
     <>
       <IntervalField
-        label="New look every"
+        label={t("New look every")}
         seconds={slideshow.seconds}
         setSeconds={slideshow.setSeconds}
         swap={slideshow.swap}
       />
-      <Field label="Show">
+      <Field label={t("Show")}>
         <Select
-          label="Show"
+          label={t("Show")}
           value={slideshow.randomVideo ? "videos" : "file"}
           onChange={(value) => slideshow.setRandomVideo(value === "videos")}
           options={[
-            { value: "file", label: "Current file" },
-            { value: "videos", label: "Random videos" },
+            { value: "file", label: t("Current file") },
+            { value: "videos", label: t("Random videos") },
           ]}
         />
       </Field>
       <Field
-        label="Adaptive quality"
-        hint="Works at a smaller size when a look cannot reach this frame rate."
+        label={t("Adaptive quality")}
+        hint={t("Works at a smaller size when a look cannot reach this frame rate.")}
       >
         <Select
-          label="Adaptive quality"
+          label={t("Adaptive quality")}
           value={quality.selected}
           onChange={quality.pick}
           options={quality.options}
@@ -501,21 +520,24 @@ export const SlideshowDialog = ({
       {slideshow.randomVideo ? (
         <>
           <IntervalField
-            label="New video every"
+            label={t("New video every")}
             seconds={slideshow.videoSeconds}
             setSeconds={slideshow.setVideoSeconds}
             swap={slideshow.videoSwap}
           />
-          <Field label="Video width" hint="In pixels. Smaller keeps the slideshow smooth.">
+          <Field
+            label={t("Video width")}
+            hint={t("In pixels. Smaller keeps the slideshow smooth.")}
+          >
             <NumberField
-              label="Video width"
+              label={t("Video width")}
               value={slideshow.videoWidth}
               onChange={slideshow.setVideoWidth}
             />
           </Field>
-          <Field label="Scaling">
+          <Field label={t("Scaling")}>
             <Select
-              label="Scaling"
+              label={t("Scaling")}
               value={slideshow.videoScaling}
               onChange={slideshow.setVideoScaling}
               options={SCALING_ALGORITHM_OPTIONS.options.map((option) => ({
@@ -531,7 +553,7 @@ export const SlideshowDialog = ({
 
   return (
     <Dialog
-      title="Slideshow"
+      title={t("Slideshow")}
       size="large"
       onClose={slideshow.close}
       footer={
@@ -541,10 +563,10 @@ export const SlideshowDialog = ({
               {error}
             </span>
           ) : (
-            <span className={cx(s.note, s.footerStart)}>Leave fullscreen to stop</span>
+            <span className={cx(s.note, s.footerStart)}>{t("Leave fullscreen to stop")}</span>
           )}
           <Button variant="solid" onClick={start}>
-            Start
+            {t("Start")}
           </Button>
         </>
       }
@@ -567,17 +589,17 @@ export const SlideshowDialog = ({
           mix={slideshow.mix}
         />
         <Tabs
-          label="Slideshow"
+          label={t("Slideshow")}
           value={tab}
           onChange={(next) => {
             setTab(next);
             if (next === "sound") slideshow.listen();
           }}
           tabs={[
-            { value: "settings", label: "Settings", content: settings },
+            { value: "settings", label: t("Settings"), content: settings },
             {
               value: "sound",
-              label: "Live",
+              label: t("Live"),
               content: (
                 <>
                   <LivePanel
@@ -588,7 +610,7 @@ export const SlideshowDialog = ({
                       <>
                         {slideshow.mix ? (
                           <p className={s.note}>
-                            Each new look gets its own mix. Below is the one for your chain.
+                            {t("Each new look gets its own mix. Below is the one for your chain.")}
                           </p>
                         ) : null}
                         {slideshow.panel}

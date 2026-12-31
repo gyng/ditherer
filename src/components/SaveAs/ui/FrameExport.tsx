@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { Button } from "@src/ui";
 import { fastestRate } from "../constants";
 import type { FrameFormat } from "../export/exportFrames";
@@ -23,7 +24,7 @@ const PREVIEW_LABELS: Record<FrameFormat, string> = {
 
 export const FramePreview = ({ result, resultUrl }: FrameExportPanelProps) =>
   result && resultUrl ? (
-    <img src={resultUrl} className={s.preview} alt={PREVIEW_LABELS[result.format]} />
+    <img src={resultUrl} className={s.preview} alt={t(PREVIEW_LABELS[result.format])} />
   ) : null;
 
 /** How much to export, when the source does not say. Keeps its place while there is nothing to ask. */
@@ -41,7 +42,7 @@ export const FrameCountFields = ({
     <div className={s.counts}>
       {(isContact || (!hasSourceVideo && videoFormat !== "recording")) && (
         <SliderField
-          label="Frames"
+          label={t("Frames")}
           value={frames}
           min={1}
           max={isContact ? 64 : 240}
@@ -51,7 +52,7 @@ export const FrameCountFields = ({
       )}
       {isContact && (
         <SliderField
-          label="Columns"
+          label={t("Columns")}
           value={contactColumns}
           min={1}
           max={Math.max(1, frames)}
@@ -87,7 +88,7 @@ export const FrameFields = ({
         <>
           {hasSourceVideo && (
             <SwitchField
-              label="Match source frame rate"
+              label={t("Match source frame rate")}
               checked={loopAutoFps}
               disabled={exporting}
               onChange={onSetLoopAutoFps}
@@ -95,7 +96,7 @@ export const FrameFields = ({
           )}
           {(!loopAutoFps || !hasSourceVideo) && (
             <SliderField
-              label="Frame rate"
+              label={t("Frame rate")}
               value={Math.min(gifFps, fastestRate(videoFormat))}
               min={1}
               max={fastestRate(videoFormat)}

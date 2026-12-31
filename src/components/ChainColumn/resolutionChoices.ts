@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { RESOLUTIONS } from "utils/adaptiveResolution";
 
 export const AUTO = "auto";
@@ -11,7 +12,10 @@ export const resolutionChoices = (
 ) => ({
   value: resolution === undefined ? AUTO : String(resolution),
   options: [
-    { value: AUTO, label: chosen === undefined ? "Auto" : `Auto, ${percent(chosen)}` },
+    {
+      value: AUTO,
+      label: chosen === undefined ? t("Auto") : t("Auto, {percent}", { percent: percent(chosen) }),
+    },
     ...RESOLUTIONS.map((share) => ({ value: String(share), label: percent(share) })),
   ],
   onChange: (value: string) => set(value === AUTO ? null : Number(value)),

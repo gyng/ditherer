@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { downloadBlob } from "components/SaveAs/helpers";
 import {
@@ -56,17 +57,17 @@ export const useLocalFiles = ({ drawings, open, pickOtherwise, say }: Options) =
   const openRecent = async ({ id, name, handle }: RecentFile) => {
     try {
       if (!(await mayUse(handle, "read")))
-        return say(`Without permission ${name} cannot be opened`);
+        return say(t("Without permission {name} cannot be opened", { name }));
       await openHandle(handle);
     } catch (error) {
       if (error instanceof DOMException && error.name === "NotFoundError") {
         await forgetFile(id).catch(() => {});
         refresh();
-        say(`${name} is no longer there`);
+        say(t("{name} is no longer there", { name }));
         return;
       }
       console.warn("Could not open the file again:", error);
-      say(`${name} could not be opened`);
+      say(t("{name} could not be opened", { name }));
     }
   };
 
@@ -74,18 +75,18 @@ export const useLocalFiles = ({ drawings, open, pickOtherwise, say }: Options) =
   const saveProject = async (another: boolean) => {
     if (savingRef.current) return;
     savingRef.current = true;
-    const failed = "The project could not be saved to a file";
+    const failed = t("The project could not be saved to a file");
     const session = drawings.session();
     /** Questions and large files take time, in which people can go on to something else. */
     const isGone = () => {
-      if (drawings.isPaused()) say("End the slideshow first to save the project");
+      if (drawings.isPaused()) say(t("End the slideshow first to save the project"));
       else if (drawings.session() !== session || drawings.isOpening())
-        say("Something else was opened, so the project was not saved to its file");
+        say(t("Something else was opened, so the project was not saved to its file"));
       else return false;
       return true;
     };
     const isBusy = !drawings.isPaused() && drawings.isOpening();
-    if (isBusy) say("Something is still opening. Save again in a moment");
+    if (isBusy) say(t("Something is still opening. Save again in a moment"));
     if (isBusy || isGone()) {
       savingRef.current = false;
       return;
@@ -94,10 +95,10 @@ export const useLocalFiles = ({ drawings, open, pickOtherwise, say }: Options) =
       const linked = another ? null : drawings.linkedFile();
       let expectedModified: number | undefined;
       const conflict = (name: string) =>
-        say(`${name} was changed elsewhere. Use “Save project as” to keep both`);
+        say(t("{name} was changed elsewhere. Use “Save project as” to keep both", { name }));
       if (linked) {
         if (!(await mayUse(linked.handle, "readwrite")))
-          return say(`Without permission ${linked.handle.name} cannot be saved`);
+          return say(t("Without permission {name} cannot be saved", { name: linked.handle.name }));
         const there = await linked.handle.getFile().catch((error: unknown) => {
           // It is made again where it was.
           if (error instanceof DOMException && error.name === "NotFoundError") return null;
@@ -122,7 +123,11 @@ export const useLocalFiles = ({ drawings, open, pickOtherwise, say }: Options) =
       const { lastModified } = await target.getFile();
       drawings.linkFile({ handle: target, modified: lastModified }, key, session);
       remember(target);
-      say(isFrame ? `${ONLY_FRAME}, in ${target.name}` : `Saved to ${target.name}`);
+      say(
+        isFrame
+          ? t("{ONLY_FRAME}, in {name}", { ONLY_FRAME, name: target.name })
+          : t("Saved to {name}", { name: target.name }),
+      );
     } catch (error) {
       console.warn("Could not save the project:", error);
       say(failed);

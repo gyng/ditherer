@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { createOfflineVideoEncoder } from "./offlineVideoEncode";
 import { createFrameProgress } from "./exportProgress";
 import { renderVideoFrames, type FrameSink, type VideoFrameSource } from "./renderVideoFrames";
@@ -35,7 +36,7 @@ export const runReliableVideoExport = async ({
   updateProgress,
   showFrame,
 }: ReliableVideoExportOptions): Promise<ReliableVideoResult | null> => {
-  updateProgress("Reading the source", 0.02);
+  updateProgress(t("Reading the source"), 0.02);
   const { sink, frameCount, aborted, inexact } = await renderVideoFrames({
     ...source,
     startSec,
@@ -76,7 +77,7 @@ export const runReliableVideoExport = async ({
     sink.dispose();
     return null;
   }
-  updateProgress("Encoding video", 0.92);
+  updateProgress(t("Encoding video"), 0.92);
   const { blob } = await sink.encoder.finalize();
   return {
     blob,

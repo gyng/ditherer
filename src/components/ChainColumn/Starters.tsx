@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { filterById } from "utils/filterIds";
 import { useLayoutEffect, useRef, useState } from "react";
 import { hasTemporalBehavior } from "@gyng/ditherer-filters";
@@ -82,7 +83,7 @@ export const Starters = ({ editor, onUse }: { editor: ChainEditor; onUse: () => 
     key: `preset:${preset.id}`,
     name: preset.name,
     isLook: true,
-    tip: preset.desc,
+    tip: t(preset.desc),
     tile: atlasTile(preset.filters),
     use: () => editor.loadPreset(preset),
   });
@@ -91,7 +92,7 @@ export const Starters = ({ editor, onUse }: { editor: ChainEditor; onUse: () => 
     key: `filter:${entry.id}`,
     name: entry.displayName,
     isLook: false,
-    tip: entry.description,
+    tip: entry.description && t(entry.description),
     tile: filterTile(entry.id),
     atlas: FILTER_ATLAS,
     use: () => editor.add(entry),
@@ -120,7 +121,7 @@ export const Starters = ({ editor, onUse }: { editor: ChainEditor; onUse: () => 
 
   return (
     <div className={s.starters}>
-      <p className={s.hint}>No filters yet. Start from one of these:</p>
+      <p className={s.hint}>{t("No filters yet. Start from one of these:")}</p>
       <div ref={listRef} className={s.choices}>
         {[...favorites, ...others]
           .slice(0, COUNT)
@@ -148,7 +149,7 @@ export const Starters = ({ editor, onUse }: { editor: ChainEditor; onUse: () => 
             </Button>
           ))}
       </div>
-      <p className={s.hint}>Or find one:</p>
+      <p className={s.hint}>{t("Or find one:")}</p>
     </div>
   );
 };

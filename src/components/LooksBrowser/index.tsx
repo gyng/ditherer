@@ -1,3 +1,4 @@
+import { plural, t } from "@src/i18n";
 import { filterById, filterIdOf } from "utils/filterIds";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
@@ -243,26 +244,26 @@ const LooksBrowser = (props: LooksBrowserProps) => {
   };
 
   return (
-    <Dialog title="Looks" size="large" onClose={props.onClose} initialFocusRef={searchRef}>
+    <Dialog title={t("Looks")} size="large" onClose={props.onClose} initialFocusRef={searchRef}>
       <div ref={rootRef} className={s.root}>
         <div className={s.toolbar} inert={phoneDetails}>
           <TextField
             ref={searchRef}
             type="search"
             className={s.search}
-            label="Search looks and filters"
-            placeholder="Search"
+            label={t("Search looks and filters")}
+            placeholder={t("Search")}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={handleSearchKeyDown}
           />
           <IconButton
             icon="dice"
-            label={view === "looks" ? "Random look" : "Random filter"}
+            label={view === "looks" ? t("Random look") : t("Random filter")}
             disabled={items.length === 0}
             onClick={applyRandom}
           />
-          <div role="group" aria-label="Show" className={s.views}>
+          <div role="group" aria-label={t("Show")} className={s.views}>
             {VIEWS.map(({ value, label }) => (
               <Button
                 key={value}
@@ -270,14 +271,14 @@ const LooksBrowser = (props: LooksBrowserProps) => {
                 aria-pressed={view === value}
                 onClick={() => changeView(value)}
               >
-                {label}
+                {t(label)}
               </Button>
             ))}
           </div>
           <div className={s.selects}>
             {isPhone ? (
               <Select
-                label="Category"
+                label={t("Category")}
                 value={category}
                 onChange={changeCategory}
                 options={categoryOptions.map((value) => ({ value, label: value }))}
@@ -285,7 +286,7 @@ const LooksBrowser = (props: LooksBrowserProps) => {
             ) : null}
             {view === "filters" ? (
               <Select
-                label="Capability"
+                label={t("Capability")}
                 value={capability}
                 onChange={(value) => setCapability(value as CapabilityChoice)}
                 options={CAPABILITIES}
@@ -296,7 +297,7 @@ const LooksBrowser = (props: LooksBrowserProps) => {
 
         <div className={s.panes}>
           {isPhone ? null : (
-            <div role="group" aria-label="Category" className={s.categories}>
+            <div role="group" aria-label={t("Category")} className={s.categories}>
               {categoryOptions.map((value) => (
                 <Button
                   key={value}
@@ -306,7 +307,7 @@ const LooksBrowser = (props: LooksBrowserProps) => {
                   aria-pressed={category === value}
                   onClick={() => changeCategory(value)}
                 >
-                  {value}
+                  {t(value)}
                 </Button>
               ))}
             </div>
@@ -317,12 +318,12 @@ const LooksBrowser = (props: LooksBrowserProps) => {
               {items.length > 0
                 ? `${items.length} ${view}`
                 : searching
-                  ? `No ${view} match “${search.trim()}”.`
-                  : `No ${view} here yet.`}
+                  ? t("No {view} match “{search}”.", { view, search: search.trim() })
+                  : t("No {view} here yet.", { view })}
             </p>
             {items.length > 0 ? (
               <LookGrid
-                label={view === "looks" ? "Looks" : "Filters"}
+                label={view === "looks" ? t("Looks") : t("Filters")}
                 items={items}
                 selectedId={selected?.id ?? null}
                 source={source}
@@ -338,22 +339,27 @@ const LooksBrowser = (props: LooksBrowserProps) => {
               />
             ) : searching && otherCount > 0 ? (
               <Button onClick={() => changeView(otherView.value)}>
-                Show {otherCount} matching{" "}
-                {otherCount === 1 ? otherView.value.slice(0, -1) : otherView.value}
+                {otherView.value === "looks"
+                  ? plural(otherCount, "Show {count} matching look", "Show {count} matching looks")
+                  : plural(
+                      otherCount,
+                      "Show {count} matching filter",
+                      "Show {count} matching filters",
+                    )}
               </Button>
             ) : null}
           </div>
 
           {showDetails ? (
-            <section className={s.details} aria-label="Details">
+            <section className={s.details} aria-label={t("Details")}>
               {isPhone ? (
                 <Button ref={backRef} className={s.back} onClick={() => setDetailsOpen(false)}>
-                  Back
+                  {t("Back")}
                 </Button>
               ) : null}
               {previewFailed && (
                 <p role="status">
-                  Preview unavailable. Showing the source. Try another look or reload.
+                  {t("Preview unavailable. Showing the source. Try another look or reload.")}
                 </p>
               )}
               <LookDetails

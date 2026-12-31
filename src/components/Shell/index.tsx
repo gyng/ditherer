@@ -1,3 +1,4 @@
+import { t, tMessage } from "@src/i18n";
 import { readPreference } from "utils/preferences";
 import useMediaQuery from "@src/hooks/useMediaQuery";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
@@ -164,7 +165,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
   }, [noticed]);
 
   useEffect(() => {
-    if (canvas.fullscreenRefusals > 0) setNotice("This browser does not allow fullscreen");
+    if (canvas.fullscreenRefusals > 0) setNotice(t("This browser does not allow fullscreen"));
   }, [canvas.fullscreenRefusals]);
 
   // Leaving fullscreen drops focus, since what had it was outside.
@@ -184,15 +185,15 @@ const Shell = ({ app }: { app: ShellApp }) => {
     const url = app.shareUrl();
     const copied = navigator.clipboard?.writeText(url) ?? Promise.reject(new Error("unavailable"));
     copied.then(
-      () => setNotice("Link copied"),
+      () => setNotice(t("Link copied")),
       () => setBlockedLink(url),
     );
   };
 
   const copyImage = () =>
     app.exporting.copyImage().then(
-      () => setNotice("Image copied"),
-      () => setNotice("This browser could not copy the image"),
+      () => setNotice(t("Image copied")),
+      () => setNotice(t("This browser could not copy the image")),
     );
 
   const share = (what: ShareData | Promise<ShareData>) =>
@@ -201,7 +202,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
       .catch((error: unknown) => {
         // Closing the sheet is not a problem.
         if (error instanceof DOMException && error.name === "AbortError") return;
-        setNotice("This browser could not share it");
+        setNotice(t("This browser could not share it"));
       });
   const shareImage = async () => ({
     files: [new File([await app.exporting.image()], "ditherer.png", { type: "image/png" })],
@@ -248,9 +249,10 @@ const Shell = ({ app }: { app: ShellApp }) => {
   const hasProject = media.drawings.title !== null;
   const addPictures = (chosen: File[]) => {
     const pictures = chosen.filter(({ type }) => /^(image|video)\//.test(type));
-    if (pictures.length === 0) return setNotice("Only pictures and videos can be added");
+    if (pictures.length === 0) return setNotice(t("Only pictures and videos can be added"));
     void media.drawings.addPictures(pictures).then(({ added, failed }) => {
-      if (failed > 0) setNotice(`${failed} of ${added + failed} could not be added`);
+      if (failed > 0)
+        setNotice(t("{failed} of {value} could not be added", { failed, value: added + failed }));
     });
   };
   const openMany = (pictures: File[]) => {
@@ -330,7 +332,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
         const id = hover ?? editor.activeEntry?.id;
         const stop = () => setPeek(null);
         if (!editor.chain.some((e) => e.id === id && e.enabled))
-          setNotice("Choose an enabled filter");
+          setNotice(t("Choose an enabled filter"));
         else setPeek(id ?? null);
         if (!held) peekTimer.current = window.setTimeout(stop, 3000);
         return stop;
@@ -365,7 +367,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
       pickFile: files.pick,
       saveProjectFile: files.saveProject,
       goToPicture: (by) => {
-        if (projectExport.progress) return setNotice("Wait until the pictures are exported");
+        if (projectExport.progress) return setNotice(t("Wait until the pictures are exported"));
         const { pictures, openId, open } = media.drawings;
         const next = pictures[pictures.findIndex(({ id }) => id === openId) + by];
         if (next) void open(next.id);
@@ -384,9 +386,9 @@ const Shell = ({ app }: { app: ShellApp }) => {
               const type = item.types.find((one) => one.startsWith("image/"));
               if (type) return takePicture(await item.getType(type));
             }
-            setNotice("There is no picture on the clipboard");
+            setNotice(t("There is no picture on the clipboard"));
           })
-          .catch(() => setNotice("This browser does not allow that. Use the paste shortcut"));
+          .catch(() => setNotice(t("This browser does not allow that. Use the paste shortcut")));
       },
       cropToSelection,
       notice: setNotice,
@@ -400,15 +402,15 @@ const Shell = ({ app }: { app: ShellApp }) => {
         Promise.resolve()
           .then(() => navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]))
           .then(
-            () => setNotice("Selection copied"),
-            () => setNotice("This browser could not copy the selection"),
+            () => setNotice(t("Selection copied")),
+            () => setNotice(t("This browser could not copy the selection")),
           );
         return true;
       },
       copyLink,
       copyImage,
       shareTo: {
-        ...(canShare ? { link: () => share({ title: "Ditherer", url: app.shareUrl() }) } : {}),
+        ...(canShare ? { link: () => share({ title: t("Ditherer"), url: app.shareUrl() }) } : {}),
         ...(canShareImages ? { image: () => share(shareImage()) } : {}),
       },
       fitInput: () => media.fitInput(spaceRef.current),
@@ -431,10 +433,10 @@ const Shell = ({ app }: { app: ShellApp }) => {
       return;
     }
     // The picture that comes brings its own layers.
-    if (media.drawings.isOpening()) return setNotice("Paste again once the picture is open");
+    if (media.drawings.isOpening()) return setNotice(t("Paste again once the picture is open"));
     tools.addImage(blob).then(
-      (added) => setNotice(added ? "Added as a layer" : "There is no room for more layers"),
-      () => setNotice("Could not read that picture"),
+      (added) => setNotice(added ? t("Added as a layer") : t("There is no room for more layers")),
+      () => setNotice(t("Could not read that picture")),
     );
   };
   const takePictureRef = useRef(takePicture);
@@ -459,7 +461,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
   }, [drawing]);
 
   useShortcutKeys(
-    [...commands, { id: "menu", group: "Edit", label: "Menu", run: () => openMenu(true) }],
+    [...commands, { id: "menu", group: "Edit", label: t("Menu"), run: () => openMenu(true) }],
     app.live,
   );
 
@@ -579,7 +581,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
           });
         }}
       >
-        <main className={s.stage} data-part="stage" aria-label="Image">
+        <main className={s.stage} data-part="stage" aria-label={t("Image")}>
           <Stage
             app={app}
             zoom={zoom}
@@ -609,7 +611,9 @@ const Shell = ({ app }: { app: ShellApp }) => {
               (panel === "filters" && workspace.compact && !editor.isEmpty) || undefined
             }
             data-part="panel"
-            aria-label={{ layers: "Layers", history: "History", filters: "Filters" }[panel]}
+            aria-label={
+              { layers: t("Layers"), history: t("History"), filters: t("Filters") }[panel]
+            }
           >
             {panel === "history" ? (
               <HistoryPanel history={app.history} />
@@ -631,16 +635,17 @@ const Shell = ({ app }: { app: ShellApp }) => {
               <>
                 {areas.length > 0 ? (
                   <div className={s.areaChoice}>
-                    <Field label="Filters of">
+                    <Field label={t("Filters of")}>
                       <Select
-                        label="Filters of"
+                        label={t("Filters of")}
                         value={tools.areaId ?? ""}
                         onChange={(id) => tools.choose(id || null)}
                         options={[
-                          { value: "", label: "The picture" },
+                          { value: "", label: t("The picture") },
                           ...areas.map((layer) => ({
                             value: layer.id,
                             label: layerName(layer, tools.layers),
+                            named: true,
                           })),
                         ]}
                       />
@@ -651,7 +656,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
                   {scales.map(({ id, label, range, hint }) =>
                     range ? (
                       <span key={id} data-tip={hint}>
-                        {id === "input-scale" ? "Input" : "Output"}
+                        {id === "input-scale" ? t("Input") : t("Output")}
                         <ScaleEntry label={label + " multiplier"} {...range} />×
                       </span>
                     ) : null,
@@ -660,9 +665,11 @@ const Shell = ({ app }: { app: ShellApp }) => {
                     {workspace.compact ? (
                       <IconButton
                         icon="picture"
-                        label="Filter previews"
+                        label={t("Filter previews")}
                         tip={withKey(
-                          pictures ? "Hide filter previews" : "Show a preview beside each filter",
+                          pictures
+                            ? t("Hide filter previews")
+                            : t("Show a preview beside each filter"),
                           "filter-pictures",
                         )}
                         aria-pressed={pictures}
@@ -671,9 +678,11 @@ const Shell = ({ app }: { app: ShellApp }) => {
                     ) : null}
                     <IconButton
                       icon="compact"
-                      label="Compact"
+                      label={t("Compact")}
                       tip={withKey(
-                        workspace.compact ? "Turn off compact workspace" : "Use compact workspace",
+                        workspace.compact
+                          ? t("Turn off compact workspace")
+                          : t("Use compact workspace"),
                         "filter-compact",
                       )}
                       aria-pressed={workspace.compact}
@@ -710,7 +719,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
           type="file"
           accept="image/*,video/*"
           multiple
-          aria-label="Pictures for the project"
+          aria-label={t("Pictures for the project")}
           onChange={(event) => {
             const chosen = [...(event.target.files ?? [])];
             event.target.value = "";
@@ -729,16 +738,16 @@ const Shell = ({ app }: { app: ShellApp }) => {
           <div className={s.history}>
             <IconButton
               icon="undo"
-              label="Undo"
-              tip={withKey("Undo", "undo")}
+              label={t("Undo")}
+              tip={withKey(t("Undo"), "undo")}
               className={s.quiet}
               disabled={!app.history.canUndo}
               onClick={app.history.undo}
             />
             <IconButton
               icon="redo"
-              label="Redo"
-              tip={withKey("Redo", "redo")}
+              label={t("Redo")}
+              tip={withKey(t("Redo"), "redo")}
               className={s.quiet}
               disabled={!app.history.canRedo}
               onClick={app.history.redo}
@@ -746,12 +755,12 @@ const Shell = ({ app }: { app: ShellApp }) => {
           </div>
           <Button
             className={s.projects}
-            aria-label="Projects"
-            data-tip={withKey("Projects", "drawings")}
+            aria-label={t("Projects")}
+            data-tip={withKey(t("Projects"), "drawings")}
             onClick={() => setDialog("drawings")}
           >
             <Icon name="folder" />
-            <span>Projects</span>
+            <span>{t("Projects")}</span>
           </Button>
           <SourceMenu
             commands={commands}
@@ -762,8 +771,8 @@ const Shell = ({ app }: { app: ShellApp }) => {
           {state.inputImage ? (
             <IconButton
               icon="picture"
-              label="Show original"
-              tip={withKey("Show original", "original")}
+              label={t("Show original")}
+              tip={withKey(t("Show original"), "original")}
               className={s.showOriginal}
               aria-pressed={app.compare.original}
               onClick={() => app.compare.setOriginal(!app.compare.original)}
@@ -789,7 +798,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
             className={s.fileInput}
             type="file"
             accept="image/*,video/*,.ditherer,.json"
-            aria-label="Image, video or project file"
+            aria-label={t("Image, video or project file")}
             onChange={(event) => {
               const [file] = event.target.files ?? [];
               if (file) openAny({ file });
@@ -797,11 +806,11 @@ const Shell = ({ app }: { app: ShellApp }) => {
             }}
           />
           <span className={s.notice} role="status">
-            {notice ?? (media.loading ? "Loading…" : null)}
+            {tMessage(notice ?? "") || (media.loading ? t("Loading…") : null)}
           </span>
           {filterError && !media.error && (
             <span className={s.notice} data-tone="error" role="alert">
-              {filterError}
+              {tMessage(filterError)}
             </span>
           )}
           {media.error ? (
@@ -812,7 +821,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
                 role="alert"
                 data-tip={media.error.detail}
               >
-                {media.error.message}
+                {tMessage(media.error.message)}
               </span>
               <Button
                 className={s.quiet}
@@ -821,11 +830,11 @@ const Shell = ({ app }: { app: ShellApp }) => {
                   fileButtonRef.current?.focus();
                 }}
               >
-                Dismiss
+                {t("Dismiss")}
               </Button>
             </>
           ) : null}
-          <BarActions {...bar} menuButtonRef={menuButtonRef} />
+          <BarActions {...bar} say={setNotice} menuButtonRef={menuButtonRef} />
         </footer>
 
         {dialog === "command-bar" && <CommandBar commands={commands} close={closeDialog} />}
@@ -935,7 +944,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
         {dialog === "import" ? <ImportDialog onClose={closeDialog} /> : null}
         {dialog === "json" ? (
           <CopyDialog
-            title="Project JSON"
+            title={t("Project JSON")}
             text={actions.exportState(state, { withLayers: true })}
             onClose={closeDialog}
           />
@@ -956,7 +965,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
           <AgentsDialog status={app.webMCPStatus} onClose={closeDialog} />
         ) : null}
         {blockedLink ? (
-          <CopyDialog title="Link" text={blockedLink} onClose={() => setBlockedLink(null)} />
+          <CopyDialog title={t("Link")} text={blockedLink} onClose={() => setBlockedLink(null)} />
         ) : null}
         {app.audio.editing && !app.slideshow.open ? (
           <MixerDialog live={app.live} audio={audio} editor={editor} />
@@ -965,7 +974,7 @@ const Shell = ({ app }: { app: ShellApp }) => {
           <LiveDialog
             agentWarning={
               ["partial", "error"].includes(app.webMCPStatus.phase)
-                ? "WebMCP · " + webMCPLabel(app.webMCPStatus)
+                ? t("WebMCP · {webMCPLabel}", { webMCPLabel: webMCPLabel(app.webMCPStatus) })
                 : ""
             }
             agents={<WebMCPSwitch live app={app} onAbout={() => setDialog("about-agents")} />}

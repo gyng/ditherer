@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { useStayAwake } from "@src/pwa/attention";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { useFilter } from "context/useFilter";
@@ -340,7 +341,7 @@ const SaveAs = ({ outputCanvasRef, onClose, marks, setMarks, renderSeekBar }: Sa
             reason:
               error instanceof Error
                 ? error.message
-                : "Reliable export support could not be determined.",
+                : t("Reliable export support could not be determined."),
             audio: false,
           });
         }

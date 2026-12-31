@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { readStartupPicture } from "utils/startupPicture";
 import { pictureFrame } from "utils/pictureFrames";
 import {
@@ -161,7 +162,7 @@ export const useSourceMedia = ({
         if (!isMeant || (error instanceof DOMException && error.name === "AbortError")) return;
         console.error("Failed to load input asset:", error);
         const detail =
-          error instanceof Error ? error.message : "Failed to load the selected media.";
+          error instanceof Error ? error.message : t("Failed to load the selected media.");
         setInputLoadError({ message: message ?? detail, detail });
       } finally {
         settlingRef.current += 1;
@@ -761,7 +762,7 @@ export const useSourceMedia = ({
         stream?.getTracks().forEach((track) => track.stop());
         console.error("Failed to record the result:", error);
         setInputLoadError({
-          message: "Could not record the result",
+          message: t("Could not record the result"),
           detail: error instanceof Error ? error.message : String(error),
         });
       }

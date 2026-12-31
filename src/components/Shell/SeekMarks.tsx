@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import type { CSSProperties, KeyboardEvent, MouseEvent, PointerEvent } from "react";
 import { leave } from "@src/ui/leave";
@@ -177,8 +178,8 @@ export const SeekMarks = ({
           tabIndex={disabled ? -1 : 0}
           className={s.mark}
           data-mark={mark}
-          data-tip={`${NAMES[mark]} ${precise(marks[mark])}`}
-          aria-label={`${NAMES[mark]} mark`}
+          data-tip={`${t(NAMES[mark])} ${precise(marks[mark])}`}
+          aria-label={t("{value} mark", { value: t(NAMES[mark]) })}
           aria-disabled={disabled || undefined}
           aria-valuemin={0}
           aria-valuemax={duration}

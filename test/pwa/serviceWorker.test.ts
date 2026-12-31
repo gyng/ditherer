@@ -65,3 +65,35 @@ it.each([
     expect(await (await response)?.text()).toBe(expected);
   },
 );
+
+it("keeps the language in use, and drops the older version of the same file", async () => {
+  const kept = new Map([
+    ["https://example.com/ditherer/locales/de-OLD_-abc.js", new Response("old")],
+    ["https://example.com/ditherer/locales/de.catalog-OLD_-abc.js", new Response("other part")],
+    ["https://example.com/ditherer/test-assets/image/a.png", new Response("picture")],
+  ]);
+  const cache = {
+    keys: async () => [...kept.keys()].map((url) => ({ url })),
+    put: async (url: string, response: Response) => void kept.set(url, response),
+    delete: async (url: string) => kept.delete(url),
+  };
+  const listeners = worker(
+    ["index.html"],
+    { match: async () => undefined, open: async () => cache },
+    async () => new Response("new"),
+  );
+  let work: Promise<unknown> = Promise.resolve();
+  let response: Promise<Response> | undefined;
+  listeners.get("fetch")!({
+    request: new Request("https://example.com/ditherer/locales/de-NEWabc12.js"),
+    respondWith: (made: Promise<Response>) => (response = made),
+    waitUntil: (made: Promise<unknown>) => (work = made),
+  });
+  expect(await (await response!).text()).toBe("new");
+  await work;
+  expect([...kept.keys()].map((url) => url.split("ditherer/")[1]).sort()).toEqual([
+    "locales/de-NEWabc12.js",
+    "locales/de.catalog-OLD_-abc.js",
+    "test-assets/image/a.png",
+  ]);
+});

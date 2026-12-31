@@ -1,3 +1,4 @@
+import { plural, t } from "@src/i18n";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Command } from "cmdk";
 import {
@@ -40,14 +41,15 @@ const categoryOf = new Map(
 export const themeTip = (key: string) => {
   const count = THEMES[key]?.length ?? 0;
   const facts = [
-    `${count} ${count === 1 ? "color" : "colors"}`,
+    plural(count, "{count} color", "{count} colors"),
     key.startsWith(SAVED_PALETTE_PREFIX)
-      ? "Saved in this browser"
+      ? t("Saved in this browser")
       : ARCHIVED_THEMES[key]
-        ? "Archived"
-        : categoryOf.get(key),
+        ? t("Archived")
+        : t(categoryOf.get(key) ?? ""),
   ];
-  return [getThemeDescription(key), facts.filter(Boolean).join(" · ")].filter(Boolean).join("\n");
+  const about = getThemeDescription(key);
+  return [about && t(about), facts.filter(Boolean).join(" · ")].filter(Boolean).join("\n");
 };
 
 /** Hard color bands, so a theme can be recognised without choosing it. */
@@ -125,7 +127,9 @@ const PaletteList = ({ current, favorites, recents, onFavorite, onSelect }: Them
   };
   const toggle = (key: string) => {
     setAnnouncement(
-      `${themeLabel(key)} ${favorites.includes(key) ? "is no longer a favorite" : "is a favorite"}.`,
+      favorites.includes(key)
+        ? t("{name} is no longer a favorite.", { name: themeLabel(key) })
+        : t("{name} is a favorite.", { name: themeLabel(key) }),
     );
     onFavorite(key);
   };
@@ -140,9 +144,10 @@ const PaletteList = ({ current, favorites, recents, onFavorite, onSelect }: Them
   }, []);
 
   const needle = query.trim().toLowerCase();
+  const about = (key: string) => getThemeDescription(key) ?? "";
   const matches = (key: string, label: string) =>
     // Also by the key that links and agents use, such as NEON_MAP.
-    `${themeLabel(key)} ${key} ${key.replace(/_/g, " ")} ${label} ${getThemeDescription(key) ?? ""}`
+    `${themeLabel(key)} ${key} ${key.replace(/_/g, " ")} ${label} ${t(label)} ${about(key)} ${t(about(key))}`
       .toLowerCase()
       .includes(needle);
   const seen = new Set<string>();
@@ -173,9 +178,9 @@ const PaletteList = ({ current, favorites, recents, onFavorite, onSelect }: Them
       <span className={s.bands} style={{ background: bands(THEMES[key]) }} />
       <span className={s.name}>{themeLabel(key)}</span>
       {key === current ? (
-        <span className={s.note}>Current</span>
+        <span className={s.note}>{t("Current")}</span>
       ) : needle ? (
-        <span className={s.note}>{section.label}</span>
+        <span className={s.note}>{t(section.label)}</span>
       ) : null}
       <FavoriteStar isOn={favorites.includes(key)} onToggle={() => toggle(key)} />
     </Command.Item>
@@ -184,7 +189,7 @@ const PaletteList = ({ current, favorites, recents, onFavorite, onSelect }: Them
   return (
     <Command
       className={s.command}
-      label="Palette themes"
+      label={t("Palette themes")}
       shouldFilter={false}
       loop
       value={value}
@@ -199,24 +204,24 @@ const PaletteList = ({ current, favorites, recents, onFavorite, onSelect }: Them
       <Command.Input
         ref={inputRef}
         className={s.search}
-        placeholder="Search palettes"
-        aria-description="Shift and Enter makes the palette a favorite, or no longer one."
+        placeholder={t("Search palettes")}
+        aria-description={t("Shift and Enter makes the palette a favorite, or no longer one.")}
         value={query}
         onValueChange={setQuery}
       />
-      <Chips label="Palette groups" names={groups} value={group} onChange={pickGroup} />
-      <Command.List ref={listRef} className={cx(surface.titles, s.list)} label="Palettes">
+      <Chips label={t("Palette groups")} names={groups} value={group} onChange={pickGroup} />
+      <Command.List ref={listRef} className={cx(surface.titles, s.list)} label={t("Palettes")}>
         {needle ? (
           <>
             {inside.map(({ key, section }) => renderTheme(key, section))}
             {outside.length > 0 ? (
-              <Command.Group heading="In other groups" className={surface.titled}>
+              <Command.Group heading={t("In other groups")} className={surface.titled}>
                 {outside.map(({ key, section }) => renderTheme(key, section))}
               </Command.Group>
             ) : null}
             {found.length === 0 ? (
               <p className={s.empty} role="status">
-                No palettes match “{query.trim()}”.
+                {t("No palettes match “{query}”.", { query: query.trim() })}
               </p>
             ) : null}
           </>
@@ -224,7 +229,11 @@ const PaletteList = ({ current, favorites, recents, onFavorite, onSelect }: Them
           sections
             .filter((section) => !group || section.group === group)
             .map((section) => (
-              <Command.Group key={section.label} heading={section.label} className={surface.titled}>
+              <Command.Group
+                key={section.label}
+                heading={t(section.label)}
+                className={surface.titled}
+              >
                 {section.keys.map((key) => renderTheme(key, section))}
               </Command.Group>
             ))
@@ -240,10 +249,10 @@ const PaletteList = ({ current, favorites, recents, onFavorite, onSelect }: Them
 export const ThemePicker = (props: ThemePickerProps) => {
   const [open, setOpen] = useState(false);
   const { current, onSelect } = props;
-  const label = current ? themeLabel(current) : "Custom";
+  const label = current ? themeLabel(current) : t("Custom");
   return (
     <Popover
-      label="Palette theme"
+      label={t("Palette theme")}
       align="end"
       flush
       open={open}
@@ -253,7 +262,7 @@ export const ThemePicker = (props: ThemePickerProps) => {
           type="button"
           data-part="select"
           className={s.trigger}
-          aria-label={`Palette theme, ${label}`}
+          aria-label={t("Palette theme, {label}", { label })}
         >
           <span className={s.current}>{label}</span>
           <Caret />

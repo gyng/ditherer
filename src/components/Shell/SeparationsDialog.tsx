@@ -1,3 +1,4 @@
+import { plural, t } from "@src/i18n";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Button, Dialog, Field, RadioGroup, Select, Switch } from "@src/ui";
 import { RangeControl } from "@src/ui/controls/RangeControl";
@@ -116,7 +117,7 @@ export const SeparationsDialog = ({
       setCount(found > MOST_INKS ? 4 : found);
     })().catch((error: unknown) => {
       console.warn("Could not read the result:", error);
-      if (isOpen) setMessage("The result could not be read.");
+      if (isOpen) setMessage(t("The result could not be read."));
     });
     return () => {
       isOpen = false;
@@ -172,7 +173,11 @@ export const SeparationsDialog = ({
         if (kind === "process" && cell > 0)
           ink = dotted({ ...plate, ink }, width * by, height * by, cell);
         const canvas = drawPlate(ink, width * by, height * by, {
-          label: `${index + 1} of ${chosen.length}: ${plate.name}`,
+          label: t("{value} of {length}: {name}", {
+            value: index + 1,
+            length: chosen.length,
+            name: plate.name,
+          }),
           marks,
         });
         const blob = await canvasToBlob(canvas, "image/png");
@@ -182,10 +187,12 @@ export const SeparationsDialog = ({
       }
       const base = name?.replace(/\.[^.]+$/, "").replace(/[\\/:]+/g, " ") || "picture";
       downloadBlob(await zipImages(images), `${base}-plates.zip`);
-      setMessage(`Saved ${images.length} plate${images.length === 1 ? "" : "s"} in a ZIP.`);
+      setMessage(
+        plural(images.length, "Saved {count} plate in a ZIP.", "Saved {count} plates in a ZIP."),
+      );
     } catch (error) {
       console.error("Could not save the plates:", error);
-      setMessage("The plates could not be made. Try a smaller size.");
+      setMessage(t("The plates could not be made. Try a smaller size."));
     } finally {
       setSaving(false);
     }
@@ -193,7 +200,7 @@ export const SeparationsDialog = ({
 
   return (
     <Dialog
-      title="Print separations"
+      title={t("Print separations")}
       size="medium"
       onClose={onClose}
       footer={
@@ -207,7 +214,7 @@ export const SeparationsDialog = ({
             waiting={saving}
             onClick={() => void save()}
           >
-            Save plates
+            {t("Save plates")}
           </Button>
         </>
       }
@@ -217,10 +224,12 @@ export const SeparationsDialog = ({
           ref={previewRef}
           className={s.preview}
           role="img"
-          aria-label={isShown ? `Plate of ${isShown.name}` : "All inks together"}
+          aria-label={
+            isShown ? t("Plate of {name}", { name: isShown.name }) : t("All inks together")
+          }
         />
       </div>
-      <div className={s.plates} role="group" aria-label="Plates">
+      <div className={s.plates} role="group" aria-label={t("Plates")}>
         <button
           type="button"
           className={s.plate}
@@ -228,7 +237,7 @@ export const SeparationsDialog = ({
           onClick={() => setShown("all")}
         >
           <span className={s.all} aria-hidden="true" />
-          All
+          {t("All")}
         </button>
         {plates.map((plate) => (
           <button
@@ -244,33 +253,35 @@ export const SeparationsDialog = ({
               style={{ "--ink": `#${hexOf(plate.color)}` } as CSSProperties}
               aria-hidden="true"
             />
-            {plate.name}
+            {t(plate.name)}
           </button>
         ))}
       </div>
       {isShown ? (
         <Field
-          label={`Print ${isShown.name}`}
-          hint="Leave out the color of the paper. The lightest is left out by itself when it is close to white."
+          label={t("Print {name}", { name: isShown.name })}
+          hint={t(
+            "Leave out the color of the paper. The lightest is left out by itself when it is close to white.",
+          )}
         >
           <Switch
-            label={`Print ${isShown.name}`}
+            label={t("Print {name}", { name: isShown.name })}
             checked={isPrinted(isShown)}
             onChange={(on) => setPrintsInk({ ...printsInk, [isShown.name]: on })}
           />
         </Field>
       ) : null}
       <Field
-        label="Inks"
-        hint={
-          "Its own colors: one plate for each color, as for a risograph or screen printing.\nCMYK: the four inks of most printers, mixed on the paper."
-        }
+        label={t("Inks")}
+        hint={t(
+          "Its own colors: one plate for each color, as for a risograph or screen printing.\nCMYK: the four inks of most printers, mixed on the paper.",
+        )}
       >
         <RadioGroup
-          label="Inks"
+          label={t("Inks")}
           value={kind}
           options={[
-            { value: "spot", label: "Its own colors" },
+            { value: "spot", label: t("Its own colors") },
             { value: "process", label: "CMYK" },
           ]}
           onChange={(next) => {
@@ -280,9 +291,9 @@ export const SeparationsDialog = ({
         />
       </Field>
       {kind === "spot" ? (
-        <Field label="Number of colors">
+        <Field label={t("Number of colors")}>
           <RangeControl
-            label="Number of colors"
+            label={t("Number of colors")}
             value={Math.max(1, count)}
             min={1}
             max={MOST_INKS}
@@ -294,18 +305,21 @@ export const SeparationsDialog = ({
           />
         </Field>
       ) : (
-        <Field label="Dots" hint="Most presses cannot print gray, only dots of different sizes.">
-          <Select label="Dots" value={dots} options={DOTS} onChange={setDots} />
+        <Field
+          label={t("Dots")}
+          hint={t("Most presses cannot print gray, only dots of different sizes.")}
+        >
+          <Select label={t("Dots")} value={dots} options={DOTS} onChange={setDots} />
         </Field>
       )}
-      <Field label="Size">
-        <Select label="Size" value={times} options={sizes} onChange={setTimes} />
+      <Field label={t("Size")}>
+        <Select label={t("Size")} value={times} options={sizes} onChange={setTimes} />
       </Field>
       <Field
-        label="Registration marks"
-        hint="Crosses around each plate, to line them up, and its name below."
+        label={t("Registration marks")}
+        hint={t("Crosses around each plate, to line them up, and its name below.")}
       >
-        <Switch label="Registration marks" checked={marks} onChange={setMarks} />
+        <Switch label={t("Registration marks")} checked={marks} onChange={setMarks} />
       </Field>
     </Dialog>
   );

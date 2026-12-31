@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Button, Field, IconButton, Popover, Select, Slider, Switch } from "@src/ui";
 import { humanizeControlName } from "@src/ui/controls/labels";
@@ -80,13 +81,13 @@ export const describeTarget = (key: string, option: TargetOption) => {
     return {
       entryId: null,
       filter: null,
-      setting: settingLabel(option.targetLabel || option.label || key),
+      setting: t(settingLabel(option.targetLabel || option.label || key)),
     };
   }
   return {
     entryId: key.slice(0, key.indexOf(":")),
     filter: option.targetLabel.slice(0, -suffix.length),
-    setting: settingLabel(name),
+    setting: t(settingLabel(name)),
   };
 };
 
@@ -181,13 +182,20 @@ export const AudioMixer = ({
   const add = (target: string, setting: string, metric: AudioVizMetric) => {
     onConnectionsChange([...connections, { metric, target, weight: DEFAULT_STRENGTH }]);
     setPicking(null);
-    setAnnouncement(`${soundLabel(metric)} now moves ${setting}.`);
+    setAnnouncement(
+      t("{soundLabel} now moves {setting}.", { soundLabel: soundLabel(metric), setting }),
+    );
   };
 
   const remove = (connection: AudioVizConnection, setting: string) => {
     addRefs.current.get(connection.target)?.focus();
     onConnectionsChange(connections.filter((item) => item !== connection));
-    setAnnouncement(`${soundLabel(connection.metric)} no longer moves ${setting}.`);
+    setAnnouncement(
+      t("{soundLabel} no longer moves {setting}.", {
+        soundLabel: soundLabel(connection.metric),
+        setting,
+      }),
+    );
   };
 
   const targets = rangeOptions.map(([key, option]) => describeTarget(key, option));
@@ -198,7 +206,7 @@ export const AudioMixer = ({
   };
 
   const headingOf = (index: number) =>
-    `${targets[index].filter}${rangeOptions[index][1].filterOff ? ", off" : ""}`;
+    `${targets[index].filter}${rangeOptions[index][1].filterOff ? t(", off") : ""}`;
 
   // A moved knob ends the wait, which takes the focused Cancel button away.
   const waitingFor = useRef<string | null>(null);
@@ -209,7 +217,12 @@ export const AudioMixer = ({
     const control = key && learningKey === null ? midi?.controlOf(key) : null;
     const index = rangeOptions.findIndex(([option]) => midiKeyPrefix + option === key);
     if (!control || index < 0) return;
-    setAnnouncement(`${describeMidiControl(control)} now moves ${nameOf(index)}.`);
+    setAnnouncement(
+      t("{describeMidiControl} now moves {nameOf}.", {
+        describeMidiControl: describeMidiControl(control),
+        nameOf: nameOf(index),
+      }),
+    );
     if (document.activeElement === document.body) {
       addRefs.current.get(rangeOptions[index][0])?.focus();
     }
@@ -226,7 +239,7 @@ export const AudioMixer = ({
     return (
       <div key={source.metric} className={s.source} data-muted={source.muted}>
         <Popover
-          label={`About ${sound}`}
+          label={t("About {sound}", { sound })}
           trigger={
             <button type="button" className={s.sound}>
               {sound}
@@ -235,10 +248,10 @@ export const AudioMixer = ({
           }
         >
           <div className={s.about}>
-            <p>{SOUND_HELP[source.metric]}</p>
-            <Field label="Normalize">
+            <p>{t(SOUND_HELP[source.metric])}</p>
+            <Field label={t("Normalize")}>
               <Switch
-                label={`Normalize ${sound}`}
+                label={t("Normalize {sound}", { sound })}
                 checked={normalizedMetrics.includes(source.metric)}
                 onChange={(on) =>
                   onNormalizedMetricsChange(
@@ -252,7 +265,7 @@ export const AudioMixer = ({
           </div>
         </Popover>
         <RangeControl
-          label={`${sound} strength for ${name}`}
+          label={t("{sound} strength for {name}", { sound, name })}
           value={Math.round(source.weight * 100)}
           min={-limit}
           max={limit}
@@ -268,8 +281,12 @@ export const AudioMixer = ({
         <span className={s.unit}>%</span>
         <IconButton
           icon={source.muted ? "eyeOff" : "eye"}
-          tip={source.muted ? "Turn on" : "Turn off"}
-          label={`Turn ${source.muted ? "on" : "off"} ${sound} for ${name}`}
+          tip={source.muted ? t("Turn on") : t("Turn off")}
+          label={
+            source.muted
+              ? t("Turn on {sound} for {name}", { sound, name })
+              : t("Turn off {sound} for {name}", { sound, name })
+          }
           onClick={() =>
             onConnectionsChange(
               connections.map((item) =>
@@ -280,8 +297,8 @@ export const AudioMixer = ({
         />
         <IconButton
           icon="close"
-          tip="Remove"
-          label={`Remove ${sound} from ${name}`}
+          tip={t("Remove")}
+          label={t("Remove {sound} from {name}", { sound, name })}
           onClick={() => remove(source, name)}
         />
       </div>
@@ -337,7 +354,7 @@ export const AudioMixer = ({
 
     const connect = (
       <Popover
-        label={`Connect ${name}`}
+        label={t("Connect {name}", { name })}
         align="end"
         open={picking === key}
         onOpenChange={(open) => setPicking(open ? key : null)}
@@ -348,8 +365,8 @@ export const AudioMixer = ({
               if (element) addRefs.current.set(key, element);
               else addRefs.current.delete(key);
             }}
-            label={`Connect ${name}`}
-            tip="Connect a sound"
+            label={t("Connect {name}", { name })}
+            tip={t("Connect a sound")}
           />
         }
       >
@@ -378,7 +395,12 @@ export const AudioMixer = ({
           <Heading className={s.name}>{setting}</Heading>
           {Number.isFinite(base) ? (
             <span className={s.range}>
-              {isMoved ? `${format(base)} to ${format(moved(() => 1))}` : format(base)}
+              {isMoved
+                ? t("{format} to {format2}", {
+                    format: format(base),
+                    format2: format(moved(() => 1)),
+                  })
+                : format(base)}
             </span>
           ) : null}
           {isMoved && Number.isFinite(base) ? (
@@ -390,12 +412,12 @@ export const AudioMixer = ({
           <div className={s.source}>
             <span className={s.midi} role="status">
               {midi.status === "blocked"
-                ? "MIDI is blocked. Allow it in the browser's site settings."
+                ? t("MIDI is blocked. Allow it in the browser's site settings.")
                 : midi.status === "ready" && !midi.hasInput
-                  ? "No MIDI controller found. Plug one in, then move a knob."
+                  ? t("No MIDI controller found. Plug one in, then move a knob.")
                   : midi.status === "connecting"
-                    ? "Allow MIDI when the browser asks."
-                    : "Move a knob or fader."}
+                    ? t("Allow MIDI when the browser asks.")
+                    : t("Move a knob or fader.")}
             </span>
             <Button
               className={s.quiet}
@@ -405,7 +427,7 @@ export const AudioMixer = ({
                 midi.learn(null);
               }}
             >
-              Cancel
+              {t("Cancel")}
             </Button>
           </div>
         ) : midi && control ? (
@@ -418,17 +440,17 @@ export const AudioMixer = ({
                   void midi.connect();
                 }}
               >
-                Turn on MIDI
+                {t("Turn on MIDI")}
               </Button>
             ) : null}
             <IconButton
               icon="close"
-              tip="Remove"
-              label={`Remove MIDI from ${name}`}
+              tip={t("Remove")}
+              label={t("Remove MIDI from {name}", { name })}
               onClick={() => {
                 addRefs.current.get(key)?.focus();
                 midi.unlink(midiKey);
-                setAnnouncement(`MIDI no longer moves ${name}.`);
+                setAnnouncement(t("MIDI no longer moves {name}.", { name }));
               }}
             />
           </div>
@@ -444,8 +466,13 @@ export const AudioMixer = ({
         ) : null}
         {others.length > 0 ? (
           <p className={s.note}>
-            {midiKeyPrefix ? "The chain's mix" : "This filter's own mix"} moves it too, with{" "}
-            {others.map((item) => soundLabel(item.metric).toLowerCase()).join(", ")}.
+            {midiKeyPrefix
+              ? t("The chain's mix moves it too, with {sounds}.", {
+                  sounds: others.map((item) => soundLabel(item.metric).toLowerCase()).join(", "),
+                })
+              : t("This filter's own mix moves it too, with {sounds}.", {
+                  sounds: others.map((item) => soundLabel(item.metric).toLowerCase()).join(", "),
+                })}
           </p>
         ) : null}
       </section>
@@ -460,24 +487,24 @@ export const AudioMixer = ({
         {announcement}
       </div>
       {rangeOptions.length === 0 ? (
-        <p className={s.note}>Nothing in the chain has a setting that audio can move.</p>
+        <p className={s.note}>{t("Nothing in the chain has a setting that audio can move.")}</p>
       ) : null}
       {macros}
       <div className={s.toolbar}>
-        <Popover label="Suggest a mix" trigger={<Button>Suggest a mix</Button>}>
+        <Popover label={t("Suggest a mix")} trigger={<Button>{t("Suggest a mix")}</Button>}>
           <div className={s.suggest}>
-            <Field label="Style">
+            <Field label={t("Style")}>
               <Select
-                label="Style"
+                label={t("Style")}
                 value={mode}
                 options={AUTO_VIZ_MODES}
                 onChange={(value) => setMode(value as AutoVizMode)}
               />
             </Field>
-            <Field label="Amount" hint="How many settings to connect.">
+            <Field label={t("Amount")} hint={t("How many settings to connect.")}>
               <div className={s.amount}>
                 <Slider
-                  label="Amount"
+                  label={t("Amount")}
                   min={0}
                   max={maxAmount}
                   step={1}
@@ -487,14 +514,16 @@ export const AudioMixer = ({
               </div>
               <span className={s.amountValue}>
                 {amount === 0
-                  ? `Auto, ${autoVizConnectionCount(mode, rangeOptions.length)}`
+                  ? t("Auto, {autoVizConnectionCount}", {
+                      autoVizConnectionCount: autoVizConnectionCount(mode, rangeOptions.length),
+                    })
                   : Math.min(amount, maxAmount)}
               </span>
             </Field>
             {autoVizOnChainChange !== undefined && onAutoVizOnChainChange ? (
-              <Field label="Repeat when the chain changes">
+              <Field label={t("Repeat when the chain changes")}>
                 <Switch
-                  label="Repeat when the chain changes"
+                  label={t("Repeat when the chain changes")}
                   checked={autoVizOnChainChange}
                   onChange={onAutoVizOnChainChange}
                 />
@@ -502,12 +531,12 @@ export const AudioMixer = ({
             ) : null}
             <Button variant="outline" disabled={rangeOptions.length === 0} onClick={suggest}>
               {connections.some((item) => rangeOptions.some(([key]) => key === item.target))
-                ? "Replace mix"
-                : "Create mix"}
+                ? t("Replace mix")
+                : t("Create mix")}
             </Button>
           </div>
         </Popover>
-        <div className={s.views} role="group" aria-label="View">
+        <div className={s.views} role="group" aria-label={t("View")}>
           {(["list", "graph"] as const).map((value) => (
             <Button
               key={value}
@@ -515,7 +544,7 @@ export const AudioMixer = ({
               aria-pressed={view === value}
               onClick={() => changeView(value)}
             >
-              {value === "list" ? "List" : "Graph"}
+              {value === "list" ? t("List") : t("Graph")}
             </Button>
           ))}
         </div>

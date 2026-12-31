@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { useEffect, useRef, useState } from "react";
 import { parseRangeEntry } from "./helpers";
 import { useFieldDescription } from "../Field";
@@ -62,7 +63,7 @@ export const RangeControl = ({
         type="number"
         data-part="number-field"
         className={s.number}
-        aria-label={`${label} value`}
+        aria-label={t("{label} value", { label })}
         aria-describedby={description}
         min={entryMin}
         max={entryMax}

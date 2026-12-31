@@ -1,3 +1,4 @@
+import { plural, t } from "@src/i18n";
 import { useRef, useState } from "react";
 import { zipImages } from "components/SaveAs/export/exportArtifacts";
 import { downloadBlob } from "components/SaveAs/helpers";
@@ -64,21 +65,21 @@ export const useProjectExport = (app: ShellApp, say: (message: string) => void) 
       if (isGone()) return say(GONE);
       if (openId && (await drawings.open(openId)) === null) return say(GONE);
       if (isGone()) return say(GONE);
-      const note = failed.length ? ". Could not export " + failed.join(", ") : "";
-      if (images.length === 0) return say("Nothing was exported" + note);
+      const note = failed.length
+        ? t(". Could not export {failed}", { failed: failed.join(", ") })
+        : "";
+      if (images.length === 0) return say(t("Nothing was exported{note}", { note }));
       const zip = await zipImages(images);
       if (isGone()) return say(GONE);
       downloadBlob(zip, `${title ?? "project"}.zip`);
       const count =
         images.length < pictures.length
-          ? `${images.length} of ${pictures.length} pictures`
-          : images.length === 1
-            ? "1 picture"
-            : `${images.length} pictures`;
-      say("Exported " + count + note);
+          ? t("{done} of {total} pictures", { done: images.length, total: pictures.length })
+          : plural(images.length, "{count} picture", "{count} pictures");
+      say(t("Exported {count}{note}", { count, note }));
     } catch (error) {
       console.error("Could not export the project:", error);
-      say("The pictures could not be exported");
+      say(t("The pictures could not be exported"));
     } finally {
       setProgress(null);
       markFinished();

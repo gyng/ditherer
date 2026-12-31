@@ -5,7 +5,7 @@
 const VERSION = "__VERSION__";
 const FILES = __FILES__;
 const APP = `ditherer-app-${VERSION}`;
-/** Example pictures and videos, once they were opened. */
+/** Example pictures and videos, and languages, once they were opened. */
 const MEDIA = "ditherer-media";
 /** What another app shared, until the page has read it. */
 const SHARED = "ditherer-shared";
@@ -106,13 +106,44 @@ const openFile = async (event, isMedia) => {
         : fetch(request.url, { cache: "reload" });
     event.waitUntil(
       Promise.all([caches.open(MEDIA), copy])
-        .then(([cache, whole]) => whole.status === 200 && cache.put(request.url, whole))
+        .then(async ([cache, whole]) => {
+          if (whole.status !== 200) return;
+          await cache.put(request.url, whole);
+          await dropOlder(cache, request.url);
+        })
         // A full disk only means that it is not kept.
         .catch(() => {}),
     );
   }
   return response;
 };
+
+/** Only the language in use is kept. An older version of the same file goes. */
+const dropOlder = async (cache, url) => {
+  if (!url.includes("/locales/")) return;
+  const nameOf = (address) => address.replace(/-.{8}\.js$/, "");
+  for (const { url: old } of await cache.keys())
+    if (old !== url && nameOf(old) === nameOf(url)) await cache.delete(old);
+};
+
+// The first page loads its language before there is a worker, and names those files here.
+self.addEventListener("message", (event) => {
+  const urls = (event.data?.keep ?? []).filter((url) => url.startsWith(`${root.href}locales/`));
+  event.waitUntil(
+    caches
+      .open(MEDIA)
+      .then((cache) =>
+        Promise.all(
+          urls.map(async (url) => {
+            if (await cache.match(url)) return;
+            await cache.add(url);
+            await dropOlder(cache, url);
+          }),
+        ),
+      )
+      .catch(() => {}),
+  );
+});
 
 /** Keeps a shared file for the page, which then opens it. */
 const takeShared = async (request) => {
@@ -144,7 +175,7 @@ self.addEventListener("fetch", (event) => {
     if (file === "" || file === "index.html") event.respondWith(openPage(request));
     return;
   }
-  const isMedia = file.startsWith("test-assets/");
+  const isMedia = file.startsWith("test-assets/") || file.startsWith("locales/");
   if (isMedia || FILES.includes(decodeURIComponent(file) + url.search))
     event.respondWith(openFile(event, isMedia));
 });

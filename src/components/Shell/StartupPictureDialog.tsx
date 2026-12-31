@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { useEffect, useRef, useState } from "react";
 import { Button, Dialog } from "@src/ui";
 import { readStartupPicture, saveStartupPicture, type StartupPicture } from "utils/startupPicture";
@@ -39,17 +40,18 @@ export const StartupPictureDialog = ({ onClose }: { onClose: () => void }) => {
     }
   };
   return (
-    <Dialog title="Startup picture" size="small" onClose={onClose}>
+    <Dialog title={t("Startup picture")} size="small" onClose={onClose}>
       <p>
-        Choose what opens on your next visit. Files stay in this browser. Replacing a file removes
-        its saved copy.
+        {t(
+          "Choose what opens on your next visit. Files stay in this browser. Replacing a file removes its saved copy.",
+        )}
       </p>
       <p role="status" className={s.startup}>
         {busy
-          ? "Working…"
+          ? t("Working…")
           : value === "blank"
-            ? "Blank canvas · 1080 × 1080 · white"
-            : (value?.name ?? "Sample video")}
+            ? t("Blank canvas · 1080 × 1080 · white")
+            : (value?.name ?? t("Sample video"))}
       </p>
       {error ? <p role="alert">{error}</p> : null}
       <div className={s.access}>
@@ -57,7 +59,7 @@ export const StartupPictureDialog = ({ onClose }: { onClose: () => void }) => {
           ref={input}
           type="file"
           hidden
-          aria-label="Startup image or video"
+          aria-label={t("Startup image or video")}
           accept="image/*,video/*"
           onChange={(event) => {
             const file = event.currentTarget.files?.[0];
@@ -66,13 +68,13 @@ export const StartupPictureDialog = ({ onClose }: { onClose: () => void }) => {
           }}
         />
         <Button variant="solid" disabled={busy} onClick={() => input.current?.click()}>
-          Choose image or video
+          {t("Choose image or video")}
         </Button>
         <Button disabled={busy || value === "blank"} onClick={() => void save("blank")}>
-          Blank canvas
+          {t("Blank canvas")}
         </Button>
         <Button disabled={busy || value === null} onClick={() => void save(null)}>
-          Use sample
+          {t("Use sample")}
         </Button>
       </div>
     </Dialog>

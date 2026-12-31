@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { HexColorInput, HexColorPicker } from "react-colorful";
 import { hexToRgb, rgbToHex } from "./helpers";
 import { IconButton } from "../IconButton";
@@ -21,7 +22,7 @@ export const PickColor = ({ label, hex, onChange }: PickColorProps) => (
       type="text"
       data-part="text-field"
       className={s.fill}
-      aria-label={`${label} hex`}
+      aria-label={t("{label} hex", { label })}
       color={hex}
       prefixed
       onChange={onChange}
@@ -36,8 +37,8 @@ export const ColorControl = ({ label, value, onChange }: ColorControlProps) => {
     <span className={s.colorRow}>
       <IconButton
         icon="dice"
-        label={`Random ${label.toLowerCase()}`}
-        tip="Random color"
+        label={t("Random {label}", { label: label.toLowerCase() })}
+        tip={t("Random color")}
         onClick={() => onChange(randomColor())}
       />
       <Popover

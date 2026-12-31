@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { useEffect, useRef } from "react";
 import { Button, Disclosure, Field, Switch } from "@src/ui";
 import { RangeControl } from "@src/ui/controls/RangeControl";
@@ -79,9 +80,9 @@ const percent = (value: number) => Math.round(value * 100);
 
 const symmetryOf = ({ across, down, turns, tile }: Symmetry) =>
   [
-    across || down ? "Mirror" : "",
-    turns > 1 ? `${turns} around the middle` : "",
-    tile ? "Tile" : "",
+    across || down ? t("Mirror") : "",
+    turns > 1 ? t("{turns} around the middle", { turns }) : "",
+    tile ? t("Tile") : "",
   ]
     .filter(Boolean)
     .join(", ") || undefined;
@@ -97,7 +98,7 @@ const SavedBrushes = ({ tools }: { tools: LayerTools }) => {
   return (
     <>
       {brushes.length > 0 ? (
-        <div className={s.tips} role="group" aria-label="My brushes">
+        <div className={s.tips} role="group" aria-label={t("My brushes")}>
           {brushes.map((one, index) => (
             <button
               key={JSON.stringify(one)}
@@ -121,10 +122,10 @@ const SavedBrushes = ({ tools }: { tools: LayerTools }) => {
       ) : null}
       <div className={s.adds}>
         {inHand >= 0 ? (
-          <Button onClick={() => tools.dropBrush(inHand)}>Remove from my brushes</Button>
+          <Button onClick={() => tools.dropBrush(inHand)}>{t("Remove from my brushes")}</Button>
         ) : (
           <Button disabled={brushes.length >= MOST_BRUSHES} onClick={tools.saveBrush}>
-            Save to my brushes
+            {t("Save to my brushes")}
           </Button>
         )}
       </div>
@@ -160,11 +161,11 @@ export const BrushSettings = ({ tools }: { tools: LayerTools }) => {
       />
     </Field>
   );
-  const sizeLabel = tool === "sticker" ? "Sticker size" : "Brush size";
+  const sizeLabel = tool === "sticker" ? t("Sticker size") : t("Brush size");
   return (
     <div className={s.brushSettings}>
       {tips.length > 0 ? (
-        <div className={s.tips} role="group" aria-label="Brush shape">
+        <div className={s.tips} role="group" aria-label={t("Brush shape")}>
           {tips.map(({ value, label, tip }) => (
             <button
               key={value}
@@ -182,14 +183,14 @@ export const BrushSettings = ({ tools }: { tools: LayerTools }) => {
               <Sample
                 stroke={{ tip, color: ink, size: 0.16, ...(tip === "oil" ? { load: 0.35 } : {}) }}
               />
-              {label}
+              {t(label)}
             </button>
           ))}
         </div>
       ) : null}
       {tool === "pencil" ? (
         <>
-          <div className={s.tips} role="group" aria-label="Pattern">
+          <div className={s.tips} role="group" aria-label={t("Pattern")}>
             {[null, ...(Object.keys(PATTERNS) as Pattern[])].map((pattern) => (
               <button
                 key={pattern}
@@ -207,14 +208,14 @@ export const BrushSettings = ({ tools }: { tools: LayerTools }) => {
                     ...(pattern ? { dither: { pattern, amount: tools.shade } } : {}),
                   }}
                 />
-                {pattern ? PATTERNS[pattern].label : "Solid"}
+                {pattern ? PATTERNS[pattern].label : t("Solid")}
               </button>
             ))}
           </div>
           {tools.pattern ? (
-            <Field label="Shade" hint="How many of the pixels are colored">
+            <Field label={t("Shade")} hint={t("How many of the pixels are colored")}>
               <RangeControl
-                label="Shade"
+                label={t("Shade")}
                 value={percent(tools.shade)}
                 min={3}
                 max={100}
@@ -236,7 +237,7 @@ export const BrushSettings = ({ tools }: { tools: LayerTools }) => {
       ) : null}
       {tool === "fill" ? (
         <p className={s.hint}>
-          Fills an area of the chosen paint layer, up to the lines around it.
+          {t("Fills an area of the chosen paint layer, up to the lines around it.")}
         </p>
       ) : inPixels ? (
         <Field label={sizeLabel}>
@@ -261,65 +262,78 @@ export const BrushSettings = ({ tools }: { tools: LayerTools }) => {
         </Field>
       )}
       {tool === "brush" && brush.tip !== "smudge"
-        ? percentage("Opacity", brush.opacity, "opacity")
+        ? percentage(t("Opacity"), brush.opacity, "opacity")
         : null}
       {tool === "brush" && brush.tip === "smudge" ? (
         <>
-          {percentage("Strength", brush.mix, "mix", "How far it drags the paint")}
-          <p className={s.hint}>Smudges what is painted on the chosen layer.</p>
+          {percentage(t("Strength"), brush.mix, "mix", t("How far it drags the paint"))}
+          <p className={s.hint}>{t("Smudges what is painted on the chosen layer.")}</p>
         </>
       ) : null}
       {tool === "brush" && brush.tip === "watercolor" ? (
         <>
-          {percentage("Pigment", brush.load, "load", "How strong the color is")}
-          {percentage("Water", brush.mix, "mix", "How far the wash runs, and how uneven it dries")}
+          {percentage(t("Pigment"), brush.load, "load", t("How strong the color is"))}
+          {percentage(
+            t("Water"),
+            brush.mix,
+            "mix",
+            t("How far the wash runs, and how uneven it dries"),
+          )}
         </>
       ) : null}
       {tool === "brush" && (brush.tip === "oil" || brush.tip === "gouache") ? (
         <>
           {percentage(
-            "Paint",
+            t("Paint"),
             brush.load,
             "load",
-            "How much the bristles hold before they run dry",
+            t("How much the bristles hold before they run dry"),
           )}
-          {percentage("Mixing", brush.mix, "mix", "How much paint they pick up from the layer")}
+          {percentage(
+            t("Mixing"),
+            brush.mix,
+            "mix",
+            t("How much paint they pick up from the layer"),
+          )}
         </>
       ) : null}
       {tool === "brush" && /^(spray|chalk|charcoal)$/.test(brush.tip)
-        ? percentage("Density", brush.density, "density")
+        ? percentage(t("Density"), brush.density, "density")
         : null}
       {tool === "brush" ? <SavedBrushes tools={tools} /> : null}
       {tools.hasPen ? (
         <Field
-          label="Draw with fingers"
-          hint="Off, a finger moves the picture and only the pen draws"
+          label={t("Draw with fingers")}
+          hint={t("Off, a finger moves the picture and only the pen draws")}
         >
           <Switch
-            label="Draw with fingers"
+            label={t("Draw with fingers")}
             checked={!tools.fingersPan}
             onChange={(draws) => tools.setFingersPan(!draws)}
           />
         </Field>
       ) : null}
-      <Disclosure label="Symmetry" summary={symmetryOf(mirror)}>
-        <Field label="Mirror sideways">
+      <Disclosure label={t("Symmetry")} summary={symmetryOf(mirror)}>
+        <Field label={t("Mirror sideways")}>
           <Switch
-            label="Mirror sideways"
+            label={t("Mirror sideways")}
             checked={mirror.across}
             onChange={(across) => tools.setMirror({ ...mirror, across })}
           />
         </Field>
-        <Field label="Mirror up and down">
+        <Field label={t("Mirror up and down")}>
           <Switch
-            label="Mirror up and down"
+            label={t("Mirror up and down")}
             checked={mirror.down}
             onChange={(down) => tools.setMirror({ ...mirror, down })}
           />
         </Field>
-        <Field label="Around the middle" hint="How often a stroke is repeated in a circle">
+        <Field
+          label={t("Around the middle")}
+          hint={t("How often a stroke is repeated in a circle")}
+        >
           <RangeControl
-            label="Around the middle"
+            label={t("Around the middle")}
             value={mirror.turns}
             min={1}
             max={MOST_TURNS}
@@ -327,11 +341,13 @@ export const BrushSettings = ({ tools }: { tools: LayerTools }) => {
           />
         </Field>
         <Field
-          label="Seamless tile"
-          hint="What crosses an edge comes in at the other side, so that copies of the picture fit together"
+          label={t("Seamless tile")}
+          hint={t(
+            "What crosses an edge comes in at the other side, so that copies of the picture fit together",
+          )}
         >
           <Switch
-            label="Seamless tile"
+            label={t("Seamless tile")}
             checked={mirror.tile}
             onChange={(tile) => tools.setMirror({ ...mirror, tile })}
           />

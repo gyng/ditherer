@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { memo, useEffect, useRef } from "react";
 import {
   Button,
@@ -76,37 +77,43 @@ export const FrameStrip = ({
   const actions = (
     <>
       <MenuItem disabled={!frames.canDuplicate} onSelect={frames.duplicate}>
-        Duplicate
+        {t("Duplicate")}
       </MenuItem>
       <MenuItem disabled={frame === 0} onSelect={() => frames.move(frame - 1)}>
-        Move earlier
+        {t("Move earlier")}
       </MenuItem>
       <MenuItem disabled={frame === count - 1} onSelect={() => frames.move(frame + 1)}>
-        Move later
+        {t("Move later")}
       </MenuItem>
       <MenuItem disabled={count < 2} onSelect={frames.remove}>
-        Delete frame
+        {t("Delete frame")}
       </MenuItem>
       <MenuSeparator />
-      <MenuItem onSelect={frames.end}>Keep only this frame</MenuItem>
+      <MenuItem onSelect={frames.end}>{t("Keep only this frame")}</MenuItem>
     </>
   );
   return (
-    <div className={s.strip} data-part="bar" role="region" aria-label="Frames">
+    <div className={s.strip} data-part="bar" role="region" aria-label={t("Frames")}>
       <IconButton
         icon={isPlaying ? "pause" : "play"}
-        label={isPlaying ? "Stop playing" : "Play frames"}
+        label={isPlaying ? t("Stop playing") : t("Play frames")}
         tip=""
         onClick={frames.toggle}
       />
-      <div ref={listRef} className={s.list} role="group" aria-label="All frames" data-long-press>
+      <div
+        ref={listRef}
+        className={s.list}
+        role="group"
+        aria-label={t("All frames")}
+        data-long-press
+      >
         {Array.from({ length: count }, (_, index) => (
           <button
             key={index}
             ref={enter}
             type="button"
             className={s.frame}
-            aria-label={`Frame ${index + 1}`}
+            aria-label={t("Frame {value}", { value: index + 1 })}
             aria-pressed={index === frame}
             onClick={() => frames.go(index)}
             onContextMenu={(event) => {
@@ -123,45 +130,51 @@ export const FrameStrip = ({
         <ContextMenu
           at={contextMenu.at}
           onClose={contextMenu.close}
-          label={`Frame ${frame + 1} actions`}
+          label={t("Frame {value} actions", { value: frame + 1 })}
         >
           {actions}
         </ContextMenu>
       ) : null}
       <IconButton
         icon="plus"
-        label="Add frame"
+        label={t("Add frame")}
         tip=""
         disabled={frames.isFull}
         onClick={frames.add}
       />
       <Popover
-        label="Speed of the frames"
+        label={t("Speed of the frames")}
         align="end"
         trigger={
-          <Button className={s.speed} aria-label={`${animation.fps} frames a second`}>
-            {animation.fps} fps
+          <Button
+            className={s.speed}
+            aria-label={t("{fps} frames a second", { fps: animation.fps })}
+          >
+            {t("{fps} fps", { fps: animation.fps })}
           </Button>
         }
       >
         <div className={s.settings}>
-          <Field label="Frames a second">
+          <Field label={t("Frames a second")}>
             <RangeControl
-              label="Frames a second"
+              label={t("Frames a second")}
               value={animation.fps}
               min={1}
               max={MOST_FPS}
               onChange={frames.setFps}
             />
           </Field>
-          <Field label="Onion skin" hint="Shows the frame before through this one while you draw">
-            <Switch label="Onion skin" checked={tools.onion} onChange={tools.setOnion} />
+          <Field
+            label={t("Onion skin")}
+            hint={t("Shows the frame before through this one while you draw")}
+          >
+            <Switch label={t("Onion skin")} checked={tools.onion} onChange={tools.setOnion} />
           </Field>
         </div>
       </Popover>
       <Menu
-        label="Frame actions"
-        trigger={<IconButton icon="more" label="Frame actions" tip="" />}
+        label={t("Frame actions")}
+        trigger={<IconButton icon="more" label={t("Frame actions")} tip="" />}
         onOpen={() => isPlaying && frames.toggle()}
       >
         {actions}

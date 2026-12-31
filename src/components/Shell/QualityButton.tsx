@@ -1,3 +1,4 @@
+import { t, useLanguage } from "@src/i18n";
 import { memo } from "react";
 import { TARGET_FRAME_RATES } from "components/App/useAdaptiveQuality";
 import { resolutionChoices } from "components/ChainColumn/resolutionChoices";
@@ -19,10 +20,14 @@ const Profile = ({ fps }: { fps: number }) => {
   const steps = state.stepTimes ?? [];
   const total = state.passTime ?? steps.reduce((n, s) => n + s.ms, 0);
   return (
-    <Disclosure label="Frame profile">
+    <Disclosure label={t("Frame profile")}>
       <p className={s.note}>
-        {total.toFixed(1)} ms of {budget.toFixed(1)} ms at {fps} fps
-        {total > budget ? " · over budget" : ""}
+        {t("{total} ms of {budget} ms at {fps} fps", {
+          total: total.toFixed(1),
+          budget: budget.toFixed(1),
+          fps,
+        })}
+        {total > budget ? t(" · over budget") : ""}
       </p>
       {[...steps]
         .sort((a, b) => b.ms - a.ms)
@@ -41,16 +46,16 @@ const Rates = ({ video }: { video: HTMLVideoElement }) => {
   return (
     <>
       <div className={s.reading}>
-        <span>Input video</span>
+        <span>{t("Input video")}</span>
         <span>{formatRate(rates.input)}</span>
       </div>
       <div className={s.reading}>
-        <span>Output</span>
+        <span>{t("Output")}</span>
         <span>{formatRate(rates.output)}</span>
       </div>
       {playback && playback.totalVideoFrames > 0 && (
         <div className={s.reading}>
-          <span>Input frames dropped</span>
+          <span>{t("Input frames dropped")}</span>
           <span>
             {playback.droppedVideoFrames} / {playback.totalVideoFrames}
           </span>
@@ -82,17 +87,18 @@ export const QualityButton = memo(function QualityButton({
   slowTip: string;
   className?: string | undefined;
 }) {
+  useLanguage();
   const { settings, change, resolutions } = adaptive;
   const lowered = Object.keys(resolutions).length;
   return (
     <Popover
-      label="Quality"
+      label={t("Quality")}
       side="top"
       trigger={
         <Button className={className} data-slow={slow} data-tip={(slow && slowTip) || undefined}>
-          Quality
+          {t("Quality")}
           <span className={s.dot} aria-hidden="true" />
-          {slow ? <span className={s.srOnly}>, video is not smooth</span> : null}
+          {slow ? <span className={s.srOnly}>{t(", video is not smooth")}</span> : null}
         </Button>
       }
     >
@@ -104,59 +110,71 @@ export const QualityButton = memo(function QualityButton({
         )}
         {!video && (
           <Field
-            label="Fast previews"
-            hint="Temporarily reduce slow filters while dragging a slider. Restores full resolution when released. Shares the video Auto resolution setting."
+            label={t("Fast previews")}
+            hint={t(
+              "Temporarily reduce slow filters while dragging a slider. Restores full resolution when released. Shares the video Auto resolution setting.",
+            )}
           >
-            <Switch label="Fast previews" checked={settings.on} onChange={(on) => change({ on })} />
+            <Switch
+              label={t("Fast previews")}
+              checked={settings.on}
+              onChange={(on) => change({ on })}
+            />
           </Field>
         )}
         {video ? (
           <div>
             <Field
-              label="Auto resolution"
-              hint="Lowers the resolution of the slowest filters while a playing video falls short of the target, or of its own frame rate if that is lower. Also enables fast previews while dragging sliders on stills. Exports stay at full resolution."
+              label={t("Auto resolution")}
+              hint={t(
+                "Lowers the resolution of the slowest filters while a playing video falls short of the target, or of its own frame rate if that is lower. Also enables fast previews while dragging sliders on stills. Exports stay at full resolution.",
+              )}
             >
               <Switch
-                label="Auto resolution"
+                label={t("Auto resolution")}
                 checked={settings.on}
                 onChange={(on) => change({ on })}
               />
             </Field>
             {settings.on ? (
-              <Field label="Target">
+              <Field label={t("Target")}>
                 <Select
-                  label="Target"
+                  label={t("Target")}
                   value={String(settings.fps)}
                   onChange={(fps) => change({ fps: Number(fps) })}
                   options={TARGET_FRAME_RATES.map((fps) => ({
                     value: String(fps),
-                    label: `${fps} fps`,
+                    label: t("{fps} fps", { fps }),
                   }))}
                 />
               </Field>
             ) : null}
             {settings.on ? (
               <div className={s.reading}>
-                <span>Filters</span>
-                <span>{lowered > 0 ? `${lowered} lowered` : "Full resolution"}</span>
+                <span>{t("Filters")}</span>
+                <span>
+                  {lowered > 0 ? t("{lowered} lowered", { lowered }) : t("Full resolution")}
+                </span>
               </div>
             ) : null}
             <Rates video={video} />
             {slow ? (
               <p className={s.note}>
                 {settings.on
-                  ? "Still short of smooth. Lower the input scale, or remove slow filters."
-                  : "Turn on Auto resolution, lower the input scale, or remove slow filters."}
+                  ? t("Still short of smooth. Lower the input scale, or remove slow filters.")
+                  : t("Turn on Auto resolution, lower the input scale, or remove slow filters.")}
               </p>
             ) : null}
           </div>
         ) : null}
         {!editor.isEmpty && <Profile fps={settings.fps} />}
         {editor.allFilters.length === 1 && editor.isEmpty ? null : (
-          <div role="group" aria-label="Filter resolution">
+          <div role="group" aria-label={t("Filter resolution")}>
             <Field
-              label="Filter resolution"
-              hint="Lower is faster. The result is scaled back up, so dithering gets coarser, and sizes set in pixels look larger."
+              label={t("Filter resolution")}
+              hint={t(
+                "Lower is faster. The result is scaled back up, so dithering gets coarser, and sizes set in pixels look larger.",
+              )}
             >
               {null}
             </Field>
@@ -164,7 +182,7 @@ export const QualityButton = memo(function QualityButton({
               enabled ? (
                 <Field key={id} label={displayName}>
                   <Select
-                    label={`${displayName} resolution`}
+                    label={t("{displayName} resolution", { displayName })}
                     {...resolutionChoices(resolution, resolutions[id], (next) =>
                       editor.setResolution(id, next),
                     )}

@@ -43,9 +43,19 @@ export const useInstall = () => {
 export const keepForOffline = () => {
   if (!import.meta.env.PROD || !("serviceWorker" in navigator)) return;
   const register = () =>
-    navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch((error: unknown) => {
-      console.warn("Will not work offline:", error);
-    });
+    navigator.serviceWorker
+      .register(`${import.meta.env.BASE_URL}sw.js`)
+      .then(() => navigator.serviceWorker.ready)
+      .then(({ active }) => {
+        const keep = performance
+          .getEntriesByType("resource")
+          .map(({ name }) => name)
+          .filter((name) => name.includes("/locales/"));
+        if (keep.length > 0) active?.postMessage({ keep });
+      })
+      .catch((error: unknown) => {
+        console.warn("Will not work offline:", error);
+      });
   // The first picture comes first.
   if (document.readyState === "complete") void register();
   else window.addEventListener("load", () => void register(), { once: true });

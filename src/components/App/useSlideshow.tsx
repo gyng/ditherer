@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { SCALING_ALGORITHM } from "@gyng/ditherer-filters";
 import {
@@ -357,7 +358,7 @@ export const useSlideshow = ({
         if (openingRef.current.turn !== turn) return;
         setFailedVideo(latestRef.current.state.video);
         setInputLoadError({
-          message: "Could not restore the video. Reopen it before saving.",
+          message: t("Could not restore the video. Reopen it before saving."),
           detail: String(error),
         });
         console.error("Failed to put back what was open before the slideshow:", error);
@@ -389,7 +390,7 @@ export const useSlideshow = ({
       screensaverBpmSwapEnabled,
       2,
     );
-    if (!swapSeconds) return "New look every needs a number above 0.";
+    if (!swapSeconds) return t("New look every needs a number above 0.");
 
     let videoSwapSeconds = interval(
       screensaverVideoSwapSecondsDraft,
@@ -399,8 +400,8 @@ export const useSlideshow = ({
     );
     let videoMaxWidth = Number.parseFloat(screensaverVideoMaxWidthDraft.trim());
     if (screensaverRandomVideoDraft) {
-      if (!videoSwapSeconds) return "New video every needs a number above 0.";
-      if (!(videoMaxWidth > 0)) return "Video width needs a number above 0.";
+      if (!videoSwapSeconds) return t("New video every needs a number above 0.");
+      if (!(videoMaxWidth > 0)) return t("Video width needs a number above 0.");
     } else {
       videoSwapSeconds = null;
       videoMaxWidth =
@@ -798,8 +799,8 @@ export const useSlideshow = ({
   };
 
   const startConfiguredScreensaver = useCallback((): string | null => {
-    if (isPuttingBack) return "Wait for the previous slideshow to finish restoring the picture.";
-    if (failedVideo) return "Reopen the original video before starting another slideshow.";
+    if (isPuttingBack) return t("Wait for the previous slideshow to finish restoring the picture.");
+    if (failedVideo) return t("Reopen the original video before starting another slideshow.");
     const config = buildScreensaverConfig();
     if (typeof config === "string") return config;
     screensaverConfigRef.current = config;

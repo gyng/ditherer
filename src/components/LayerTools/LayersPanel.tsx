@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { useEffect, useRef, useState } from "react";
 import {
   Button,
@@ -139,41 +140,43 @@ export const LayersPanel = ({
   const actionsOf = (layer: Layer, index: number) => (
     <>
       {layer.kind === "area" ? (
-        <MenuItem onSelect={onOpenFilters}>Open its filters</MenuItem>
+        <MenuItem onSelect={onOpenFilters}>{t("Open its filters")}</MenuItem>
       ) : (
         <MenuItem disabled={tools.isFull} onSelect={() => tools.duplicate(layer.id)}>
-          Duplicate
+          {t("Duplicate")}
         </MenuItem>
       )}
       {/* Once the menu has closed, as it would take the focus. */}
-      <MenuItem onSelect={() => window.setTimeout(() => setRenaming(layer.id))}>Rename</MenuItem>
+      <MenuItem onSelect={() => window.setTimeout(() => setRenaming(layer.id))}>
+        {t("Rename")}
+      </MenuItem>
       <MenuItem onSelect={() => tools.change(layer.id, { hidden: !layer.hidden })}>
-        {layer.hidden ? "Show" : "Hide"}
+        {layer.hidden ? t("Show") : t("Hide")}
       </MenuItem>
       {layer.kind === "area" ? null : (
         <MenuItem onSelect={() => tools.setAbove(!layer.above)}>
-          {layer.above ? "Put below the filters" : "Put above the filters"}
+          {layer.above ? t("Put below the filters") : t("Put above the filters")}
         </MenuItem>
       )}
       <MenuSeparator />
       <MenuItem disabled={index === 0} onSelect={() => move(index, index - 1)}>
-        Move up
+        {t("Move up")}
       </MenuItem>
       <MenuItem disabled={index === shown.length - 1} onSelect={() => move(index, index + 1)}>
-        Move down
+        {t("Move down")}
       </MenuItem>
       <MenuSeparator />
       <MenuItem danger onSelect={() => remove(layer.id)}>
-        Remove
+        {t("Remove")}
       </MenuItem>
     </>
   );
 
-  const filtersOf = active?.kind === "area" ? layerName(active, layers) : "the picture";
+  const filtersOf = active?.kind === "area" ? layerName(active, layers) : t("the picture");
   return (
     <div ref={listRef} className={s.panel}>
-      <Heading>Layers</Heading>
-      <ol ref={sortable.listRef} className={s.list} aria-label="Layers, from the top">
+      <Heading>{t("Layers")}</Heading>
+      <ol ref={sortable.listRef} className={s.list} aria-label={t("Layers, from the top")}>
         {shown.map((layer, index) => {
           const name = layerName(layer, layers);
           const chosen = layer.id === active?.id;
@@ -197,7 +200,7 @@ export const LayersPanel = ({
               {renaming === layer.id ? (
                 <TextField
                   className={s.rename}
-                  label={`Name of ${name}`}
+                  label={t("Name of {name}", { name })}
                   defaultValue={name}
                   maxLength={MOST_NAME}
                   ref={focusAll}
@@ -243,8 +246,8 @@ export const LayersPanel = ({
                     ) : layer.above || (tools.frame !== null && layer.frame === undefined) ? (
                       <span className={s.filters}>
                         {[
-                          tools.frame !== null && layer.frame === undefined ? "Every frame" : "",
-                          layer.above ? "Above filters" : "",
+                          tools.frame !== null && layer.frame === undefined ? t("Every frame") : "",
+                          layer.above ? t("Above filters") : "",
                         ]
                           .filter(Boolean)
                           .join(", ")}
@@ -255,8 +258,10 @@ export const LayersPanel = ({
               )}
               {chosen ? (
                 <Menu
-                  label={`More actions for ${name}`}
-                  trigger={<IconButton icon="more" tip="" label={`More actions for ${name}`} />}
+                  label={t("More actions for {name}", { name })}
+                  trigger={
+                    <IconButton icon="more" tip="" label={t("More actions for {name}", { name })} />
+                  }
                 >
                   {actionsOf(layer, index)}
                 </Menu>
@@ -264,14 +269,14 @@ export const LayersPanel = ({
               <IconButton
                 icon={layer.hidden ? "eyeOff" : "eye"}
                 tip=""
-                label={`${layer.hidden ? "Show" : "Hide"} ${name}`}
+                label={layer.hidden ? t("Show {name}", { name }) : t("Hide {name}", { name })}
                 onClick={() => tools.change(layer.id, { hidden: !layer.hidden })}
               />
               <IconButton
                 icon="trash"
                 tip=""
                 data-danger
-                label={`Remove ${name}`}
+                label={t("Remove {name}", { name })}
                 onClick={() => remove(layer.id)}
               />
             </li>
@@ -282,7 +287,7 @@ export const LayersPanel = ({
         <ContextMenu
           at={contextMenu.at}
           onClose={contextMenu.close}
-          label={`${layerName(shown[contextIndex], layers)} actions`}
+          label={t("{layerName} actions", { layerName: layerName(shown[contextIndex], layers) })}
         >
           {actionsOf(shown[contextIndex], contextIndex)}
         </ContextMenu>
@@ -293,18 +298,18 @@ export const LayersPanel = ({
           data-picture
           className={s.name}
           aria-pressed={!active}
-          aria-label="Picture"
+          aria-label={t("Picture")}
           onClick={() => tools.choose(null)}
         >
           <Thumb picture={picture} />
-          <span className={s.title}>Picture</span>
+          <span className={s.title}>{t("Picture")}</span>
           <span className={s.filters}>{namesOf(chain, undefined)}</span>
         </button>
       </div>
       {active ? (
-        <Field label="Opacity">
+        <Field label={t("Opacity")}>
           <RangeControl
-            label="Opacity"
+            label={t("Opacity")}
             value={Math.round((active.opacity ?? 1) * 100)}
             min={0}
             max={100}
@@ -314,31 +319,31 @@ export const LayersPanel = ({
       ) : null}
       {active && active.kind !== "area" ? (
         <>
-          <Field label="Blend" hint="How the layer mixes with what lies below it.">
+          <Field label={t("Blend")} hint={t("How the layer mixes with what lies below it.")}>
             <Select
-              label="Blend"
+              label={t("Blend")}
               value={active.blend ?? "normal"}
               options={[
-                { value: "normal", label: "Normal" },
+                { value: "normal", label: t("Normal") },
                 ...Object.entries(BLENDS).map(([value, label]) => ({ value, label })),
               ]}
               onChange={(value) => tools.setBlend(value === "normal" ? null : (value as Blend))}
             />
           </Field>
           <Field
-            label="Above the filters"
-            hint="Draws the layer on the result, so that text and lines stay sharp."
+            label={t("Above the filters")}
+            hint={t("Draws the layer on the result, so that text and lines stay sharp.")}
           >
             <Switch
-              label="Above the filters"
+              label={t("Above the filters")}
               checked={Boolean(active.above)}
               onChange={tools.setAbove}
             />
           </Field>
           {tools.frame === null ? null : (
-            <Field label="On every frame">
+            <Field label={t("On every frame")}>
               <Switch
-                label="On every frame"
+                label={t("On every frame")}
                 checked={active.frame === undefined}
                 onChange={tools.setEveryFrame}
               />
@@ -348,23 +353,23 @@ export const LayersPanel = ({
       ) : null}
       <div className={s.adds}>
         <Button variant="solid" onClick={onOpenFilters}>
-          {areaId ? `Filters of ${filtersOf}` : "Filters of the picture"}
+          {areaId ? t("Filters of {filtersOf}", { filtersOf }) : t("Filters of the picture")}
         </Button>
         <Button disabled={tools.isFull} onClick={tools.addPaint}>
-          Add paint
+          {t("Add paint")}
         </Button>
         <Button disabled={tools.isFull} onClick={() => tools.addText()}>
-          Add text
+          {t("Add text")}
         </Button>
         <Button disabled={tools.isFull} onClick={() => fileRef.current?.click()}>
-          Add picture
+          {t("Add picture")}
         </Button>
         <input
           ref={fileRef}
           type="file"
           accept="image/*"
           hidden
-          aria-label="Picture to add as a layer"
+          aria-label={t("Picture to add as a layer")}
           onChange={(event) => {
             const file = event.target.files?.[0];
             event.target.value = "";
@@ -374,7 +379,9 @@ export const LayersPanel = ({
       </div>
       {layers.some(({ kind }) => kind === "area") ? null : (
         <p className={s.note}>
-          The filter brush, among the tools on the picture, paints an area with filters of its own.
+          {t(
+            "The filter brush, among the tools on the picture, paints an area with filters of its own.",
+          )}
         </p>
       )}
     </div>

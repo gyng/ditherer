@@ -1,3 +1,4 @@
+import { plural, t } from "@src/i18n";
 import { useEffect, useRef, useState } from "react";
 import { Button, Dialog, Field, Icon, IconButton, ProgressBar, Select, Switch } from "@src/ui";
 import { IMAGE_FORMATS } from "components/SaveAs/constants";
@@ -21,7 +22,10 @@ type Item = {
 const SIZES = [
   { value: "auto", label: "As when opened" },
   { value: "full", label: "Full size" },
-  ...[2048, 1024, 512, 256].map((side) => ({ value: String(side), label: `${side} px at most` })),
+  ...[2048, 1024, 512, 256].map((side) => ({
+    value: String(side),
+    label: `${side} px at most`,
+  })),
 ];
 const scaleFor = (size: string, width: number, height: number) => {
   if (size === "full") return 1;
@@ -76,7 +80,9 @@ export const BatchDialog = ({
     const pictures = more.filter(isPicture);
     setItems((now) => [...now, ...pictures.map(makeItem)]);
     const left = more.length - pictures.length;
-    setMessage(left > 0 ? `${left} left out, as only pictures can be exported together.` : null);
+    setMessage(
+      left > 0 ? t("{left} left out, as only pictures can be exported together.", { left }) : null,
+    );
   };
   const addRef = useRef(add);
   addRef.current = add;
@@ -159,15 +165,15 @@ export const BatchDialog = ({
       else if (images.length > 1) downloadBlob(await zipImages(images), "ditherer-pictures.zip");
       const saved =
         images.length === 0
-          ? "Nothing was saved."
+          ? t("Nothing was saved.")
           : images.length === 1
-            ? "Saved 1 picture."
-            : `Saved ${images.length} pictures in one ZIP.`;
-      const why = failed > 0 ? ` ${failed} could not be opened or filtered.` : "";
-      setMessage(`${stopRef.current ? "Stopped. " : ""}${saved}${why}`);
+            ? t("Saved 1 picture.")
+            : t("Saved {length} pictures in one ZIP.", { length: images.length });
+      const why = failed > 0 ? t(" {failed} could not be opened or filtered.", { failed }) : "";
+      setMessage(`${stopRef.current ? t("Stopped.") + " " : ""}${saved}${why}`);
     } catch (error) {
       console.error("Could not save the pictures:", error);
-      setMessage("The ZIP could not be made. Try fewer pictures at once.");
+      setMessage(t("The ZIP could not be made. Try fewer pictures at once."));
     } finally {
       release();
       setRunning(false);
@@ -182,22 +188,22 @@ export const BatchDialog = ({
   const filters = state.chain.filter(({ enabled, area }) => enabled && !area).length;
   return (
     <Dialog
-      title="Export many pictures"
+      title={t("Export many pictures")}
       size="medium"
       onClose={onClose}
       dismissible={!running}
       footer={
         <>
           <Button disabled={running} onClick={() => inputRef.current?.click()}>
-            Add pictures
+            {t("Add pictures")}
           </Button>
           {running ? (
             <Button variant="outline" onClick={() => (stopRef.current = true)}>
-              Stop
+              {t("Stop")}
             </Button>
           ) : (
             <Button variant="solid" disabled={items.length === 0} onClick={() => void run()}>
-              Export
+              {t("Export")}
             </Button>
           )}
         </>
@@ -209,7 +215,7 @@ export const BatchDialog = ({
         accept="image/*"
         multiple
         hidden
-        aria-label="Pictures to export"
+        aria-label={t("Pictures to export")}
         onChange={(event) => {
           add([...(event.target.files ?? [])]);
           event.target.value = "";
@@ -234,7 +240,7 @@ export const BatchDialog = ({
       >
         {items.length === 0 ? (
           <button type="button" className={s.empty} onClick={() => inputRef.current?.click()}>
-            Choose pictures, or drop them here
+            {t("Choose pictures, or drop them here")}
           </button>
         ) : (
           <ul className={s.list}>
@@ -243,13 +249,13 @@ export const BatchDialog = ({
                 <img src={url} alt="" loading="lazy" decoding="async" />
                 <span className={s.name}>{file.name}</span>
                 {at === "done" ? <Icon name="check" /> : null}
-                {at === "failed" ? <span className={s.failed}>Failed</span> : null}
-                <span className={s.spoken}>{at === "done" ? "Done" : ""}</span>
+                {at === "failed" ? <span className={s.failed}>{t("Failed")}</span> : null}
+                <span className={s.spoken}>{at === "done" ? t("Done") : ""}</span>
                 {running ? null : (
                   <span className={s.remove}>
                     <IconButton
                       icon="close"
-                      label={`Remove ${file.name}`}
+                      label={t("Remove {name}", { name: file.name })}
                       tip=""
                       onClick={() => {
                         URL.revokeObjectURL(url);
@@ -268,33 +274,49 @@ export const BatchDialog = ({
           ? null
           : (message ??
             (filters === 0
-              ? "There are no filters yet, so the pictures would only change size and format."
-              : `All get the ${filters === 1 ? "filter" : `${filters} filters`} that ${filters === 1 ? "is" : "are"} on now.`))}
+              ? t("There are no filters yet, so the pictures would only change size and format.")
+              : plural(
+                  filters,
+                  "All get the filter that is on now.",
+                  "All get the {count} filters that are on now.",
+                )))}
       </div>
       {running ? (
         <div className={s.state}>
-          <ProgressBar label="Pictures exported" value={finished / Math.max(1, items.length)} />
+          <ProgressBar
+            label={t("Pictures exported")}
+            value={finished / Math.max(1, items.length)}
+          />
           <span className={s.count}>
-            {finished} of {items.length}
+            {t("{finished} of {length}", { finished, length: items.length })}
           </span>
         </div>
       ) : null}
-      <Field label="Format">
+      <Field label={t("Format")}>
         <Select
-          label="Format"
+          label={t("Format")}
           value={format}
           options={IMAGE_FORMATS}
           disabled={running}
           onChange={setFormat}
         />
       </Field>
-      <Field label="Size" hint="Filters work on pixels, so their look depends on the size.">
-        <Select label="Size" value={size} options={SIZES} disabled={running} onChange={setSize} />
+      <Field
+        label={t("Size")}
+        hint={t("Filters work on pixels, so their look depends on the size.")}
+      >
+        <Select
+          label={t("Size")}
+          value={size}
+          options={SIZES}
+          disabled={running}
+          onChange={setSize}
+        />
       </Field>
       {state.layers.some(({ kind }) => kind !== "area") ? (
-        <Field label="With what is drawn">
+        <Field label={t("With what is drawn")}>
           <Switch
-            label="With what is drawn"
+            label={t("With what is drawn")}
             checked={withLayers}
             disabled={running}
             onChange={setWithLayers}

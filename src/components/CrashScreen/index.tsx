@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { Component, useState, type ErrorInfo, type ReactNode } from "react";
 import { Button, Heading } from "@src/ui";
 import s from "./styles.module.css";
@@ -12,17 +13,18 @@ const CrashScreen = ({ details }: { details: string }) => {
   const [copied, setCopied] = useState(false);
   return (
     <main className={s.screen} role="alert">
-      <Heading>Something went wrong</Heading>
+      <Heading>{t("Something went wrong")}</Heading>
       <p className={s.text}>
-        Ditherer stopped working. Reload to try again. If it stops again, start fresh without the
-        filters in this link. Your saved looks and settings stay.
+        {t(
+          "Ditherer stopped working. Reload to try again. If it stops again, start fresh without the filters in this link. Your saved looks and settings stay.",
+        )}
       </p>
       <div className={s.actions}>
         <Button variant="solid" onClick={() => window.location.reload()}>
-          Reload
+          {t("Reload")}
         </Button>
         <Button variant="outline" onClick={startFresh}>
-          Start fresh
+          {t("Start fresh")}
         </Button>
         <Button
           onClick={() => {
@@ -32,10 +34,10 @@ const CrashScreen = ({ details }: { details: string }) => {
             );
           }}
         >
-          {copied ? "Copied" : "Copy details"}
+          {copied ? t("Copied") : t("Copy details")}
         </Button>
       </div>
-      <pre className={s.details} tabIndex={0} aria-label="Error details">
+      <pre className={s.details} tabIndex={0} aria-label={t("Error details")}>
         {details}
       </pre>
     </main>

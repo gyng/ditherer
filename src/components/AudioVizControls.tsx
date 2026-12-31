@@ -1,3 +1,4 @@
+import { t, tMessage, useLanguage } from "@src/i18n";
 import { updateMixerSettings } from "utils/mixerSettings";
 import { useSyncExternalStore, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
@@ -30,18 +31,20 @@ const isFirefox = typeof navigator !== "undefined" && /firefox/i.test(navigator.
 
 /** Why there is no detected tempo, or null when there is nothing to explain. */
 const tempoNotice = (snapshot: AudioVizSnapshot) => {
-  if (!snapshot.enabled) return "Audio is off. Turn it on to detect the tempo.";
+  if (!snapshot.enabled) return t("Audio is off. Turn it on to detect the tempo.");
   // The status line covers connecting and errors.
   if (snapshot.status !== "live") return null;
   if (snapshot.bpmOverride != null && snapshot.bpmOverride > 0) return null;
   if (snapshot.tempoStatus === "warmup") {
     const percent = Math.round(snapshot.tempoWarmupProgress * 100);
-    return `Listening, ${percent}%. Detecting the tempo takes about 5 seconds of audio.`;
+    return t("Listening, {percent}%. Detecting the tempo takes about 5 seconds of audio.", {
+      percent,
+    });
   }
   if (snapshot.tempoStatus === "silent") {
-    return "The audio is too quiet to detect a tempo. Turn it up or choose a louder source.";
+    return t("The audio is too quiet to detect a tempo. Turn it up or choose a louder source.");
   }
-  if (snapshot.tempoStatus === "searching") return "No steady beat found yet.";
+  if (snapshot.tempoStatus === "searching") return t("No steady beat found yet.");
   return null;
 };
 
@@ -109,13 +112,16 @@ const useAudioVizControls = (channel: AudioVizChannel) => {
   const levelPercent = Math.round(Math.min(1, Math.max(0, snapshot.rawMetrics.level)) * 100);
   const peakPercent = Math.round(Math.min(1, Math.max(0, snapshot.rawMetrics.peakDecay)) * 100);
 
+  const language = useLanguage();
   const statusText = useMemo(() => {
-    if (snapshot.status === "error" && snapshot.error) return snapshot.error;
-    if (snapshot.status === "connecting") return "Connecting";
+    if (snapshot.status === "error" && snapshot.error) return tMessage(snapshot.error);
+    if (snapshot.status === "connecting") return t("Connecting");
     if (snapshot.status === "live")
-      return `Listening to ${snapshot.deviceLabel ?? SOURCE_LABELS[snapshot.source]}`;
-    return "Idle";
-  }, [snapshot]);
+      return t("Listening to {value}", {
+        value: snapshot.deviceLabel ?? t(SOURCE_LABELS[snapshot.source]),
+      });
+    return t("Idle");
+  }, [snapshot, language]);
 
   const grantPermission = async () => {
     setRequestingDevices(true);
@@ -201,7 +207,12 @@ const AudioVizControls = ({
   // Without permission the browser lists devices that have no id to select.
   const microphones = audioDevices.flatMap((device, index) =>
     device.deviceId
-      ? [{ value: device.deviceId, label: device.label || `Microphone ${index + 1}` }]
+      ? [
+          {
+            value: device.deviceId,
+            label: device.label || t("Microphone {value}", { value: index + 1 }),
+          },
+        ]
       : [],
   );
 
@@ -212,18 +223,18 @@ const AudioVizControls = ({
     <div className={s.panel}>
       <div className={s.line}>
         <Switch
-          label="Listen"
+          label={t("Listen")}
           checked={snapshot.enabled}
           onChange={(enabled) => update({ enabled })}
         />
         <Select
-          label="Source"
+          label={t("Source")}
           value={selected}
           options={[
             ...(session
               ? [
-                  { value: "none", label: "None" },
-                  { value: "clock", label: "Clock pulse" },
+                  { value: "none", label: t("None") },
+                  { value: "clock", label: t("Clock pulse") },
                 ]
               : []),
             { value: "microphone", label: SOURCE_LABELS.microphone },
@@ -253,7 +264,7 @@ const AudioVizControls = ({
           ref={fileInputRef}
           type="file"
           accept="audio/*,video/*"
-          aria-label="Audio file"
+          aria-label={t("Audio file")}
           hidden
           onChange={(event) => {
             const file = event.target.files?.[0];
@@ -262,14 +273,18 @@ const AudioVizControls = ({
             if (file) update({ source: "file", file, deviceId: null, enabled: true });
           }}
         />
-        <div className={s.meter} data-part="meter" data-tip={`Level ${levelPercent}%`}>
+        <div
+          className={s.meter}
+          data-part="meter"
+          data-tip={t("Level {levelPercent}%", { levelPercent })}
+        >
           <div className={s.meterFill} style={{ width: `${live ? levelPercent : 0}%` }} />
           {live ? <div className={s.meterPeak} style={{ left: `${peakPercent}%` }} /> : null}
         </div>
         <AudioBpmReadout channel={channel} snapshot={snapshot} compact />
         <IconButton
           icon="gear"
-          label="Options"
+          label={t("Options")}
           aria-expanded={optionsOpen}
           onClick={() => setOptionsOpen((open) => !open)}
         />
@@ -281,36 +296,40 @@ const AudioVizControls = ({
           role="status"
         >
           {statusText}
-          {session && snapshot.status === "error" ? " Choose Clock pulse or a file instead." : ""}
+          {session && snapshot.status === "error"
+            ? t(" Choose Clock pulse or a file instead.")
+            : ""}
         </p>
       ) : null}
       {selected === "file" ? (
-        <Field label={snapshot.file?.name ?? SOURCE_LABELS.file}>
-          <Button onClick={() => fileInputRef.current?.click()}>Choose file</Button>
+        <Field label={snapshot.file?.name ?? t(SOURCE_LABELS.file)}>
+          <Button onClick={() => fileInputRef.current?.click()}>{t("Choose file")}</Button>
         </Field>
       ) : null}
       {usesMicrophone && needsPermissionGrant ? (
-        <Field label="Microphone">
+        <Field label={t("Microphone")}>
           <Button disabled={requestingDevices} onClick={() => void grantPermission()}>
-            {requestingDevices ? "Waiting for permission" : "Allow access"}
+            {requestingDevices ? t("Waiting for permission") : t("Allow access")}
           </Button>
         </Field>
       ) : null}
       {optionsOpen ? (
         <div className={s.options}>
           {usesMicrophone && !needsPermissionGrant ? (
-            <Field label="Microphone">
+            <Field label={t("Microphone")}>
               <Select
-                label="Microphone"
+                label={t("Microphone")}
                 value={snapshot.deviceId ?? ""}
                 options={[
-                  { value: "", label: "Default" },
+                  { value: "", label: t("Default") },
                   ...microphones,
                   ...(deviceMissing
                     ? [
                         {
                           value: snapshot.deviceId!,
-                          label: `${snapshot.deviceLabel} (not listed)`,
+                          label: t("{deviceLabel} (not listed)", {
+                            deviceLabel: snapshot.deviceLabel ?? "",
+                          }),
                         },
                       ]
                     : []),
@@ -320,8 +339,8 @@ const AudioVizControls = ({
             </Field>
           ) : null}
           <Field
-            label="Beat"
-            hint="Use Downbeat in Live → Sound → Clock to line up the first beat of a bar."
+            label={t("Beat")}
+            hint={t("Use Downbeat in Live → Sound → Clock to line up the first beat of a bar.")}
           >
             <div className={s.beats}>
               <AudioBeatStrip channel={channel} boxes={session?.show.beatsPerBar ?? 4} height={4} />
@@ -329,11 +348,13 @@ const AudioVizControls = ({
           </Field>
           {notice ? <p className={s.status}>{notice}</p> : null}
           <Field
-            label="Normalize sounds"
-            hint="Scales every sound to its recent range, so quiet or uneven audio still uses all of it. You can also set this for one sound at a time."
+            label={t("Normalize sounds")}
+            hint={t(
+              "Scales every sound to its recent range, so quiet or uneven audio still uses all of it. You can also set this for one sound at a time.",
+            )}
           >
             <Switch
-              label="Normalize sounds"
+              label={t("Normalize sounds")}
               checked={snapshot.normalize}
               disabled={!snapshot.enabled}
               onChange={(normalize) =>
@@ -344,11 +365,13 @@ const AudioVizControls = ({
             />
           </Field>
           <Field
-            label="Automatic gain"
-            hint="Lets the browser even out the microphone volume. Changing it reconnects the microphone."
+            label={t("Automatic gain")}
+            hint={t(
+              "Lets the browser even out the microphone volume. Changing it reconnects the microphone.",
+            )}
           >
             <Switch
-              label="Automatic gain"
+              label={t("Automatic gain")}
               checked={snapshot.autoGainInput}
               disabled={!snapshot.enabled || !usesMicrophone}
               onChange={(autoGainInput) => update({ autoGainInput })}
@@ -356,8 +379,9 @@ const AudioVizControls = ({
           </Field>
           {isFirefox ? (
             <p className={s.status}>
-              Firefox cannot capture tab or system audio. Use a microphone or a loopback device such
-              as Stereo Mix or VB-CABLE.
+              {t(
+                "Firefox cannot capture tab or system audio. Use a microphone or a loopback device such as Stereo Mix or VB-CABLE.",
+              )}
             </p>
           ) : null}
           {children}

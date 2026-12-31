@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ChainEditor } from "components/ChainList/useChainEditor";
 import { FilterPicker } from "components/FilterPicker";
@@ -32,7 +33,13 @@ export const ChainPopover = ({ editor }: { editor: ChainEditor }) => {
   }, [chain]);
 
   const announceMove = (from: number, to: number) =>
-    setAnnouncement(`${chain[from].displayName} moved to ${to + 1} of ${chain.length}.`);
+    setAnnouncement(
+      t("{displayName} moved to {value} of {length}.", {
+        displayName: chain[from].displayName,
+        value: to + 1,
+        length: chain.length,
+      }),
+    );
 
   const sortable = useSortable(
     chain.map((entry) => entry.id),
@@ -54,7 +61,7 @@ export const ChainPopover = ({ editor }: { editor: ChainEditor }) => {
   const remove = (index: number) => {
     const next = chain[index + 1] ?? chain[index - 1];
     focusRef.current = next ? { entryId: next.id, part: "remove" } : "add";
-    setAnnouncement(`${labelOf(index)} removed.`);
+    setAnnouncement(t("{labelOf} removed.", { labelOf: labelOf(index) }));
     editor.remove(chain[index].id);
   };
 
@@ -67,12 +74,12 @@ export const ChainPopover = ({ editor }: { editor: ChainEditor }) => {
   };
 
   return (
-    <Popover label="Filters" side="top" trigger={<Button>Filters</Button>}>
+    <Popover label={t("Filters")} side="top" trigger={<Button>{t("Filters")}</Button>}>
       <div ref={rootRef} className={s.root}>
         {isEmpty ? (
-          <p className={s.note}>No filters yet.</p>
+          <p className={s.note}>{t("No filters yet.")}</p>
         ) : (
-          <ol ref={sortable.listRef} className={s.list} aria-label="Filters in the chain">
+          <ol ref={sortable.listRef} className={s.list} aria-label={t("Filters in the chain")}>
             {chain.map(({ id, displayName: name, enabled }, index) => (
               <li
                 key={id}
@@ -88,30 +95,34 @@ export const ChainPopover = ({ editor }: { editor: ChainEditor }) => {
                 </div>
                 <IconButton
                   icon="up"
-                  tip="Move up"
-                  label={`Move ${labelOf(index)} up`}
+                  tip={t("Move up")}
+                  label={t("Move {labelOf} up", { labelOf: labelOf(index) })}
                   data-act="up"
                   disabled={index === 0}
                   onClick={() => move(index, index - 1)}
                 />
                 <IconButton
                   icon="down"
-                  tip="Move down"
-                  label={`Move ${labelOf(index)} down`}
+                  tip={t("Move down")}
+                  label={t("Move {labelOf} down", { labelOf: labelOf(index) })}
                   data-act="down"
                   disabled={index === chain.length - 1}
                   onClick={() => move(index, index + 1)}
                 />
                 <IconButton
                   icon={enabled ? "eye" : "eyeOff"}
-                  tip={enabled ? "Turn off" : "Turn on"}
-                  label={`Turn ${enabled ? "off" : "on"} ${labelOf(index)}`}
+                  tip={enabled ? t("Turn off") : t("Turn on")}
+                  label={
+                    enabled
+                      ? t("Turn off {name}", { name: labelOf(index) })
+                      : t("Turn on {name}", { name: labelOf(index) })
+                  }
                   onClick={() => editor.toggle(id)}
                 />
                 <IconButton
                   icon="close"
-                  tip="Remove"
-                  label={`Remove ${labelOf(index)}`}
+                  tip={t("Remove")}
+                  label={t("Remove {labelOf}", { labelOf: labelOf(index) })}
                   data-act="remove"
                   onClick={() => remove(index)}
                 />
@@ -120,7 +131,7 @@ export const ChainPopover = ({ editor }: { editor: ChainEditor }) => {
           </ol>
         )}
         <FilterPicker
-          label="Add a filter"
+          label={t("Add a filter")}
           restoreFocus={() =>
             // The last filter that fits disables the button focus would return to.
             addRef.current?.disabled
@@ -129,17 +140,21 @@ export const ChainPopover = ({ editor }: { editor: ChainEditor }) => {
               : null
           }
           onSelect={(choice) => {
-            setAnnouncement(`${choice.displayName} added.`);
+            setAnnouncement(t("{displayName} added.", { displayName: choice.displayName }));
             editor.add(choice);
           }}
           trigger={
             <Button ref={addRef} className={s.add} disabled={isFull}>
-              Add a filter
+              {t("Add a filter")}
             </Button>
           }
         />
         {isFull ? (
-          <p className={s.note}>{editor.maxLength} filters is the most a chain can hold.</p>
+          <p className={s.note}>
+            {t("{maxLength} filters is the most a chain can hold.", {
+              maxLength: editor.maxLength,
+            })}
+          </p>
         ) : null}
         <div className={s.srOnly} aria-live="polite">
           {announcement}

@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { BRANCH_BLENDS, type BranchBlend, type FilterBranch } from "@gyng/ditherer-filters";
 import type { BranchChange } from "reducers/branches";
 import { Disclosure, Field, Select } from "@src/ui";
@@ -24,18 +25,18 @@ type BranchControlsProps = {
 /** How a branch comes back into the chain, shown where it does. */
 export const BranchControls = ({ remember, branch, onChange }: BranchControlsProps) => {
   const { from, blend, mix = { strength: 1 } } = branch;
-  const summary = [blend ? BLENDS[blend] : "Normal", describeMix(mix, false)]
+  const summary = [t(blend ? BLENDS[blend] : "Normal"), describeMix(mix, false)]
     .filter(Boolean)
     .join(", ");
   return (
-    <Disclosure remember={remember} label="Join" summary={summary}>
+    <Disclosure remember={remember} label={t("Join")} summary={summary}>
       <Field
-        label="Blend"
-        hint="How the branch is laid over the chain."
+        label={t("Blend")}
+        hint={t("How the branch is laid over the chain.")}
         onReset={blend ? () => onChange({ blend: undefined }) : undefined}
       >
         <Select
-          label="Blend"
+          label={t("Blend")}
           value={blend ?? NORMAL}
           options={BLEND_CHOICES}
           onChange={(next) =>
@@ -43,9 +44,12 @@ export const BranchControls = ({ remember, branch, onChange }: BranchControlsPro
           }
         />
       </Field>
-      <Field label="Strength" hint="How much of the branch shows. At 0 only the chain does.">
+      <Field
+        label={t("Strength")}
+        hint={t("How much of the branch shows. At 0 only the chain does.")}
+      >
         <RangeControl
-          label="Branch strength"
+          label={t("Branch strength")}
           value={Math.round(mix.strength * 100)}
           min={0}
           max={100}
@@ -53,12 +57,12 @@ export const BranchControls = ({ remember, branch, onChange }: BranchControlsPro
         />
       </Field>
       <Field
-        label="Starts from"
-        hint="The picture that the first filter of the branch gets."
+        label={t("Starts from")}
+        hint={t("The picture that the first filter of the branch gets.")}
         onReset={from ? () => onChange({ from: undefined }) : undefined}
       >
         <Select
-          label="Starts from"
+          label={t("Starts from")}
           value={from ?? "split"}
           options={STARTS}
           onChange={(next) => onChange({ from: next === "source" ? "source" : undefined })}
@@ -67,7 +71,7 @@ export const BranchControls = ({ remember, branch, onChange }: BranchControlsPro
       <LinearLight mix={mix} onChange={(next) => onChange({ mix: next })} />
       <MaskFields
         mask={mix.mask}
-        hint="Limits the branch to parts of the picture, by how the chain made them look."
+        hint={t("Limits the branch to parts of the picture, by how the chain made them look.")}
         onChange={(mask) => onChange({ mix: withMask(mix, mask) })}
       />
     </Disclosure>

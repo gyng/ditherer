@@ -1,3 +1,4 @@
+import { t, useLanguage } from "@src/i18n";
 import { memo, useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
 import { ContextMenu, MenuItem, MenuSeparator, MenuSub, useContextMenu } from "@src/ui";
@@ -27,6 +28,7 @@ type CellProps = {
 };
 
 const Cell = memo((props: CellProps) => {
+  useLanguage();
   const { item, selected, source, onSelect, onApply, favorite, onToggleFavorite, onMenu } = props;
   // A chain that works on motion shows little on the one frame there is of the source.
   const tile = useMemo(
@@ -42,7 +44,7 @@ const Cell = memo((props: CellProps) => {
       data-look={item.id}
       aria-selected={selected}
       aria-disabled={item.blocked ? true : undefined}
-      data-tip={item.blocked ?? undefined}
+      data-tip={item.blocked ? t(item.blocked) : undefined}
       tabIndex={selected ? 0 : -1}
       onClick={() => onSelect(item)}
       onDoubleClick={() => onApply(item)}
@@ -112,6 +114,7 @@ const LookGrid = ({
   onFindLooks,
   onDeleteSaved,
 }: GridProps) => {
+  useLanguage();
   const menu = useContextMenu<Item>();
   const menuRef = useRef({ menu, onMove });
   menuRef.current = { menu, onMove };
@@ -184,22 +187,30 @@ const LookGrid = ({
         ))}
       </div>
       {menu.at && chosen ? (
-        <ContextMenu at={menu.at} onClose={menu.close} label={`${chosen.name} actions`}>
+        <ContextMenu
+          at={menu.at}
+          onClose={menu.close}
+          label={t("{name} actions", { name: chosen.name })}
+        >
           <MenuItem disabled={chosen.blocked !== null} onSelect={() => onApply(chosen)}>
-            {chosen.kind === "filter" ? "Add to chain" : "Use look"}
+            {chosen.kind === "filter" ? t("Add to chain") : t("Use look")}
           </MenuItem>
           <MenuItem onSelect={() => onToggleFavorite(chosen)}>
-            {favorites.has(favoriteKey(chosen)) ? "Remove from favorites" : "Add to favorites"}
+            {favorites.has(favoriteKey(chosen))
+              ? t("Remove from favorites")
+              : t("Add to favorites")}
           </MenuItem>
           {chosen.kind === "filter" ? (
-            <MenuItem onSelect={() => onFindLooks(chosen.name)}>Find looks using this</MenuItem>
+            <MenuItem onSelect={() => onFindLooks(chosen.name)}>
+              {t("Find looks using this")}
+            </MenuItem>
           ) : null}
           {chosen.kind === "saved" ? (
             <>
               <MenuSeparator />
-              <MenuSub label="Delete">
+              <MenuSub label={t("Delete")}>
                 <MenuItem danger onSelect={() => onDeleteSaved(chosen.name)}>
-                  Delete for good
+                  {t("Delete for good")}
                 </MenuItem>
               </MenuSub>
             </>

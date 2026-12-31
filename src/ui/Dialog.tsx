@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import * as RadixDialog from "@radix-ui/react-dialog";
@@ -99,7 +100,7 @@ export const Dialog = ({
             <RadixDialog.Close asChild>
               <IconButton
                 icon="close"
-                label="Close"
+                label={t("Close")}
                 disabled={!dismissible}
                 className={dismissible ? undefined : s.away}
               />

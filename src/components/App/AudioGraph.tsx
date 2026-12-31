@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import {
   useEffect,
   useLayoutEffect,
@@ -345,8 +346,8 @@ export const AudioGraph = ({
     setStart(port);
     onAnnounce(
       port.kind === "sound"
-        ? `${soundLabel(port.id)} picked. Now pick a setting.`
-        : `${nameOf(port.id)} picked. Now pick a sound.`,
+        ? t("{soundLabel} picked. Now pick a setting.", { soundLabel: soundLabel(port.id) })
+        : t("{nameOf} picked. Now pick a sound.", { nameOf: nameOf(port.id) }),
     );
   };
 
@@ -410,10 +411,10 @@ export const AudioGraph = ({
   return (
     <div>
       <Popover
-        label="Add a sound"
+        label={t("Add a sound")}
         open={picking}
         onOpenChange={setPicking}
-        trigger={<Button className={s.add}>Add a sound</Button>}
+        trigger={<Button className={s.add}>{t("Add a sound")}</Button>}
       >
         <SoundPicker
           used={sounds}
@@ -424,7 +425,9 @@ export const AudioGraph = ({
             setPicking(false);
             setSelectedId(null);
             setStart({ kind: "sound", id: metric });
-            onAnnounce(`${soundLabel(metric)} added. Now pick a setting.`);
+            onAnnounce(
+              t("{soundLabel} added. Now pick a setting.", { soundLabel: soundLabel(metric) }),
+            );
           }}
         />
       </Popover>
@@ -433,7 +436,7 @@ export const AudioGraph = ({
         className={s.graph}
         style={{ gridTemplateRows: `repeat(${rows}, var(--ui-row))` }}
       >
-        <div className={s.column} role="group" aria-label="Sounds">
+        <div className={s.column} role="group" aria-label={t("Sounds")}>
           {sounds.map((metric) => (
             <button
               key={metric}
@@ -453,7 +456,7 @@ export const AudioGraph = ({
           viewBox={`0 0 100 ${rows}`}
           preserveAspectRatio="none"
           role="group"
-          aria-label="Connections"
+          aria-label={t("Connections")}
         >
           {shown.map((connection) => (
             <Line
@@ -464,14 +467,18 @@ export const AudioGraph = ({
               from={placed.get(connection.metric)! + 0.5}
               to={rowOf.get(connection.target)! + 0.5}
               plucked={idOf(connection) === pluckedId}
-              label={`${soundLabel(connection.metric)} moves ${nameOf(connection.target)}, ${connection.muted ? "off" : `${Math.round(connection.weight * 100)}%`}`}
+              label={t("{sound} moves {setting}, {amount}", {
+                sound: soundLabel(connection.metric),
+                setting: nameOf(connection.target),
+                amount: connection.muted ? t("off") : `${Math.round(connection.weight * 100)}%`,
+              })}
               selected={connection === selected}
               onSelect={(byKeyboard) => select(connection, byKeyboard)}
             />
           ))}
           {wire ? <LooseWire wire={wire} onGone={() => setWire(null)} /> : null}
         </svg>
-        <div className={s.column} role="group" aria-label="Settings">
+        <div className={s.column} role="group" aria-label={t("Settings")}>
           {settings.map((setting) => {
             const row = rowOf.get(setting.key)!;
             return [
@@ -504,7 +511,10 @@ export const AudioGraph = ({
         {selected ? (
           <>
             <p className={s.note}>
-              {soundLabel(selected.metric)} moves {nameOf(selected.target)}
+              {t("{soundLabel} moves {nameOf}", {
+                soundLabel: soundLabel(selected.metric),
+                nameOf: nameOf(selected.target),
+              })}
             </p>
             {renderConnection(selected, nameOf(selected.target))}
           </>
@@ -512,9 +522,11 @@ export const AudioGraph = ({
           <p className={s.note}>
             {start
               ? start.kind === "sound"
-                ? `Pick a setting for ${soundLabel(start.id)}.`
-                : `Pick a sound for ${nameOf(start.id)}.`
-              : "Drag from a sound to a setting, or pick one and then the other. Pick a line to change it."}
+                ? t("Pick a setting for {soundLabel}.", { soundLabel: soundLabel(start.id) })
+                : t("Pick a sound for {nameOf}.", { nameOf: nameOf(start.id) })
+              : t(
+                  "Drag from a sound to a setting, or pick one and then the other. Pick a line to change it.",
+                )}
           </p>
         )}
       </div>

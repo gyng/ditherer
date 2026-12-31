@@ -1,3 +1,4 @@
+import { getLanguage, type Language } from "@src/i18n";
 import { useMixerSettings } from "utils/mixerSettings";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import type { FilterActions, FilterState } from "context/filterContextValue";
@@ -8,6 +9,8 @@ import {
 } from "utils/audioVizBridge";
 import { describeStep } from "utils/describeStep";
 import { getCurrentScreensaverCycleSeconds } from "utils/randomCycleBridge";
+
+type StepLabel = { before: string | null; language: Language; label: string };
 
 /** Undo and redo over snapshots of the state and the chain's audio mix. */
 export const useHistory = (state: FilterState, actionsRef: RefObject<FilterActions>) => {
@@ -189,13 +192,15 @@ export const useHistory = (state: FilterState, actionsRef: RefObject<FilterActio
   );
 
   /** What was done, by step. It is only worked out for the list, and once for each. */
-  const labelsRef = useRef(new Map<string, { before: string | null; label: string }>());
+  const labelsRef = useRef(new Map<string, StepLabel>());
   const readSteps = useCallback(() => {
-    const labels = new Map<string, { before: string | null; label: string }>();
+    const labels = new Map<string, StepLabel>();
+    const language = getLanguage();
     const steps = historyRef.current.map((snapshot, index) => {
       const before = historyRef.current[index - 1] ?? null;
       let known = labelsRef.current.get(snapshot);
-      if (known?.before !== before) known = { before, label: describeStep(before, snapshot) };
+      if (known?.before !== before || known.language !== language)
+        known = { before, language, label: describeStep(before, snapshot) };
       labels.set(snapshot, known);
       return known.label;
     });

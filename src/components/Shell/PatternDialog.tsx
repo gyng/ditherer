@@ -1,3 +1,4 @@
+import { plural, t } from "@src/i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getThemeName, THEMES } from "@gyng/ditherer-filters";
 import { Button, Dialog, Field, Select, Disclosure } from "@src/ui";
@@ -101,7 +102,7 @@ export default function PatternDialog({
   }, [grid]);
   return (
     <Dialog
-      title={pattern ? "Counted pattern" : "Palette inspector"}
+      title={pattern ? t("Counted pattern") : t("Palette inspector")}
       onClose={onClose}
       footer={
         grid && (
@@ -115,24 +116,29 @@ export default function PatternDialog({
               )
             }
           >
-            Download printable chart
+            {t("Download printable chart")}
           </Button>
         )
       }
     >
       {!source ? (
-        <p role="status">{error ? "Could not read the result." : "Reading result…"}</p>
+        <p role="status">{error ? t("Could not read the result.") : t("Reading result…")}</p>
       ) : null}
       {grid && (
         <>
           <div className={s.screen}>
-            <canvas ref={preview} aria-label="Pattern preview" />
+            <canvas ref={preview} aria-label={t("Pattern preview")} />
           </div>
           <p>
-            {grid.width} × {grid.height} · {grid.key.reduce((sum, k) => sum + k.count, 0)}{" "}
-            {unit.toLowerCase()} · {grid.key.length} colors
+            {t("{width} × {height} · {reduce} {unit} · {length} colors", {
+              width: grid.width,
+              height: grid.height,
+              reduce: grid.key.reduce((sum, k) => sum + k.count, 0),
+              unit: unit.toLowerCase(),
+              length: grid.key.length,
+            })}
           </p>
-          <Disclosure label="Color key">
+          <Disclosure label={t("Color key")}>
             {grid.key.map((k) => (
               <div className={s.ink} key={k.symbol}>
                 <i style={{ background: k.hex }} />
@@ -144,17 +150,20 @@ export default function PatternDialog({
               </div>
             ))}
           </Disclosure>
-          <Field label="Key">
+          <Field label={t("Key")}>
             <Select
-              label="Key"
-              options={["Stitches", "Beads", "Tiles"].map((value) => ({ value, label: value }))}
+              label={t("Key")}
+              options={["Stitches", "Beads", "Tiles"].map((value) => ({
+                value,
+                label: value,
+              }))}
               value={unit}
               onChange={(v) => setUnit(v as typeof unit)}
             />
           </Field>
-          <Field label="Longest side">
+          <Field label={t("Longest side")}>
             <RangeControl
-              label="Longest side"
+              label={t("Longest side")}
               value={size}
               min={1}
               max={320}
@@ -162,9 +171,9 @@ export default function PatternDialog({
               onChange={resize}
             />
           </Field>
-          <Field label="Color limit">
+          <Field label={t("Color limit")}>
             <RangeControl
-              label="Color limit"
+              label={t("Color limit")}
               value={colors}
               min={2}
               max={32}
@@ -173,46 +182,56 @@ export default function PatternDialog({
             />
           </Field>
           <p>
-            Open the downloaded file to print a symbol key and numbered sheets. Cells below half
-            opacity stay blank.
+            {t(
+              "Open the downloaded file to print a symbol key and numbered sheets. Cells below half opacity stay blank.",
+            )}
           </p>
         </>
       )}
       {counts && (
         <>
-          <Field label="Check against">
+          <Field label={t("Check against")}>
             <Select
-              label="Check against"
+              label={t("Check against")}
               value={target}
               onChange={choose}
               options={[
-                { value: "", label: "No target" },
-                ...Object.keys(THEMES).map((value) => ({ value, label: getThemeName(value) })),
+                { value: "", label: t("No target") },
+                ...Object.keys(THEMES).map((value) => ({
+                  value,
+                  label: getThemeName(value),
+                  named: true,
+                })),
               ]}
             />
           </Field>
           <p>
-            {counts.total.toLocaleString()} colors · {counts.visible.toLocaleString()} visible
-            pixels{target ? " · " + counts.outside.toLocaleString() + " outside palette" : ""}
+            {plural(counts.total, "{count} color", "{count} colors")} ·{" "}
+            {plural(counts.visible, "{count} visible pixel", "{count} visible pixels")}
+            {target
+              ? t(" · {outside} outside palette", { outside: counts.outside.toLocaleString() })
+              : ""}
           </p>
           <Field
-            label="Soft proof"
-            hint="Approximate ink spread on warm paper. This preview does not simulate a specific printer."
+            label={t("Soft proof")}
+            hint={t(
+              "Approximate ink spread on warm paper. This preview does not simulate a specific printer.",
+            )}
           >
             <Select
-              label="Soft proof"
+              label={t("Soft proof")}
               value={paper}
               onChange={setPaper}
               options={[
-                { value: "screen", label: "Screen" },
-                { value: "12", label: "Coated · 12% gain" },
-                { value: "22", label: "Uncoated · 22% gain" },
+                { value: "screen", label: t("Screen") },
+                { value: "12", label: t("Coated · 12% gain") },
+                { value: "22", label: t("Uncoated · 22% gain") },
               ]}
             />
           </Field>
           {(target || paper !== "screen") && (
             <div className={s.screen}>
-              <canvas ref={proof} aria-label="Soft proof preview" />
+              <canvas ref={proof} aria-label={t("Soft proof preview")} />
             </div>
           )}
           {target && source && (
@@ -220,19 +239,20 @@ export default function PatternDialog({
               <Button
                 onClick={() => downloadBlob(palettePng(source, THEMES[target]), "palette.png")}
               >
-                Save palette PNG
+                {t("Save palette PNG")}
               </Button>
               <p>
-                Maps visible pixels to the nearest target RGB color and keeps opacity. Counts
-                describe the original result. Paper simulation is preview only.
+                {t(
+                  "Maps visible pixels to the nearest target RGB color and keeps opacity. Counts describe the original result. Paper simulation is preview only.",
+                )}
               </p>
             </>
           )}
-          <Disclosure label="Tonal range">
+          <Disclosure label={t("Tonal range")}>
             <svg
               viewBox="0 0 128 28"
               role="img"
-              aria-label="Luma histogram, shadows to highlights"
+              aria-label={t("Luma histogram, shadows to highlights")}
               width="100%"
             >
               {counts.histogram.map((count, i) => {
@@ -243,17 +263,19 @@ export default function PatternDialog({
               })}
             </svg>
             <p>
-              {counts.low.toLocaleString()} pixels touch 0 · {counts.high.toLocaleString()} touch
-              255 in at least one RGB channel. These can indicate clipping.
+              {t(
+                "{low} pixels touch 0 · {high} touch 255 in at least one RGB channel. These can indicate clipping.",
+                { low: counts.low.toLocaleString(), high: counts.high.toLocaleString() },
+              )}
             </p>
           </Disclosure>
-          {counts.total > 64 && <p>Showing the 64 most frequent colors.</p>}
+          {counts.total > 64 && <p>{t("Showing the 64 most frequent colors.")}</p>}
           {counts.rows.map((row) => (
             <div className={s.ink} key={row.hex}>
               <i style={{ background: row.hex }} />
               {row.hex}
               <span>
-                {row.off ? "Outside · " : ""}
+                {row.off ? t("Outside · ") : ""}
                 {row.count.toLocaleString()}
               </span>
               {((100 * row.count) / counts.visible).toFixed(1)}%

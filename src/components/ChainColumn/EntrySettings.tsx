@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { filterIdOf } from "utils/filterIds";
 import { ariaKeys, withKey } from "utils/shortcuts";
 import { Icon } from "@src/ui/Icon";
@@ -72,11 +73,13 @@ export const EntrySettings = ({
           {compact ? <Icon name="search" /> : null}
           <TextField
             type="search"
-            label="Search active filter settings"
+            label={t("Search active filter settings")}
             data-filter-search=""
             aria-keyshortcuts={ariaKeys("search-settings")}
-            data-tip={withKey("Search settings", "search-settings")}
-            placeholder={compact ? `Search ${displayName}…` : "Search settings…"}
+            data-tip={withKey(t("Search settings"), "search-settings")}
+            placeholder={
+              compact ? t("Search {displayName}…", { displayName }) : t("Search settings…")
+            }
             value={query}
             onChange={(event) => {
               if (inspector?.current) inspector.current.scrollTop = 0;

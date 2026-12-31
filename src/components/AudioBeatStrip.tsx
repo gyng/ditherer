@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { useSyncExternalStore } from "react";
 
 import { getSignalSnapshot, subscribeAudioViz, type AudioVizChannel } from "utils/audioVizBridge";
@@ -28,8 +29,12 @@ const AudioBeatStrip = ({ channel, boxes = 4, height = 10, title, mode = "bar" }
       data-tip={
         title ??
         (hasTempo
-          ? `${Math.round(snapshot.detectedBpm!)} BPM — current beat ${active + 1} of ${boxes}`
-          : "No detected BPM yet")
+          ? t("{detectedBpm} BPM — current beat {value} of {boxes}", {
+              detectedBpm: Math.round(snapshot.detectedBpm!),
+              value: active + 1,
+              boxes,
+            })
+          : t("No detected BPM yet"))
       }
       style={{ display: "flex", gap: 2, width: "100%" }}
     >

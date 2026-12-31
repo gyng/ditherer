@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { cx } from "./cx";
 import s from "./Chips.module.css";
 
@@ -22,7 +23,7 @@ export const Chips = ({ label, names, value, onChange, className }: ChipsProps) 
       aria-pressed={isOn}
       onClick={() => onChange(next)}
     >
-      {name}
+      {t(name)}
     </button>
   );
   return (
@@ -33,7 +34,7 @@ export const Chips = ({ label, names, value, onChange, className }: ChipsProps) 
       // Enter would also choose from the list.
       onKeyDown={(event) => event.key === "Enter" && event.stopPropagation()}
     >
-      <span className={s.all}>{chip("All", null, value === null)}</span>
+      <span className={s.all}>{chip(t("All"), null, value === null)}</span>
       {names.map((name) => chip(name, name === value ? null : name, name === value))}
     </div>
   );

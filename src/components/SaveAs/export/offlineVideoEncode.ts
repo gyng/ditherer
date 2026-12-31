@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { ArrayBufferTarget, Muxer } from "webm-muxer";
 import { prepareOfflineAudioTrack } from "./offlineAudioEncode";
 import type { OfflineFrameSample } from "./offlineRender";
@@ -64,7 +65,7 @@ export const getReliableVideoSupport = async (
   if (typeof VideoEncoder === "undefined" || typeof VideoFrame === "undefined") {
     return {
       supported: false,
-      reason: "WebCodecs video encoding is unavailable in this browser.",
+      reason: t("WebCodecs video encoding is unavailable in this browser."),
       audio: false,
     };
   }
@@ -73,7 +74,7 @@ export const getReliableVideoSupport = async (
   if (!videoCodec) {
     return {
       supported: false,
-      reason: "No supported WebCodecs video encoder configuration was found.",
+      reason: t("No supported WebCodecs video encoder configuration was found."),
       audio: false,
     };
   }
@@ -89,7 +90,7 @@ export const getReliableVideoSupport = async (
   if (!hasAudioDecodeContext || typeof OfflineAudioContext === "undefined") {
     return {
       supported: true,
-      reason: "Reliable export audio requires browser audio decoding support.",
+      reason: t("Reliable export audio requires browser audio decoding support."),
       audio: false,
     };
   }
@@ -97,7 +98,7 @@ export const getReliableVideoSupport = async (
   if (typeof AudioEncoder === "undefined" || typeof AudioData === "undefined") {
     return {
       supported: true,
-      reason: "Reliable export audio encoding is unavailable in this browser.",
+      reason: t("Reliable export audio encoding is unavailable in this browser."),
       audio: false,
     };
   }
@@ -112,14 +113,14 @@ export const getReliableVideoSupport = async (
     if (!support.supported) {
       return {
         supported: true,
-        reason: "This browser cannot encode Opus audio for reliable export.",
+        reason: t("This browser cannot encode Opus audio for reliable export."),
         audio: false,
       };
     }
   } catch {
     return {
       supported: true,
-      reason: "Reliable export audio encoding could not be verified.",
+      reason: t("Reliable export audio encoding could not be verified."),
       audio: false,
     };
   }
@@ -156,7 +157,9 @@ export const createOfflineVideoEncoder = async ({
       : null;
   const audioUnavailableReason =
     includeAudio && sourceVideo && !audioTrack
-      ? "Reliable export could not decode an audio track from the source video, so the output was saved without audio."
+      ? t(
+          "Reliable export could not decode an audio track from the source video, so the output was saved without audio.",
+        )
       : null;
 
   const muxer = new Muxer({
@@ -312,7 +315,7 @@ export const createOfflineVideoEncoder = async ({
       try {
         assertActive();
         finalizing = true;
-        onProgress?.("Encoding video");
+        onProgress?.(t("Encoding video"));
         // WebM ends at the time of its last frame, so one that is held is shown again at the end.
         // Not measured by the frame rate, as each slide of a slow video is held for seconds.
         const lastingUs = Math.min(1_000_000 / fps, 1_000_000 / 30);

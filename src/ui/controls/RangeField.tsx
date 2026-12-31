@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { createContext, useContext, useRef, useState } from "react";
 import { useFilter } from "context/useFilter";
 import { isAt, removeKey, setKey, valueAt, type Keyframe } from "utils/keyframes";
@@ -51,13 +52,13 @@ const AnimatedRange = ({
     animation.setKeys(name, []);
   };
   return (
-    <Field label={label} hint={hint} extra={{ label: "Stop animating", run: stop }}>
+    <Field label={label} hint={hint} extra={{ label: t("Stop animating"), run: stop }}>
       <button
         type="button"
         className={s.key}
-        aria-label={`${label} keyframe`}
+        aria-label={t("{label} keyframe", { label })}
         aria-pressed={onKey}
-        data-tip={onKey ? "Remove this keyframe" : "Add a keyframe here"}
+        data-tip={onKey ? t("Remove this keyframe") : t("Add a keyframe here")}
         onClick={() => {
           if (!onKey) animation.setKeys(name, setKey(keys, animation.now(), value / scale));
           else if (keys.length === 1) stop();
@@ -94,7 +95,7 @@ export const RangeField = (props: RangeFieldProps) => {
       extra={
         animation && !rate
           ? {
-              label: "Animate",
+              label: t("Animate"),
               run: () => animation.setKeys(name, setKey([], animation.now(), range.value / scale)),
             }
           : undefined

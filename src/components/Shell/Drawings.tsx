@@ -1,3 +1,4 @@
+import { getLanguage, t } from "@src/i18n";
 import { useEffect, useRef, useState } from "react";
 import { Button, Dialog, IconButton, Menu, MenuItem, MenuSeparator, TextField } from "@src/ui";
 import { downloadBlob } from "components/SaveAs/helpers";
@@ -8,10 +9,10 @@ import s from "./Drawings.module.css";
 
 type Drawings = ShellApp["media"]["drawings"];
 
-const ages = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
 const ageOf = (saved: number) => {
+  const ages = new Intl.RelativeTimeFormat(getLanguage(), { numeric: "auto" });
   const minutes = Math.round((saved - Date.now()) / 60e3);
-  if (minutes > -60) return minutes > -1 ? "just now" : ages.format(minutes, "minute");
+  if (minutes > -60) return minutes > -1 ? t("just now") : ages.format(minutes, "minute");
   if (minutes > -1440) return ages.format(Math.round(minutes / 60), "hour");
   return ages.format(Math.round(minutes / 1440), "day");
 };
@@ -35,26 +36,35 @@ export const DrawingOffer = ({ drawings }: { drawings: Drawings }) => {
     return (
       <aside className={s.offer} data-part="surface" role="status">
         <span className={s.failure}>
-          This browser has no room to keep the drawing. Export the project so as not to lose it.
+          {t(
+            "This browser has no room to keep the drawing. Export the project so as not to lose it.",
+          )}
         </span>
-        <IconButton icon="close" label="Dismiss" tip="" onClick={() => setHidden(true)} />
+        <IconButton icon="close" label={t("Dismiss")} tip="" onClick={() => setHidden(true)} />
       </aside>
     );
   if (drawings.missingImages)
     return (
       <aside className={s.offer} data-part="surface" role="status">
         <span className={s.failure}>
-          Some layer pictures or stamps could not be restored. You can still edit and save the rest.
+          {t(
+            "Some layer pictures or stamps could not be restored. You can still edit and save the rest.",
+          )}
         </span>
-        <IconButton icon="close" label="Dismiss" tip="" onClick={drawings.dismissMissingImages} />
+        <IconButton
+          icon="close"
+          label={t("Dismiss")}
+          tip=""
+          onClick={drawings.dismissMissingImages}
+        />
       </aside>
     );
   if (olderFile)
     return (
       <aside className={s.offer} data-part="surface" role="status">
         <span className={s.what}>
-          <span>Opened with your later changes</span>
-          <small>{olderFile.file.name} does not have them</small>
+          <span>{t("Opened with your later changes")}</span>
+          <small>{t("{name} does not have them", { name: olderFile.file.name })}</small>
         </span>
         <Button
           variant="outline"
@@ -64,23 +74,23 @@ export const DrawingOffer = ({ drawings }: { drawings: Drawings }) => {
               .catch((error: unknown) => console.warn("Could not open the project:", error))
           }
         >
-          Open as saved
+          {t("Open as saved")}
         </Button>
-        <IconButton icon="close" label="Dismiss" tip="" onClick={drawings.dismissOlderFile} />
+        <IconButton icon="close" label={t("Dismiss")} tip="" onClick={drawings.dismissOlderFile} />
       </aside>
     );
   if (!offer) return null;
   return (
-    <aside className={s.offer} data-part="surface" aria-label="Last drawing">
+    <aside className={s.offer} data-part="surface" aria-label={t("Last drawing")}>
       <Picture blob={offer.thumbnail} />
       <span className={s.what}>
-        <span>{offer.title ?? "Your last drawing"}</span>
+        <span>{offer.title ?? t("Your last drawing")}</span>
         <small>{ageOf(offer.saved)}</small>
       </span>
       <Button variant="outline" onClick={() => void drawings.open(offer.id)}>
-        Continue
+        {t("Continue")}
       </Button>
-      <IconButton icon="close" label="Not now" tip="" onClick={drawings.dismissOffer} />
+      <IconButton icon="close" label={t("Not now")} tip="" onClick={drawings.dismissOffer} />
     </aside>
   );
 };
@@ -105,7 +115,10 @@ const Entry = ({
   const [renaming, setRenaming] = useState(false);
   const [asking, setAsking] = useState(false);
   const { id, key, pictures, saved, thumbnail } = entry;
-  const age = pictures > 1 ? `${pictures} pictures, ${ageOf(saved)}` : ageOf(saved);
+  const age =
+    pictures > 1
+      ? t("{pictures} pictures, {ageOf}", { pictures, ageOf: ageOf(saved) })
+      : ageOf(saved);
   const name = nameOf(entry);
   const openRef = useRef<HTMLButtonElement>(null);
   const isOverRef = useRef(false);
@@ -127,11 +140,13 @@ const Entry = ({
         ref={openRef}
         type="button"
         className={s.open}
-        aria-label={`Open ${name}, ${age}`}
+        aria-label={t("Open {name}, {age}", { name, age })}
         onClick={() =>
           void drawings
             .open(id)
-            .then((opened) => (opened === false ? say("That one could not be opened.") : onClose()))
+            .then((opened) =>
+              opened === false ? say(t("That one could not be opened.")) : onClose(),
+            )
         }
       >
         <Picture blob={thumbnail} />
@@ -147,7 +162,7 @@ const Entry = ({
           }}
         >
           <TextField
-            label="Name"
+            label={t("Name")}
             name="name"
             defaultValue={name}
             autoFocus
@@ -161,8 +176,8 @@ const Entry = ({
       ) : null}
       <span className={s.more}>
         <Menu
-          label={`${name} actions`}
-          trigger={<IconButton icon="more" label={`Actions for ${name}`} tip="" />}
+          label={t("{name} actions", { name })}
+          trigger={<IconButton icon="more" label={t("Actions for {name}", { name })} tip="" />}
         >
           <MenuItem
             onSelect={() => {
@@ -170,21 +185,21 @@ const Entry = ({
               setRenaming(true);
             }}
           >
-            {entry.title === undefined ? "Keep as a project" : "Rename"}
+            {entry.title === undefined ? t("Keep as a project") : t("Rename")}
           </MenuItem>
           <MenuItem
             onSelect={() =>
               void drawings.projectFile(key).then(
                 ({ file, title }) => downloadBlob(file, fileNameOf(title)),
-                () => say("That one could not be saved to a file."),
+                () => say(t("That one could not be saved to a file.")),
               )
             }
           >
-            Save to a file
+            {t("Save to a file")}
           </MenuItem>
           <MenuSeparator />
           <MenuItem danger onSelect={() => setAsking(true)}>
-            Delete
+            {t("Delete")}
           </MenuItem>
         </Menu>
       </span>
@@ -192,7 +207,7 @@ const Entry = ({
         <div
           className={s.asking}
           role="group"
-          aria-label={`Delete ${name}`}
+          aria-label={t("Delete {name}", { name })}
           data-own-escape
           onKeyDown={(event) => {
             if (event.key !== "Escape") return;
@@ -200,7 +215,7 @@ const Entry = ({
             openRef.current?.focus();
           }}
         >
-          <span>Delete “{name}” for good?</span>
+          <span>{t("Delete “{name}” for good?", { name })}</span>
           <Button
             variant="outline"
             autoFocus
@@ -209,18 +224,18 @@ const Entry = ({
               openRef.current?.focus();
             }}
           >
-            Keep
+            {t("Keep")}
           </Button>
           <Button
             className={s.delete}
             onClick={() =>
               void drawings.forget(key).then(
-                () => onChanged(`Deleted “${name}”.`),
-                () => say("That one could not be deleted."),
+                () => onChanged(t("Deleted “{name}”.", { name })),
+                () => say(t("That one could not be deleted.")),
               )
             }
           >
-            Delete
+            {t("Delete")}
           </Button>
         </div>
       ) : null}
@@ -259,29 +274,31 @@ export const ProjectsDialog = ({
     const kept = await drawings.saveProject(name.trim());
     setSaving(false);
     if (kept === "failed") {
-      setMessage("There is no room to keep it here. Save it to a file.");
+      setMessage(t("There is no room to keep it here. Save it to a file."));
       return;
     }
     setName("");
     setMessage(
       kept === "frame"
-        ? `Saved “${name.trim()}” with this frame only, as the video cannot be kept here.`
-        : `Saved “${name.trim()}”.`,
+        ? t("Saved “{name}” with this frame only, as the video cannot be kept here.", {
+            name: name.trim(),
+          })
+        : t("Saved “{name}”.", { name: name.trim() }),
     );
     refresh();
   };
   const groups = [
-    { label: "Projects", entries: list?.filter(({ title }) => title !== undefined) },
-    { label: "Recent drawings", entries: list?.filter(({ title }) => title === undefined) },
+    { label: t("Projects"), entries: list?.filter(({ title }) => title !== undefined) },
+    { label: t("Recent drawings"), entries: list?.filter(({ title }) => title === undefined) },
   ];
   return (
     <Dialog
-      title="Projects"
+      title={t("Projects")}
       size="medium"
       onClose={onClose}
       footer={
         <Button variant="outline" onClick={onOpenFile}>
-          Open project file
+          {t("Open project file")}
         </Button>
       }
     >
@@ -294,8 +311,8 @@ export const ProjectsDialog = ({
           }}
         >
           <TextField
-            label="Name of the project"
-            placeholder={drawings.title === null ? "Name this project" : "Name of a copy"}
+            label={t("Name of the project")}
+            placeholder={drawings.title === null ? t("Name this project") : t("Name of a copy")}
             value={name}
             disabled={!canSave}
             onChange={(event) => setName(event.target.value)}
@@ -306,16 +323,22 @@ export const ProjectsDialog = ({
             disabled={!canSave || !name.trim()}
             waiting={saving}
           >
-            {drawings.title === null ? "Save" : "Save copy"}
+            {drawings.title === null ? t("Save") : t("Save copy")}
           </Button>
         </form>
       ) : null}
       <p className={s.note}>
         {!keeps
-          ? "This browser does not let the app keep projects, as in some private windows. Save them to a file."
+          ? t(
+              "This browser does not let the app keep projects, as in some private windows. Save them to a file.",
+            )
           : drawings.title === null
-            ? "Name a project to keep pictures, filters, saved looks, palettes, brushes and Live sets together in this browser. Save it to a file to move it."
-            : `“${drawings.title}” is open, and saves as you work. What you open next is added to it.`}
+            ? t(
+                "Name a project to keep pictures, filters, saved looks, palettes, brushes and Live sets together in this browser. Save it to a file to move it.",
+              )
+            : t("“{title}” is open, and saves as you work. What you open next is added to it.", {
+                title: drawings.title,
+              })}
       </p>
       <p role="status" className={s.message}>
         {message}

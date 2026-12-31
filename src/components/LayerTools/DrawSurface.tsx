@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { useEffect, useRef, type KeyboardEvent, type PointerEvent } from "react";
 import { animate, createSpring, hasMotion } from "@src/ui/spring";
 import {
@@ -596,7 +597,7 @@ export const DrawSurface = ({
       data-blocked={blocked}
       role="application"
       aria-label={
-        tool === "move" ? "Picture. Arrow keys move the chosen layer." : "Picture to draw on"
+        tool === "move" ? t("Picture. Arrow keys move the chosen layer.") : t("Picture to draw on")
       }
       tabIndex={0}
       onPointerDown={onPointerDown}

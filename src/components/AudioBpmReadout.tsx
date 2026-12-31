@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { useEffect, useState } from "react";
 
 import {
@@ -42,7 +43,7 @@ const AudioBpmReadout = ({
       <span className={s.readout}>
         {Math.round(detectedBpm)}
         {showUnit ? " BPM" : ""}
-        {bpmOverride != null ? <span className={s.suffix}> override</span> : null}
+        {bpmOverride != null ? <span className={s.suffix}> {t("override")}</span> : null}
       </span>
     );
   }
@@ -54,38 +55,38 @@ const AudioBpmReadout = ({
   );
 
   if (!enabled || status === "idle") {
-    if (compact) return icon("Not listening", false);
-    return <span className={s.muted}>Off</span>;
+    if (compact) return icon(t("Not listening"), false);
+    return <span className={s.muted}>{t("Off")}</span>;
   }
 
   if (status === "error") {
-    if (compact) return icon("Audio error", false);
-    return <span className={s.muted}>Error</span>;
+    if (compact) return icon(t("Audio error"), false);
+    return <span className={s.muted}>{t("Error")}</span>;
   }
 
   const pct = Math.round(tempoWarmupProgress * 100);
   const tooltip =
     status === "connecting"
-      ? "Connecting to audio source"
+      ? t("Connecting to audio source")
       : tempoStatus === "silent"
-        ? "Signal too quiet for tempo lock"
+        ? t("Signal too quiet for tempo lock")
         : tempoStatus === "warmup"
-          ? `Listening, ${pct}%. Needs about 5 seconds of audio`
+          ? t("Listening, {pct}%. Needs about 5 seconds of audio", { pct })
           : tempoStatus === "searching"
-            ? "Searching for tempo"
-            : "Waiting for tempo";
+            ? t("Searching for tempo")
+            : t("Waiting for tempo");
 
   if (compact) return icon(tooltip, status !== "connecting" && tempoStatus !== "silent");
 
   return (
     <span className={s.muted} data-tip={tooltip}>
       {tempoStatus === "warmup"
-        ? `Listening ${pct}%`
+        ? t("Listening {pct}%", { pct })
         : tempoStatus === "silent"
-          ? "Too quiet"
+          ? t("Too quiet")
           : tempoStatus === "searching"
-            ? "Searching"
-            : "Waiting"}
+            ? t("Searching")
+            : t("Waiting")}
     </span>
   );
 };

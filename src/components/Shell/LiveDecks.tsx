@@ -1,3 +1,4 @@
+import { plural, t, tMessage } from "@src/i18n";
 import { useLiveWarning } from "./liveWarnings";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Button, Disclosure, Field, Select, Slider, TextField } from "@src/ui";
@@ -13,7 +14,7 @@ import s from "./LivePanel.module.css";
 
 export function ShaderAlert({ media, message }: { media: boolean; message: string }) {
   useLiveWarning(media ? "Media" : "Play", message);
-  return <p role="alert">{message}</p>;
+  return <p role="alert">{tMessage(message)}</p>;
 }
 export const effectLabels = {
   fade: "Fade",
@@ -35,7 +36,11 @@ export function EffectPicker({
   pad?: boolean;
   section?: boolean;
 }) {
-  const label = section ? "Section transition" : pad ? "Pad transition" : "Show transition";
+  const label = section
+    ? t("Section transition")
+    : pad
+      ? t("Pad transition")
+      : t("Show transition");
   return (
     <>
       <Field label={label}>
@@ -43,7 +48,7 @@ export function EffectPicker({
           label={label}
           value={effect?.type ?? (pad ? "default" : "fade")}
           options={[
-            ...(pad ? [{ value: "default", label: "Show default" }] : []),
+            ...(pad ? [{ value: "default", label: t("Show default") }] : []),
             ...effects.map((type) => ({ value: type, label: effectLabels[type] })),
           ]}
           onChange={(v) => {
@@ -58,9 +63,9 @@ export function EffectPicker({
       </Field>
       {effect?.type === "wipe" && (
         <>
-          <Field label={"Angle " + (effect.angle ?? 0) + "°"}>
+          <Field label={t("Angle {angle}°", { angle: effect.angle ?? 0 })}>
             <Slider
-              label="Wipe angle"
+              label={t("Wipe angle")}
               min={-360}
               max={360}
               step={1}
@@ -68,9 +73,9 @@ export function EffectPicker({
               onChange={(angle) => change({ ...effect, angle })}
             />
           </Field>
-          <Field label="Softness">
+          <Field label={t("Softness")}>
             <Slider
-              label="Wipe softness"
+              label={t("Wipe softness")}
               min={0}
               max={1}
               step={0.01}
@@ -93,14 +98,14 @@ export function EffectPicker({
   );
 }
 export const outputLabel = (live: LiveSession) =>
-  live.output?.where === "window" ? "On air" : "Preview";
+  live.output?.where === "window" ? t("On air") : t("Preview");
 
 // Match the order in Output when more than one safety control is active.
 export function outputOverride({ show, output }: LiveSession) {
-  if (show.blackout) return "Blackout";
-  if (show.freeze) return "Frozen";
-  if (show.safe) return "Safe look";
-  if (output?.mapping?.active && output.mapping.pattern) return "Calibration";
+  if (show.blackout) return t("Blackout");
+  if (show.freeze) return t("Frozen");
+  if (show.safe) return t("Safe look");
+  if (output?.mapping?.active && output.mapping.pattern) return t("Calibration");
   return null;
 }
 
@@ -142,16 +147,17 @@ function Monitor({
         width={200}
         role="img"
         className={s.monitor}
-        aria-label={"Deck " + deck + " preview"}
+        aria-label={t("Deck {deck} preview", { deck })}
       />
       <strong>
-        {deck} · {side.ready ? side.look : live.decks.picture(deck).width ? "Loading…" : "Empty"}{" "}
+        {deck} ·{" "}
+        {side.ready ? side.look : live.decks.picture(deck).width ? t("Loading…") : t("Empty")}{" "}
         {contributing && <span className={s.air}>{outputLabel(live)}</span>}
       </strong>
       {side.ready && (
         <p>
           {side.media && mediaName(side.media)} · {side.ms} ms{" "}
-          {side.interval === "held" ? "· held" : side.interval ? "· reduced rate" : ""}
+          {side.interval === "held" ? t("· held") : side.interval ? t("· reduced rate") : ""}
         </p>
       )}
     </div>
@@ -199,33 +205,36 @@ function CuePad({
   const blocked =
     cueBlock &&
     {
-      mixing: "Finish mix first",
-      queued: "Mix queued",
-      projected: "Deck " + waiting + " projected",
+      mixing: t("Finish mix first"),
+      queued: t("Mix queued"),
+      projected: t("Deck {waiting} projected", { waiting }),
     }[cueBlock];
   return (
     <div className={s.padHead}>
       <Field
-        label="Cue pad"
-        hint="Prepare this pad on the waiting deck now. Cut to switch immediately, use the fader to blend, or choose Auto for the next beat. A deck sent to a projector surface cannot be cued privately."
+        label={t("Cue pad")}
+        hint={t(
+          "Prepare this pad on the waiting deck now. Cut to switch immediately, use the fader to blend, or choose Auto for the next beat. A deck sent to a projector surface cannot be cued privately.",
+        )}
       >
         <Select
-          label="Cue pad"
+          label={t("Cue pad")}
           value={pad}
           options={slots.map((n) => ({
             value: String(n),
             label: n + " · " + padLabel(n),
+            named: true,
             disabled: !live.pads[n - 1],
           }))}
           onChange={setPad}
         />
       </Field>
       <Button
-        data-tip={blocked ?? withKey("Cue to waiting deck", "live-cue-" + pad)}
+        data-tip={blocked ?? withKey(t("Cue to waiting deck"), "live-cue-" + pad)}
         disabled={!!blocked || !live.pads[Number(pad) - 1]}
         onClick={() => live.cueWaiting(Number(pad))}
       >
-        {blocked ?? "Cue to " + waiting}
+        {blocked ?? t("Cue to {waiting}", { waiting })}
       </Button>
     </div>
   );
@@ -264,14 +273,14 @@ export function LiveDecks({
         <CuePad live={live} first={first} padLabel={padLabel} />
       ) : (
         <div className={s.padHead}>
-          <p>No pads assigned</p>
-          <Button onClick={openMedia}>Assign pads</Button>
+          <p>{t("No pads assigned")}</p>
+          <Button onClick={openMedia}>{t("Assign pads")}</Button>
         </div>
       )}
       <div className={s.fader}>
-        <strong>Crossfader · {Math.round(state.value * 100)}% B</strong>
+        <strong>{t("Crossfader · {value}% B", { value: Math.round(state.value * 100) })}</strong>
         <Slider
-          label="Crossfader"
+          label={t("Crossfader")}
           value={state.value}
           min={0}
           max={1}
@@ -284,52 +293,53 @@ export function LiveDecks({
         {(["A", "B"] as const).map((d, i) => (
           <Button
             key={d}
-            data-tip={withKey("Cut to " + d, "live-cut-" + d)}
+            data-tip={withKey(t("Cut to {d}", { d }), "live-cut-" + d)}
             disabled={!state[d].ready}
             onClick={() => live.move(i)}
           >
-            Cut to {d}
+            {t("Cut to {d}", { d })}
           </Button>
         ))}
         {pending?.driver === "person" ? (
           <Button variant="outline" onClick={() => live.cancel(pending.id, "person")}>
-            Cancel auto
+            {t("Cancel auto")}
           </Button>
         ) : (
           <Button
             disabled={!ready || !!motion || !!pending}
-            data-tip={withKey("Mix on the next beat", "live-mix")}
+            data-tip={withKey(t("Mix on the next beat"), "live-mix")}
             onClick={() => live.autoMix()}
           >
             {motion
               ? destination
-                ? "Mixing to " + destination
-                : "Mixing"
+                ? t("Mixing to {destination}", { destination })
+                : t("Mixing")
               : pending
-                ? "Mix queued"
-                : "Auto to " + decks.waiting}
+                ? t("Mix queued")
+                : t("Auto to {waiting}", { waiting: decks.waiting })}
           </Button>
         )}
       </div>
       <Disclosure
-        label="Decks and transitions"
+        label={t("Decks and transitions")}
         summary={
           effectLabels[live.show.effect?.type ?? "fade"] +
           " · " +
-          auto.beats +
-          (auto.beats === 1 ? " beat" : " beats")
+          plural(auto.beats, "{count} beat", "{count} beats")
         }
       >
         <Field
-          label="Transition beats"
-          hint="Auto starts on the next beat. Each pad can override the show’s transition and duration."
+          label={t("Transition beats")}
+          hint={t(
+            "Auto starts on the next beat. Each pad can override the show’s transition and duration.",
+          )}
         >
           <TextField
             type="number"
             min={0}
             max={16}
             step={0.25}
-            label="Transition beats"
+            label={t("Transition beats")}
             value={length ?? String(live.show.transition)}
             onBlur={() => editLength(null)}
             onChange={(e) => {
@@ -348,29 +358,29 @@ export function LiveDecks({
         />
         <Button
           disabled={getMidiStatus() === "unsupported"}
-          data-tip={withKey("Learn crossfader", "live-learn-fader")}
+          data-tip={withKey(t("Learn crossfader"), "live-learn-fader")}
           onClick={() => live.learnFader()}
         >
-          {live.learning === "fader" ? "Cancel crossfader learn" : "Learn crossfader on MIDI"}
+          {live.learning === "fader" ? t("Cancel crossfader learn") : t("Learn crossfader on MIDI")}
         </Button>
         {live.faderControl && (
           <p>
             {describeMidiControl(live.faderControl)} ·{" "}
-            {live.faderPicked ? "following" : "waiting for pickup"}
+            {live.faderPicked ? t("following") : t("waiting for pickup")}
           </p>
         )}
         {getMidiStatus() === "unsupported" || getMidiStatus() === "blocked" ? (
-          <p>MIDI unavailable. Use the slider or keys.</p>
+          <p>{t("MIDI unavailable. Use the slider or keys.")}</p>
         ) : live.learning === "fader" || (live.faderControl && !live.faderPicked) ? (
-          <p>Move the knob through the current fader position to take control.</p>
+          <p>{t("Move the knob through the current fader position to take control.")}</p>
         ) : null}
         {(["A", "B"] as const).map(
           (deck) =>
             decks.ready(deck) && (
-              <Disclosure key={deck} label={"Deck " + deck + " settings"}>
+              <Disclosure key={deck} label={t("Deck {deck} settings", { deck })}>
                 <Settings live={live} deck={deck} />
                 <Button onClick={() => live.cue({ action: "editor", deck })}>
-                  Use editor on {deck}
+                  {t("Use editor on {deck}", { deck })}
                 </Button>
               </Disclosure>
             ),

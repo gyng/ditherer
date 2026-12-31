@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { createReadableVideo } from "utils/decodeMedia";
 import { watchVideoFrames } from "utils/videoTiming";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -188,7 +189,7 @@ export const SlideshowPreview = ({ source, video, looks, videos, mix }: Slidesho
       <canvas
         ref={ref}
         role="img"
-        aria-label="Slideshow preview"
+        aria-label={t("Slideshow preview")}
         className={s.screen}
         style={{
           imageRendering: videos?.scaling === SCALING_ALGORITHM.AUTO ? "auto" : "pixelated",
@@ -197,11 +198,11 @@ export const SlideshowPreview = ({ source, video, looks, videos, mix }: Slidesho
       <div className={s.controls}>
         <span className={s.names}>
           {previewFailed
-            ? "Preview unavailable. Try Next look."
+            ? t("Preview unavailable. Try Next look.")
             : steps.map(({ entry }) => entry.displayName).join(", ")}
         </span>
-        <Button onClick={() => setPaused(!paused)}>{paused ? "Play" : "Pause"}</Button>
-        <Button onClick={showNext}>Next look</Button>
+        <Button onClick={() => setPaused(!paused)}>{paused ? t("Play") : t("Pause")}</Button>
+        <Button onClick={showNext}>{t("Next look")}</Button>
       </div>
     </div>
   );

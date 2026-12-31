@@ -42,7 +42,7 @@
 
   /* Type */
   --ui-sans: "Geist", ui-sans-serif, system-ui, sans-serif;
-  --ui-heading: "GeistPixel", ui-monospace, monospace;
+  --ui-heading: "GeistPixel", "Geist", ui-monospace, monospace;
   --ui-heading-weight: 400;
   --ui-wordmark: "GeistPixelWordmark", var(--ui-heading);
   --ui-wordmark-shape: 1;

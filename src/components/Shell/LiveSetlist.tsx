@@ -1,3 +1,4 @@
+import { t, tMessage } from "@src/i18n";
 import { useLiveWarning } from "./liveWarnings";
 import { useState } from "react";
 import { Button, Disclosure, Field, Select, TextField } from "@src/ui";
@@ -62,22 +63,25 @@ function Editor({ live, content }: { live: LiveSession; content: () => Pad }) {
             {item.bpm ? " · " + item.bpm + " BPM" : ""}
           </strong>
           <div className={s.buttons}>
-            <Button onClick={() => begin(i)} aria-label={"Edit section " + (i + 1)}>
-              Edit
+            <Button
+              onClick={() => begin(i)}
+              aria-label={t("Edit section {value}", { value: i + 1 })}
+            >
+              {t("Edit")}
             </Button>
             <Button
               disabled={!i}
               onClick={() => move(i, i - 1)}
-              aria-label={"Move section " + (i + 1) + " up"}
+              aria-label={t("Move section {value} up", { value: i + 1 })}
             >
-              Up
+              {t("Up")}
             </Button>
             <Button
               disabled={i === list.length - 1}
               onClick={() => move(i, i + 1)}
-              aria-label={"Move section " + (i + 1) + " down"}
+              aria-label={t("Move section {value} down", { value: i + 1 })}
             >
-              Down
+              {t("Down")}
             </Button>
             <Button
               disabled={list.length >= 32}
@@ -88,41 +92,43 @@ function Editor({ live, content }: { live: LiveSession; content: () => Pad }) {
                   ...list.slice(i + 1),
                 ])
               }
-              aria-label={"Duplicate section " + (i + 1)}
+              aria-label={t("Duplicate section {value}", { value: i + 1 })}
             >
-              Duplicate
+              {t("Duplicate")}
             </Button>
             <Button
               onClick={() => save(list.filter((_, j) => j !== i))}
-              aria-label={"Remove section " + (i + 1)}
+              aria-label={t("Remove section {value}", { value: i + 1 })}
             >
-              Remove
+              {t("Remove")}
             </Button>
           </div>
         </div>
       ))}
       {editing === -2 ? (
         <div className={s.buttons}>
-          {!list.length && <span>Queue pads or looks by bar.</span>}
-          <Button onClick={() => begin(-1)}>Add section</Button>
+          {!list.length && <span>{t("Queue pads or looks by bar.")}</span>}
+          <Button onClick={() => begin(-1)}>{t("Add section")}</Button>
         </div>
       ) : (
         <>
           <Field
-            label="Section name"
-            hint="Each cue starts on a new bar. Leave length blank to wait for Next. Blank tempo and transition fields keep the current settings."
+            label={t("Section name")}
+            hint={t(
+              "Each cue starts on a new bar. Leave length blank to wait for Next. Blank tempo and transition fields keep the current settings.",
+            )}
           >
             <TextField
-              label="Section name"
+              label={t("Section name")}
               maxLength={64}
               value={draft.name}
               onChange={(e) => set({ ...draft, name: e.currentTarget.value })}
             />
           </Field>
           <div className={s.decks}>
-            {field("Section BPM", "bpm", 20, 300)}
-            {field("Length in bars", "bars", 1, 1024)}
-            {field("Fade beats", "transition", 0, 16)}
+            {field(t("Section BPM"), "bpm", 20, 300)}
+            {field(t("Length in bars"), "bars", 1, 1024)}
+            {field(t("Fade beats"), "transition", 0, 16)}
           </div>
           <EffectPicker
             key={editing}
@@ -139,22 +145,23 @@ function Editor({ live, content }: { live: LiveSession; content: () => Pad }) {
           {draft.cues.map((c, i) => (
             <div className={s.reading} key={i}>
               <span>
-                Bar {i + 1} · {c.action === "pad" ? "Pad " + c.pad : padName(c)}
+                {t("Bar {number}", { number: i + 1 })} ·{" "}
+                {c.action === "pad" ? t("Pad {pad}", { pad: c.pad }) : padName(c)}
               </span>
               <Button
-                aria-label={"Remove cue " + (i + 1)}
+                aria-label={t("Remove cue {value}", { value: i + 1 })}
                 onClick={() => set({ ...draft, cues: draft.cues.filter((_, j) => i !== j) })}
               >
-                Remove
+                {t("Remove")}
               </Button>
             </div>
           ))}
-          <Field label="Section pad">
+          <Field label={t("Section pad")}>
             <Select
-              label="Section pad"
+              label={t("Section pad")}
               value={pad}
               onChange={select}
-              options={slots.map((n) => ({ value: String(n), label: "Pad " + n }))}
+              options={slots.map((n) => ({ value: String(n), label: t("Pad {n}", { n }) }))}
             />
           </Field>
           <div className={s.buttons}>
@@ -164,7 +171,7 @@ function Editor({ live, content }: { live: LiveSession; content: () => Pad }) {
                 set({ ...draft, cues: [...draft.cues, { action: "pad", pad: Number(pad) }] })
               }
             >
-              Append pad
+              {t("Append pad")}
             </Button>
             <Button
               disabled={draft.cues.length >= 16}
@@ -177,10 +184,10 @@ function Editor({ live, content }: { live: LiveSession; content: () => Pad }) {
                 }
               }}
             >
-              Append choice from Media
+              {t("Append choice from Media")}
             </Button>
           </div>
-          <p>Saving edits stops pending sections.</p>
+          <p>{t("Saving edits stops pending sections.")}</p>
           <div className={s.buttons}>
             <Button
               disabled={!draft.name.trim() || !draft.cues.length}
@@ -192,13 +199,13 @@ function Editor({ live, content }: { live: LiveSession; content: () => Pad }) {
                 )
               }
             >
-              {editing < 0 ? "Add section" : "Save section"}
+              {editing < 0 ? t("Add section") : t("Save section")}
             </Button>
-            <Button onClick={() => begin(-2)}>Cancel edit</Button>
+            <Button onClick={() => begin(-2)}>{t("Cancel edit")}</Button>
           </div>
         </>
       )}
-      {error && <p role="status">{error}</p>}
+      {error && <p role="status">{tMessage(error)}</p>}
     </div>
   );
 }
@@ -209,32 +216,32 @@ export function SectionTransport({ live }: { live: LiveSession }) {
   return (
     <>
       <div className={s.reading}>
-        <strong>{current ?? "Setlist ready"}</strong>
+        <strong>{current ?? t("Setlist ready")}</strong>
         <span>
-          Next · {next ?? "End"}
-          {bar ? " · bar " + bar : ""}
+          {t("Next · {next}", { next: next ?? t("End") })}
+          {bar ? t(" · bar {bar}", { bar }) : ""}
         </span>
       </div>
       <div className={s.performance}>
         <Button
-          data-tip={withKey("Previous section", "live-section-previous")}
+          data-tip={withKey(t("Previous section"), "live-section-previous")}
           disabled={section < 2}
           onClick={() => live.section("previous")}
         >
-          Previous section
+          {t("Previous section")}
         </Button>
         <Button
-          data-tip={withKey("Next section", "live-section-next")}
+          data-tip={withKey(t("Next section"), "live-section-next")}
           disabled={section >= live.sections.length}
           onClick={() => live.section("next")}
         >
-          Next section
+          {t("Next section")}
         </Button>
         <Button
-          data-tip={withKey("Stop setlist", "live-section-stop")}
+          data-tip={withKey(t("Stop setlist"), "live-section-stop")}
           onClick={() => live.section("stop")}
         >
-          Stop setlist
+          {t("Stop setlist")}
         </Button>
       </div>
     </>
@@ -246,29 +253,30 @@ export function LiveSetlist({ live, content }: { live: LiveSession; content: () 
   return (
     <>
       {live.listReport && <p role="status">{live.listReport}</p>}
-      <Disclosure label="Setlist">
+      <Disclosure label={t("Setlist")}>
         {!!live.sections.length && (
           <>
-            <Field label="Jump destination">
+            <Field label={t("Jump destination")}>
               <Select
-                label="Jump destination"
+                label={t("Jump destination")}
                 value={String(live.sectionTarget)}
                 options={live.sections.map((item, i) => ({
                   value: String(i + 1),
                   label: i + 1 + " · " + item.name,
+                  named: true,
                 }))}
                 onChange={(v) => live.selectSection(Number(v))}
               />
             </Field>
             <div className={s.buttons}>
-              <Button data-tip={withKey("Jump to section", "live-section-jump")} onClick={jump}>
-                Jump to section
+              <Button data-tip={withKey(t("Jump to section"), "live-section-jump")} onClick={jump}>
+                {t("Jump to section")}
               </Button>
               <Button
-                data-tip={withKey("Check setlist", "live-section-check")}
+                data-tip={withKey(t("Check setlist"), "live-section-check")}
                 onClick={() => live.inspectList()}
               >
-                Check setlist
+                {t("Check setlist")}
               </Button>
             </div>
             <div className={s.pads}>
@@ -276,7 +284,7 @@ export function LiveSetlist({ live, content }: { live: LiveSession; content: () 
                 <Button
                   key={i}
                   variant="outline"
-                  aria-label={"Play section " + (i + 1) + " " + entry.name}
+                  aria-label={t("Play section {value} {name}", { value: i + 1, name: entry.name })}
                   onClick={() => live.section(i + 1)}
                 >
                   <strong>{i + 1}</strong>
@@ -291,9 +299,9 @@ export function LiveSetlist({ live, content }: { live: LiveSession; content: () 
       </Disclosure>
       {live.temporaryList && (
         <div className={s.buttons}>
-          <p>This setlist is temporary. Keeping it replaces the setlist on this device.</p>
-          <Button onClick={() => live.restoreList()}>Restore my setlist</Button>
-          <Button onClick={() => live.keepList()}>Keep this setlist</Button>
+          <p>{t("This setlist is temporary. Keeping it replaces the setlist on this device.")}</p>
+          <Button onClick={() => live.restoreList()}>{t("Restore my setlist")}</Button>
+          <Button onClick={() => live.keepList()}>{t("Keep this setlist")}</Button>
         </div>
       )}
     </>

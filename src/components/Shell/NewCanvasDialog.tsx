@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { useState, type FormEvent } from "react";
 import { Button, Dialog, Field, Select, Switch, TextField } from "@src/ui";
 import s from "./NewCanvasDialog.module.css";
@@ -47,7 +48,7 @@ export const NewCanvasDialog = ({
   const wide = readSide(width);
   const tall = readSide(height);
   const sizes = picture
-    ? [...SIZES, { label: "As it is now", width: picture.width, height: picture.height }]
+    ? [...SIZES, { label: t("As it is now"), width: picture.width, height: picture.height }]
     : SIZES;
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -57,17 +58,17 @@ export const NewCanvasDialog = ({
   };
   return (
     <Dialog
-      title="New canvas"
+      title={t("New canvas")}
       size="small"
       onClose={onClose}
       footer={
         <Button variant="solid" type="submit" form={FORM} disabled={!wide || !tall}>
-          Create
+          {t("Create")}
         </Button>
       }
     >
       <form id={FORM} onSubmit={submit}>
-        <div className={s.sizes} role="group" aria-label="Size">
+        <div className={s.sizes} role="group" aria-label={t("Size")}>
           {sizes.map((size) => {
             const shape = Math.max(size.width, size.height);
             return (
@@ -88,7 +89,7 @@ export const NewCanvasDialog = ({
                   }}
                   aria-hidden="true"
                 />
-                <span>{size.label}</span>
+                <span>{t(size.label)}</span>
                 <small>{`${size.width} × ${size.height}`}</small>
               </button>
             );
@@ -96,7 +97,7 @@ export const NewCanvasDialog = ({
         </div>
         <div className={s.sides}>
           <TextField
-            label="Width"
+            label={t("Width")}
             inputMode="numeric"
             value={width}
             onChange={(event) => setWidth(event.target.value)}
@@ -104,7 +105,7 @@ export const NewCanvasDialog = ({
           />
           <span aria-hidden="true">×</span>
           <TextField
-            label="Height"
+            label={t("Height")}
             inputMode="numeric"
             value={height}
             onChange={(event) => setHeight(event.target.value)}
@@ -112,25 +113,29 @@ export const NewCanvasDialog = ({
           />
         </div>
         {wide && tall ? null : (
-          <p className={s.error} role="alert">{`Use whole numbers from 1 to ${MOST}.`}</p>
+          <p className={s.error} role="alert">
+            {t("Use whole numbers from 1 to {MOST}.", { MOST })}
+          </p>
         )}
-        <Field label="Background">
+        <Field label={t("Background")}>
           <Select
-            label="Background"
+            label={t("Background")}
             value={background}
             onChange={setBackground}
             options={[
-              { value: "white", label: "White" },
-              { value: "black", label: "Black" },
-              { value: "color", label: "The brush color" },
-              { value: "clear", label: "Transparent" },
+              { value: "white", label: t("White") },
+              { value: "black", label: t("Black") },
+              { value: "color", label: t("The brush color") },
+              { value: "clear", label: t("Transparent") },
             ]}
           />
         </Field>
-        <Field label="Keep the filters">
-          <Switch label="Keep the filters" checked={keepFilters} onChange={setKeepFilters} />
+        <Field label={t("Keep the filters")}>
+          <Switch label={t("Keep the filters")} checked={keepFilters} onChange={setKeepFilters} />
         </Field>
-        {picture ? <p className={s.note}>This replaces the open picture and its layers.</p> : null}
+        {picture ? (
+          <p className={s.note}>{t("This replaces the open picture and its layers.")}</p>
+        ) : null}
       </form>
     </Dialog>
   );

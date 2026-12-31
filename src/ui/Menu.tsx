@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { createPortal } from "react-dom";
 import { createContext, useContext, useRef, useState } from "react";
 import type { MouseEvent, ReactElement, ReactNode, RefObject } from "react";
@@ -198,17 +199,19 @@ export const MenuChoice = ({
 }: {
   label: string;
   value: string;
-  options: { value: string; label: string }[];
+  /** One that is `named`, as by a person, is not translated. */
+  options: { value: string; label: string; named?: boolean }[];
   onChange: (value: string) => void;
 }) => {
   const container = usePortalContainer();
+  const chosen = options.find((option) => option.value === value);
   const submenu = useSubmenu();
   return (
     <DropdownMenu.Sub>
       <DropdownMenu.SubTrigger data-part="item" className={surface.item} ref={submenu.trigger}>
         <span className={s.label}>{label}</span>
         <span className={s.shortcut}>
-          {options.find((option) => option.value === value)?.label}
+          {chosen && (chosen.named ? chosen.label : t(chosen.label))}
         </span>
         <span className={s.more} aria-hidden="true" />
       </DropdownMenu.SubTrigger>
@@ -231,7 +234,7 @@ export const MenuChoice = ({
                 data-part="item"
                 className={cx(surface.item, s.choice)}
               >
-                <span className={s.label}>{option.label}</span>
+                <span className={s.label}>{option.named ? option.label : t(option.label)}</span>
               </DropdownMenu.RadioItem>
             ))}
           </DropdownMenu.RadioGroup>
@@ -267,5 +270,33 @@ export const MenuSub = ({ label, children }: { label: string; children: ReactNod
     </DropdownMenu.Sub>
   );
 };
+
+/** One of several, in the menu itself. */
+export const MenuOptions = ({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: { value: string; label: string; lang?: string }[];
+  onChange: (value: string) => void;
+}) => (
+  <DropdownMenu.RadioGroup value={value} onValueChange={onChange} aria-label={label}>
+    {options.map((option) => (
+      <DropdownMenu.RadioItem
+        key={option.value}
+        value={option.value}
+        data-part="item"
+        className={cx(surface.item, s.choice)}
+      >
+        <span className={s.label} lang={option.lang}>
+          {t(option.label)}
+        </span>
+      </DropdownMenu.RadioItem>
+    ))}
+  </DropdownMenu.RadioGroup>
+);
 
 export const MenuSeparator = () => <DropdownMenu.Separator className={s.separator} />;

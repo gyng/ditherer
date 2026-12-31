@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { Button, ProgressBar } from "@src/ui";
 import { formatTime } from "../helpers";
 import type { RecordingPanelProps } from "./types";
@@ -20,7 +21,7 @@ export const RecordingPreview = ({ capturing, videoPreviewRef }: RecordingPanelP
   <video
     ref={videoPreviewRef}
     className={s.preview}
-    aria-label="Recording preview"
+    aria-label={t("Recording preview")}
     controls={!capturing}
     autoPlay
     loop
@@ -41,8 +42,10 @@ export const RecordingWarnings = ({
   return (
     <p className={s.warning} role="status">
       {supported
-        ? "This browser cannot add the sound of the source, so the video will be silent."
-        : `${reason ?? "This browser cannot encode video from a file."} Under Advanced settings, set Capture to Realtime instead.`}
+        ? t("This browser cannot add the sound of the source, so the video will be silent.")
+        : t("{reason} Under Advanced settings, set Capture to Realtime instead.", {
+            reason: reason ? t(reason) : t("This browser cannot encode video from a file."),
+          })}
     </p>
   );
 };
@@ -84,8 +87,10 @@ export const RecordingFields = ({
       )}
       {hasSourceVideo && (
         <SwitchField
-          label="Source audio"
-          hint="Separate from the preview volume. Audio is exported even when playback is muted."
+          label={t("Source audio")}
+          hint={t(
+            "Separate from the preview volume. Audio is exported even when playback is muted.",
+          )}
           checked={includeVideoAudio}
           disabled={busy}
           onChange={onSetIncludeVideoAudio}
@@ -93,7 +98,7 @@ export const RecordingFields = ({
       )}
       {!offline && recordingFormats.length > 0 && (
         <SelectField
-          label="Codec"
+          label={t("Codec")}
           value={activeRecFormatLabel}
           disabled={busy}
           options={recordingFormats.map(({ label }) => ({ value: label, label }))}
@@ -101,14 +106,14 @@ export const RecordingFields = ({
         />
       )}
       <SwitchField
-        label={offline ? "Match source frame rate" : "Automatic frame rate"}
+        label={offline ? t("Match source frame rate") : t("Automatic frame rate")}
         checked={autoRecordFps}
         disabled={busy}
         onChange={onSetAutoRecordFps}
       />
       {!autoRecordFps && (
         <SliderField
-          label="Frame rate"
+          label={t("Frame rate")}
           value={recordFps}
           min={1}
           max={120}
@@ -118,15 +123,15 @@ export const RecordingFields = ({
         />
       )}
       <SwitchField
-        label="Automatic bitrate"
-        hint="Lets the browser choose. A higher bitrate looks better and makes a larger file."
+        label={t("Automatic bitrate")}
+        hint={t("Lets the browser choose. A higher bitrate looks better and makes a larger file.")}
         checked={autoBitrate}
         disabled={busy}
         onChange={onSetAutoBitrate}
       />
       {!autoBitrate && (
         <SliderField
-          label="Bitrate"
+          label={t("Bitrate")}
           value={bitrate}
           min={0.5}
           max={20}
@@ -164,15 +169,18 @@ const RecordingStatus = ({
   return (
     <div className={s.status}>
       <span>
-        <span className={s.recording}>Recording</span> {formatTime(recordingTime)}
+        <span className={s.recording}>{t("Recording")}</span> {formatTime(recordingTime)}
         {hasSourceTime && (
           <span className={s.note}>
-            {` Source ${formatTime(Math.floor(sourceTime))} / ${formatTime(Math.floor(sourceDuration))}`}
+            {t(" Source {formatTime} / {formatTime2}", {
+              formatTime: formatTime(Math.floor(sourceTime)),
+              formatTime2: formatTime(Math.floor(sourceDuration)),
+            })}
           </span>
         )}
       </span>
       {hasSourceTime && (
-        <ProgressBar label="Source" value={Math.min(1, sourceTime / sourceDuration)} />
+        <ProgressBar label={t("Source")} value={Math.min(1, sourceTime / sourceDuration)} />
       )}
     </div>
   );
@@ -215,7 +223,7 @@ export const RecordingActions = (props: RecordingPanelProps) => {
           waiting={stopping}
           onClick={onRecordLoop}
         >
-          {realtime ? "Record one loop" : renderLabel(exporting, stopping)}
+          {realtime ? t("Record one loop") : renderLabel(exporting, stopping)}
         </Button>
       )}
       {realtime && (
@@ -224,7 +232,7 @@ export const RecordingActions = (props: RecordingPanelProps) => {
           disabled={exporting}
           onClick={onRecord}
         >
-          {capturing ? "Stop" : "Record"}
+          {capturing ? t("Stop") : t("Record")}
         </Button>
       )}
       {!capturing && !exporting && (

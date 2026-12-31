@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import type { FilterMask, FilterMix } from "@gyng/ditherer-filters";
 import { Disclosure, Field, Select, Switch } from "@src/ui";
 import { ColorControl } from "@src/ui/controls/ColorControl";
@@ -29,12 +30,12 @@ const REACH = {
 
 export const describeMix = ({ strength, mask, linearLight }: FilterMix, animated: boolean) =>
   [
-    animated ? "Animated" : strength < 1 ? `${Math.round(strength * 100)}%` : "",
-    linearLight ? "Linear light" : "",
+    animated ? t("Animated") : strength < 1 ? `${Math.round(strength * 100)}%` : "",
+    linearLight ? t("Linear light") : "",
     mask
       ? mask.invert
-        ? "All but one color"
-        : PLACES.find((p) => p.value === mask.by)?.label
+        ? t("All but one color")
+        : t(PLACES.find((p) => p.value === mask.by)?.label ?? "")
       : "",
   ]
     .filter(Boolean)
@@ -69,9 +70,13 @@ export const MaskFields = ({ mask, hint, onChange }: MaskFieldsProps) => {
   const reach = mask && REACH[mask.by];
   return (
     <>
-      <Field label="Apply to" hint={hint} onReset={mask ? () => onChange(undefined) : undefined}>
+      <Field
+        label={t("Apply to")}
+        hint={hint}
+        onReset={mask ? () => onChange(undefined) : undefined}
+      >
         <Select
-          label="Apply to"
+          label={t("Apply to")}
           value={mask?.by ?? ALL}
           options={PLACES}
           onChange={(next) => onChange(next === ALL ? undefined : START[next as FilterMask["by"]])}
@@ -81,32 +86,32 @@ export const MaskFields = ({ mask, hint, onChange }: MaskFieldsProps) => {
         <>
           {mask.by === "color" ? (
             <>
-              <Field label="Color">
+              <Field label={t("Color")}>
                 <ColorControl
-                  label="Color"
+                  label={t("Color")}
                   value={mask.color ?? [0, 0, 0]}
                   onChange={(color) => onChange({ ...mask, color })}
                 />
               </Field>
-              <Field label="All other colors" hint="Leaves this color alone instead.">
+              <Field label={t("All other colors")} hint={t("Leaves this color alone instead.")}>
                 <Switch
-                  label="All other colors"
+                  label={t("All other colors")}
                   checked={mask.invert ?? false}
                   onChange={(invert) => onChange({ ...mask, invert })}
                 />
               </Field>
             </>
           ) : null}
-          <Field label={reach.label} hint={reach.hint}>
+          <Field label={t(reach.label)} hint={t(reach.hint)}>
             <Percent
-              label={reach.label}
+              label={t(reach.label)}
               value={mask.at}
               onChange={(at) => onChange({ ...mask, at })}
             />
           </Field>
-          <Field label="Soft edge" hint="How gradually it fades out where its part ends.">
+          <Field label={t("Soft edge")} hint={t("How gradually it fades out where its part ends.")}>
             <Percent
-              label="Soft edge"
+              label={t("Soft edge")}
               value={mask.soft}
               onChange={(soft) => onChange({ ...mask, soft })}
             />
@@ -125,11 +130,13 @@ export const LinearLight = ({
   onChange: (value: FilterMix) => void;
 }) => (
   <Field
-    label="Linear light"
-    hint="Blend strength and soft edges in linear RGB for brighter fades. Mask selection stays the same."
+    label={t("Linear light")}
+    hint={t(
+      "Blend strength and soft edges in linear RGB for brighter fades. Mask selection stays the same.",
+    )}
   >
     <Switch
-      label="Linear light"
+      label={t("Linear light")}
       checked={mix.linearLight ?? false}
       onChange={(linearLight) => onChange({ ...mix, linearLight })}
     />
@@ -159,11 +166,15 @@ export const MixControls = ({
 }: MixControlsProps) => {
   const { strength, mask } = mix;
   return (
-    <Disclosure remember={remember} label="Strength and mask" summary={describeMix(mix, animated)}>
+    <Disclosure
+      remember={remember}
+      label={t("Strength and mask")}
+      summary={describeMix(mix, animated)}
+    >
       <RangeField
         name={STRENGTH}
-        label="Strength"
-        hint="Mixes the filter with the picture before it. At 0 the filter does not show."
+        label={t("Strength")}
+        hint={t("Mixes the filter with the picture before it. At 0 the filter does not show.")}
         value={Math.round(strength * 100)}
         min={0}
         max={100}
@@ -174,7 +185,7 @@ export const MixControls = ({
       <LinearLight mix={mix} onChange={onChange} />
       <MaskFields
         mask={mask}
-        hint="Limits the filter to parts of the picture, by how they look before it."
+        hint={t("Limits the filter to parts of the picture, by how they look before it.")}
         onChange={(next) => onChange(withMask(mix, next))}
       />
     </Disclosure>

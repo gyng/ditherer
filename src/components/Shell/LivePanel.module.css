@@ -315,7 +315,8 @@
 }
 
 .workspace > [data-part="tabs-root"] > [role="tablist"] {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  /* Each as wide as its word needs, as they are longer in some languages. */
+  grid-template-columns: repeat(4, auto);
   padding: 3px;
   border-radius: var(--ui-radius-surface);
   background: var(--ui-fill);

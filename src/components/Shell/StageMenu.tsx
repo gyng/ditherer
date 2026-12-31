@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import { ContextMenu, MenuItem, MenuSeparator, type useContextMenu } from "@src/ui";
 import { Fragment } from "react";
 import type { Command } from "./commands";
@@ -17,7 +18,7 @@ export const StageMenu = ({
   commands: Command[];
 }) =>
   menu.at ? (
-    <ContextMenu at={menu.at} onClose={menu.close} label="Image actions">
+    <ContextMenu at={menu.at} onClose={menu.close} label={t("Image actions")}>
       {SECTIONS.map((ids, index) => (
         <Fragment key={ids[0]}>
           {index > 0 ? <MenuSeparator /> : null}

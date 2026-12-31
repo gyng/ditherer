@@ -136,3 +136,24 @@ test("what another app shares opens", async ({ page }) => {
   await page.reload();
   await expect(source(page)).not.toHaveText("from a friend.png");
 });
+
+test.describe("in another language", () => {
+  test.use({ locale: "ja-JP" });
+  test("the first visit keeps the language for use without a network", async ({
+    page,
+    context,
+  }) => {
+    await page.goto("/");
+    await expect(page.locator("html")).toHaveAttribute("lang", "ja");
+    const kept = () =>
+      page.evaluate(async () => {
+        const files = await (await caches.open("ditherer-media")).keys();
+        return files.filter(({ url }) => url.includes("/locales/ja")).length;
+      });
+    await expect.poll(kept).toBe(2);
+    await context.setOffline(true);
+    await page.goto("/");
+    await expect(page.locator("html")).toHaveAttribute("lang", "ja");
+    await context.setOffline(false);
+  });
+});

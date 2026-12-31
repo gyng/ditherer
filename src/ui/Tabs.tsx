@@ -1,3 +1,4 @@
+import { t } from "@src/i18n";
 import type { ReactNode } from "react";
 import * as RadixTabs from "@radix-ui/react-tabs";
 import s from "./Tabs.module.css";
@@ -16,7 +17,7 @@ export const Tabs = ({ label, value, onChange, tabs, keepMounted }: TabsProps) =
     <RadixTabs.List data-part="tabs" className={s.list} aria-label={label}>
       {tabs.map((tab) => (
         <RadixTabs.Trigger key={tab.value} value={tab.value} data-part="tab" className={s.tab}>
-          {tab.label}
+          {typeof tab.label === "string" ? t(tab.label) : tab.label}
         </RadixTabs.Trigger>
       ))}
     </RadixTabs.List>

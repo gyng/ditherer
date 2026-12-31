@@ -1,3 +1,4 @@
+import { getLanguage, t, useLanguage } from "@src/i18n";
 import { filterById, keptFilter } from "utils/filterIds";
 import { showArchivedFilters } from "@src/ui/editorSettings";
 import { createRandomFilterEntry } from "components/ChainList/randomize";
@@ -81,10 +82,19 @@ export const withArchives = [
   ...allFilters,
   ...archivedFilters.map((entry) => ({ ...entry, keywords: getSearchKeywords(entry) })),
 ];
-const catalogFor = (allFilters: SearchableFilter[]) => {
+export const catalogFor = (allFilters: SearchableFilter[]) => {
+  // Found by the words on the screen, and by the English ones.
+  const inBoth = (text: string) => (getLanguage() === "en" ? text : `${text} ${t(text)}`);
   const filterByName = new Map(allFilters.map((entry) => [entry.displayName, entry] as const));
 
-  const searchIndex = buildFilterSearchIndex(allFilters);
+  const searchIndex = buildFilterSearchIndex(
+    allFilters.map((entry) => ({
+      ...entry,
+      category: inBoth(entry.category),
+      description: inBoth(entry.description || ""),
+    })),
+    // What is found is the entry itself, whose group and description are keys.
+  ).map((record, index) => ({ ...record, entry: allFilters[index] }));
   const categoryEntries = Array.from(
     allFilters
       .filter((entry) => entry.displayName !== "None")
@@ -114,10 +124,14 @@ const catalogFor = (allFilters: SearchableFilter[]) => {
     allBrowseEntries,
   };
 };
-const active = catalogFor(allFilters);
-let expanded: typeof active | undefined;
-export const useFilterCatalog = () =>
-  showArchivedFilters.use() ? (expanded ??= catalogFor(withArchives)) : active;
+const catalogs = new Map<string, ReturnType<typeof catalogFor>>();
+export const useFilterCatalog = () => {
+  const entries = showArchivedFilters.use() ? withArchives : allFilters;
+  const key = `${useLanguage()}:${entries.length}`;
+  const kept = catalogs.get(key) ?? catalogFor(entries);
+  catalogs.set(key, kept);
+  return kept;
+};
 // Saved looks need access to the complete registry regardless of picker visibility.
 export const filterByName = new Map(withArchives.map((entry) => [entry.displayName, entry]));
 /** Whether all of these filters run on this device. */
@@ -125,7 +139,9 @@ export const canRun = (names: readonly string[]) =>
   glAvailable() || !names.some((name) => filterByName.get(name)?.filter.requiresGL);
 /** One that works on this device, with settings of its own. */
 export const randomFilter = (hasGL: boolean) => {
-  const pool = active.allBrowseEntries.filter((entry) => hasGL || !entry.filter.requiresGL);
+  const pool = allFilters.filter(
+    (entry) => entry.displayName !== "None" && (hasGL || !entry.filter.requiresGL),
+  );
   return createRandomFilterEntry(pool[Math.floor(Math.random() * pool.length)]);
 };
 
