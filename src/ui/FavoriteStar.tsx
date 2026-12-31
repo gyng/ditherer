@@ -1,6 +1,6 @@
-import { cx } from "@src/ui/cx";
-import { Icon } from "@src/ui/Icon";
-import s from "./styles.module.css";
+import { cx } from "./cx";
+import { Icon } from "./Icon";
+import s from "./FavoriteStar.module.css";
 
 /**
  * A star inside an option of a list, for the pointer. An option cannot hold a real button, so

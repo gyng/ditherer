@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import { RgbaColorPicker, type RgbaColor } from "react-colorful";
-import { findMatchingThemeKey, getThemeDescription, rgba, THEMES } from "@gyng/ditherer-filters";
+import { findMatchingThemeKey, rgba, THEMES } from "@gyng/ditherer-filters";
 import {
   downloadPalette,
   EXTRACT_ALGORITHMS,
@@ -25,7 +25,7 @@ import { ContextMenu, Menu, MenuItem, useContextMenu } from "../Menu";
 import { Popover } from "../Popover";
 import { Select } from "../Select";
 import { randomPalette } from "./randomColors";
-import { ThemePicker } from "./ThemePicker";
+import { ThemePicker, themeTip } from "./ThemePicker";
 import { useSwatchMotion } from "./useSwatchMotion";
 import { COMMAND_KEY, useSwatchSelection } from "./useSwatchSelection";
 import shared from "./FilterControls.module.css";
@@ -441,11 +441,12 @@ export const PaletteColors = ({
           <Button onClick={() => selection.remove(selected)}>Remove</Button>
         </div>
       ) : null}
-      <Field label="Theme" hint={(theme && getThemeDescription(theme)) || undefined}>
+      <Field label="Theme" hint={theme ? themeTip(theme) : undefined}>
         <ThemePicker
           current={theme}
           favorites={favorites}
           recents={recents}
+          onFavorite={(name) => setFavorites(toggleFavoritePalette(favorites, name))}
           onSelect={(name) => {
             setRecents(rememberRecentPalette(recents, name));
             replace(THEMES[name], name);

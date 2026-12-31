@@ -2,6 +2,10 @@
 
 [Open Ditherer](https://gyng.github.io/ditherer/) · [Detailed changelog](#detailed-changelog) · [Filter library changelog](packages/ditherer-filters/CHANGELOG.md)
 
+## 2026-12-31 · Find a palette faster
+
+Open **Theme** under any palette: the list now has pills, favorites and recent palettes like the filter list, and proper names such as **Neon Map**. Hover a palette for its story and number of colors. The filter list also finds filters by their internal names.
+
 ## 2026-12-31 · Film, cameras and screens that behave like the real thing
 
 Load a **Film Stock**: color negative, slide, tungsten movie film or black and white, on anything from Super 8 to medium format. **CCD Camera** takes the picture with a small digital camera of around 2000. **Autochrome**, **Wet Plate** and **Two-Color Cinema** go back to the start of photography and color film.
@@ -113,6 +117,10 @@ Ditherer asks you to review JavaScript in **Program** before it runs. Only appro
 ## Detailed changelog
 
 ### 2026-12-31
+
+#### Palettes
+
+- The **Theme** list of a palette is sorted like the filter list. Pick a pill such as **Computers**, **Decades** or **Nature** to narrow it, and press the star, or **Shift+Enter**, to keep a favorite at the top. Palettes have proper names, such as **Neon Map** in place of NEON_MAP, and searching for the old ones still works. Hover one for its story, number of colors and group. It opens at the palette in use, and a search also shows matches from other groups.
 
 #### Simulations
 

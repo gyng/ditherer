@@ -26,63 +26,6 @@
   outline: none;
 }
 
-.chips {
-  display: flex;
-  flex: none;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding: 8px 8px 4px;
-}
-
-.chip {
-  height: 24px;
-  padding: 0 8px;
-  border: 1px solid var(--ui-line);
-  border-radius: 12px;
-  color: var(--ui-mute);
-  font-size: var(--ui-small);
-  line-height: 1;
-  transition:
-    background var(--ui-quick),
-    color var(--ui-quick);
-}
-
-.chip:hover {
-  color: var(--ui-fg);
-}
-
-.chip[aria-pressed="true"] {
-  border-color: var(--ui-fg);
-  background: var(--ui-fg);
-  color: var(--ui-bg);
-}
-
-/* One line to swipe through, at a size for fingers. */
-@media (max-width: 960px), (pointer: coarse) {
-  .chips {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-  }
-
-  /* Stays in reach, and covers the others as they pass. */
-  .all {
-    position: sticky;
-    left: -8px;
-    z-index: 1;
-    flex: none;
-    margin: 0 -4px 0 -8px;
-    padding: 0 4px 0 8px;
-    background: var(--ui-raised);
-  }
-
-  .chip {
-    flex: none;
-    height: 44px;
-    padding: 0 14px;
-    border-radius: 22px;
-  }
-}
-
 .list {
   flex: 1;
   min-height: 0;

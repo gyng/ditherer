@@ -7,7 +7,7 @@ import { AtlasThumbnail } from "components/ChainList/AtlasThumbnail";
 import { ATLAS, atlasTile } from "components/ChainList/lookAtlas";
 import { FILTER_ATLAS, filterTile } from "components/FilterPicker/filterAtlas";
 import { filterByName } from "components/filterCatalog";
-import { FavoriteStar } from "components/FavoriteStar";
+import { FavoriteStar } from "@src/ui/FavoriteStar";
 import { favoriteKey, type Item } from "./items";
 import s from "./LooksBrowser.module.css";
 

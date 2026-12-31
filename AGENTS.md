@@ -59,14 +59,16 @@ goes in its pattern too (`test/ui/skin.test.ts` checks this).
 
 **Component library** — `src/ui/`, imported as `@src/ui`: `Button`, `IconButton`, `Dialog`,
 `Heading`, `Menu`, `Popover`, `Select`, `Slider`, `Switch`, `Tabs`, `Disclosure`,
-`Field`, `TextField`, `RadioGroup`, `ProgressBar`. The loading screen in `index.html` uses the
+`Field`, `TextField`, `RadioGroup`, `ProgressBar`, `Chips` (the pills of long lists), `FavoriteStar`. The loading screen in `index.html` uses the
 styles of `ProgressBar` too.
 Radix supplies focus, keyboard and dismissal behaviour.
 
 **Showcase** — `/ui.html` on the dev server shows every component in any theme.
 
 **Filter controls** — `src/ui/controls/`: `FilterControls` turns `optionTypes`
-into controls, including palettes, colours, curves and threshold previews.
+into controls, including palettes, colours, curves and threshold previews. `ThemePicker` lists
+the palettes. A new palette category goes under a pill in `paletteGroups.ts`, and `palettes/names.ts` (package) has the
+names that cannot be made from the key.
 
 **App sections** — `src/components/`:
 

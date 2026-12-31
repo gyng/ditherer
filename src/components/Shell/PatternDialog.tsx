@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { THEMES } from "@gyng/ditherer-filters";
+import { getThemeName, THEMES } from "@gyng/ditherer-filters";
 import { Button, Dialog, Field, Select, Disclosure } from "@src/ui";
 import { RangeControl } from "@src/ui/controls/RangeControl";
 import { palettePng, proofPixels } from "utils/proof";
@@ -187,7 +187,7 @@ export default function PatternDialog({
               onChange={choose}
               options={[
                 { value: "", label: "No target" },
-                ...Object.keys(THEMES).map((value) => ({ value, label: value.replace(/_/g, " ") })),
+                ...Object.keys(THEMES).map((value) => ({ value, label: getThemeName(value) })),
               ]}
             />
           </Field>

@@ -13,14 +13,15 @@ vi.mock("context/useFilter", () => ({
   useFilter: () => context.current,
   useCalmFilter: () => context.current,
 }));
-// One category is enough to search; jsdom takes seconds to lay out the full catalog.
+// Two categories are enough to search; jsdom takes seconds to lay out the full catalog.
 vi.mock("@gyng/ditherer-filters", async (importOriginal) => {
   const original = await importOriginal<typeof import("@gyng/ditherer-filters")>();
-  const category = "Home Computers";
   return {
     ...original,
 
-    THEME_CATEGORIES: { [category]: original.THEME_CATEGORIES[category] },
+    THEME_CATEGORIES: Object.fromEntries(
+      ["Home Computers", "Decades"].map((name) => [name, original.THEME_CATEGORIES[name]]),
+    ),
   };
 });
 
@@ -430,13 +431,38 @@ describe("FilterControls", () => {
       act(() => labelled("Palette theme, Custom").click());
       type(
         document.querySelector<HTMLInputElement>('[placeholder="Search palettes"]')!,
-        "teletext",
+        "teletext_bbc",
       );
       const results = [...document.querySelectorAll<HTMLElement>("[cmdk-item]")];
-      expect(results.map((item) => item.textContent)).toContain("TELETEXT_BBC_MICRO");
-      act(() => results.find((item) => item.textContent === "TELETEXT_BBC_MICRO")!.click());
+      act(() =>
+        results.find((item) => item.textContent!.startsWith("BBC Micro Teletext"))!.click(),
+      );
       expect(onSetPaletteOption).toHaveBeenCalledWith("colors", THEMES.TELETEXT_BBC_MICRO);
       expect(localStorage.getItem("ditherer-palette-recents")).toContain("TELETEXT_BBC_MICRO");
+    });
+
+    it("narrows the themes to one group and stars a favorite", () => {
+      renderPalette();
+      act(() => labelled("Palette theme, Custom").click());
+      const pill = (name: string) =>
+        [...document.querySelectorAll<HTMLButtonElement>("[data-part=chip]")].find(
+          (chip) => chip.textContent === name,
+        )!;
+      const names = () =>
+        [...document.querySelectorAll<HTMLElement>("[cmdk-item]")].map((item) => item.textContent!);
+      expect(names()).toContain("Apple II");
+      act(() => pill("Decades").click());
+      expect(pill("Decades").getAttribute("aria-pressed")).toBe("true");
+      expect(names()).not.toContain("Apple II");
+      expect(names()).toContain("Eighties");
+      const row = [...document.querySelectorAll<HTMLElement>("[cmdk-item]")].find(
+        (item) => item.textContent === "Eighties",
+      )!;
+      act(() => row.querySelector<HTMLElement>("[data-part=favorite]")!.click());
+      expect(localStorage.getItem("ditherer-palette-favorites")).toContain("EIGHTIES");
+      expect(document.querySelector("[cmdk-item]")).not.toBeNull();
+      act(() => pill("All").click());
+      expect(names()).toContain("Apple II");
     });
 
     it("keeps the import dialog open until the JSON is a palette", () => {

@@ -3,3 +3,8 @@
   padding: 8px;
   overflow: auto;
 }
+
+.flush {
+  padding: 0;
+  overflow: hidden;
+}

@@ -19,6 +19,8 @@ export type PopoverProps = {
   side?: "top" | "right" | "bottom" | "left" | undefined;
   /** Opened by hovering: focus stays where it is. */
   hovered?: boolean | undefined;
+  /** Up to the edges, for a list that scrolls by itself. */
+  flush?: boolean | undefined;
   onPointerEnter?: (() => void) | undefined;
   onPointerLeave?: (() => void) | undefined;
 };
@@ -33,6 +35,7 @@ export const Popover = ({
   align = "start",
   side = "bottom",
   hovered = false,
+  flush = false,
   onPointerEnter,
   onPointerLeave,
 }: PopoverProps) => {
@@ -47,7 +50,7 @@ export const Popover = ({
       <RadixPopover.Portal container={container}>
         <RadixPopover.Content
           data-part="surface"
-          className={cx(surface.surface, s.content)}
+          className={cx(surface.surface, s.content, flush && s.flush)}
           align={align}
           side={side}
           sideOffset={4}

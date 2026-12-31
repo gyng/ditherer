@@ -58,6 +58,9 @@ const getSearchKeywords = (entry: FilterEntry) => {
     ([name, option]) => [name, option.label || ""],
   );
   return [
+    // As links, agents and the library call it, which can differ from the name shown.
+    entry.id,
+    entry.filter.name,
     ...optionKeywords,
     entry.filter.temporal ? "temporal motion history time" : "",
     entry.filter.autoAnimate || entry.filter.optionTypes?.animate

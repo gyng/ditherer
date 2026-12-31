@@ -161,8 +161,11 @@ test("a palette can be chosen, edited, extracted, imported, saved, exported and 
   await theme.click();
   const themes = page.getByRole("dialog", { name: "Palette theme" });
   await themes.getByRole("combobox").fill("gameboy");
-  await themes.getByRole("option", { name: "GAMEBOY", exact: true }).first().click();
-  await expect(theme).toHaveText("GAMEBOY");
+  await themes
+    .getByRole("option", { name: /^Game Boy / })
+    .first()
+    .click();
+  await expect(theme).toHaveText("Game Boy");
   const size = await colors.count();
   expect(size).toBeGreaterThan(1);
   const more = async (name: string) => {

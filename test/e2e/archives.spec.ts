@@ -21,7 +21,7 @@ test("archive switches persist and hiding entries keeps the chain intact", async
   const checkHidden = async () => {
     await theme.click();
     await search.fill("TIC80");
-    await expect(page.getByRole("option", { name: "TIC80", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("option", { name: /^TIC-80/ })).toHaveCount(0);
     await page.keyboard.press("Escape");
     await addButton(page).click();
     await filterSearch(page).fill("Despeckle");
@@ -38,8 +38,11 @@ test("archive switches persist and hiding entries keeps the chain intact", async
   await page.reload();
   await theme.click();
   await search.fill("TIC80");
-  await page.getByRole("option", { name: "TIC80", exact: true }).first().click();
-  await expect(theme).toHaveText("TIC80");
+  await page
+    .getByRole("option", { name: /^TIC-80/ })
+    .first()
+    .click();
+  await expect(theme).toHaveText("TIC-80");
   await addButton(page).click();
   await pickFilter(page, "Despeckle");
   await expectSteps(page, ["Floyd-Steinberg", "Despeckle"]);
@@ -51,10 +54,10 @@ test("archive switches persist and hiding entries keeps the chain intact", async
   try {
     await clean.goto(page.url());
     await expectSteps(clean, ["Floyd-Steinberg", "Despeckle"]);
-    await expect(clean.getByRole("button", { name: "Palette theme, TIC80" })).toBeVisible();
+    await expect(clean.getByRole("button", { name: "Palette theme, TIC-80" })).toBeVisible();
   } finally {
     await clean.close();
   }
-  await expect(theme).toHaveText("TIC80");
+  await expect(theme).toHaveText("TIC-80");
   await checkHidden();
 });

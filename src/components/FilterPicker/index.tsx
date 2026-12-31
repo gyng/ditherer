@@ -23,8 +23,9 @@ import {
   type FilterEntry,
 } from "components/filterCatalog";
 import { normalizeFilterSearchText, searchFilterIndex } from "components/filterSearch";
-import { FavoriteStar } from "components/FavoriteStar";
+import { FavoriteStar } from "@src/ui/FavoriteStar";
 import { favoriteFilters } from "components/favorites";
+import { Chips } from "@src/ui/Chips";
 import { cx } from "@src/ui/cx";
 import { Icon } from "@src/ui/Icon";
 import surface from "@src/ui/surface.module.css";
@@ -200,37 +201,12 @@ const PickerList = ({
         onValueChange={setQuery}
         placeholder={`Search ${allBrowseEntries.length} filters`}
       />
-      <div
-        className={s.chips}
-        role="group"
-        aria-label="Categories"
-        // Enter would also choose from the list.
-        onKeyDown={(event) => event.key === "Enter" && event.stopPropagation()}
-      >
-        <span className={s.all}>
-          <button
-            type="button"
-            className={s.chip}
-            data-part="chip"
-            aria-pressed={category === null}
-            onClick={() => pickCategory(null)}
-          >
-            All
-          </button>
-        </span>
-        {categoryEntries.map(({ name }) => (
-          <button
-            key={name}
-            type="button"
-            className={s.chip}
-            data-part="chip"
-            aria-pressed={name === category}
-            onClick={() => pickCategory(name === category ? null : name)}
-          >
-            {name}
-          </button>
-        ))}
-      </div>
+      <Chips
+        label="Categories"
+        names={categoryEntries.map(({ name }) => name)}
+        value={category}
+        onChange={pickCategory}
+      />
       <Command.List ref={listRef} className={cx(surface.titles, s.list)} label="Filters">
         {showRandom ? (
           <Command.Item className={s.item} data-part="item" value={RANDOM} onSelect={chooseRandom}>

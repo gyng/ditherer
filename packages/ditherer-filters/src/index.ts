@@ -23,6 +23,7 @@ export {
   THEMES,
   THEME_CATEGORIES,
 } from "./palettes/user";
+export { getThemeName } from "./palettes/names";
 export type { PaletteDefinition, PaletteListEntry, SerializedPalette } from "./palettes/index";
 export {
   getGLCtx,

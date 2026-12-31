@@ -1,6 +1,7 @@
 export { Button, type ButtonProps } from "./Button";
 export { IconButton, type IconButtonProps } from "./IconButton";
 export { Icon, type IconName } from "./Icon";
+export { Chips, type ChipsProps } from "./Chips";
 export { Glitch } from "./Glitch";
 export { Heading, type HeadingProps } from "./Heading";
 export { Dialog, type DialogProps } from "./Dialog";

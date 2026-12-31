@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
+import { allFilters } from "components/filterCatalog";
 import {
   buildFilterSearchIndex,
   normalizeFilterSearchText,
@@ -66,4 +67,13 @@ describe("filter typeahead search", () => {
     expect(result.total).toBe(2);
     expect(result.items).toHaveLength(1);
   });
+});
+
+it("finds a filter by the names that links and the library use", () => {
+  const index = buildFilterSearchIndex(allFilters);
+  for (const entry of allFilters)
+    for (const asked of [entry.id, entry.filter.name]) {
+      const found = searchFilterIndex(index, asked, 1000).items;
+      expect(found, asked).toContain(entry);
+    }
 });
