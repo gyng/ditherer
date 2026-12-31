@@ -81,8 +81,8 @@ edge of the black hole aliases within a few pixels.
 
 ## Categories
 
-There are 14. Simulate held 96 filters, now in Screens & TV, Cameras & Imaging, Print &
-Paper and Nature & Materials. Advanced held 58 unrelated ones and keeps the frequency,
+There are 14. Simulate held 96 filters, now in Screens & TV, Cameras, Print &
+Paper and Nature & Craft. Advanced held 58 unrelated ones and keeps the frequency,
 generative and code filters. The rest are in 3D & Light and Motion & Time, which also
 takes filters from Stylize, Color and Distort. Stylize gave its paintings and
 drawings to Paint & Drawing, and its prints and crafts to the groups they imitate. Categories are not saved, so links and

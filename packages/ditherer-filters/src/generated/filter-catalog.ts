@@ -447,7 +447,7 @@ export const filterCatalog = [
     "id": "cross-stitch",
     "displayName": "Cross-stitch",
     "filterName": "Cross Stitch",
-    "category": "Nature & Materials",
+    "category": "Nature & Craft",
     "description": "Render the image as stitched X patterns on fabric for an embroidery look"
   },
   {
@@ -545,7 +545,7 @@ export const filterCatalog = [
     "id": "mosaic-tile",
     "displayName": "Mosaic tile",
     "filterName": "Mosaic Tile",
-    "category": "Nature & Materials",
+    "category": "Nature & Craft",
     "description": "Alpha-aware sampled tile colors with grout lines and per-tile brightness variation"
   },
   {
@@ -629,7 +629,7 @@ export const filterCatalog = [
     "id": "stained-glass",
     "displayName": "Stained glass",
     "filterName": "Stained Glass",
-    "category": "Nature & Materials",
+    "category": "Nature & Craft",
     "description": "Voronoi panes with average, median, or dominant visible color and anti-aliased lead came"
   },
   {
@@ -1147,7 +1147,7 @@ export const filterCatalog = [
     "id": "bayer-sensor",
     "displayName": "Bayer Sensor",
     "filterName": "Bayer Sensor",
-    "category": "Cameras & Imaging",
+    "category": "Cameras",
     "description": "Bayer CFA capture with true nearest/bilinear or 5×5 gradient-corrected demosaicing, shot/read noise, crosstalk, optical low-pass filtering, and stable defects"
   },
   {
@@ -1161,14 +1161,14 @@ export const filterCatalog = [
     "id": "camera-monitor",
     "displayName": "Camera Monitor",
     "filterName": "Camera Monitor",
-    "category": "Cameras & Imaging",
+    "category": "Cameras",
     "description": "Camera monitor aids: focus peaking, exposure zebras, false color zones on gray, and clipping warnings"
   },
   {
     "id": "ccd-charge-smear",
     "displayName": "CCD Charge Smear",
     "filterName": "CCD Charge Smear",
-    "category": "Cameras & Imaging",
+    "category": "Cameras",
     "description": "Bright lights draw a streak from top to bottom of the picture, or spill along their column, as on a CCD"
   },
   {
@@ -1196,14 +1196,14 @@ export const filterCatalog = [
     "id": "daguerreotype",
     "displayName": "Daguerreotype",
     "filterName": "Daguerreotype",
-    "category": "Cameras & Imaging",
+    "category": "Cameras",
     "description": "A silver plate that sees blue but hardly red, and shines or darkens with the angle of view"
   },
   {
     "id": "digicam-flash",
     "displayName": "Digicam Flash",
     "filterName": "Digicam Flash",
-    "category": "Cameras & Imaging",
+    "category": "Cameras",
     "description": "Flat-scene point-and-shoot flash proxy with linear-light ambient/flash exposure, an off-axis beam, flash-only white balance, lens falloff, and sensor saturation"
   },
   {
@@ -1252,14 +1252,14 @@ export const filterCatalog = [
     "id": "film-burn",
     "displayName": "Film burn",
     "filterName": "Film Burn",
-    "category": "Cameras & Imaging",
+    "category": "Cameras",
     "description": "Projection-gate heat damage with warped dyes, blistered crust, cracked emulsion, and exposed-lamp cores"
   },
   {
     "id": "film-grain",
     "displayName": "Film grain",
     "filterName": "Film Grain",
-    "category": "Cameras & Imaging",
+    "category": "Cameras",
     "description": "Density-aware film granularity with smooth clusters, correlated color layers, and optional frame motion"
   },
   {
@@ -1287,14 +1287,14 @@ export const filterCatalog = [
     "id": "gameboy-camera",
     "displayName": "Gameboy Camera",
     "filterName": "Gameboy Camera",
-    "category": "Cameras & Imaging",
+    "category": "Cameras",
     "description": "Mitsubishi M64282FP exposure, gain, bias, inversion and edge registers with cartridge four-tone dithering"
   },
   {
     "id": "infrared-photography",
     "displayName": "Infrared photography",
     "filterName": "Infrared",
-    "category": "Cameras & Imaging",
+    "category": "Cameras",
     "description": "Estimated visible-RGB infrared film response with Wood-effect monochrome and Aerochrome-style channel mapping"
   },
   {
@@ -1322,14 +1322,14 @@ export const filterCatalog = [
     "id": "light-leak",
     "displayName": "Light leak",
     "filterName": "Light Leak",
-    "category": "Cameras & Imaging",
+    "category": "Cameras",
     "description": "Light that got into the camera at an edge and fogged the film, added as light"
   },
   {
     "id": "mavica-fd7",
     "displayName": "Mavica FD7",
     "filterName": "Mavica FD7",
-    "category": "Cameras & Imaging",
+    "category": "Cameras",
     "description": "Sony MVC-FD7 still-camera proxy with VGA CCD sampling, interlaced field capture, period JPEG budgets, scene modes, and optional flash artifacts"
   },
   {
@@ -1357,7 +1357,7 @@ export const filterCatalog = [
     "id": "night-vision",
     "displayName": "Night vision",
     "filterName": "Night vision",
-    "category": "Cameras & Imaging",
+    "category": "Cameras",
     "description": "Visible-luminance image-intensifier proxy with MCP-like gain, signal-dependent noise, green phosphor bloom, and tube vignette"
   },
   {
@@ -1378,21 +1378,21 @@ export const filterCatalog = [
     "id": "vectorscope",
     "displayName": "Vectorscope",
     "filterName": "Vectorscope",
-    "category": "Cameras & Imaging",
+    "category": "Cameras",
     "description": "Plots the image's hues and color strength on a broadcast vectorscope"
   },
   {
     "id": "vectorscope-black-glass",
     "displayName": "Vectorscope (Black Glass)",
     "filterName": "Black Glass Vectorscope",
-    "category": "Cameras & Imaging",
+    "category": "Cameras",
     "description": "Plots the image's colors on a black-glass cockpit display with live readouts"
   },
   {
     "id": "oscilloscope",
     "displayName": "Oscilloscope",
     "filterName": "Oscilloscope",
-    "category": "Cameras & Imaging",
+    "category": "Cameras",
     "description": "Image-derived luma waveform, column trace, or RGB parade rendered as a persistent phosphor instrument display"
   },
   {
@@ -1420,21 +1420,21 @@ export const filterCatalog = [
     "id": "polaroid",
     "displayName": "Polaroid",
     "filterName": "Polaroid",
-    "category": "Cameras & Imaging",
+    "category": "Cameras",
     "description": "Developed instant-film grade with warm dye balance, lifted blacks, fixed grain, and optical vignetting"
   },
   {
     "id": "projection-film",
     "displayName": "Projection film",
     "filterName": "Projection film",
-    "category": "Cameras & Imaging",
+    "category": "Cameras",
     "description": "Mechanical 16/35 mm projection with weave, density grain, dark gate debris, scratches, flicker, and bloom"
   },
   {
     "id": "pxl-2000",
     "displayName": "PXL-2000",
     "filterName": "PXL-2000",
-    "category": "Cameras & Imaging",
+    "category": "Cameras",
     "description": "Fisher-Price 120×90 monochrome CCD, 15 Hz ping-pong capture, 90 kHz luma, and FM cassette recording"
   },
   {
@@ -1448,35 +1448,35 @@ export const filterCatalog = [
     "id": "rolling-shutter",
     "displayName": "Rolling Shutter",
     "filterName": "Rolling Shutter",
-    "category": "Cameras & Imaging",
+    "category": "Cameras",
     "description": "Each line of the sensor is read a little later, which slants and bends what moves"
   },
   {
     "id": "schlieren-optics",
     "displayName": "Schlieren Optics",
     "filterName": "Schlieren Optics",
-    "category": "Cameras & Imaging",
+    "category": "Cameras",
     "description": "Directional knife-edge and color schlieren views of source-derived refractive gradients"
   },
   {
     "id": "x-ray",
     "displayName": "X-Ray",
     "filterName": "X-Ray",
-    "category": "Cameras & Imaging",
+    "category": "Cameras",
     "description": "Beer–Lambert radiograph proxy: image luminance stands in for path-integrated density, with Compton-scatter veiling glare and dose-dependent quantum mottle"
   },
   {
     "id": "scanning-electron-micrograph",
     "displayName": "Scanning Electron Micrograph",
     "filterName": "Scanning Electron Micrograph",
-    "category": "Cameras & Imaging",
+    "category": "Cameras",
     "description": "Read luminance as invented topography, then light it by secant-law secondary-electron yield — bright rims, off-axis detector shading, scan noise"
   },
   {
     "id": "radar-ppi",
     "displayName": "Radar PPI",
     "filterName": "Radar PPI",
-    "category": "Cameras & Imaging",
+    "category": "Cameras",
     "description": "Rotating plan-position-indicator scope — 1/r⁴ radar-equation falloff with STC, exponential phosphor persistence behind the sweep, short-range sea and rain clutter, range rings and bearing graticule. There is no radar data: image luminance stands in for target reflectivity, spread into arcs by the antenna's beam"
   },
   {
@@ -1497,7 +1497,7 @@ export const filterCatalog = [
     "id": "spectrogram",
     "displayName": "Spectrogram",
     "filterName": "Spectrogram",
-    "category": "Cameras & Imaging",
+    "category": "Cameras",
     "description": "Spatial-frequency spectrogram treating each image column as a Hann-windowed signal with fixed-reference dB magnitude and linear or log frequency spacing"
   },
   {
@@ -1511,7 +1511,7 @@ export const filterCatalog = [
     "id": "thermal-camera",
     "displayName": "Thermal camera",
     "filterName": "Thermal camera",
-    "category": "Cameras & Imaging",
+    "category": "Cameras",
     "description": "Visible-RGB luminance proxy—not emitted-IR temperature—through a low-resolution thermal-camera display"
   },
   {
@@ -1525,7 +1525,7 @@ export const filterCatalog = [
     "id": "ultrasound",
     "displayName": "Ultrasound",
     "filterName": "Ultrasound",
-    "category": "Cameras & Imaging",
+    "category": "Cameras",
     "description": "Scan by a curved probe, with the image as an impedance proxy: brighter places scatter more sound, edges facing the probe reflect it, and speckle widens with depth"
   },
   {
@@ -1581,7 +1581,7 @@ export const filterCatalog = [
     "id": "long-exposure",
     "displayName": "Long Exposure",
     "filterName": "Long Exposure",
-    "category": "Cameras & Imaging",
+    "category": "Cameras",
     "description": "Blend, average, or accumulate recent frames for ghost trails, slow-shutter smear, and long-exposure light painting"
   },
   {
@@ -1630,7 +1630,7 @@ export const filterCatalog = [
     "id": "halation",
     "displayName": "Halation",
     "filterName": "Halation",
-    "category": "Cameras & Imaging",
+    "category": "Cameras",
     "description": "Red glow around bright lights, as on film without an anti-halation layer, such as CineStill 800T"
   },
   {
@@ -2260,49 +2260,49 @@ export const filterCatalog = [
     "id": "toy-bricks",
     "displayName": "Toy Bricks",
     "filterName": "Toy Bricks",
-    "category": "Nature & Materials",
+    "category": "Nature & Craft",
     "description": "Build the picture from plastic bricks with round studs"
   },
   {
     "id": "knitted",
     "displayName": "Knitted",
     "filterName": "Knitted",
-    "category": "Nature & Materials",
+    "category": "Nature & Craft",
     "description": "Knit the picture from rows of yarn stitches"
   },
   {
     "id": "woven-cloth",
     "displayName": "Woven Cloth",
     "filterName": "Woven Cloth",
-    "category": "Nature & Materials",
+    "category": "Nature & Craft",
     "description": "Weave the picture from crossing threads"
   },
   {
     "id": "sequins",
     "displayName": "Sequins",
     "filterName": "Sequins",
-    "category": "Nature & Materials",
+    "category": "Nature & Craft",
     "description": "Cover the picture in overlapping sequins that catch the light"
   },
   {
     "id": "pin-art",
     "displayName": "Pin Art",
     "filterName": "Pin Art",
-    "category": "Nature & Materials",
+    "category": "Nature & Craft",
     "description": "Press the picture into a toy of metal pins"
   },
   {
     "id": "perforated-metal",
     "displayName": "Perforated Metal",
     "filterName": "Perforated Metal",
-    "category": "Nature & Materials",
+    "category": "Nature & Craft",
     "description": "Show the picture as light through holes in a metal sheet"
   },
   {
     "id": "layered-paper",
     "displayName": "Layered Paper",
     "filterName": "Layered Paper",
-    "category": "Nature & Materials",
+    "category": "Nature & Craft",
     "description": "Cut the picture from stacked sheets of paper that cast shadows"
   },
   {
@@ -2344,49 +2344,49 @@ export const filterCatalog = [
     "id": "chladni-plate",
     "displayName": "Chladni Plate",
     "filterName": "Chladni Plate",
-    "category": "Nature & Materials",
+    "category": "Nature & Craft",
     "description": "Shake sand on a ringing plate into patterns that carry the picture"
   },
   {
     "id": "iron-filings",
     "displayName": "Iron Filings",
     "filterName": "Iron Filings",
-    "category": "Nature & Materials",
+    "category": "Nature & Craft",
     "description": "Draw with iron filings that line up around the shapes like a magnetic field"
   },
   {
     "id": "raked-sand",
     "displayName": "Raked Sand",
     "filterName": "Raked Sand",
-    "category": "Nature & Materials",
+    "category": "Nature & Craft",
     "description": "Rake the picture into the sand of a zen garden"
   },
   {
     "id": "rain-on-glass",
     "displayName": "Rain on Glass",
     "filterName": "Rain on Glass",
-    "category": "Nature & Materials",
+    "category": "Nature & Craft",
     "description": "Look at the picture through a wet window with drops running down"
   },
   {
     "id": "frost",
     "displayName": "Frost",
     "filterName": "Frost",
-    "category": "Nature & Materials",
+    "category": "Nature & Craft",
     "description": "Grow ice crystals over the picture from the edges in"
   },
   {
     "id": "kintsugi",
     "displayName": "Kintsugi",
     "filterName": "Kintsugi",
-    "category": "Nature & Materials",
+    "category": "Nature & Craft",
     "description": "Break the picture like pottery and mend it with gold"
   },
   {
     "id": "bubble-wrap",
     "displayName": "Bubble Wrap",
     "filterName": "Bubble Wrap",
-    "category": "Nature & Materials",
+    "category": "Nature & Craft",
     "description": "Put the picture under a sheet of bubble wrap"
   },
   {
@@ -2421,7 +2421,7 @@ export const filterCatalog = [
     "id": "technicolor",
     "displayName": "Technicolor",
     "filterName": "Technicolor",
-    "category": "Cameras & Imaging",
+    "category": "Cameras",
     "description": "Three black and white strips printed over each other in cyan, magenta and yellow dye"
   },
   {
@@ -2435,7 +2435,7 @@ export const filterCatalog = [
     "id": "slide-projector",
     "displayName": "Slide Projector",
     "filterName": "Slide Projector",
-    "category": "Cameras & Imaging",
+    "category": "Cameras",
     "description": "A color slide thrown on the wall, with a hot lamp, soft edges and dust"
   },
   {
@@ -2470,56 +2470,56 @@ export const filterCatalog = [
     "id": "ocean",
     "displayName": "Ocean",
     "filterName": "Ocean",
-    "category": "Nature & Materials",
+    "category": "Nature & Craft",
     "description": "A sea that rolls in front of the picture and mirrors it"
   },
   {
     "id": "fire",
     "displayName": "Fire",
     "filterName": "Fire",
-    "category": "Nature & Materials",
+    "category": "Nature & Craft",
     "description": "Sets the picture on fire, with flames that rise from what is bright, from the outlines or from the ground"
   },
   {
     "id": "volumetric-clouds",
     "displayName": "Volumetric Clouds",
     "filterName": "Volumetric Clouds",
-    "category": "Nature & Materials",
+    "category": "Nature & Craft",
     "description": "A sky of drifting clouds with depth, lit by a sun you can move"
   },
   {
     "id": "rolling-fog",
     "displayName": "Rolling Fog",
     "filterName": "Rolling Fog",
-    "category": "Nature & Materials",
+    "category": "Nature & Craft",
     "description": "Fog that drifts through the picture and hides what is far away"
   },
   {
     "id": "thunderstorm",
     "displayName": "Thunderstorm",
     "filterName": "Thunderstorm",
-    "category": "Nature & Materials",
+    "category": "Nature & Craft",
     "description": "Darkens the picture under storm clouds, with rain and lightning that lights it"
   },
   {
     "id": "aurora",
     "displayName": "Aurora",
     "filterName": "Aurora",
-    "category": "Nature & Materials",
+    "category": "Nature & Craft",
     "description": "Curtains of northern lights over a night version of the picture"
   },
   {
     "id": "snowfall",
     "displayName": "Snowfall",
     "filterName": "Snowfall",
-    "category": "Nature & Materials",
+    "category": "Nature & Craft",
     "description": "Snow that falls in front of the picture and settles on what faces up"
   },
   {
     "id": "underwater",
     "displayName": "Underwater",
     "filterName": "Underwater",
-    "category": "Nature & Materials",
+    "category": "Nature & Craft",
     "description": "Sinks the picture into the sea, with sunbeams, dancing light and bubbles"
   },
   {
@@ -2561,7 +2561,7 @@ export const filterCatalog = [
     "id": "ferrofluid",
     "displayName": "Ferrofluid",
     "filterName": "Ferrofluid",
-    "category": "Nature & Materials",
+    "category": "Nature & Craft",
     "description": "Magnetic liquid that rises in glossy spikes where the picture is dark"
   },
   {
@@ -2575,42 +2575,42 @@ export const filterCatalog = [
     "id": "pinhole-camera",
     "displayName": "Pinhole Camera",
     "filterName": "Pinhole Camera",
-    "category": "Cameras & Imaging",
+    "category": "Cameras",
     "description": "A photo from a box with a hole: evenly soft, dark at the edges, with leaked light"
   },
   {
     "id": "film-stock",
     "displayName": "Film Stock",
     "filterName": "Film Stock",
-    "category": "Cameras & Imaging",
+    "category": "Cameras",
     "description": "Negative, slide and black and white film, with grain that depends on the size of the film"
   },
   {
     "id": "ccd-camera",
     "displayName": "CCD Camera",
     "filterName": "CCD Camera",
-    "category": "Cameras & Imaging",
+    "category": "Cameras",
     "description": "Small digital camera of around 2000: clipped lights, streaks, noise and hard sharpening"
   },
   {
     "id": "autochrome",
     "displayName": "Autochrome",
     "filterName": "Autochrome",
-    "category": "Cameras & Imaging",
+    "category": "Cameras",
     "description": "Color photo on glass from 1907, made of dyed starch grains with soot between them"
   },
   {
     "id": "wet-plate",
     "displayName": "Wet Plate",
     "filterName": "Wet Plate",
-    "category": "Cameras & Imaging",
+    "category": "Cameras",
     "description": "Tintype, ambrotype or albumen print, which sees only blue light and shows the hand that poured it"
   },
   {
     "id": "two-color-cinema",
     "displayName": "Two-Color Cinema",
     "filterName": "Two-Color Cinema",
-    "category": "Cameras & Imaging",
+    "category": "Cameras",
     "description": "Early color film with only red and green, which part at the edges of what moves"
   },
   {
@@ -2624,14 +2624,14 @@ export const filterCatalog = [
     "id": "event-camera",
     "displayName": "Event Camera",
     "filterName": "Event Camera",
-    "category": "Cameras & Imaging",
+    "category": "Cameras",
     "description": "Sensor that sees only change: a pixel fires when its light rises or falls enough"
   },
   {
     "id": "satellite-radar",
     "displayName": "Satellite Radar",
     "filterName": "Satellite Radar",
-    "category": "Cameras & Imaging",
+    "category": "Cameras",
     "description": "Radar from orbit: slopes that lean toward the satellite, shadows and speckle"
   },
   {
@@ -2666,7 +2666,7 @@ export const filterCatalog = [
     "id": "byzantine-mosaic",
     "displayName": "Byzantine Mosaic",
     "filterName": "Byzantine Mosaic",
-    "category": "Nature & Materials",
+    "category": "Nature & Craft",
     "description": "Glass and gold stones in rows that follow the shapes"
   },
   {
@@ -2708,7 +2708,7 @@ export const filterCatalog = [
     "id": "circuit-board",
     "displayName": "Circuit Board",
     "filterName": "Circuit Board",
-    "category": "Nature & Materials",
+    "category": "Nature & Craft",
     "description": "Etch the picture in copper traces, pads and chips on a circuit board"
   },
   {
@@ -2827,7 +2827,7 @@ export const filterCatalog = [
     "id": "falling-sand",
     "displayName": "Falling Sand",
     "filterName": "Falling Sand",
-    "category": "Nature & Materials",
+    "category": "Nature & Craft",
     "description": "Bright grains slide and pile up in darker areas"
   },
   {

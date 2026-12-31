@@ -26,9 +26,9 @@ const CATEGORY_INTENTS: Record<string, string> = {
   Dithering: "pixel art retro palette quantize limited color",
   Glitch: "broken corrupt noise digital error damage",
   "Screens & TV": `${SIMULATED} display monitor computer sign television video tape broadcast codec`,
-  "Cameras & Imaging": `${SIMULATED} photo photography film lens sensor cinema instrument science scientific medical scan measure`,
+  Cameras: `${SIMULATED} imaging photo photography film lens sensor cinema instrument science scientific medical scan measure`,
   "Print & Paper": `${SIMULATED} printing press ink`,
-  "Nature & Materials": "simulate weather water physical texture craft",
+  "Nature & Craft": "simulate weather water physical texture materials craft",
   Stylize: "art artistic illustration look pattern",
   "Paint & Drawing": "stylize art artistic illustration painting sketch brush pen pencil ink",
 };

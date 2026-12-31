@@ -8,7 +8,7 @@ package follows semantic versioning.
 ### Rendering
 
 - Added `getThemeName`, which gives the name to show for a palette key, such as Neon Map for `NEON_MAP`.
-- The categories Simulate and part of Advanced and Stylize are now Screens & TV, Cameras & Imaging, Print & Paper, Nature & Materials, Motion & Time, 3D & Light and Paint & Drawing. `filterCategories` and the catalog change. Filter names stay the same.
+- The categories Simulate and part of Advanced and Stylize are now Screens & TV, Cameras, Print & Paper, Nature & Craft, Motion & Time, 3D & Light and Paint & Drawing. `filterCategories` and the catalog change. Filter names stay the same.
 - Added Film Stock, CCD Camera, Autochrome, Wet Plate, Two-Color Cinema, Storage Tube, Event Camera and Satellite Radar.
 - Checked the simulations against how the devices work. Default output changes for most of them, and stored options keep working. New options: `kind` (CCD Charge Smear, default `SMEAR`), `smooth` (Thermal camera), `shadow` and `amber` (Ultrasound), `antennaBeam` (Radar PPI), `encodedRange` (Metadata Mismatch Decode), `border` (PXL-2000, on by default), and `signalSize`, `dropout`, `dropoutCompensation` and `copies` (VHS / NTSC). `tapeSpeed` of VHS / NTSC also takes `SVHS`, `BETAMAX`, `VIDEO8`, `HI8`, `UMATIC` and `LASERDISC`, and its `demodulation` takes `SVIDEO`. See the [full list](../../CHANGELOG.md#simulations).
 - Wavelet Codec, Two-Color Cinema, Event Camera, Storage Tube and the motion search of Rolling Shutter also run on WebGPU.

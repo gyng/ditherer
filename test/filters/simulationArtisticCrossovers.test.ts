@@ -53,7 +53,7 @@ describe("quasicrystal wave geometry", () => {
 });
 
 const crossoverFilters = [
-  ["Schlieren Optics", "Cameras & Imaging", false],
+  ["Schlieren Optics", "Cameras", false],
   ["Laser Speckle Projector", "Screens & TV", true],
   ["Suminagashi Marbling", "Paint & Drawing", true],
   ["Quasicrystal Mosaic", "Stylize", false],

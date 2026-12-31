@@ -124,9 +124,9 @@ Ditherer asks you to review JavaScript in **Program** before it runs. Only appro
 
 #### Simulations
 
-- **Simulate** is split into **Screens & TV**, **Cameras & Imaging**, **Print & Paper** and **Nature & Materials**. Searching for “simulate” finds these four. **Motion Analysis**, **Delay**, **After-image** and **Time Median** are under **Motion & Time**.
+- **Simulate** is split into **Screens & TV**, **Cameras**, **Print & Paper** and **Nature & Craft**. Searching for “simulate” finds these four. **Motion Analysis**, **Delay**, **After-image** and **Time Median** are under **Motion & Time**.
 - **Advanced** keeps the frequency, generative and code filters. The others are in the new **3D & Light** and **Motion & Time**, or under **Blur & Edges** and **Distort**. **Motion & Time** also has filters such as **Slit scan**, **Stop Motion** and **Strobe** from other categories.
-- **Stylize** is smaller: paintings and drawings are in the new **Paint & Drawing**, printed looks under **Print & Paper**, and mosaics, bricks and textiles under **Nature & Materials**.
+- **Stylize** is smaller: paintings and drawings are in the new **Paint & Drawing**, printed looks under **Print & Paper**, and mosaics, bricks and textiles under **Nature & Craft**.
 - **Film grain**, **Halation** and **Flip-Dot Display** moved next to the cameras and screens.
 - Added the filters **Film Stock**, **CCD Camera**, **Autochrome**, **Wet Plate**, **Two-Color Cinema**, **Storage Tube**, **Event Camera** and **Satellite Radar**.
 - Added the looks **Super 8 Summer**, **Pushed Street Film**, **Lamp Film at Night**, **Pocket Digicam 2003**, **Tin Portrait**, **Album of 1865**, **Two-Color Newsreel**, **Storage Terminal**, **Phone Under a Loupe**, **Orbital Pass** and **Robot Eye**.
