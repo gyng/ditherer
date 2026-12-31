@@ -60,7 +60,7 @@ const filter = shaderFilter({
       default: 6,
       desc: "Distance between the traces in pixels",
     },
-    mask: { type: COLOR, default: [22, 112, 62], label: "Board", desc: "Lacquer of the board" },
+    mask: { type: COLOR, default: [22, 112, 62], label: "Lacquer", desc: "Lacquer of the board" },
     bare: {
       type: RANGE,
       range: [0, 1],
@@ -71,6 +71,7 @@ const filter = shaderFilter({
     },
     pads: {
       type: RANGE,
+      label: "Solder pads",
       range: [0, 1],
       step: 0.05,
       default: 0.4,

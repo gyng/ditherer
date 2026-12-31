@@ -56,7 +56,7 @@ const filter = shaderFilter({
       label: "Center Y",
       desc: "Center of the spiral, from top to bottom",
     },
-    ink: { type: COLOR, default: [20, 20, 24], desc: "Color of the line" },
+    ink: { type: COLOR, label: "Line color", default: [20, 20, 24], desc: "Color of the line" },
     paper: { type: COLOR, default: [248, 246, 240], desc: "Color of the paper" },
   },
 });

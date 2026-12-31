@@ -280,7 +280,8 @@ export const MenuOptions = ({
 }: {
   label: string;
   value: string;
-  options: { value: string; label: string; lang?: string }[];
+  /** `mark` is a word beside the label, and `tip` explains it. */
+  options: { value: string; label: string; lang?: string; mark?: string; tip?: string }[];
   onChange: (value: string) => void;
 }) => (
   <DropdownMenu.RadioGroup value={value} onValueChange={onChange} aria-label={label}>
@@ -294,6 +295,11 @@ export const MenuOptions = ({
         <span className={s.label} lang={option.lang}>
           {t(option.label)}
         </span>
+        {option.mark ? (
+          <span className={s.shortcut} data-tip={option.tip}>
+            {option.mark}
+          </span>
+        ) : null}
       </DropdownMenu.RadioItem>
     ))}
   </DropdownMenu.RadioGroup>

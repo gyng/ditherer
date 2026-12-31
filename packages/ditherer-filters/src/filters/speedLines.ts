@@ -97,7 +97,7 @@ const filter = shaderFilter({
       range: [0.1, 1],
       step: 0.05,
       default: 0.65,
-      label: "Thickness",
+      label: "Line thickness",
       desc: "Width of the lines",
     },
     impact: {

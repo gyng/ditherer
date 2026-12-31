@@ -10,6 +10,7 @@ const SYSTEM = { NTSC: "NTSC", PAL: "PAL" } as const;
 export const optionTypes = {
   system: {
     type: ENUM,
+    label: "TV system",
     options: [
       { name: "525/59.94 receiver", value: SYSTEM.NTSC },
       { name: "625/50 receiver", value: SYSTEM.PAL },

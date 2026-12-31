@@ -274,6 +274,7 @@ export const optionTypes = {
   },
   level: {
     type: RANGE,
+    label: "From brightness",
     range: [0.05, 0.95],
     step: 0.01,
     default: 0.5,

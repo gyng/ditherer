@@ -115,10 +115,6 @@ export const ResolutionFields = ({
   </Field>
 );
 
-const CAPTURE_MODE_HINT =
-  "Every frame reads the file itself, so slow filters cannot drop or repeat a frame. " +
-  "Realtime records the result as it plays, with any stutter.";
-
 export const CaptureModeField = ({
   value,
   disabled,
@@ -130,7 +126,9 @@ export const CaptureModeField = ({
 }) => (
   <SelectField
     label={t("Capture")}
-    hint={CAPTURE_MODE_HINT}
+    hint={t(
+      "Every frame reads the file itself, so slow filters cannot drop or repeat a frame. Realtime records the result as it plays, with any stutter.",
+    )}
     value={value}
     disabled={disabled}
     options={CAPTURE_MODES}

@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 export const LANGUAGES = [
   { code: "en", name: "English" },
   { code: "zh-CN", name: "简体中文" },
+  { code: "zh-TW", name: "繁體中文" },
   { code: "ja", name: "日本語" },
   { code: "ko", name: "한국어" },
   { code: "es", name: "Español" },
@@ -11,6 +12,11 @@ export const LANGUAGES = [
   { code: "de", name: "Deutsch" },
   { code: "pt-BR", name: "Português (Brasil)" },
   { code: "ru", name: "Русский" },
+  { code: "it", name: "Italiano" },
+  { code: "hi", name: "हिन्दी" },
+  { code: "id", name: "Bahasa Indonesia" },
+  { code: "vi", name: "Tiếng Việt" },
+  { code: "tr", name: "Türkçe" },
 ] as const;
 export type Language = (typeof LANGUAGES)[number]["code"];
 
@@ -31,8 +37,8 @@ const listeners = new Set<() => void>();
 export const matchLanguage = (preferred: readonly string[]): Language => {
   for (const tag of preferred) {
     const [base] = tag.toLowerCase().split("-");
-    // There is no Traditional Chinese yet, and its readers may prefer English to the other script.
-    if (base === "zh" && /hant|-(tw|hk|mo)\b/i.test(tag)) continue;
+    // By script, or by where the traditional one is written. A stated script wins.
+    if (base === "zh") return /hant|^zh-(tw|hk|mo)\b/i.test(tag) ? "zh-TW" : "zh-CN";
     const found = LANGUAGES.find(({ code }) => code.toLowerCase().split("-")[0] === base);
     if (found) return found.code;
   }
@@ -90,6 +96,10 @@ export const setLanguage = async (language: Language) => {
 export const getLanguage = () => current;
 
 /** Draws the component again when the language changes. Needed wherever `t` runs while drawing. */
+/** "A, B and C", or "A, B or C", as the language writes it. */
+export const list = (items: string[], type: "conjunction" | "disjunction" = "conjunction") =>
+  new Intl.ListFormat(current, { type }).format(items);
+
 export const useLanguage = () =>
   useSyncExternalStore((notify) => {
     listeners.add(notify);
@@ -102,10 +112,13 @@ const fill = (text: string, values?: Values) =>
 const own = (key: string) =>
   Object.prototype.hasOwnProperty.call(words, key) ? words[key] : undefined;
 
-/** The text in the current language. `{name}` in it is replaced by a value. */
+/**
+ * The text in the current language. `{name}` in it is replaced by a value. Where one English word
+ * needs different translations, say which after two signs, as in "Light##theme". They are not shown.
+ */
 export const t = (text: string, values?: Values): string => {
   const found = own(text);
-  return fill(typeof found === "string" ? found : text, values);
+  return fill(typeof found === "string" ? found : text.replace(/##.*$/s, ""), values);
 };
 
 const templates = new Map<string, { language: Language; list: [RegExp, string][] }>();

@@ -147,7 +147,7 @@ const filter = shaderFilter({
       label: "Paper fibers",
       desc: "How much the fibers of the paper show",
     },
-    inkColor: { type: COLOR, default: [20, 19, 22], label: "Ink", desc: "Color of the ink" },
+    inkColor: { type: COLOR, default: [20, 19, 22], label: "Ink color", desc: "Color of the ink" },
     paperColor: {
       type: COLOR,
       default: [243, 237, 222],

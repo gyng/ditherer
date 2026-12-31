@@ -283,9 +283,9 @@ export const optionTypes = {
   adaptMode: {
     type: ENUM,
     options: [
-      { name: "Mid", value: ADAPT.MID, desc: "Uses the middle color of each group." },
+      { name: "Middle", value: ADAPT.MID, desc: "Uses the middle color of each group." },
       { name: "Average", value: ADAPT.AVERAGE, desc: "Blends each group into one color." },
-      { name: "First", value: ADAPT.FIRST, desc: "Uses the color at the low end of each group." },
+      { name: "Lowest", value: ADAPT.FIRST, desc: "Uses the color at the low end of each group." },
     ],
     default: ADAPT.MID,
     desc: "How each median-cut bucket is represented in the final palette",

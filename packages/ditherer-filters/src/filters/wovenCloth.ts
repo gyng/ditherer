@@ -35,9 +35,13 @@ const filter = shaderFilter({
       default: "TWILL",
       desc: "How the threads cross",
       options: [
-        { name: "Plain", value: "PLAIN", desc: "Over one, under one" },
-        { name: "Twill", value: "TWILL", desc: "Diagonal ribs, as in denim" },
-        { name: "Satin", value: "SATIN", desc: "Mostly one thread on top, for a smooth face" },
+        { name: "Plain weave", value: "PLAIN", desc: "Over one, under one" },
+        { name: "Twill weave", value: "TWILL", desc: "Diagonal ribs, as in denim" },
+        {
+          name: "Satin weave",
+          value: "SATIN",
+          desc: "Mostly one thread on top, for a smooth face",
+        },
       ],
     },
     contrast: {

@@ -46,7 +46,7 @@ const filter = shaderFilter({
       default: 7,
       desc: "Another arrangement of the tiles",
     },
-    ink: { type: COLOR, default: [22, 30, 60], desc: "Color of the lines" },
+    ink: { type: COLOR, label: "Line color", default: [22, 30, 60], desc: "Color of the lines" },
     paper: { type: COLOR, default: [246, 240, 226], desc: "Color of the background" },
   },
 });

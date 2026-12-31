@@ -313,7 +313,7 @@ export function LiveDecks({
             {motion
               ? destination
                 ? t("Mixing to {destination}", { destination })
-                : t("Mixing")
+                : t("Mixing##going on now")
               : pending
                 ? t("Mix queued")
                 : t("Auto to {waiting}", { waiting: decks.waiting })}
@@ -323,7 +323,7 @@ export function LiveDecks({
       <Disclosure
         label={t("Decks and transitions")}
         summary={
-          effectLabels[live.show.effect?.type ?? "fade"] +
+          t(effectLabels[live.show.effect?.type ?? "fade"]) +
           " · " +
           plural(auto.beats, "{count} beat", "{count} beats")
         }

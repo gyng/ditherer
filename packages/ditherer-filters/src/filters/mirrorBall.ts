@@ -74,7 +74,7 @@ const filter = shaderFilter({
       range: [0, 1],
       step: 0.01,
       default: 0.5,
-      label: "Across",
+      label: "Place across",
       desc: "Place of the ball",
     },
     y: {
@@ -82,7 +82,7 @@ const filter = shaderFilter({
       range: [0, 1],
       step: 0.01,
       default: 0.5,
-      label: "Down",
+      label: "Place down",
       desc: "Place of the ball",
     },
     spots: {

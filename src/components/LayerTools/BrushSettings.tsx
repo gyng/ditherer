@@ -82,7 +82,7 @@ const symmetryOf = ({ across, down, turns, tile }: Symmetry) =>
   [
     across || down ? t("Mirror") : "",
     turns > 1 ? t("{turns} around the middle", { turns }) : "",
-    tile ? t("Tile") : "",
+    tile ? t("Tile##the brush repeats") : "",
   ]
     .filter(Boolean)
     .join(", ") || undefined;
@@ -115,7 +115,7 @@ const SavedBrushes = ({ tools }: { tools: LayerTools }) => {
                   size: Math.min(0.2, Math.max(0.03, one.size * 2)),
                 }}
               />
-              {`${TIPS[one.tip].label} ${Math.round(one.size * 1000) / 10}`}
+              {`${t(TIPS[one.tip].label)} ${Math.round(one.size * 1000) / 10}`}
             </button>
           ))}
         </div>
@@ -208,7 +208,7 @@ export const BrushSettings = ({ tools }: { tools: LayerTools }) => {
                     ...(pattern ? { dither: { pattern, amount: tools.shade } } : {}),
                   }}
                 />
-                {pattern ? PATTERNS[pattern].label : t("Solid")}
+                {pattern ? t(PATTERNS[pattern].label) : t("Solid")}
               </button>
             ))}
           </div>
@@ -284,7 +284,7 @@ export const BrushSettings = ({ tools }: { tools: LayerTools }) => {
       {tool === "brush" && (brush.tip === "oil" || brush.tip === "gouache") ? (
         <>
           {percentage(
-            t("Paint"),
+            t("Paint##on the brush"),
             brush.load,
             "load",
             t("How much the bristles hold before they run dry"),

@@ -49,7 +49,7 @@ const filter = shaderFilter({
       range: [1, 8],
       step: 1,
       default: 4,
-      label: "Across",
+      label: "Columns",
       desc: "Parts from left to right",
     },
     down: {
@@ -57,7 +57,7 @@ const filter = shaderFilter({
       range: [1, 8],
       step: 1,
       default: 3,
-      label: "Down",
+      label: "Rows",
       desc: "Parts from top to bottom",
     },
     depth: {

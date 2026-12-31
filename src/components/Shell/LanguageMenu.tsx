@@ -10,6 +10,15 @@ export const chooseLanguage = async (code: string, say: (notice: string) => void
     say(t("That language could not be loaded. Check the connection and try again."));
 };
 
+/** The languages, with a mark on those that AI translated. English is the original. */
+export const languageOptions = () =>
+  LANGUAGES.map(({ code, name }) => ({
+    value: code,
+    label: name,
+    lang: code,
+    ...(code !== "en" && { mark: "AI", tip: t("Translated by AI") }),
+  }));
+
 /** Beside Menu, and marked by a globe, so that it can be found in a language one cannot read. */
 export const LanguageMenu = ({ say }: { say: (notice: string) => void }) => {
   const language = useLanguage();
@@ -29,7 +38,7 @@ export const LanguageMenu = ({ say }: { say: (notice: string) => void }) => {
       <MenuOptions
         label={t("Language")}
         value={language}
-        options={LANGUAGES.map(({ code, name }) => ({ value: code, label: name, lang: code }))}
+        options={languageOptions()}
         onChange={(code) => chooseLanguage(code, say)}
       />
     </Menu>

@@ -47,8 +47,18 @@ const filter = shaderFilter({
       label: "Two-sided",
       desc: "Flip the sequins to a second color where the picture is dark",
     },
-    front: { type: COLOR, default: [235, 60, 120], desc: "Color where the picture is light" },
-    back: { type: COLOR, default: [40, 190, 200], desc: "Color where the picture is dark" },
+    front: {
+      type: COLOR,
+      label: "Front color",
+      default: [235, 60, 120],
+      desc: "Color where the picture is light",
+    },
+    back: {
+      type: COLOR,
+      label: "Back color",
+      default: [40, 190, 200],
+      desc: "Color where the picture is dark",
+    },
     shine: {
       type: RANGE,
       range: [0, 1.5],

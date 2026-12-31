@@ -117,10 +117,21 @@ export const optionTypes = {
     default: 0.34,
     desc: "Amount of source color embedded in the mosaic material",
   },
-  low: { type: COLOR, default: [13, 19, 38], desc: "Color of low interference-energy facets" },
-  mid: { type: COLOR, default: [23, 158, 158], desc: "Color of middle interference-energy facets" },
+  low: {
+    type: COLOR,
+    label: "Low color",
+    default: [13, 19, 38],
+    desc: "Color of low interference-energy facets",
+  },
+  mid: {
+    type: COLOR,
+    label: "Middle color",
+    default: [23, 158, 158],
+    desc: "Color of middle interference-energy facets",
+  },
   high: {
     type: COLOR,
+    label: "High color",
     default: [244, 190, 72],
     desc: "Color of high interference-energy facets and ridges",
   },

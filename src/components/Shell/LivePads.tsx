@@ -1,4 +1,4 @@
-import { plural, t, tMessage } from "@src/i18n";
+import { list, plural, t, tMessage } from "@src/i18n";
 import { LiveSetlist, SectionTransport } from "./LiveSetlist";
 import {
   LiveDecks,
@@ -192,7 +192,7 @@ export function useLivePads(live: LiveSession, visible: boolean, openMedia: () =
       ? "A + B · " + describe("A") + " / " + describe("B")
       : decks.onAir + " · " + describe(live.decks.dominant);
   const transitionSummary = [
-    effect ? effectLabels[effect.type] : t("Show default"),
+    effect ? t(effectLabels[effect.type]) : t("Show default"),
     fade && plural(Number(fade), "{count} beat", "{count} beats"),
   ]
     .filter(Boolean)
@@ -291,7 +291,7 @@ export function useLivePads(live: LiveSession, visible: boolean, openMedia: () =
             const status = queued
               ? t("Queued")
               : loaded.length
-                ? t("Loaded on deck {and}", { and: loaded.join(" and ") })
+                ? t("Loaded on deck {and}", { and: list(loaded) })
                 : undefined;
             return (
               <Button

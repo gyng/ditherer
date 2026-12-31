@@ -82,6 +82,7 @@ const filter = shaderFilter({
     },
     looks: {
       type: RANGE,
+      label: "Echoes averaged",
       range: [1, 16],
       step: 1,
       default: 4,

@@ -60,7 +60,7 @@ const SOUND_GROUPS: { label: string; metrics: { value: AudioVizMetric; label: st
     metrics: [
       { value: "percussive", label: "Percussive" },
       { value: "harmonic", label: "Harmonic" },
-      { value: "roughness", label: "Roughness" },
+      { value: "roughness", label: "Roughness##of a sound" },
       { value: "spectralCentroid", label: "Spectral centroid" },
       { value: "spectralFlux", label: "Spectral flux" },
       { value: "bandRatio", label: "Band ratio" },

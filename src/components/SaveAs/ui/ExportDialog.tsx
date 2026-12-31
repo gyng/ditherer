@@ -161,7 +161,7 @@ export const ExportDialog = ({
                 value={video.seam ?? "0"}
                 onChange={video.setSeam}
                 options={[
-                  { value: "0", label: t("Cut") },
+                  { value: "0", label: t("Cut##between two loops") },
                   { value: "10", label: t("Blend last 10%") },
                   { value: "25", label: t("Blend last 25%") },
                   ...(!isRecording ? [{ value: "reverse", label: t("Ping-pong") }] : []),

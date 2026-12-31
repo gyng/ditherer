@@ -204,7 +204,7 @@ const beatOptions = {
     type: ENUM,
     options: [
       { name: "Repeat", value: "repeat" },
-      { name: "Reverse", value: "reverse" },
+      { name: "Backwards", value: "reverse" },
       { name: "Shuffle", value: "shuffle" },
     ],
     default: "repeat",

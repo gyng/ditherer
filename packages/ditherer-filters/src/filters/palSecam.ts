@@ -13,6 +13,7 @@ const previewRate = (value: unknown, fallback: number): number => {
 export const optionTypes = {
   system: {
     type: ENUM,
+    label: "TV system",
     options: [
       { name: "PAL B/G — 625/50", value: SYSTEM.PAL },
       { name: "SECAM L — 625/50", value: SYSTEM.SECAM },

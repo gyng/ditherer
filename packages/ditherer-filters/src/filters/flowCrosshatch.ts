@@ -161,6 +161,7 @@ export const optionTypes = {
   },
   thickness: {
     type: RANGE,
+    label: "Line thickness",
     range: [0.5, 5],
     step: 0.1,
     default: 1.2,

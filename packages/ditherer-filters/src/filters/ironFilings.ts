@@ -62,6 +62,7 @@ const filter = shaderFilter({
     },
     across: {
       type: BOOL,
+      label: "Across edges",
       default: false,
       desc: "Point the filings across the edges instead of along them",
     },

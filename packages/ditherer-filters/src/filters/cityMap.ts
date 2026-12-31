@@ -232,7 +232,7 @@ const filter = shaderFilter({
       range: [10, 80],
       step: 1,
       default: 20,
-      label: "Block size",
+      label: "City block size",
       desc: "Size of the smallest blocks in pixels",
     },
     road: {
@@ -263,7 +263,7 @@ const filter = shaderFilter({
       range: [1, 24],
       step: 0.5,
       default: 6,
-      label: "Smooth",
+      label: "Smoothing",
       desc: "How much small detail the shore leaves out, in pixels",
     },
     glow: {

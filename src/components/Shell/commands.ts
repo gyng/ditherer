@@ -7,7 +7,7 @@ import {
 } from "@src/ui/editorSettings";
 import type { Workspace, Picker } from "components/ChainColumn/workspace";
 import type { MenuGroup } from "./menuGroups";
-import { chooseLanguage } from "./LanguageMenu";
+import { chooseLanguage, languageOptions } from "./LanguageMenu";
 import { tabForCommand } from "./liveTabs";
 import { slots } from "@src/live/looks";
 import { ZOOM_STEP } from "./Readout";
@@ -38,7 +38,13 @@ import type { ShellApp } from "./types";
 export type CommandGroup = MenuGroup | "Filter";
 
 /** One that is `named`, as by a person, is not translated. */
-export type Choice = { value: string; label: string; named?: boolean };
+export type Choice = {
+  value: string;
+  label: string;
+  named?: boolean;
+  /** A word beside the label. */
+  mark?: string;
+};
 
 export interface Command {
   id: string;
@@ -1080,7 +1086,7 @@ export const useCommands = (shell: Shell): Command[] => {
       value: LANGUAGES.find(({ code }) => code === language)?.name,
       keywords: `language translation locale ${LANGUAGES.map(({ name }) => name).join(" ")}`,
       choices: {
-        options: LANGUAGES.map(({ code, name }) => ({ value: code, label: name })),
+        options: languageOptions(),
         selected: language,
         pick: (code) => chooseLanguage(code, shell.notice),
       },

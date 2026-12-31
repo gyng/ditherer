@@ -28,7 +28,12 @@ export default shaderFilter({
       default: 0.45,
       desc: "Flash strength. Avoid flashing for sensitive audiences.",
     },
-    light: { type: COLOR, default: [255, 255, 255, 255], desc: "Flash color" },
+    light: {
+      type: COLOR,
+      label: "Flash color",
+      default: [255, 255, 255, 255],
+      desc: "Flash color",
+    },
   },
   shader: `vec3 shade(vec2 p){
    float phase=fract(u_beats/max(0.5,u_period));

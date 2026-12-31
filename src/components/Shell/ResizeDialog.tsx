@@ -161,7 +161,7 @@ export const ResizeDialog = ({
       onClose={onClose}
       footer={
         <Button variant="solid" type="submit" form={FORM} disabled={!wide || !tall || isSame}>
-          {mode === "scale" ? t("Scale") : grows ? t("Resize") : t("Crop")}
+          {mode === "scale" ? t("Scale##to change the size") : grows ? t("Resize") : t("Crop")}
         </Button>
       }
     >

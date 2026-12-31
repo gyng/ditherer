@@ -168,7 +168,9 @@ export const Transport = ({
       />
       {live ? (
         <>
-          <span className={s.live}>{video.paused ? t("Live, paused") : t("Live")}</span>
+          <span className={s.live}>
+            {video.paused ? t("Live, paused") : t("Live##from a camera or screen")}
+          </span>
           {media.camera?.canSwitch ? (
             <IconButton
               icon="switchCamera"

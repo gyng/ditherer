@@ -281,6 +281,18 @@ test("filter fades are opt-in and skip parameter edits and reduced motion", asyn
   await expectInstant(() => brightness.press("ArrowLeft"));
 
   const previous = await pixels();
+  // A pause longer than the fade skips to its end, so let time pass by frames.
+  await page.evaluate(() => {
+    const frame = window.requestAnimationFrame.bind(window);
+    let time = performance.now();
+    const tick = () => {
+      time += 16;
+      frame(tick);
+    };
+    frame(tick);
+    performance.now = () => time;
+    window.requestAnimationFrame = (callback) => frame(() => callback(time));
+  });
   await loadLook(page, "Amber Terminal");
   await expect.poll(covers).toBeGreaterThan(0);
   await expect(cover).toHaveJSProperty("width", 0);

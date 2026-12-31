@@ -25,7 +25,7 @@ export const optionTypes = {
       { name: "Echo", value: EFFECT.ECHO },
       { name: "Reverb", value: EFFECT.REVERB },
       { name: "Bitcrush", value: EFFECT.BITCRUSH },
-      { name: "Reverse", value: EFFECT.REVERSE },
+      { name: "Backwards", value: EFFECT.REVERSE },
     ],
     default: EFFECT.ECHO,
     desc: "Audio-style corruption applied to the raw pixel byte stream",

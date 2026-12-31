@@ -66,7 +66,7 @@ const filter = shaderFilter({
       default: 0.5,
       desc: "Smudges left by the eraser",
     },
-    board: { type: COLOR, default: [34, 58, 48], desc: "Color of the board" },
+    board: { type: COLOR, label: "Board color", default: [34, 58, 48], desc: "Color of the board" },
     chalk: { type: COLOR, default: [244, 242, 232], desc: "Color of the chalk" },
   },
 });

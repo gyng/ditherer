@@ -41,7 +41,8 @@ export const optionTypes = {
   shadowColor: {
     type: COLOR,
     default: [32, 24, 20],
-    desc: "Color of the extrusion side wall / shadow",
+    label: "Side color",
+    desc: "Color of the sides of the raised blocks",
   },
   shadeFalloff: {
     type: RANGE,

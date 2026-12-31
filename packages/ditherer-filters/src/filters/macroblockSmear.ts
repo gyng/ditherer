@@ -76,7 +76,7 @@ const filter = shaderFilter({
       type: BOOL,
       default: false,
       label: "New picture bleeds in",
-      desc: "Mix with the right picture",
+      desc: "Mix the undamaged picture back in",
     },
     speed: {
       type: RANGE,

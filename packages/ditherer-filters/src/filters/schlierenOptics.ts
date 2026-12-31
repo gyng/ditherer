@@ -108,11 +108,13 @@ export const optionTypes = {
   },
   positive: {
     type: COLOR,
+    label: "Positive color",
     default: [255, 104, 36],
     desc: "Color assigned to positive ray deflection",
   },
   negative: {
     type: COLOR,
+    label: "Negative color",
     default: [34, 156, 255],
     desc: "Color assigned to negative ray deflection",
   },

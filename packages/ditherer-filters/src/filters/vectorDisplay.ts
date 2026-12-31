@@ -80,6 +80,7 @@ export const optionTypes = {
   },
   corners: {
     type: RANGE,
+    label: "Corner dots",
     range: [0, 1],
     step: 0.05,
     default: 0.5,

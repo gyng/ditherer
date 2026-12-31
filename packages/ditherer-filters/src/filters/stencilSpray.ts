@@ -107,6 +107,7 @@ const filter = shaderFilter({
     },
     cut: {
       type: RANGE,
+      label: "Simplify",
       range: [1, 12],
       step: 0.5,
       default: 4,

@@ -61,7 +61,7 @@ const filter = shaderFilter({
       range: [0, 1],
       step: 0.01,
       default: 0.5,
-      label: "Ink",
+      label: "Ink amount",
       desc: "How much of the picture is inked",
     },
     gouge: {

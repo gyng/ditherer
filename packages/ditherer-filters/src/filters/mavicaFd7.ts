@@ -117,6 +117,7 @@ export const optionTypes = {
   },
   flash: {
     type: BOOL,
+    label: "Camera flash",
     default: false,
     desc: "Simulate built-in flash; frame mode falls back to field capture when flash fires",
   },

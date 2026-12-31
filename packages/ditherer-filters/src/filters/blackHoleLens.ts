@@ -76,6 +76,7 @@ export const optionTypes = {
   },
   horizon: {
     type: RANGE,
+    label: "Shadow size",
     range: [0.02, 0.3],
     step: 0.01,
     default: 0.105,

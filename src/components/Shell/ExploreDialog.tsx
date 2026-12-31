@@ -300,7 +300,7 @@ export default function ExploreDialog({
                 choose(label === "B" && saved.has("A") ? 1 : 0);
               }}
             >
-              {slots.has(label) ? t("Replace") : t("Capture")} {label}
+              {slots.has(label) ? t("Replace") : t("Capture##to keep a snapshot")} {label}
             </Button>
           ))}
           <span>{t("Snapshots last until reload.")}</span>

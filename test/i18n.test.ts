@@ -17,9 +17,9 @@ describe.each(LANGUAGES.filter(({ code }) => code !== "en"))("$name", ({ code })
   const about = read(`${code}.catalog`);
 
   it("has every text and no other", () => {
-    const wanted = [...messages.text, ...Object.keys(messages.plural)].sort();
+    const wanted = [...Object.keys(messages.text), ...Object.keys(messages.plural)].sort();
     expect(Object.keys(ui).sort()).toEqual(wanted);
-    expect(Object.keys(about).sort()).toEqual([...catalog.text].sort());
+    expect(Object.keys(about).sort()).toEqual(Object.keys(catalog.text).sort());
   });
 
   it("keeps the places for values", () => {
@@ -50,9 +50,11 @@ describe("choosing a language", () => {
     expect(matchLanguage(["nl"])).toBe("en");
   });
 
-  it("does not show Simplified Chinese to readers of Traditional", () => {
-    expect(matchLanguage(["zh-TW", "en-US"])).toBe("en");
-    expect(matchLanguage(["zh-Hant-HK", "ja"])).toBe("ja");
+  it("tells the two ways of writing Chinese apart", () => {
+    for (const tag of ["zh-TW", "zh-HK", "zh-Hant", "zh-Hant-HK"])
+      expect(matchLanguage([tag, "en-US"])).toBe("zh-TW");
+    for (const tag of ["zh", "zh-CN", "zh-SG", "zh-Hans-HK"])
+      expect(matchLanguage([tag, "en-US"])).toBe("zh-CN");
   });
 });
 

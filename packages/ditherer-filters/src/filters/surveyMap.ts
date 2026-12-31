@@ -269,6 +269,7 @@ const filter = shaderFilter({
     },
     smooth: {
       type: RANGE,
+      label: "Smoothing",
       range: [1, 24],
       step: 0.5,
       default: 6,

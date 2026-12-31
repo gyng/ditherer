@@ -47,7 +47,7 @@ const filter = shaderFilter({
       default: 14,
       desc: "How far the lines swing",
     },
-    ink: { type: COLOR, default: [28, 74, 62], desc: "Color of the lines" },
+    ink: { type: COLOR, label: "Line color", default: [28, 74, 62], desc: "Color of the lines" },
     second: {
       type: COLOR,
       default: [150, 60, 50],

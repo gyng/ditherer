@@ -25,6 +25,7 @@ export const PHOSPHOR_PROFILE = {
 export const optionTypes = {
   profile: {
     type: ENUM,
+    label: "Phosphor type",
     options: [
       { name: "P22 color TV (measured)", value: PHOSPHOR_PROFILE.P22_COLOR },
       { name: "Long-persistence display", value: PHOSPHOR_PROFILE.LONG_PERSISTENCE },

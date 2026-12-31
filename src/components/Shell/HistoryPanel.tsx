@@ -17,7 +17,7 @@ export const HistoryPanel = ({ history }: { history: ShellApp["history"] }) => {
     listRef.current?.querySelector('[aria-current="step"]')?.scrollIntoView?.({ block: "nearest" });
   }, [current, steps.length]);
   return (
-    <ol ref={listRef} className={s.steps} aria-label={t("Steps")}>
+    <ol ref={listRef} className={s.steps} aria-label={t("Steps##of the undo history")}>
       {steps.map((label, index) => (
         <li key={index}>
           <button

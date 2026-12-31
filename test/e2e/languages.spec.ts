@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./app";
 
 const messages = (code: string) =>
   import(`../../src/i18n/locales/${code}.json`, { with: { type: "json" } }).then(

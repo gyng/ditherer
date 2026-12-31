@@ -68,7 +68,7 @@ export const optionTypes = {
     desc: "The colors of the inks, and of one ink over another",
     options: [
       { name: "Pure", value: "IDEAL", desc: "Cyan, magenta and yellow as bright as the screen" },
-      { name: "Offset", value: "PROCESS", desc: "Process inks on coated paper" },
+      { name: "Offset print", value: "PROCESS", desc: "Process inks on coated paper" },
       { name: "Newsprint", value: "NEWSPRINT", desc: "Duller inks that sink into newsprint" },
       { name: "One ink", value: "SINGLE", desc: "Only the black plate, in a color you choose" },
     ],

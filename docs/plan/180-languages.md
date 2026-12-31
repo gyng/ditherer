@@ -1,7 +1,7 @@
 # 180: Languages
 
 The app follows the language of the browser and can be switched beside Menu. It starts with Simplified Chinese,
-Japanese, Korean, Spanish, French, German, Brazilian Portuguese and Russian. Right-to-left languages need a mirrored
+Japanese, Korean, Spanish, French, German, Brazilian Portuguese and Russian, followed by Traditional Chinese (Taiwan), Italian, Hindi, Indonesian, Vietnamese and Turkish. Right-to-left languages need a mirrored
 layout first.
 
 ## How
@@ -15,8 +15,14 @@ layout first.
 - Errors and the Live session make English sentences. `tMessage` finds the text such a sentence was made from.
 - Never translate a value that code compares, only what is drawn.
 - `npm run i18n` lists the text of the app in `src/i18n/messages.json`, and that of filters, looks and palettes in
-  `src/i18n/catalog.json`. A test checks that each language has it all and
+  `src/i18n/catalog.json`, each with up to four places that show it. A test checks that each language has it all and
   keeps the placeholders.
+- Translate from the places, not from the words alone: "Chips" sits on a circuit board. When the places do not make a
+  meaning clear, add it to `src/i18n/notes.json`, which goes into the lists as a note.
+- A text has one translation. When two of its places need different words, change the English of one. Where the English
+  should stay the same, add a hint after `##`, as in `t("Play##tab for performing")`. English shows only what is before
+  it, and each hint gets a translation of its own.
+- Join lists with `list()`, which knows how each language says "and" and "or".
 
 ## What stays English
 

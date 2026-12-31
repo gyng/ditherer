@@ -504,7 +504,8 @@ test("agent mappings and pads stay in the show until kept", async ({ page }) => 
     const content = { action: "look", preset: "Amber Terminal" };
     const result = await bin({ action: "assign", pad: 1, content });
     expect(result.error).toBeUndefined();
-    expect(result.pads).toMatchObject([content, null, null, null, null, null, null, null]);
+    const kept = { ...content, preset: "amber-terminal" };
+    expect(result.pads).toMatchObject([kept, null, null, null, null, null, null, null]);
   };
   const read = () => run(page, "liveState", { mappings: true });
   const add = {

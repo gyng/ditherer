@@ -7,6 +7,7 @@ import { defineFilter } from "./types";
 export const optionTypes = {
   program: {
     type: TEXT,
+    label: "Program code",
     desc: "Custom JavaScript code run per pixel",
     default: `// Eval'd JS
 // Errors in console

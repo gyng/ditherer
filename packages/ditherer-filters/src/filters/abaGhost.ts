@@ -26,6 +26,7 @@ export const optionTypes = {
   },
   persistence: {
     type: RANGE,
+    label: "Ghost length",
     range: [0, 0.99],
     step: 0.01,
     default: 0.85,

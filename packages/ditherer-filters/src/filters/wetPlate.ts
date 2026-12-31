@@ -72,6 +72,7 @@ const filter = shaderFilter({
   optionTypes: {
     plate: {
       type: ENUM,
+      label: "Kind of plate",
       default: "TINTYPE",
       desc: "What carries the picture",
       options: [
@@ -107,7 +108,14 @@ const filter = shaderFilter({
       default: 0.45,
       desc: "Streaks from pouring the plate by hand, and comets from dust",
     },
-    edges: { type: RANGE, range: [0, 1], step: 0.05, default: 1, desc: "Bare glass at the edges" },
+    edges: {
+      type: RANGE,
+      label: "Bare edges",
+      range: [0, 1],
+      step: 0.05,
+      default: 1,
+      desc: "Bare glass at the edges",
+    },
     seed: { type: RANGE, range: [0, 100], step: 1, default: 1, desc: "Another plate" },
   },
 });

@@ -51,6 +51,7 @@ const filter = shaderFilter({
   optionTypes: {
     pitch: {
       type: RANGE,
+      label: "Lamp spacing",
       range: [2, 24],
       step: 0.1,
       default: 4.3,
@@ -73,6 +74,7 @@ const filter = shaderFilter({
     },
     panels: {
       type: RANGE,
+      label: "Uneven panels",
       range: [0, 1],
       step: 0.05,
       default: 0.5,

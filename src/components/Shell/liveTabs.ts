@@ -1,5 +1,11 @@
 export const liveTabs = ["Play", "Sound", "Media", "Setup"] as const;
 export type LiveTab = (typeof liveTabs)[number];
+export const TAB_LABELS: Record<LiveTab, string> = {
+  Play: "Play##tab for performing",
+  Sound: "Sound",
+  Media: "Media",
+  Setup: "Setup",
+};
 export const liveTab = (value: string | null) => liveTabs.find((t) => t === value) ?? "Play";
 
 const key = "ditherer.live.tab";

@@ -228,6 +228,8 @@ const Panel = ({
                 <span>{labelOf(option)}</span>
                 {opened?.choices?.selected === option.value ? (
                   <span className={s.quiet}>{t("Current")}</span>
+                ) : option.mark ? (
+                  <span className={s.quiet}>{option.mark}</span>
                 ) : null}
               </Cmdk.Item>
             ))

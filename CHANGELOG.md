@@ -2,9 +2,9 @@
 
 [Open Ditherer](https://gyng.github.io/ditherer/) · [Detailed changelog](#detailed-changelog) · [Filter library changelog](packages/ditherer-filters/CHANGELOG.md)
 
-## 2026-12-31 · Ditherer in nine languages
+## 2026-12-31 · Ditherer in fifteen languages
 
-Press the **globe** beside Menu to use Ditherer in 简体中文, 日本語, 한국어, Español, Français, Deutsch, Português (Brasil) or Русский. It starts in the language of your browser. Menus, settings and explanations are translated. Names of filters, looks and palettes stay English, so guides and shared links still match. The translations have not been checked by native speakers yet: [report a wrong one](https://github.com/gyng/ditherer/issues).
+Press the **globe** beside Menu to use Ditherer in 简体中文, 繁體中文, 日本語, 한국어, Español, Français, Deutsch, Português (Brasil), Русский, Italiano, हिन्दी, Bahasa Indonesia, Tiếng Việt or Türkçe. It starts in the language of your browser. Menus, settings and explanations are translated. Names of filters, looks and palettes stay English, so guides and shared links still match. The translations are by AI, marked in the list, and no native speaker has checked them yet.
 
 ## 2026-12-31 · Find a palette faster
 
@@ -121,6 +121,14 @@ Ditherer asks you to review JavaScript in **Program** before it runs. Only appro
 ## Detailed changelog
 
 ### 2026-12-31
+
+#### Languages
+
+- Added **繁體中文**, **Italiano**, **हिन्दी**, **Bahasa Indonesia**, **Tiếng Việt** and **Türkçe**.
+- Corrected thousands of texts in the first eight languages, most of them words that had been translated for the wrong place or too literally.
+- The language list marks every translation as **AI**.
+- Translated what still showed in English: drag and tap gestures and pad shortcuts in **Keyboard shortcuts**, parts of **Live**, hints in **Export**, and the printed pattern chart.
+- About 40 settings have clearer names in English too, such as **Board color** in **Chalkboard** and **Side color** in **Isometric Extrude**. Saved looks and links are not affected.
 
 #### Palettes
 

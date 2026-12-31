@@ -1,4 +1,4 @@
-import { t, tMessage } from "@src/i18n";
+import { list, t, tMessage } from "@src/i18n";
 import { useEffect, useRef, useState } from "react";
 import { Button, Dialog, IconButton, TextField } from "@src/ui";
 import { cx } from "@src/ui/cx";
@@ -18,7 +18,15 @@ import {
 import s from "./ShortcutsDialog.module.css";
 
 /** What cannot be changed, as it is part of how something is held or typed. */
-const FIXED = [
+/** What a shortcut does. Those of pads count, and share one text. */
+const nameOf = ({ id, label }: { id: string; label: string }) => {
+  const [, kind, n] = /^live-(cue|pad)-(\d+)$/.exec(id) ?? [];
+  if (!kind || !n) return t(label);
+  return kind === "cue" ? t("Cue pad {n} to waiting deck", { n }) : t("Play pad {n}", { n });
+};
+
+const ALT = comboLabel("Alt+").replace("+", "");
+export const FIXED = [
   {
     label: "On a focused filter name",
     rows: [
@@ -37,8 +45,8 @@ const FIXED = [
     rows: [
       { label: "Pan", keys: "Space + drag" },
       { label: "Straight line, or a square", keys: "Shift + draw" },
-      { label: "Take a color from the picture", keys: `${comboLabel("Alt+")} click` },
-      { label: "Resize from the middle", keys: `${comboLabel("Alt+")} drag` },
+      { label: "Take a color from the picture", keys: "{alt} + click" },
+      { label: "Resize from the middle", keys: "{alt} + drag" },
       { label: "Paste a picture", keys: comboLabel("Mod+V") },
     ],
   },
@@ -49,7 +57,7 @@ const FIXED = [
       { label: "Undo while drawing", keys: "Tap with two" },
       { label: "Redo while drawing", keys: "Tap with three" },
       { label: "Take a color from the picture", keys: "Hold while drawing" },
-      { label: "Menu of the picture", keys: "Hold" },
+      { label: "Menu of the picture", keys: "Hold##a finger on the picture" },
     ],
   },
 ];
@@ -66,8 +74,11 @@ export const ShortcutsDialog = ({ onClose }: { onClose: () => void }) => {
   const waitingRef = useRef(waiting);
   waitingRef.current = waiting;
   const tellOf = (id: string, before: ReturnType<typeof setShortcut>) => {
-    const taken = before.map(({ label, keys }) =>
-      t("{and} from {label}", { and: keys.map(comboLabel).join(" and "), label }),
+    const taken = before.map(({ id, label, keys }) =>
+      t("{and} from {label}", {
+        and: list(keys.map(comboLabel)),
+        label: nameOf({ id, label }),
+      }),
     );
     setMessage(
       taken.length > 0 ? { id, text: t("Taken: {taken}", { taken: taken.join(", ") }) } : null,
@@ -110,21 +121,24 @@ export const ShortcutsDialog = ({ onClose }: { onClose: () => void }) => {
 
   const wanted = plain(query.trim());
   /** By what it does, or by its keys. */
-  const matches = (group: string, label: string, keys: string[]) =>
-    [group, label, t(group), t(label), ...keys].some((text) => plain(text).includes(wanted));
+  const matches = (group: string, label: string, shown: string, keys: string[]) =>
+    [group, label, t(group), shown, ...keys].some((text) => plain(text).includes(wanted));
   const groups = SHORTCUT_GROUPS.map((group) => ({
     ...group,
     shortcuts: group.shortcuts.filter(({ id, label }) =>
       matches(
         group.label,
         label,
+        nameOf({ id, label }),
         keysOf(id).flatMap((key) => [comboLabel(key), spokenCombo(key)]),
       ),
     ),
   })).filter(({ shortcuts }) => shortcuts.length > 0);
   const fixed = FIXED.map((group) => ({
     ...group,
-    rows: group.rows.filter(({ label, keys }) => matches(group.label, label, [keys])),
+    rows: group.rows.filter(({ label, keys }) =>
+      matches(group.label, label, t(label), [keys, t(keys, { alt: ALT })]),
+    ),
   })).filter(({ rows }) => rows.length > 0);
   const changes = SHORTCUT_GROUPS.flatMap(({ shortcuts }) => shortcuts).filter(({ id }) =>
     isChanged(id),
@@ -167,7 +181,7 @@ export const ShortcutsDialog = ({ onClose }: { onClose: () => void }) => {
           <section key={group} aria-label={t(group)}>
             <h3 className={s.group}>{t(group)}</h3>
             {shortcuts.map(({ id, label: name }) => {
-              const label = t(name);
+              const label = nameOf({ id, label: name });
               const keys = keysOf(id);
               const isWaiting = waiting === id;
               return (
@@ -182,7 +196,7 @@ export const ShortcutsDialog = ({ onClose }: { onClose: () => void }) => {
                         tip={t("Reset")}
                         onClick={() => {
                           tellOf(id, resetShortcut(id));
-                          const own = keysOf(id).map(comboLabel).join(" or ");
+                          const own = list(keysOf(id).map(comboLabel), "disjunction");
                           setSpoken(
                             t("{label} is back to {keys}", {
                               label,
@@ -242,7 +256,7 @@ export const ShortcutsDialog = ({ onClose }: { onClose: () => void }) => {
             {rows.map(({ label, keys }) => (
               <div key={label} className={s.row}>
                 <span className={s.label}>{t(label)}</span>
-                <span className={s.fixed}>{keys}</span>
+                <span className={s.fixed}>{t(keys, { alt: ALT })}</span>
               </div>
             ))}
           </section>

@@ -463,7 +463,10 @@ tests.
 - **Text people read** goes through `t` from `@src/i18n`, in whole sentences with `{places}`, and counts through
   `plural`. Never translate a value that code compares. A `memo` component with text calls `useLanguage()`. After
   changing text run `npm run i18n` and translate what is new in `src/i18n/locales/`: `test/i18n.test.ts` fails until
-  every language has it. See [Languages](docs/plan/180-languages.md).
+  every language has it. The lists name the places of each text. Explain an ambiguous one in `src/i18n/notes.json`.
+  When one word needs two translations, add what it means after `##`, as in `t("Play##tab for performing")`: it is never
+  shown. Join lists with `list()`.
+  See [Languages](docs/plan/180-languages.md).
 - **Data-driven UI.** Declare controls via `optionTypes`, don't create custom UI per filter.
 - **Mutate buffers in place** for performance (image processing operates on `Uint8ClampedArray`). Clone canvases when you need a clean copy.
 - **Keep filter functions pure** where possible — take a canvas, return a canvas. Side effects (async dispatch) are the exception, not the rule.

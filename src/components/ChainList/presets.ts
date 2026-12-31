@@ -759,7 +759,7 @@ export const CHAIN_PRESETS: ChainPreset[] = [
   {
     id: "magazine-page",
     name: "Magazine Page",
-    desc: "Four real process inks, with rosettes of offset dots",
+    desc: "Four real process inks, whose dots form the rosettes of offset printing",
     filters: [
       f("CMYK halftone", {
         dotSize: 5,

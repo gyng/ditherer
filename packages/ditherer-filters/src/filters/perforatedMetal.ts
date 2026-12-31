@@ -62,6 +62,7 @@ const filter = shaderFilter({
     },
     light: {
       type: COLOR,
+      label: "Light color",
       default: [255, 226, 170],
       desc: "Color of the light when it does not take the picture's",
     },

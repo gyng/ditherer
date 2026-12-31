@@ -135,7 +135,12 @@ const filter = shaderFilter({
       default: 0,
       desc: "From one ink to a plate for each color",
     },
-    ink: { type: COLOR, default: [34, 27, 24], desc: "Color of the ink, or of the darkest plate" },
+    ink: {
+      type: COLOR,
+      label: "Ink color",
+      default: [34, 27, 24],
+      desc: "Color of the ink, or of the darkest plate",
+    },
     paper: { type: COLOR, default: [240, 232, 214], desc: "Color of the paper" },
     margin: {
       type: BOOL,

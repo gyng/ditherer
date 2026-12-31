@@ -299,12 +299,12 @@ test("MIDI pads use note on, learn a signal and detach when the show ends", asyn
   await choose(panel(page), "Preset", "Amber Terminal");
   await button(page, "Assign pad").click();
   await tab(page, "Setup");
-  await button(page, "Learn pad 1").click();
+  await button(page, "Learn Pad 1").click();
   await send(0x90, 37, 100);
   await expect(panel(page)).toContainText("Freeze · Unassigned");
   await send(0x91, 37, 100);
   await expect(panel(page)).toContainText("Amber Terminal · editor");
-  await button(page, "Learn takeover").click();
+  await button(page, "Learn Take over").click();
   await send(0x90, 36, 127);
   await expect(panel(page)).toContainText("Blackout · Unassigned");
   await send(0x90, 36, 127);
@@ -906,7 +906,7 @@ test("controller feedback, MIDI clock and a setlist navigated by key, pad and no
   await expect(panel(page)).toContainText("Next · End");
   await tab(page, "Setup");
   await button(page, "MIDI notes").click();
-  await button(page, "Learn previous section").click();
+  await button(page, "Learn Previous section").click();
   await midi(144, 58, 127);
   await midi(144, 58, 127);
   await tab(page, "Play");

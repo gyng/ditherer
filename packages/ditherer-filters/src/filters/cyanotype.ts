@@ -57,6 +57,7 @@ export const optionTypes = {
   },
   wash: {
     type: RANGE,
+    label: "Rinse",
     range: [0, 1],
     step: 0.05,
     default: 0.8,

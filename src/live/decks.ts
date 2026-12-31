@@ -67,9 +67,7 @@ export class Decks {
         throw new Error("Wait for the queued mix or cancel it before cueing privately.");
       case "projected":
         throw new Error(
-          "Deck " +
-            this.waiting +
-            " is visible on a projector. Change its surface source in Setup first.",
+          `Deck ${this.waiting} is visible on a projector. Change its surface source in Setup first.`,
         );
       default:
         return this.waiting;

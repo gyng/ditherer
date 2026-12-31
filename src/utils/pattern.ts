@@ -1,3 +1,4 @@
+import { plural, t } from "@src/i18n";
 import { hexOf, inksOf, spotPlates, type Rgb } from "./separations";
 type Picture = Pick<ImageData, "width" | "height" | "data">;
 const pack = ([r, g, b]: number[]) => (r << 16) | (g << 8) | b;
@@ -94,6 +95,7 @@ export function printChart(
   { width, height, key, cells }: ReturnType<typeof chart>,
   unit: "Stitches" | "Beads" | "Tiles",
 ) {
+  const name = t(unit === "Tiles" ? "Tiles##of a printed pattern" : unit);
   const pages: string[] = [];
   for (let y = 0; y < height; y += 50)
     for (let x = 0; x < width; x += 40) {
@@ -107,11 +109,11 @@ export function printChart(
         for (let i = 0; i < cols; i++) table += "<td>" + cells[(y + j) * width + x + i] + "</td>";
       }
       pages.push(
-        `<section><h2>${unit} · Sheet ${pages.length + 1}</h2>Columns ${x + 1}–${x + cols} · Rows ${y + 1}–${y + rows}${table}</tr></table></section>`,
+        `<section><h2>${name} · ${t("Sheet {n}", { n: pages.length + 1 })}</h2>${t("Columns {columns} · Rows {rows}", { columns: `${x + 1}–${x + cols}`, rows: `${y + 1}–${y + rows}` })}${table}</tr></table></section>`,
       );
     }
-  return `<!doctype html><meta charset="utf-8"><title>Ditherer · ${unit}</title><style>
+  return `<!doctype html><meta charset="utf-8"><title>Ditherer · ${name}</title><style>
  @page{margin:12mm}body{font:14px system-ui;color:#111}section{break-before:page;margin:0 auto;width:179mm}table{border-collapse:collapse;table-layout:fixed;margin-top:5mm}td,th{box-sizing:border-box;width:4.25mm;height:4.25mm;border:1px solid #aaa;padding:0;text-align:center;font:10px monospace}th{border:0;font-size:8px}td:nth-child(10n+1){border-right:2px solid}tr:nth-child(10n+1) td{border-bottom:2px solid}ul{columns:2;list-style:none;padding:0}li{line-height:9mm}svg{vertical-align:middle;margin-right:3mm}</style>
- <h1>${unit} · ${width} × ${height}</h1><p>${key.reduce((s, k) => s + k.count, 0)} total · ${pages.length} sheets · Leave empty squares blank. Read sheets left to right, then down.</p>
+ <h1>${name} · ${width} × ${height}</h1><p>${[t("{total} in all", { total: key.reduce((s, k) => s + k.count, 0) }), plural(pages.length, "{count} sheet", "{count} sheets"), t("Leave empty squares blank. Read sheets left to right, then down.")].join(" · ")}</p>
  <ul>${key.map((k) => `<li><svg width="24" height="24"><rect width="24" height="24" stroke="black" fill="${k.hex}"/></svg><b>${k.symbol}</b>　${k.hex} × ${k.count}</li>`).join("")}</ul>${pages.join("")}`;
 }

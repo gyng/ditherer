@@ -42,6 +42,7 @@ export const optionTypes = {
   },
   speckle: {
     type: RANGE,
+    label: "Toner specks",
     range: [0, 1],
     step: 0.01,
     default: 0.08,

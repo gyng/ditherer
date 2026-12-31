@@ -42,7 +42,7 @@ const optionTypes = {
     range: [0, 1],
     step: 0.05,
     default: 0.6,
-    label: "Light",
+    label: "Light strength",
     desc: "How strongly the light shines through the glass",
   },
   leadingWidth: {

@@ -1,15 +1,16 @@
 import { t, tMessage, useLanguage } from "@src/i18n";
 import { padName } from "@src/live/looks";
 import { MacroControls } from "../App/MacroControls";
+import { soundLabel } from "../App/AudioSounds";
 import { WarningContext, type InlineWarnings, useLiveWarning } from "./liveWarnings";
 import { PendingCode } from "@src/ui/controls/CodeEditor";
 import { shapes } from "@src/live/automation";
 import { ClockInput, LiveLights } from "./LiveGear";
 import { LiveProjection } from "./LiveProjection";
-import { liveTabs, liveTab, type LiveTab } from "./liveTabs";
+import { liveTabs, liveTab, TAB_LABELS, type LiveTab } from "./liveTabs";
 import { reviewPending, subscribeReview } from "utils/codeReview";
 import { useLivePads } from "./LivePads";
-import { noteKeys } from "@src/live/notes";
+import { noteKeys, type NoteKey } from "@src/live/notes";
 import {
   type ReactNode,
   memo,
@@ -49,6 +50,20 @@ const labelOf = (name: string) =>
     : name === "unlfo"
       ? t("Remove LFO")
       : name[0].toUpperCase() + name.slice(1).replace(/[A-Z]/g, (c) => " " + c.toLowerCase());
+const NOTE_NAMES: Partial<Record<NoteKey, string>> = {
+  blackout: "Blackout",
+  freeze: "Freeze",
+  safe: "Safe look",
+  takeover: "Take over",
+  nextSection: "Next section",
+  previousSection: "Previous section",
+  jumpSection: "Jump to section",
+};
+/** What a MIDI note does. */
+const nameOfNote = (key: NoteKey) => {
+  const name = NOTE_NAMES[key];
+  return name ? t(name) : t("Pad {n}", { n: key.slice(3) });
+};
 const tip = (key: string, label: string) => withKey(label, "live-" + key);
 const NumberField = ({
   label,
@@ -157,7 +172,7 @@ const SignalControls = ({ live }: { live: LiveSession }) => {
           label={t("Signal")}
           value={signal}
           onChange={(key) => choose(key as AudioVizMetric)}
-          options={METRIC_KEYS.map((key) => ({ value: key, label: labelOf(key) }))}
+          options={METRIC_KEYS.map((key) => ({ value: key, label: soundLabel(key), named: true }))}
         />
       </Field>
       <div className={s.reading}>
@@ -166,7 +181,7 @@ const SignalControls = ({ live }: { live: LiveSession }) => {
             ? t("Current")
             : selected.mode === "hold"
               ? t("Held")
-              : labelOf(selected.mode)}
+              : t(labelOf(selected.mode))}
         </span>
         <span>{describe(signal)}</span>
       </div>
@@ -202,7 +217,10 @@ const SignalControls = ({ live }: { live: LiveSession }) => {
           >
             <Select
               label={t("LFO shape")}
-              options={shapes.map((value) => ({ value, label: labelOf(value) }))}
+              options={shapes.map((value) => ({
+                value,
+                label: value === "square" ? "Square##wave" : labelOf(value),
+              }))}
               value={shape}
               onChange={(v) => setShape(v as typeof shape)}
             />
@@ -334,10 +352,10 @@ const SignalControls = ({ live }: { live: LiveSession }) => {
       <Disclosure label={t("All signals")}>
         {METRIC_KEYS.map((key) => (
           <div key={key} className={s.reading}>
-            <span>{labelOf(key)}</span>
+            <span>{soundLabel(key)}</span>
             <span>
               {describe(key)}
-              {signals[key].mode === "hold" ? " · held" : ""}
+              {signals[key].mode === "hold" ? ` · ${t("Held")}` : ""}
             </span>
           </div>
         ))}
@@ -551,14 +569,14 @@ export const LivePanel = memo(function LivePanel({
               {noteKeys.map((key) => (
                 <div className={s.buttons} key={key}>
                   <span>
-                    {labelOf(key).replace("Pad", "Pad ")} ·{" "}
+                    {nameOfNote(key)} ·{" "}
                     {live.notes[key] === null
                       ? t("Unassigned")
                       : t("Note {value}", { value: live.notes[key] })}
                   </span>
                   <Button
                     aria-label={t("Learn {replace}", {
-                      replace: key.replace("pad", "pad ").replace("Section", " section"),
+                      replace: nameOfNote(key),
                     })}
                     onClick={() => {
                       live.learn(live.learning === key ? "cancel" : key);
@@ -796,7 +814,7 @@ function Workspace({
             <dl>
               <dt>{t("Media")}</dt>
               <dd>{t("Assign looks and clips to pads or load a saved set.")}</dd>
-              <dt>{t("Play")}</dt>
+              <dt>{t("Play##tab for performing")}</dt>
               <dd>{t("Trigger pads and mix between decks A and B.")}</dd>
               <dt>{t("Sound")}</dt>
               <dd>{t("Set the tempo or sync to audio.")}</dd>
@@ -816,7 +834,7 @@ function Workspace({
   };
   for (const { name, message } of Object.values(inline)) issues[name].push(message);
   const warnings = liveTabs.flatMap((name) =>
-    issues[name].flatMap((text) => (text ? [t(name) + " · " + tMessage(text)] : [])),
+    issues[name].flatMap((text) => (text ? [t(TAB_LABELS[name]) + " · " + tMessage(text)] : [])),
   );
   return (
     <div ref={panel} className={s.panel + " " + s.workspace} data-live-panel="">
@@ -871,7 +889,7 @@ function Workspace({
       {output && (
         <div className={s.performance}>
           {(["blackout", "freeze", "safe"] as const).map((key) => {
-            const label = key === "safe" ? t("Safe look") : labelOf(key);
+            const label = key === "safe" ? t("Safe look") : t(labelOf(key));
             return (
               <Button
                 key={key}
@@ -906,7 +924,7 @@ function Workspace({
             content: content[name],
             label: (
               <>
-                {t(name)}
+                {t(TAB_LABELS[name])}
                 {issues[name].some(Boolean) && <strong aria-hidden="true"> !</strong>}
               </>
             ),

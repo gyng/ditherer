@@ -104,7 +104,7 @@ export const CycleDialog = ({ editor, onClose }: { editor: ChainEditor; onClose:
         <>
           {editor.cycleSeconds ? <Button onClick={() => finish(null)}>{t("Stop")}</Button> : null}
           <Button variant="outline" type="submit" form={FORM} disabled={!valid}>
-            {editor.cycleSeconds ? t("Update") : t("Start")}
+            {editor.cycleSeconds ? t("Update") : t("Start##to begin")}
           </Button>
         </>
       }
@@ -566,7 +566,7 @@ export const SlideshowDialog = ({
             <span className={cx(s.note, s.footerStart)}>{t("Leave fullscreen to stop")}</span>
           )}
           <Button variant="solid" onClick={start}>
-            {t("Start")}
+            {t("Start##to begin")}
           </Button>
         </>
       }

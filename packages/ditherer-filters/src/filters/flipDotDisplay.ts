@@ -127,6 +127,7 @@ export const optionTypes = {
   },
   boardColor: {
     type: COLOR,
+    label: "Panel color",
     default: DEFAULT_BOARD_COLOR,
     desc: "Panel color visible between dots",
   },

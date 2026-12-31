@@ -8,6 +8,13 @@ import { chart, inspectColors, printChart } from "utils/pattern";
 import { downloadBlob } from "components/SaveAs/helpers";
 import s from "./Creative.module.css";
 
+const countOf = (unit: "Stitches" | "Beads" | "Tiles", count: number) =>
+  unit === "Stitches"
+    ? plural(count, "{count} stitch", "{count} stitches")
+    : unit === "Beads"
+      ? plural(count, "{count} bead", "{count} beads")
+      : plural(count, "{count} tile", "{count} tiles");
+
 export default function PatternDialog({
   image,
   onClose,
@@ -130,13 +137,14 @@ export default function PatternDialog({
             <canvas ref={preview} aria-label={t("Pattern preview")} />
           </div>
           <p>
-            {t("{width} × {height} · {reduce} {unit} · {length} colors", {
-              width: grid.width,
-              height: grid.height,
-              reduce: grid.key.reduce((sum, k) => sum + k.count, 0),
-              unit: unit.toLowerCase(),
-              length: grid.key.length,
-            })}
+            {[
+              `${grid.width} × ${grid.height}`,
+              countOf(
+                unit,
+                grid.key.reduce((sum, k) => sum + k.count, 0),
+              ),
+              plural(grid.key.length, "{count} color", "{count} colors"),
+            ].join(" · ")}
           </p>
           <Disclosure label={t("Color key")}>
             {grid.key.map((k) => (
@@ -144,9 +152,7 @@ export default function PatternDialog({
                 <i style={{ background: k.hex }} />
                 <b>{k.symbol}</b>
                 {k.hex}
-                <span>
-                  {k.count.toLocaleString()} {unit.toLowerCase()}
-                </span>
+                <span>{countOf(unit, k.count)}</span>
               </div>
             ))}
           </Disclosure>
@@ -155,7 +161,7 @@ export default function PatternDialog({
               label={t("Key")}
               options={["Stitches", "Beads", "Tiles"].map((value) => ({
                 value,
-                label: value,
+                label: value === "Tiles" ? "Tiles##of a printed pattern" : value,
               }))}
               value={unit}
               onChange={(v) => setUnit(v as typeof unit)}
@@ -223,7 +229,7 @@ export default function PatternDialog({
               value={paper}
               onChange={setPaper}
               options={[
-                { value: "screen", label: t("Screen") },
+                { value: "screen", label: t("Screen##not on paper") },
                 { value: "12", label: t("Coated · 12% gain") },
                 { value: "22", label: t("Uncoated · 22% gain") },
               ]}

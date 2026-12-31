@@ -75,6 +75,7 @@ export const optionTypes = {
   },
   level: {
     type: RANGE,
+    label: "Center level",
     range: [0, 1],
     step: 0.01,
     default: 0.5,
